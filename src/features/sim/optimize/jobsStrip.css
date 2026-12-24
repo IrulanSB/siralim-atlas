@@ -1,246 +1,186 @@
 /* ==========================================================================
-   Background optimizer job strip, toast + All jobs panel — Siralim Industrial
-   Flat dark panel, olive-brass hairlines, 2px corners, 11px type floor.
+   Background optimizer jobs: global topbar control, popover / mobile sheet,
+   in-flow optimize toast + fixed non-optimize toast — Siralim Industrial.
+   Flat dark panels, olive-brass hairlines, 2px corners, 11px type floor.
    ========================================================================== */
 
-.opt-jobstrip {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 76;
-  background: #101410;
-  border-top: 1px solid var(--obs-gold-line-strong, #766a3d);
-  color: var(--ink-soft);
-  font-family: var(--font-sans);
-  font-size: 11px;
-  line-height: 1.3;
-  min-width: 0;
-  max-width: 100vw;
-  overflow: hidden;
-}
-.opt-jobstrip-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  width: 100%;
-  max-width: var(--shell-max, 1280px);
-  margin: 0 auto;
-  padding: 3px 10px;
-  min-height: 30px;
-  min-width: 0;
-}
-.opt-job-item {
+/* --------------------------------------------------------------------------
+   Topbar trigger
+   -------------------------------------------------------------------------- */
+.topbar-jobs-wrap {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 24px;
-}
-.opt-job-item + .opt-job-item,
-.opt-job-item + .opt-job-queued-chip,
-.opt-job-queued-chip + .opt-job-item { position: relative; }
-.opt-job-name {
-  min-width: 0;
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink);
-  font-weight: 650;
-  font-size: 11px;
-}
-.opt-job-dot {
   flex: none;
-  width: 7px;
-  height: 7px;
-  transform: rotate(45deg);
-  background: var(--gold-bright);
-  border: 1px solid var(--gold-bright);
-  border-radius: 1px;
-}
-.opt-job-item.is-paused .opt-job-status-icon { color: var(--warning); }
-.opt-job-phase {
   min-width: 0;
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 11px;
 }
-.opt-job-item.is-paused .opt-job-phase { color: var(--gold-bright); }
-.opt-job-bar {
-  flex: none;
-  display: block;
-  width: 64px;
-  height: 4px;
-  border-radius: 1px;
-  background: #262c25;
-  overflow: hidden;
-}
-.opt-job-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--gold);
-  transition: width 120ms linear;
-}
-.opt-job-pct {
-  flex: none;
-  min-width: 34px;
-  text-align: right;
-  color: var(--gold-bright);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.opt-job-elapsed {
-  flex: none;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.opt-job-queued-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 200px;
-  min-height: 24px;
+.topbar-tools .topbar-tool.topbar-jobs-trigger {
+  position: relative;
   padding: 0 6px;
-  border: 1px solid var(--border, rgba(176, 170, 140, 0.12));
-  border-radius: var(--radius-sm, 2px);
-  background: #161a16;
-  color: var(--ink-soft);
-  font-size: 11px;
-  line-height: 1.3;
-}
-.opt-job-queued-chip .opt-job-name { font-weight: 600; }
-.opt-job-queue-count {
-  flex: none;
-  color: var(--gold);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-size: 11px;
-  white-space: nowrap;
-}
-.opt-job-workers {
-  flex: none;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.opt-job-status-icon { flex: none; }
-.opt-job-item.is-done .opt-job-status-icon { color: var(--success); }
-.opt-job-done-label {
-  flex: none;
-  color: var(--success);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 11px;
-  white-space: nowrap;
-}
-.opt-job-item.is-error .opt-job-status-icon,
-.opt-job-item.is-error .opt-job-done-label { color: #e3a199; }
-.opt-jobs-all-btn.btn {
-  flex: none;
-  margin-left: auto;
-  height: 24px;
-  min-height: 24px;
-  padding: 0 8px;
-  font-size: 11px;
   gap: 4px;
-  border-radius: var(--radius-sm, 2px);
 }
-.opt-job-x {
-  flex: none;
+.topbar-tools .topbar-tool.topbar-jobs-trigger.is-active {
+  color: var(--gold-bright);
+  background: #1b211c;
+  border-color: var(--obs-gold-line);
+}
+.topbar-tools .topbar-tool.topbar-jobs-trigger.is-running {
+  border-color: var(--obs-gold-line-strong);
+}
+.topbar-jobs-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.topbar-jobs-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid transparent;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong, #5a5639);
   border-radius: var(--radius-sm, 2px);
-  background: transparent;
-  color: var(--muted);
-  transition: background 100ms ease, color 100ms ease, border-color 100ms ease;
-}
-.opt-job-x:hover {
-  background: rgba(215, 118, 106, 0.14);
-  border-color: rgba(215, 118, 106, 0.4);
-  color: var(--ink);
-}
-.opt-job-x:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
-
-/* Toast sits above the strip, never over the run bar. On the Optimize page it is
-   portaled into a reserved in-flow slot above the theatre/results instead. */
-.opt-job-toast-slot { min-width: 0; }
-.opt-job-toast-slot:empty { display: none; }
-.opt-job-toast.is-inline {
-  position: static;
-  inset: auto;
-  width: 100%;
-  max-width: 100%;
-  margin: 0 0 8px;
-  box-shadow: none;
-  z-index: auto;
-  box-sizing: border-box;
-}
-.opt-job-toast {
-  position: fixed;
-  right: 12px;
-  bottom: calc(40px + env(safe-area-inset-bottom));
-  z-index: 96;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: min(440px, calc(100vw - 24px));
-  min-height: 34px;
-  padding: 4px 6px 4px 9px;
-  border: 1px solid var(--obs-gold-line-strong, #766a3d);
-  border-left: 2px solid var(--gold);
-  border-radius: var(--radius-sm, 2px);
-  background: #1b211c;
-  color: var(--ink);
-  font-size: 11.5px;
-  line-height: 1.35;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-}
-.opt-job-toast.is-error { border-left-color: var(--danger); }
-.opt-job-toast-icon { flex: none; color: var(--success); }
-.opt-job-toast.is-error .opt-job-toast-icon { color: var(--danger); }
-.opt-job-toast-text { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
-.opt-job-toast-open.btn {
-  flex: none;
-  height: 24px;
-  min-height: 24px;
-  padding: 0 8px;
+  background: #151915;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
   font-size: 11px;
-  gap: 4px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
+.topbar-jobs-trigger.is-active .topbar-jobs-count {
+  border-color: var(--obs-gold-line-strong);
+  color: var(--gold-bright);
+}
+.topbar-jobs-bar {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: #262c25;
+  overflow: hidden;
+  pointer-events: none;
+}
+.topbar-jobs-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--gold-bright);
+  transition: width 120ms linear;
+}
+.topbar-jobs-trigger:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 
-/* Keep page content reachable above the fixed strip. */
-body.has-opt-jobstrip { padding-bottom: 40px; }
-
-/* All jobs panel */
-.opt-jobs-modal-body {
+/* --------------------------------------------------------------------------
+   Popover (desktop) / bottom sheet (mobile)
+   -------------------------------------------------------------------------- */
+.opt-jobs-pop {
+  position: fixed;
+  top: calc(var(--header-h, 36px) + 6px);
+  right: max(calc((100vw - var(--shell-max, 1280px)) / 2 + var(--shell-gutter, 12px)), 12px);
+  z-index: 130;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(72vh, 580px);
   min-width: 0;
+  border: 1px solid var(--obs-gold-line-strong, #766a3d);
+  border-radius: var(--radius-sm, 2px);
+  background: #101410;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
 }
-.opt-jobs-empty { margin: 0; padding: 12px 4px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.opt-jobs-pop-head {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 9px 7px 10px;
+  border-bottom: 1px solid var(--border);
+  background: #121612;
+}
+.opt-jobs-pop-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.opt-jobs-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.opt-jobs-pop-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--obs-gold-line, rgba(180, 160, 100, 0.28));
+  border-radius: var(--radius-sm, 2px);
+  background: #101410;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+}
+.opt-jobs-pop-sub {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.opt-jobs-pop-close.icon-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+.opt-jobs-pop-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 9px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.opt-jobs-pop-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  border-top: 1px solid var(--border);
+  background: #131811;
+}
+.opt-jobs-pop-foot .btn { height: 28px; min-height: 28px; padding: 0 9px; font-size: 11px; }
+
+/* --------------------------------------------------------------------------
+   Job groups + rows
+   -------------------------------------------------------------------------- */
+.opt-jobs-list { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.opt-jobs-empty { margin: 0; padding: 10px 2px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 .opt-jobs-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .opt-jobs-group-title {
   display: flex;
@@ -273,8 +213,8 @@ body.has-opt-jobstrip { padding-bottom: 40px; }
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 9px;
+  gap: 8px 10px;
+  padding: 7px 8px;
   border: 1px solid var(--border);
   border-left: 2px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -292,6 +232,15 @@ body.has-opt-jobstrip { padding-bottom: 40px; }
 .opt-jobs-row.is-done .opt-jobs-status-icon { color: var(--success); }
 .opt-jobs-row.is-error .opt-jobs-status-icon { color: var(--danger); }
 .opt-jobs-row.is-paused .opt-jobs-status-icon { color: var(--warning); }
+.opt-job-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: var(--gold-bright);
+  border: 1px solid var(--gold-bright);
+  border-radius: 1px;
+}
 .opt-jobs-name {
   min-width: 0;
   max-width: 100%;
@@ -379,59 +328,151 @@ body.has-opt-jobstrip { padding-bottom: 40px; }
   gap: 4px;
 }
 .opt-jobs-icon-btn.btn { width: 28px; padding: 0; justify-content: center; }
-.opt-jobs-panel-foot {
+.opt-jobs-open.btn { text-decoration: none; }
+.opt-jobs-panel-note { color: var(--muted); font-size: 11px; line-height: 1.35; min-width: 0; flex: 1 1 auto; }
+
+/* --------------------------------------------------------------------------
+   Toasts: inline (Optimize page reserved slot) + fixed (other routes)
+   -------------------------------------------------------------------------- */
+.opt-job-toast-slot { min-width: 0; }
+.opt-job-toast-slot:empty { display: none; }
+.opt-job-toast {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  width: 100%;
+  gap: 6px;
   min-width: 0;
+  min-height: 34px;
+  padding: 4px 6px 4px 9px;
+  border: 1px solid var(--obs-gold-line-strong, #766a3d);
+  border-left: 2px solid var(--gold);
+  border-radius: var(--radius-sm, 2px);
+  background: #1b211c;
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-sizing: border-box;
 }
-.opt-jobs-panel-note { color: var(--muted); font-size: 11px; line-height: 1.35; min-width: 0; flex: 1 1 220px; }
-.opt-jobs-panel-foot .btn { height: 28px; min-height: 28px; font-size: 11px; }
+.opt-job-toast.is-inline {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  box-shadow: none;
+}
+.opt-job-toast.is-fixed {
+  position: fixed;
+  top: calc(var(--header-h, 36px) + 8px);
+  right: max(calc((100vw - var(--shell-max, 1280px)) / 2 + var(--shell-gutter, 12px)), 12px);
+  z-index: 130;
+  max-width: min(420px, calc(100vw - 24px));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.opt-job-toast.is-error { border-left-color: var(--danger); }
+.opt-job-toast-icon { flex: none; color: var(--success); }
+.opt-job-toast.is-error .opt-job-toast-icon { color: var(--danger); }
+.opt-job-toast-text { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.opt-job-toast-open.btn {
+  flex: none;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  gap: 4px;
+  text-decoration: none;
+}
+.opt-job-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 2px);
+  background: transparent;
+  color: var(--muted);
+  transition: background 100ms ease, color 100ms ease, border-color 100ms ease;
+}
+.opt-job-x:hover {
+  background: rgba(215, 118, 106, 0.14);
+  border-color: rgba(215, 118, 106, 0.4);
+  color: var(--ink);
+}
+.opt-job-x:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 
+/* --------------------------------------------------------------------------
+   Responsive: mobile jobs sheet + touch targets
+   -------------------------------------------------------------------------- */
 @media (max-width: 720px) {
-  .opt-jobstrip-inner {
-    padding: 4px 8px;
-    gap: 3px 7px;
-    max-height: 108px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+  .topbar-tools .topbar-tool.topbar-jobs-trigger {
+    width: 40px;
+    min-width: 40px;
+    padding: 0;
+    justify-content: center;
   }
-  .opt-job-name { max-width: 150px; }
-  .opt-job-phase { max-width: 140px; }
-  .opt-job-bar { width: 48px; }
-  .opt-jobs-all-btn.btn { height: 28px; min-height: 28px; font-size: 11px; }
-  .opt-job-x { width: 32px; height: 32px; }
-  .opt-job-toast {
+  .topbar-jobs-trigger .topbar-jobs-label { display: none; }
+  .topbar-jobs-count {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    font-size: 11px;
+  }
+  .topbar-jobs-bar { left: 6px; right: 6px; bottom: 3px; }
+
+  .opt-jobs-pop {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 84vh;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: var(--radius-sm, 2px) var(--radius-sm, 2px) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .opt-jobs-pop.has-mobile-nav {
+    bottom: calc(var(--shell-mobile-nav-h, 44px) + env(safe-area-inset-bottom));
+    padding-bottom: 0;
+  }
+  .opt-jobs-pop-head { padding: 8px 9px; }
+  .opt-jobs-pop-body { padding: 8px 9px; }
+  .opt-jobs-pop-close.icon-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+  .opt-jobs-pop-foot .btn { height: auto; min-height: 40px; padding: 0 12px; font-size: 12px; }
+
+  .opt-jobs-row { flex-direction: column; align-items: stretch; padding: 8px; }
+  .opt-jobs-row-actions { justify-content: flex-start; }
+  .opt-jobs-row-actions .btn { height: auto; min-height: 40px; padding: 0 10px; font-size: 11.5px; }
+  .opt-jobs-icon-btn.btn { width: 40px; height: 40px; }
+
+  .opt-job-toast { min-height: 40px; font-size: 12px; }
+  .opt-job-toast.is-fixed {
+    top: calc(var(--header-h, 44px) + 6px);
     left: 8px;
     right: 8px;
-    bottom: calc(64px + env(safe-area-inset-bottom));
     max-width: none;
   }
-  .opt-job-toast-open.btn { height: 32px; min-height: 32px; font-size: 11px; }
-  body.has-opt-jobstrip { padding-bottom: 104px; }
-  .opt-jobs-row { flex-direction: column; align-items: stretch; }
-  .opt-jobs-row-actions { justify-content: flex-start; }
-  .opt-jobs-row-actions .btn { height: 34px; min-height: 34px; font-size: 11.5px; }
-  .opt-jobs-icon-btn.btn { width: 34px; }
-  .opt-jobs-panel-foot .btn { height: 34px; min-height: 34px; }
+  .opt-job-x { width: 40px; height: 40px; min-width: 40px; }
+  .opt-job-toast-open.btn { height: auto; min-height: 40px; padding: 0 10px; font-size: 11.5px; }
+}
+
+@media (pointer: coarse) {
+  .topbar-tools .topbar-tool.topbar-jobs-trigger { height: 40px; min-width: 40px; }
+  .opt-jobs-row-actions .btn { height: auto; min-height: 40px; }
+  .opt-jobs-icon-btn.btn { width: 40px; height: 40px; }
+  .opt-jobs-pop-foot .btn { height: auto; min-height: 40px; }
+  .opt-job-x { width: 40px; height: 40px; }
+  .opt-job-toast-open.btn { height: auto; min-height: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .opt-job-bar > span,
+  .topbar-jobs-bar > i,
   .opt-jobs-progress > span,
-  .opt-job-x,
-  .opt-job-toast { transition: none !important; animation: none !important; }
-}
-
-/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
-@media (pointer: coarse), (max-width: 720px) {
-  .opt-jobs-all-btn.btn { height: auto; min-height: 40px; padding: 0 10px; }
-  .opt-job-x { width: 40px; height: 40px; min-width: 40px; }
-  .opt-job-toast-open.btn { height: auto; min-height: 40px; padding: 0 10px; }
-  .opt-jobs-row-actions .btn { height: auto; min-height: 40px; }
-  .opt-jobs-icon-btn.btn { width: 40px; height: 40px; }
-  .opt-jobs-panel-foot .btn { height: auto; min-height: 40px; }
+  .opt-job-x { transition: none !important; animation: none !important; }
 }

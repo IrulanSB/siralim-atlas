@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { GlossaryTerm, GlossaryText } from './GlossaryText';
-import { InfoTipActions, InfoTipRow } from './InfoTip';
+import { InfoTipActions, InfoTipRow, InfoTip } from './InfoTip';
 
 const render = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
 const countOccurrences = (haystack: string, needle: string) => haystack.split(needle).length - 1;
@@ -82,6 +82,22 @@ describe('GlossaryTerm static markup', () => {
     expect(out).toContain('Game + Wiki');
     expect(out).toContain('href="#/codex?entry=term%3Abrimstone"');
     expect(out).toContain('href="#/codex?tab=terms&amp;termCat=currency"');
+    expect(out).not.toMatch(/\btitle=/);
+  });
+
+  it('nests a glossary tip inside a dialog and keeps its deep links clickable in markup', () => {
+    const out = render(createElement(InfoTip, {
+      variant: 'dialog',
+      hoverOpen: true,
+      defaultOpen: true,
+      title: 'Parent tip',
+      content: createElement(GlossaryTerm, { term: 'brimstone', defaultOpen: true }, 'Brimstone'),
+    }));
+    expect(out).toContain('Parent tip');
+    expect(out).toContain('gloss-term is-currency');
+    expect(out).toContain('href="#/codex?entry=term%3Abrimstone"');
+    expect(out).toContain('Open in Codex');
+    expect(out.match(/class="info-tip-pop/g)?.length).toBe(2);
     expect(out).not.toMatch(/\btitle=/);
   });
 

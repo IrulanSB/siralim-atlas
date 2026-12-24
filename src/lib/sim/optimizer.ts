@@ -2,7 +2,8 @@ import type {
   AppData, ArtifactMod, ArtifactType, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, StagePresetId, Trait,
 } from '../types';
 import {
-  anointmentCap, artifactCost, artifactTierRules, effectiveCreatureClass, propSlotsForTier, relicCostTotal, specPerks,
+  anointmentCap, artifactCost, artifactTierRules, effectiveCreatureClass, isBuildLegal, partyHasCreature,
+  propSlotsForTier, relicCostTotal, signatureCreatureIds, specPerks,
 } from '../build';
 import { STAGE_ENVELOPES, STAGE_META, isStagePresetId } from '../stagePresets';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
@@ -276,6 +277,8 @@ interface Ctx {
   poolLabel: string;
   poolSize: number;
   poolEligible: number;
+  /** Data-driven unique specialization signature creatures. */
+  signatureIds: Set<string>;
   skippedNoStats: number;
   allCreatureCount: number;
   traitPool: Trait[];
@@ -640,7 +643,10 @@ function ensureSlotShape(slot: PartySlot): void {
     const cur = Array.isArray(slot.nether.traitIds) ? slot.nether.traitIds : [];
     slot.nether.traitIds = [cur[0] ?? null, cur[1] ?? null, cur[2] ?? null];
   }
-  if (!Array.isArray(slot.nether.spellIds)) slot.nether.spellIds = [null, null, null];
+  if (!Array.isArray(slot.nether.spellIds) || slot.nether.spellIds.length !== 3) {
+    const cur = Array.isArray(slot.nether.spellIds) ? slot.nether.spellIds : [];
+    slot.nether.spellIds = [cur[0] ?? null, cur[1] ?? null, cur[2] ?? null];
+  }
   if (!Array.isArray(slot.gems)) slot.gems = [];
 }
 
@@ -662,6 +668,42 @@ export function buildSignature(build: Build): string {
 }
 
 function slotFilled(s: PartySlot): boolean { return !!s.creatureId; }
+
+function signatureCreatureIdForSpec(ctx: Ctx, specId: string | null | undefined): string | null {
+  if (!specId) return null;
+  return ctx.index.specById.get(specId)?.signatureCreatureId ?? null;
+}
+
+/** True when a signature creature already appears outside the given slot (primary or fusion). */
+function signatureAlreadyInParty(
+  ctx: Ctx,
+  party: Pick<PartySlot, 'creatureId' | 'fusionId'>[],
+  creatureId: string,
+  exceptSlotIndex = -1,
+): boolean {
+  if (!ctx.signatureIds.has(creatureId)) return false;
+  for (let i = 0; i < party.length; i += 1) {
+    if (i === exceptSlotIndex) continue;
+    const slot = party[i];
+    if (!slot) continue;
+    if (slot.creatureId === creatureId || slot.fusionId === creatureId) return true;
+  }
+  return false;
+}
+
+function hasDuplicateSignatureCreature(ctx: Ctx, party: Pick<PartySlot, 'creatureId' | 'fusionId'>[]): boolean {
+  if (ctx.signatureIds.size === 0) return false;
+  const seen = new Set<string>();
+  for (const slot of party) {
+    if (!slot) continue;
+    for (const id of [slot.creatureId, slot.fusionId]) {
+      if (!id || !ctx.signatureIds.has(id)) continue;
+      if (seen.has(id)) return true;
+      seen.add(id);
+    }
+  }
+  return false;
+}
 
 function effectiveClass(slot: PartySlot, index: DataIndexes): string {
   const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
@@ -1359,6 +1401,7 @@ function buildContext(
     poolLabel: 'All creatures',
     poolSize: 0,
     poolEligible: 0,
+    signatureIds: new Set(signatureCreatureIds(data)),
     skippedNoStats: 0,
     allCreatureCount: 0,
     traitPool: [],
@@ -1937,8 +1980,12 @@ function activePerkIds(build: Build, data: AppData): Set<string> {
   return out;
 }
 
-function violatesConstraints(build: Build, ctx: Ctx): boolean {
+function violatesBaseLegality(build: Build, ctx: Ctx): boolean {
   if (violatesGearCaps(build, ctx)) return true;
+  return !isBuildLegal(build, ctx.data, ctx.index);
+}
+
+function violatesSearchConstraints(build: Build, ctx: Ctx): boolean {
   for (const rid of ctx.requiredCreatureIds) {
     if (!build.party.some((s) => s.creatureId === rid || s.fusionId === rid)) return true;
   }
@@ -2008,6 +2055,10 @@ function violatesConstraints(build: Build, ctx: Ctx): boolean {
     if (cost > ctx.maxCost) return true;
   }
   return false;
+}
+
+function violatesConstraints(build: Build, ctx: Ctx): boolean {
+  return violatesBaseLegality(build, ctx) || violatesSearchConstraints(build, ctx);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2415,8 +2466,10 @@ function evaluateRecordCtx(
     }
     return cached;
   }
+  // Hard-illegal builds are never simulated, scored, archived, or returned.
+  if (violatesBaseLegality(build, ctx)) return makeScreenedRecord(deepClone(build), sig);
   const stats = fusionStats(ctx, build);
-  const violates = violatesConstraints(build, ctx);
+  const violates = violatesSearchConstraints(build, ctx);
   const canScreen = !!screenAgainst && assess && screenGateAllows(ctx, stats, screenAgainst);
   if (canScreen && violates) {
     ctx.screenSkips += 1;
@@ -2716,9 +2769,9 @@ function sanitizeRelics(build: Build, ctx: Ctx): void {
 }
 
 function sanitizeSlotArtifact(slot: PartySlot, ctx: Ctx): void {
+  ensureSlotShape(slot);
   const cfg = artifactTierConfig(ctx);
   const art = slot.artifact;
-  ensureSlotShape(slot);
   if (art.typeId && !ctx.index.artifactTypeById.has(art.typeId)) art.typeId = null;
   art.tier = Math.max(1, Math.min(cfg.maxTier, Math.round(art.tier || 1)));
   if (art.extraUpgrade && (!extraUpgradeAllowed(ctx) || art.tier < cfg.netherTier)) art.extraUpgrade = false;
@@ -2744,20 +2797,34 @@ function sanitizeSlotArtifact(slot: PartySlot, ctx: Ctx): void {
     const cur = Array.isArray(nether.traitIds) ? nether.traitIds : [];
     nether.traitIds = [cur[0] ?? null, cur[1] ?? null, cur[2] ?? null];
   }
-  nether.traitIds = nether.traitIds.map((tid) => (tid && ctx.index.traitById.has(tid) ? tid : null)) as [string | null, string | null, string | null];
-  nether.spellIds = nether.spellIds.map((sid) => (sid && ctx.index.spellById.has(sid) ? sid : null));
-  if (artifactReadyForNether(slot, ctx)) {
-    // Keep blueprint content available; fee-free initial/explicit enable is handled by fillTraits.
-  } else {
-    nether.enabled = false;
-    nether.traitIds = [null, null, null];
-    if (ctx.caps || !netherAllowed(ctx)) {
-      nether.rarity = 0;
-      nether.spellIds = nether.spellIds.map(() => null);
-      nether.extraGemSlots = 0;
-    }
+  if (!Array.isArray(nether.spellIds) || nether.spellIds.length !== 3) {
+    const cur = Array.isArray(nether.spellIds) ? nether.spellIds : [];
+    nether.spellIds = [cur[0] ?? null, cur[1] ?? null, cur[2] ?? null];
   }
-  if (!netherAllowed(ctx)) {
+  const maxTraits = Math.max(0, ctx.data.rules.netherStoneRules.maxTraits ?? 3);
+  const maxSpells = Math.max(0, ctx.data.rules.netherStoneRules.maxSpells ?? 3);
+  const maxExtraGemSlots = Math.max(0, ctx.data.rules.netherStoneRules.estimatedMaxSpellSlots || 8);
+  const capNetherIds = (ids: (string | null)[], max: number): (string | null)[] => {
+    let kept = 0;
+    return ids.map((id) => {
+      if (!id) return null;
+      kept += 1;
+      return kept <= max ? id : null;
+    });
+  };
+  nether.traitIds = capNetherIds(
+    nether.traitIds.map((tid) => (tid && ctx.index.traitById.has(tid) ? tid : null)),
+    maxTraits,
+  ) as [string | null, string | null, string | null];
+  nether.spellIds = capNetherIds(
+    nether.spellIds.map((sid) => (sid && ctx.index.spellById.has(sid) ? sid : null)),
+    maxSpells,
+  );
+  nether.rarity = Number.isFinite(nether.rarity) ? Math.max(0, nether.rarity) : 0;
+  const extraSlots = Number.isFinite(nether.extraGemSlots) ? Math.round(nether.extraGemSlots) : 0;
+  nether.extraGemSlots = Math.max(0, Math.min(maxExtraGemSlots, extraSlots));
+  if (!artifactReadyForNether(slot, ctx)) {
+    // An unusable Nether Slot cannot retain blueprint content: validateBuild treats any content as locked.
     nether.enabled = false;
     nether.rarity = 0;
     nether.traitIds = [null, null, null];
@@ -2803,10 +2870,79 @@ function sanitizeSlotGems(slot: PartySlot, ctx: Ctx): void {
   if (slot.gems.length > allowed) slot.gems = slot.gems.slice(0, allowed);
 }
 
-function sanitizeBuildLegality(build: Build, ctx: Ctx): void {
+interface SanitizeLegalityOptions {
+  /** Trim duplicate signature creatures (source/initial repair). Search mutations keep duplicates so legality rejects them instead of silently altering other slots. */
+  trimSignatureDuplicates?: boolean;
+  /** Insert the active specialization's signature creature into the first available empty slot when absent. */
+  autoInsertSignature?: boolean;
+}
+
+function trimDuplicateSignatureCreatures(build: Build, ctx: Ctx): void {
+  if (ctx.signatureIds.size === 0) return;
+  const isSignature = (id: string | null | undefined): id is string => !!id && ctx.signatureIds.has(id);
+  const seen = new Set<string>();
+  for (const slot of build.party) {
+    const primary = slot.creatureId;
+    if (isSignature(primary)) {
+      if (seen.has(primary)) {
+        const fusion = slot.fusionId;
+        const canPromote = !!fusion && fusion !== primary
+          && ctx.index.creatureById.has(fusion)
+          && (!isSignature(fusion) || !seen.has(fusion));
+        if (canPromote) {
+          slot.creatureId = fusion;
+          slot.fusionId = null;
+          if (isSignature(fusion)) seen.add(fusion);
+        } else {
+          slot.creatureId = null;
+          slot.fusionId = null;
+        }
+      } else {
+        seen.add(primary);
+      }
+    }
+    const fusion = slot.fusionId;
+    if (isSignature(fusion)) {
+      if (fusion === slot.creatureId || seen.has(fusion)) slot.fusionId = null;
+      else seen.add(fusion);
+    }
+  }
+}
+
+function ensureSignatureCreature(build: Build, ctx: Ctx): void {
+  const signatureId = signatureCreatureIdForSpec(ctx, build.specializationId);
+  if (!signatureId) return;
+  if (partyHasCreature(build.party, signatureId)) return;
+  if (ctx.bannedCreatureIds.has(signatureId)) return;
+  const creature = ctx.index.creatureById.get(signatureId);
+  if (!creature || !creature.baseStats || !creatureAllowedByCaps(ctx, creature)) return;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    const slot = build.party[i];
+    if (!slot || slot.creatureId) continue;
+    if (lockAt(ctx, 'creature', i) || lockAt(ctx, 'fusion', i)) continue;
+    slot.creatureId = signatureId;
+    slot.fusionId = null;
+    return;
+  }
+}
+
+function sanitizeBuildLegality(build: Build, ctx: Ctx, options: SanitizeLegalityOptions = {}): void {
+  const trimSignatureDuplicates = options.trimSignatureDuplicates !== false;
+  const autoInsertSignature = options.autoInsertSignature !== false;
   normalizeParty(build);
+  if (build.specializationId && !ctx.index.specById.has(build.specializationId)) {
+    build.specializationId = null;
+  }
   for (const slot of build.party) {
     ensureSlotShape(slot);
+    if (slot.creatureId && !ctx.index.creatureById.has(slot.creatureId)) slot.creatureId = null;
+    if (slot.fusionId && !ctx.index.creatureById.has(slot.fusionId)) slot.fusionId = null;
+    if (!slot.creatureId) slot.fusionId = null;
+    if (slot.fusionId && slot.fusionId === slot.creatureId) slot.fusionId = null;
+  }
+  if (trimSignatureDuplicates) trimDuplicateSignatureCreatures(build, ctx);
+  if (autoInsertSignature) ensureSignatureCreature(build, ctx);
+  for (const slot of build.party) {
     sanitizeSlotArtifact(slot, ctx);
     sanitizeSlotGems(slot, ctx);
   }
@@ -3721,7 +3857,10 @@ function fitGearToCostCap(build: Build, ctx: Ctx): void {
 function prepareGear(build: Build, ctx: Ctx, mode: 'initial' | 'repair'): void {
   normalizeParty(build);
   for (const slot of build.party) ensureSlotShape(slot);
-  sanitizeBuildLegality(build, ctx);
+  const options: SanitizeLegalityOptions = mode === 'initial'
+    ? { trimSignatureDuplicates: true, autoInsertSignature: true }
+    : { trimSignatureDuplicates: false, autoInsertSignature: true };
+  sanitizeBuildLegality(build, ctx, options);
   if (ctx.req.gearPolicy === 'keep') return;
   fillArtsInitialIfMode(build, ctx, mode);
   if (mode === 'initial') {
@@ -3732,7 +3871,7 @@ function prepareGear(build: Build, ctx: Ctx, mode: 'initial' | 'repair'): void {
     fillCardsGuilds(build, ctx, 'initial');
     ensureRequiredSpells(build, ctx);
     fitGearToCostCap(build, ctx);
-    sanitizeBuildLegality(build, ctx);
+    sanitizeBuildLegality(build, ctx, options);
   } else {
     repairGems(build, ctx);
     fillTraits(build, ctx, 'repair');
@@ -3740,7 +3879,7 @@ function prepareGear(build: Build, ctx: Ctx, mode: 'initial' | 'repair'): void {
     fillPerks(build, ctx, 'repair');
     fillCardsGuilds(build, ctx, 'repair');
     ensureRequiredSpells(build, ctx);
-    sanitizeBuildLegality(build, ctx);
+    sanitizeBuildLegality(build, ctx, options);
   }
 }
 
@@ -3787,6 +3926,10 @@ function initialPrimaries(build: Build, ctx: Ctx): (string | null)[] {
   };
   const chosen: (string | null)[] = new Array(MAX_PARTY).fill(null);
   const locked = (i: number) => slotCreatureLocked(ctx, i);
+  const fusionSignatures = new Set<string>();
+  for (const slot of build.party) {
+    if (slot.fusionId && ctx.signatureIds.has(slot.fusionId)) fusionSignatures.add(slot.fusionId);
+  }
   // Locked primary slots keep their source creature.
   for (let i = 0; i < MAX_PARTY; i += 1) {
     if (locked(i)) chosen[i] = ctx.sourceBuild.party[i]?.creatureId ?? null;
@@ -3795,7 +3938,11 @@ function initialPrimaries(build: Build, ctx: Ctx): (string | null)[] {
   const place = (id: string | null, allowDuplicate = false): boolean => {
     if (!allowed(id)) return false;
     const present = used();
-    if (!allowDuplicate && present.has(id)) return false;
+    if (present.has(id)) {
+      if (!allowDuplicate || ctx.signatureIds.has(id)) return false;
+    }
+    // Signature creatures stay unique across primaries and preserved fusion partners.
+    if (ctx.signatureIds.has(id) && fusionSignatures.has(id)) return false;
     // Prefer keeping the creature in its original slot when unlocked and empty.
     for (let i = 0; i < MAX_PARTY; i += 1) {
       if (locked(i)) continue;
@@ -3838,10 +3985,11 @@ function initialPrimaries(build: Build, ctx: Ctx): (string | null)[] {
     if (chosen[i] !== null) continue;
     // Preserve slot position when possible.
     if (chosen.includes(id)) continue;
+    if (ctx.signatureIds.has(id) && fusionSignatures.has(id)) continue;
     chosen[i] = id;
   }
   for (const id of current) {
-    if (id && allowed(id) && !chosen.includes(id)) place(id);
+    if (id && allowed(id) && !chosen.includes(id) && !(ctx.signatureIds.has(id) && fusionSignatures.has(id))) place(id);
   }
   // Fill from ranked shortlist (distinct first, then duplicates allowed).
   for (const c of ctx.shortlist) {
@@ -3968,6 +4116,7 @@ function ensureRequiredCreatures(build: Build, ctx: Ctx): void {
 }
 
 function structurallyLegalAfterArchetypePlacement(cand: Build, ctx: Ctx): boolean {
+  if (hasDuplicateSignatureCreature(ctx, cand.party)) return false;
   for (const rid of ctx.requiredCreatureIds) {
     if (!cand.party.some((s) => s.creatureId === rid || s.fusionId === rid)) return false;
   }
@@ -4057,17 +4206,17 @@ function buildFusionSeeds(ctx: Ctx, baseBuild: Build): Build[] {
     seenFusionShape.add(key);
     seeds.push(cand);
   };
-  const topLegalPartner = (slot: PartySlot, offset = 0): Creature | null => {
+  const topLegalPartner = (slot: PartySlot, slotIndex: number, party: PartySlot[], offset = 0): Creature | null => {
     const list = ctx.partnerShortlist;
     if (list.length === 0) return null;
     for (let step = 0; step < list.length; step += 1) {
       const p = list[(offset + step) % list.length];
-      if (partnerLegalForSlot(ctx, slot, p.id)) return p;
+      if (partnerLegalForSlot(ctx, slot, p.id) && !signatureAlreadyInParty(ctx, party, p.id, slotIndex)) return p;
     }
     return null;
   };
   const makeSeed = (
-    picker: (slot: PartySlot, slotIndex: number) => string | null | undefined,
+    picker: (slot: PartySlot, slotIndex: number, party: PartySlot[]) => string | null | undefined,
   ): Build | null => {
     const cand = deepClone(baseBuild);
     let changed = false;
@@ -4075,40 +4224,44 @@ function buildFusionSeeds(ctx: Ctx, baseBuild: Build): Build[] {
       const slot = cand.party[i];
       if (!slot.creatureId || slotFusionLocked(ctx, i)) continue;
       if (slotHasProtectedExistingPair(ctx, slot)) continue;
-      const next = picker(slot, i);
+      const next = picker(slot, i, cand.party);
       if (next === undefined) continue;
-      if (next !== null && !partnerLegalForSlot(ctx, slot, next)) continue;
+      if (next !== null && (!partnerLegalForSlot(ctx, slot, next) || signatureAlreadyInParty(ctx, cand.party, next, i))) continue;
       if (slot.fusionId !== next) changed = true;
       slot.fusionId = next;
     }
     return changed ? cand : null;
   };
-  pushSeed(makeSeed((slot) => (slot.fusionId ? undefined : topLegalPartner(slot)?.id ?? undefined)));
+  pushSeed(makeSeed((slot, i, party) => (slot.fusionId ? undefined : topLegalPartner(slot, i, party)?.id ?? undefined)));
   if (ctx.fusionPolicy !== 'preserve-existing') {
-    pushSeed(makeSeed((slot) => topLegalPartner(slot)?.id ?? undefined));
+    pushSeed(makeSeed((slot, i, party) => topLegalPartner(slot, i, party)?.id ?? undefined));
   }
-  pushSeed(makeSeed((slot, i) => topLegalPartner(slot, i)?.id ?? undefined));
+  pushSeed(makeSeed((slot, i, party) => topLegalPartner(slot, i, party, i)?.id ?? undefined));
   const categoryOrder = ['teamwide', 'cana', 'extra-attacks', 'offense', 'trait'];
-  pushSeed(makeSeed((slot, i) => {
+  pushSeed(makeSeed((slot, i, party) => {
     for (let ci = 0; ci < categoryOrder.length; ci += 1) {
       const cat = categoryOrder[(i + ci) % categoryOrder.length];
       const picks = ctx.partnerCategoryLists.get(cat) ?? [];
-      for (const p of picks) if (partnerLegalForSlot(ctx, slot, p.id)) return p.id;
+      for (const p of picks) {
+        if (partnerLegalForSlot(ctx, slot, p.id) && !signatureAlreadyInParty(ctx, party, p.id, i)) return p.id;
+      }
     }
-    return topLegalPartner(slot, i)?.id ?? undefined;
+    return topLegalPartner(slot, i, party)?.id ?? undefined;
   }));
   // Multiple deterministic rotation seeds per slot (seed-aware) so every slot can try different
   // partner ranks and category-biased assignments instead of one shared top choice.
   const offsetBase = (ctx.variant.seed % 3) + 1;
   for (let rot = 0; rot < 2; rot += 1) {
     const offset = offsetBase + rot;
-    pushSeed(makeSeed((slot, i) => topLegalPartner(slot, i * offset + rot)?.id ?? undefined));
+    pushSeed(makeSeed((slot, i, party) => topLegalPartner(slot, i, party, i * offset + rot)?.id ?? undefined));
   }
-  pushSeed(makeSeed((slot, i) => {
+  pushSeed(makeSeed((slot, i, party) => {
     const cat = categoryOrder[(i + offsetBase + ctx.variant.seed) % categoryOrder.length];
     const picks = ctx.partnerCategoryLists.get(cat) ?? [];
-    for (const p of picks) if (partnerLegalForSlot(ctx, slot, p.id)) return p.id;
-    return topLegalPartner(slot, i + offsetBase)?.id ?? undefined;
+    for (const p of picks) {
+      if (partnerLegalForSlot(ctx, slot, p.id) && !signatureAlreadyInParty(ctx, party, p.id, i)) return p.id;
+    }
+    return topLegalPartner(slot, i, party, i + offsetBase)?.id ?? undefined;
   }));
   if (ctx.fusionPolicy !== 'preserve-existing' && ctx.fusionPolicy !== 'require-all') {
     pushSeed(makeSeed((slot) => (slot.fusionId ? null : undefined)));
@@ -4191,7 +4344,8 @@ function buildAlternateStarts(ctx: Ctx, baseBuild: Build): Build[] {
   if (moveEnabled(ctx, 'roster') && ctx.widePrimaryPool.length > 0) {
     const used = new Set<string>();
     for (const s of baseBuild.party) if (s.creatureId) used.add(s.creatureId);
-    const fresh = ctx.widePrimaryPool.filter((c) => !used.has(c.id) && !ctx.bannedCreatureIds.has(c.id) && !creatureHasBannedInnateTrait(ctx, c));
+    const fresh = ctx.widePrimaryPool.filter((c) => !used.has(c.id) && !ctx.bannedCreatureIds.has(c.id)
+      && !creatureHasBannedInnateTrait(ctx, c) && !signatureAlreadyInParty(ctx, baseBuild.party, c.id));
     if (fresh.length > 0) {
       const alt = fresh[0];
       for (let i = MAX_PARTY - 1; i >= 0; i -= 1) {
@@ -4243,6 +4397,7 @@ function rosterSweep(ctx: Ctx, state: SearchState): boolean {
       if (ctx.bannedCreatureIds.has(c.id)) continue;
       if (!c.baseStats) continue;
       if (creatureHasBannedInnateTrait(ctx, c)) continue;
+      if (signatureAlreadyInParty(ctx, state.working.party, c.id, i)) continue;
       if (!moveEnabled(ctx, 'fusions') && slotPartner && slotPartner === c.id) continue;
       if (slotFusionLocked(ctx, i) && slotPartner && slotPartner === c.id) continue;
       const cand = deepClone(state.working);
@@ -4281,6 +4436,7 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
     let bestPartner = currentPartner;
     const consider = (nextPartner: string | null) => {
       if (!continueSearch(ctx)) return;
+      if (nextPartner && signatureAlreadyInParty(ctx, state.working.party, nextPartner, i)) return;
       if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, nextPartner)) return;
       if (ctx.fusionPolicy === 'preserve-existing' && currentPartner && ctx.existingFusionPairCounts.has(fusionPairKey(primaryId, currentPartner)) && nextPartner !== currentPartner) return;
       const cand = deepClone(state.working);
@@ -4329,6 +4485,7 @@ function jointSweep(ctx: Ctx, state: SearchState): boolean {
         if (primaryOptions.length >= 4) break;
         if (c.id === curPrimary) continue;
         if (ctx.bannedCreatureIds.has(c.id) || !c.baseStats || creatureHasBannedInnateTrait(ctx, c)) continue;
+        if (signatureAlreadyInParty(ctx, state.working.party, c.id, i)) continue;
         if (!primaryOptions.includes(c.id)) primaryOptions.push(c.id);
       }
     }
@@ -4363,6 +4520,7 @@ function jointSweep(ctx: Ctx, state: SearchState): boolean {
         if (partnerOptions.length >= 2) break;
         if (p.id === pid || partnerOptions.includes(p.id)) continue;
         if (!partnerLegalForSlot(ctx, tempSlot, p.id)) continue;
+        if (signatureAlreadyInParty(ctx, state.working.party, p.id, i)) continue;
         partnerOptions.push(p.id);
       }
       if (ctx.fusionPolicy !== 'require-all' && !partnerOptions.includes(null)) partnerOptions.push(null);
@@ -4530,6 +4688,7 @@ function fusionPairSweep(ctx: Ctx, state: SearchState): boolean {
         if (primaryIds.length > altBase) break;
         if (c.id === curPrimary || primaryIds.includes(c.id)) continue;
         if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) continue;
+        if (signatureAlreadyInParty(ctx, state.working.party, c.id, i)) continue;
         primaryIds.push(c.id);
       }
     }
@@ -4544,6 +4703,7 @@ function fusionPairSweep(ctx: Ctx, state: SearchState): boolean {
           if (p.id === primaryId) continue;
           if (primaryId === curPrimary && p.id === curPartner) continue;
           if (!partnerLegalForSlot(ctx, baseCand.party[i], p.id)) continue;
+          if (signatureAlreadyInParty(ctx, state.working.party, p.id, i)) continue;
           partnerOpts.push(p.id);
         }
         if (primaryId === curPrimary) {
@@ -5490,6 +5650,7 @@ function specCandidateRecord(ctx: Ctx, state: SearchState, specId: string): Eval
     }
   }
   sanitizePerks(cand, ctx);
+  sanitizeBuildLegality(cand, ctx);
   return evaluateRecordCtx(ctx, cand);
 }
 
@@ -5982,7 +6143,7 @@ export function runOptimization(
 
   // Baseline from the source build (legality sanitized, no auto-fill).
   const baselineBuild = deepClone(ctx.sourceBuild);
-  sanitizeBuildLegality(baselineBuild, ctx);
+  sanitizeBuildLegality(baselineBuild, ctx, { trimSignatureDuplicates: true, autoInsertSignature: false });
   const baseline = scoreBaseline(ctx, baselineBuild);
 
   if (ctx.hardInfeasibleReasons.length > 0) {
@@ -6141,9 +6302,9 @@ export function runOptimization(
   }
 
   log('Ranking results', 94);
-  // Final pool: only constraint-satisfying records; policy gate applied.
-  let pool = ctx.archive.filter((r) => !r.violates);
-  const baselineFitsConstraints = !baseline.violates;
+  // Final pool: only constraint-satisfying and centrally legal records; policy gate applied.
+  let pool = ctx.archive.filter((r) => !r.violates && !violatesBaseLegality(r.build, ctx));
+  const baselineFitsConstraints = !baseline.violates && !violatesBaseLegality(baseline.build, ctx);
   if (baselineFitsConstraints && !pool.some((r) => r.sig === baseline.sig)) {
     pool.push(baseline);
   }

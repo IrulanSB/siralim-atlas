@@ -314,9 +314,51 @@ function issue(
   return { id, severity, scope, message, ...extra };
 }
 
+/** Number of times a creature appears in the party across primary and fusion slots. */
+export function partyCreatureCount(party: Pick<PartySlot, 'creatureId' | 'fusionId'>[], creatureId: string): number {
+  let count = 0;
+  for (const slot of party) {
+    if (slot.creatureId === creatureId) count += 1;
+    if (slot.fusionId === creatureId) count += 1;
+  }
+  return count;
+}
+
 /** True when a creature is anywhere in the party (primary or fusion partner). */
 export function partyHasCreature(party: Pick<PartySlot, 'creatureId' | 'fusionId'>[], creatureId: string): boolean {
-  return party.some((slot) => slot.creatureId === creatureId || slot.fusionId === creatureId);
+  return partyCreatureCount(party, creatureId) > 0;
+}
+
+/** Unique party creature ids guaranteed by specializations (data-driven via specs.json). */
+export function signatureCreatureIds(data: Pick<AppData, 'specs'>): string[] {
+  const ids = new Set<string>();
+  for (const spec of data.specs) {
+    if (spec.signatureCreatureId) ids.add(spec.signatureCreatureId);
+  }
+  return [...ids];
+}
+
+/** Signature creatures that appear more than once in a party (primary + fusion). */
+export function duplicateSignatureCreatures(
+  party: Pick<PartySlot, 'creatureId' | 'fusionId'>[],
+  data: Pick<AppData, 'specs'>,
+): { creatureId: string; count: number }[] {
+  const out: { creatureId: string; count: number }[] = [];
+  for (const creatureId of signatureCreatureIds(data)) {
+    const count = partyCreatureCount(party, creatureId);
+    if (count > 1) out.push({ creatureId, count });
+  }
+  return out;
+}
+
+/** Hard validation errors only (warnings/info remain advisory). */
+export function buildLegalityErrors(build: Build, data: AppData, index: DataIndexes): ValidationIssue[] {
+  return validateBuild(build, data, index).filter((issue) => issue.severity === 'error');
+}
+
+/** Central hard-legality predicate shared by validation consumers such as the optimizer. */
+export function isBuildLegal(build: Build, data: AppData, index: DataIndexes): boolean {
+  return buildLegalityErrors(build, data, index).length === 0;
 }
 
 export function swapClassFromProp(key: string): string | null {
@@ -339,6 +381,16 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
   // --- Team: party completeness ---
   if (!build.party.some((slot) => !!slot.creatureId)) {
     issues.push(issue('warning', 'team', 'team-empty', 'No creatures chosen yet.', { field: 'party' }));
+  }
+
+  // --- Team: specialization signature creatures are unique across the whole party ---
+  for (const dup of duplicateSignatureCreatures(build.party, data)) {
+    const creatureName = index.creatureById.get(dup.creatureId)?.name ?? dup.creatureId;
+    issues.push(issue(
+      'error', 'team', `team-signature-duplicate-${dup.creatureId}`,
+      `${creatureName} can only appear once in a party (found ${dup.count} times across primary and fusion slots).`,
+      { field: 'party' },
+    ));
   }
 
   // --- Team: specialization + perks ---

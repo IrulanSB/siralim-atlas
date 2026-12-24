@@ -10,7 +10,7 @@ import { getIruApiConfig, invalidateAtlasPendingCache, invalidateAtlasSubmission
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { CreatureSprite, Modal } from '../../components/ui';
 import {
-  OWNER_QUEUE_TABS, OWNER_REMEMBER_DEFAULT, OWNER_TOKEN_HINT_PATH,
+  OWNER_QUEUE_TABS, OWNER_REMEMBER_DEFAULT,
   buildOwnerApprovePatch, buildOwnerReviewNotePatch, clearStoredOwnerToken, deleteOwnerSubmission,
   fetchOwnerQueue, fetchOwnerStats, fetchOwnerSubmission, isValidOwnerSubmissionId, mergeOwnerSubmission,
   normalizeOwnerToken, ownerStatusLabel, ownerTabCount, patchOwnerSubmission, readStoredOwnerToken,
@@ -266,7 +266,7 @@ export function OwnerPage() {
     const failure = !queueRes.ok ? queueRes : !statsRes.ok ? statsRes : null;
     if (failure) {
       if (failure.status === 401) {
-        lockConsole('Your owner token was not accepted. Enter the admin token again.');
+        lockConsole('Token not accepted. Try again.');
         return;
       }
       setError(failure.message);
@@ -320,7 +320,7 @@ export function OwnerPage() {
           setMergeTarget('');
           setActionError(null);
         } else if (res.status === 401) {
-          lockConsole('Your owner token was not accepted. Enter the admin token again.');
+          lockConsole('Token not accepted. Try again.');
         } else {
           setDetail(null);
           setDetailError(res.message);
@@ -345,7 +345,7 @@ export function OwnerPage() {
     setUnlockError(null);
     const normalized = normalizeOwnerToken(tokenDraft);
     if (!normalized) {
-      setUnlockError('Enter the owner admin token (no control characters, up to 512 characters).');
+      setUnlockError('Enter a valid admin token.');
       return;
     }
     setUnlockBusy(true);
@@ -383,7 +383,7 @@ export function OwnerPage() {
       await loadAll(token, tab, apiBase);
       setDetailNonce((n) => n + 1);
     } else if (res.status === 401) {
-      lockConsole('Your owner token was not accepted. Enter the admin token again.');
+      lockConsole('Token not accepted. Try again.');
       return;
     } else {
       const fieldText = res.fieldErrors
@@ -412,14 +412,13 @@ export function OwnerPage() {
     const titlePreview = approveTitle.trim() || originalTitle;
     const slugLine = approveSlug.trim()
       ? `Custom slug: ${approveSlug.trim()}`
-      : `Slug is generated automatically (${built.suggestedSlug}).`;
+      : `Auto slug: ${built.suggestedSlug}`;
     const alreadyApproved = detail.status === 'approved';
     setConfirm({
       title: alreadyApproved ? 'Save changes & republish?' : 'Approve & publish this build?',
       lines: [
         `Publishes “${titlePreview}” to Shared builds immediately.`,
         slugLine,
-        'Updates the live site right away — no local files, commit or deploy needed.',
       ],
       confirmLabel: alreadyApproved ? 'Save & republish' : 'Approve & publish',
       danger: false,
@@ -455,8 +454,7 @@ export function OwnerPage() {
       title: isDecline ? 'Decline this submission?' : 'Request changes to this submission?',
       lines: [
         `${isDecline ? 'Declines' : 'Marks needs changes for'} “${title}”.`,
-        'The submission leaves the public In review list; the submitter sees your reviewer note on the submission page.',
-        isDecline ? 'You can also Delete the submission separately if you want it removed.' : 'The submitter can revise and submit a new revision.',
+        'Leaves In review; the submitter sees your note.',
       ],
       confirmLabel: isDecline ? 'Decline' : 'Request changes',
       danger: isDecline,
@@ -465,9 +463,7 @@ export function OwnerPage() {
         () => patchOwnerSubmission(apiBase, token, detail.id, built.patch),
         () => {
           setNotice({
-            text: isDecline
-              ? `Declined “${title}”. It no longer appears under In review or Approved.`
-              : `Requested changes to “${title}”. It no longer appears under In review.`,
+            text: isDecline ? `Declined “${title}”.` : `Changes requested for “${title}”.`,
           });
         },
       ),
@@ -482,7 +478,7 @@ export function OwnerPage() {
       title: 'Delete this submission permanently?',
       lines: [
         `Deletes “${title}” (${detail.id}) plus its votes and reactions.`,
-        'This cannot be undone. If it was approved, it disappears from Shared builds immediately.',
+        'Cannot be undone.',
       ],
       confirmLabel: 'Delete permanently',
       danger: true,
@@ -499,24 +495,23 @@ export function OwnerPage() {
     setActionError(null);
     const target = mergeTarget.trim();
     if (!target) {
-      setActionError('Enter the target submission id or slug to keep.');
+      setActionError('Enter a target id or slug.');
       return;
     }
     if (!isValidOwnerSubmissionId(target)) {
-      setActionError('Target must be a submission id or slug (letters, digits, "_" or "-", max 120 characters).');
+      setActionError('Invalid target id or slug.');
       return;
     }
     if (target === detail.id) {
-      setActionError('Target must be a different submission than this one.');
+      setActionError('Target must be a different submission.');
       return;
     }
     const title = submissionTitle(detail);
     setConfirm({
-      title: 'Merge this duplicate into another submission?',
+      title: 'Merge this duplicate?',
       lines: [
-        `Duplicate removed: “${title}” (${detail.id})`,
-        `Kept target: ${target}`,
-        'Votes and reactions are moved to the target and this submission is deleted. This cannot be undone.',
+        `Removes “${title}” (${detail.id})`,
+        `Moves votes and reactions to ${target}. Cannot be undone.`,
       ],
       confirmLabel: 'Merge duplicate',
       danger: true,
@@ -531,11 +526,8 @@ export function OwnerPage() {
   const onRebuildCache = () => {
     if (!token || !apiBase || actionBusy) return;
     setConfirm({
-      title: 'Rebuild the public API cache?',
-      lines: [
-        'Rebuilds the pending + approved list caches on the Worker.',
-        'Submissions, votes and reactions are not modified.',
-      ],
+      title: 'Rebuild API cache?',
+      lines: ['Rebuilds the pending and approved list caches.'],
       confirmLabel: 'Rebuild cache',
       danger: false,
       run: () => runMutation(
@@ -584,7 +576,7 @@ export function OwnerPage() {
             <Clock3 size={18} aria-hidden="true" />
             <div>
               <strong>Opening owner console…</strong>
-              <p>Checking the live API configuration.</p>
+              <p>Loading.</p>
             </div>
           </div>
         </div>
@@ -602,10 +594,7 @@ export function OwnerPage() {
           <section className="obs-panel owner-unlock" role="alert">
             <span className="owner-unlock-mark" aria-hidden="true"><AlertTriangle size={20} /></span>
             <h1>Owner console is offline</h1>
-            <p>
-              This site build has no live API URL configured, so submissions cannot be loaded or published here.
-              The Owner console becomes available once the site points at the live iru-api Worker.
-            </p>
+            <p>Owner tools are unavailable on this build.</p>
             <Link to="/" className="btn btn-primary">Back to Atlas</Link>
           </section>
         </div>
@@ -624,11 +613,7 @@ export function OwnerPage() {
             <span className="owner-unlock-mark" aria-hidden="true"><ShieldCheck size={20} /></span>
             <div className="eyebrow">Owner access</div>
             <h1 id="owner-unlock-title">Owner console</h1>
-            <p className="owner-unlock-lede">
-              Review submissions and publish approved builds straight to Shared builds. Enter the admin token once
-              on this browser — it is never part of the site bundle and is sent only to the live API. The token is
-              kept session-only unless you choose to remember it on this browser.
-            </p>
+            <p className="owner-unlock-lede">Review and publish community builds.</p>
             <form className="owner-unlock-form" onSubmit={(event) => void onUnlock(event)}>
               <label className="owner-field" htmlFor="owner-token-input">
                 <span className="owner-field-label">Admin token</span>
@@ -641,7 +626,7 @@ export function OwnerPage() {
                     onChange={(event) => setTokenDraft(event.target.value)}
                     autoComplete="current-password"
                     spellCheck={false}
-                    placeholder="ADMIN_TOKEN"
+                    placeholder="Enter admin token"
                     maxLength={512}
                     disabled={unlockBusy}
                   />
@@ -665,7 +650,7 @@ export function OwnerPage() {
                 />
                 <span>
                   Remember on this browser
-                  <span className="owner-dim"> — unchecked by default (session-only); check to save the token in localStorage</span>
+                  <span className="owner-dim"> — session only otherwise</span>
                 </span>
               </label>
               {unlockError && (
@@ -675,19 +660,11 @@ export function OwnerPage() {
               )}
               <div className="owner-unlock-actions">
                 <button type="submit" className="btn btn-primary btn-lg" disabled={unlockBusy}>
-                  {unlockBusy ? 'Checking token…' : 'Unlock owner console'}
+                  {unlockBusy ? 'Checking…' : 'Unlock'}
                 </button>
                 <Link to="/" className="btn btn-ghost">Cancel</Link>
               </div>
             </form>
-            <details className="owner-token-help">
-              <summary>Where is the token?</summary>
-              <p>
-                The token is the iru-api <code>ADMIN_TOKEN</code>. On the owner PC it is saved in{' '}
-                <code>{OWNER_TOKEN_HINT_PATH}</code>. Copy it into the field above once; <strong>Lock</strong> clears
-                it from this browser.
-              </p>
-            </details>
           </section>
         </div>
       </div>
@@ -811,7 +788,7 @@ export function OwnerPage() {
           <ShieldCheck size={18} aria-hidden="true" />
           <div>
             <strong>Nothing selected</strong>
-            <p>Choose a submission from the queue to review its details and take action.</p>
+            <p>Select a submission to review.</p>
           </div>
         </div>
       );
@@ -820,7 +797,7 @@ export function OwnerPage() {
       return (
         <div className="owner-state-card obs-panel" role="status">
           <Clock3 size={18} aria-hidden="true" />
-          <div><strong>Loading submission…</strong><p>Fetching admin detail, full build and votes.</p></div>
+          <div><strong>Loading submission…</strong><p>Loading details.</p></div>
         </div>
       );
     }
@@ -843,7 +820,7 @@ export function OwnerPage() {
       return (
         <div className="owner-state-card obs-panel" role="status">
           <ShieldCheck size={18} aria-hidden="true" />
-          <div><strong>Submission unavailable</strong><p>It may have been deleted or merged — refresh the queue.</p></div>
+          <div><strong>Submission unavailable</strong><p>Refresh the queue.</p></div>
         </div>
       );
     }
@@ -934,7 +911,7 @@ export function OwnerPage() {
         <section className="obs-panel owner-admin-box" aria-label="Admin-only signals">
           <div className="owner-section-head">
             <Pill tone="admin">ADMIN ONLY</Pill>
-            <span className="owner-dim">Not exposed by the public site — admin detail fields only</span>
+            <span className="owner-dim">Admin-only fields</span>
           </div>
           <dl className="owner-facts">
             <div><dt>Held for review</dt><dd>{detail.held ? 'Yes · held' : 'No'}</dd></div>
@@ -969,7 +946,7 @@ export function OwnerPage() {
               </div>
             ) : null}
             {!summary && !strategy && !buildNotes && commentaryRows.length === 0 && warnings.length === 0 ? (
-              <p className="owner-dim">This submission has no summary, strategy or extra notes.</p>
+              <p className="owner-dim">No content notes.</p>
             ) : null}
           </div>
           {reviewHistory.length > 0 ? (
@@ -1003,16 +980,16 @@ export function OwnerPage() {
         <section className="obs-panel owner-actions" aria-label="Owner actions">
           <div className="owner-section-head">
             <h2 className="owner-actions-title">Review actions</h2>
-            <span className="owner-dim">Changes go live immediately — no files, commit or deploy.</span>
+            <span className="owner-dim">Changes publish immediately.</span>
           </div>
           {actionError ? (
             <p className="owner-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {actionError}</p>
           ) : null}
           {busy ? (
-            <p className="owner-busy" role="status"><RefreshCw size={13} className="spin" aria-hidden="true" /> Running {actionBusy}… controls are locked until it finishes.</p>
+            <p className="owner-busy" role="status"><RefreshCw size={13} className="spin" aria-hidden="true" /> Working…</p>
           ) : null}
           <label className="owner-field" htmlFor="owner-reviewer-name">
-            <span className="owner-field-label">Reviewer name (optional, used for approve / feedback)</span>
+            <span className="owner-field-label">Reviewer name (optional)</span>
             <input
               id="owner-reviewer-name"
               className="input"
@@ -1029,10 +1006,7 @@ export function OwnerPage() {
           <div className="owner-action-grid">
             <section className="owner-action-card owner-action-approve" aria-labelledby="owner-approve-heading">
               <h3 id="owner-approve-heading">Approve &amp; publish</h3>
-              <p className="owner-action-desc">
-                Publishes straight to Shared builds on the live site. Leave slug blank to generate one from the title;
-                tweak the title if needed before publishing.
-              </p>
+              <p className="owner-action-desc">Publishes to Shared builds. Blank slug generates from the title.</p>
               <div className="owner-field-row">
                 <label className="owner-field" htmlFor="owner-approve-title">
                   <span className="owner-field-label">Title</span>
@@ -1072,7 +1046,7 @@ export function OwnerPage() {
                   value={approveNote}
                   onChange={(event) => setApproveNote(event.target.value)}
                   maxLength={1000}
-                  placeholder="Shown on the published build, e.g. Tested at RD 90…"
+                  placeholder="Optional note shown on the build"
                   disabled={busy}
                 />
               </label>
@@ -1091,10 +1065,7 @@ export function OwnerPage() {
 
             <section className="owner-action-card" aria-labelledby="owner-feedback-heading">
               <h3 id="owner-feedback-heading">Reviewer feedback</h3>
-              <p className="owner-action-desc">
-                A note is required. Declined and needs-changes submissions leave the public In review list and are
-                shown under their own status with your note.
-              </p>
+              <p className="owner-action-desc">Note required. Submissions leave In review.</p>
               <label className="owner-field" htmlFor="owner-note-text">
                 <span className="owner-field-label">Reviewer note (required)</span>
                 <textarea
@@ -1134,7 +1105,7 @@ export function OwnerPage() {
               <h3 id="owner-danger-heading">Duplicate &amp; delete</h3>
               <div className="owner-mini-action">
                 <label className="owner-field" htmlFor="owner-merge-target">
-                  <span className="owner-field-label">Merge this duplicate into (target id or slug to keep)</span>
+                  <span className="owner-field-label">Merge into (target id or slug)</span>
                   <input
                     id="owner-merge-target"
                     className="input owner-mono"
@@ -1152,20 +1123,20 @@ export function OwnerPage() {
                   <GitMerge size={14} aria-hidden="true" />
                   {actionBusy === 'merge' ? 'Merging…' : 'Merge duplicate'}
                 </button>
-                <p className="owner-action-desc">Moves votes and reactions to the target and deletes this submission. Cannot be undone.</p>
+                <p className="owner-action-desc">Moves votes to target and deletes this submission.</p>
               </div>
               <div className="owner-mini-action">
                 <button type="button" className="btn btn-danger" onClick={onDelete} disabled={busy}>
                   <Trash2 size={14} aria-hidden="true" />
                   {actionBusy === 'delete' ? 'Deleting…' : 'Delete submission'}
                 </button>
-                <p className="owner-action-desc">Permanently removes the submission, its votes and reactions. If approved, it disappears from Shared builds immediately.</p>
+                <p className="owner-action-desc">Permanently deletes the submission, votes and reactions.</p>
               </div>
             </section>
           </div>
 
           <details className="owner-raw">
-            <summary>Raw admin JSON (full build, meta, extras and evidence)</summary>
+            <summary>Raw JSON</summary>
             <pre className="owner-mono">{JSON.stringify(detail, null, 2)}</pre>
           </details>
         </section>
@@ -1189,20 +1160,17 @@ export function OwnerPage() {
         <header className="owner-header">
           <div className="owner-header-main">
             <div className="eyebrow">Owner</div>
-            <h1>Submission review</h1>
-            <p className="owner-header-lede">
-              Approve to publish live. Declined and needs-changes submissions leave In review; every change goes
-              straight to the live API with no local files, commands or deploy step.
-            </p>
+            <h1>Owner console</h1>
+            <p className="owner-header-lede">Review and publish community builds.</p>
           </div>
           <div className="owner-header-tools">
-            <span className="owner-status-chip" aria-label={`Live API connected: ${apiBase}`}>
+            <span className="owner-status-chip" aria-label="Live API connected">
               <span className="owner-live-dot" aria-hidden="true" />
               Live API
             </span>
             <span
               className="owner-token-chip"
-              aria-label={remembered ? 'Token saved in localStorage on this browser' : 'Token kept for this browser session only'}
+              aria-label={remembered ? 'Remembered on this browser' : 'Session only'}
             >
               <Lock size={11} aria-hidden="true" /> {remembered ? 'Remembered on this browser' : 'Session only'}
             </span>
@@ -1276,7 +1244,7 @@ export function OwnerPage() {
             {loading && !queue ? (
               <div className="owner-state-card obs-panel" role="status">
                 <Clock3 size={18} aria-hidden="true" />
-                <div><strong>Loading queue…</strong><p>Fetching submissions from the live admin API.</p></div>
+                <div><strong>Loading queue…</strong><p>Loading submissions.</p></div>
               </div>
             ) : error && !queue ? (
               <div className="owner-state-card obs-panel is-error" role="alert">
@@ -1292,8 +1260,8 @@ export function OwnerPage() {
                 <ShieldCheck size={18} aria-hidden="true" />
                 <div>
                   <strong>Nothing in this view</strong>
-                  <p>No submissions match this category right now. Try another tab or refresh the queue.</p>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Refresh queue</button>
+                  <p>No submissions in this category.</p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Refresh</button>
                 </div>
               </div>
             ) : (

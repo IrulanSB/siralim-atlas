@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_GEM_COUNT_FALLBACK, MAX_GUILD_RANK, activePerkPoints, anointmentCap, artifactCost, artifactSlotUnlocked, artifactTierRules,
   createEmptyBuild, createEmptySlot, defaultGemSlots, effectiveBaseStats, effectiveCreatureClass, extraGemSlots,
-  fusedTraitId, gemSlotCount, isRoyalPerkActive, issuePriority, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
+  fusedTraitId, gemSlotCount, isBuildLegal, isRoyalPerkActive, issuePriority, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
   netherSlotUnlocked, normalizeBuildGems, primaryTraitId, propSlotsForTier, relicCostTotal, specPerks,
   summarizeIssues, syncGemSlots, traitRefsForSlot, validateBuild,
 } from './build';
@@ -827,6 +827,32 @@ describe('validateBuild: baseline', () => {
     b.party[2].creatureId = LIFE_CREATURE;
     b.party[2].fusionId = FUSION_CREATURE;
     expect(run(b)).toEqual([]);
+  });
+
+  it('errors when a specialization signature creature appears more than once across primary and fusion slots', () => {
+    const animatus = creatureId('Animatus');
+    const herbling = creatureId('Herbling');
+
+    const duplicatePrimaries = legalBuild();
+    duplicatePrimaries.party[0].creatureId = animatus;
+    duplicatePrimaries.party[1].creatureId = animatus;
+    expect(errorIds(duplicatePrimaries)).toEqual([`team-signature-duplicate-${animatus}`]);
+    const message = run(duplicatePrimaries).find((i) => i.id === `team-signature-duplicate-${animatus}`)!.message;
+    expect(message).toContain('Animatus can only appear once in a party');
+    expect(message).toContain('found 2 times');
+    expect(isBuildLegal(duplicatePrimaries, data, index)).toBe(false);
+
+    const primaryAndFusion = legalBuild();
+    primaryAndFusion.party[0].fusionId = animatus;
+    primaryAndFusion.party[1].creatureId = animatus;
+    expect(errorIds(primaryAndFusion)).toEqual([`team-signature-duplicate-${animatus}`]);
+
+    // Distinct signature creatures may coexist, and ordinary duplicate species remain legal.
+    const distinct = legalBuild();
+    distinct.party[0].creatureId = animatus;
+    distinct.party[1].creatureId = herbling;
+    expect(run(distinct)).toEqual([]);
+    expect(isBuildLegal(distinct, data, index)).toBe(true);
   });
 });
 

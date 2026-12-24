@@ -277,7 +277,7 @@ function OutcomeDashboard({
       <div className="opt-chart" aria-label="Before and after comparison chart">
         <div className="opt-chart-head">
           <h3>Before → after</h3>
-          <span>Bars scaled per metric to the larger value.</span>
+          <span>Scaled per metric.</span>
         </div>
         <div className="opt-chart-rows">
           {chartRows.map((row) => (
@@ -528,7 +528,7 @@ function AlternativesPanel({
         </span>
       </div>
       <p className="opt-block-sub">
-        Ranked by weighted score. <span className="opt-pareto-key"><i aria-hidden="true" />Pareto</span> marks candidates not dominated on dummy damage/TTK/Speed and enemy expected + worst-case survival/control/reliability.
+        Ranked by weighted score. <span className="opt-pareto-key"><i aria-hidden="true" />Pareto</span> = not dominated on any modeled metric.
       </p>
       <div className="opt-alt-list">
         {visibleRows.map((r, idx) => {
@@ -712,15 +712,12 @@ function MadeCompareBlock({
             <span className="sim-muted">Leads {madeComparison.verdict.candidateLeads}–{madeComparison.verdict.madeLeads} · {madeComparison.verdict.ties} tied</span>
           </div>
           <p className="sim-panel-note">
-            Same snapshot dummy + enemy benchmarks; optimizer weights are not applied to made builds. Deltas are the made build relative to the optimized copy.
+            Same snapshot benchmarks; weights are not applied to made builds.
           </p>
           <div className="opt-made-grid">
             <MadeBenchmarkTable bench={madeComparison.dummy} />
             <MadeBenchmarkTable bench={madeComparison.enemy} />
           </div>
-          <p className="sim-panel-note opt-made-note">
-            <strong>Save &amp; Compare</strong> at the top of Results saves optimized #{view.rank} as a new copy and opens Compare against this made build.
-          </p>
         </>
       ) : null}
     </div>
@@ -875,7 +872,7 @@ function NextStepsBlock({
       )}
       {measuredNext.length === 0 ? (
         <p className="opt-next-measured-empty">
-          <CheckCircle2 size={12} aria-hidden="true" /> No measured red flags from this candidate&apos;s benchmark snapshot.
+          <CheckCircle2 size={12} aria-hidden="true" /> No measured red flags for this candidate.
         </p>
       ) : (
         <ul className="opt-next-measured">
@@ -1224,7 +1221,7 @@ export function OptimizeResultPanel({
                 <span className="opt-fact-hint">{policyLabel} · partner pool {partnerScopeLabel}</span>
               </div>
             </div>
-            <p className="sim-panel-note">Objective = Σ weight × quality across Training Dummy (damage, kill speed, Speed) and Enemy attack (expected survival, worst-case survival, control, reliability), plus optional build cost; fusion policy adjustment is added after the objective; coverage is not a score component.</p>
+            <p className="sim-panel-note">Objective = weighted quality on Training Dummy and enemy attack, plus optional build cost; fusion policy adjusts the score afterward; coverage is never scored.</p>
             <div className="sim-table-wrap opt-table-scroll">
               <table className="sim-table opt-score-table">
                 <thead>
@@ -1386,7 +1383,7 @@ export function OptimizeResultPanel({
 
       <div className="opt-notes">
         <Info size={14} aria-hidden="true" />
-        <p>Nothing is applied automatically — Save creates a separate build; the original stays unchanged.</p>
+        <p>Nothing changes automatically — Save creates a separate copy.</p>
       </div>
     </>
   );

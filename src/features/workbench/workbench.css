@@ -330,7 +330,8 @@
   border: 1px solid var(--obs-gold-line);
   border-radius: var(--radius);
   background: var(--panel);
-  overflow: hidden;
+  /* clip (not hidden): clips corners without creating a non-scrollable scroll container that traps wheel chaining. */
+  overflow: clip;
   min-width: 0;
 }
 .wb-roster-head {
@@ -1860,7 +1861,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 .wb-overview-head {
   display: flex;
@@ -1955,7 +1956,7 @@
 .wb-syn-row[data-tone='combat'] { --syn-tone: #e0b46a; }
 .wb-syn-row[data-tone='mechanic'] { --syn-tone: #b7a2dd; }
 .wb-syn-kw-col { color: var(--faint); }
-.wb-syn-kw { min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.wb-syn-kw { min-width: 0; display: flex; align-items: center; overflow: clip; }
 .wb-syn-kw .gloss-term-root { display: inline-flex; min-width: 0; max-width: 100%; }
 .wb-syn-kw .info-tip-trigger.gloss-term.is-chip {
   display: inline-flex;
@@ -1972,7 +1973,7 @@
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip;
   text-overflow: ellipsis;
 }
 .wb-syn-kw .info-tip-trigger.gloss-term.is-chip:hover,
@@ -2074,24 +2075,6 @@ button.wb-syn-cov.is-gap { border-style: dashed; border-color: rgba(215, 118, 10
 .wb-overview-action:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 .wb-overview-done { margin: 0; display: flex; align-items: flex-start; gap: 4px; color: var(--success); font-size: 11px; line-height: 1.4; }
 .wb-overview-done svg { flex: none; margin-top: 1px; }
-.wb-syn-flags { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.wb-syn-flag-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.wb-syn-flag {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 4px 5px;
-  border: 1px solid rgba(217, 169, 92, 0.38);
-  border-left: 2px solid var(--warning);
-  border-radius: var(--radius-sm);
-  background: rgba(217, 169, 92, 0.07);
-  color: #e0c88f;
-  font-size: 11px;
-  line-height: 1.38;
-  overflow-wrap: anywhere;
-}
-.wb-syn-flag svg { flex: none; margin-top: 1px; }
-.wb-syn-flag b { color: var(--ink); font-weight: 650; }
 
 @media (max-width: 900px) {
   .wb-syn-body { grid-template-columns: minmax(0, 1fr); }
@@ -2227,3 +2210,9 @@ button.wb-syn-cov.is-gap { border-style: dashed; border-color: rgba(215, 118, 10
   .wb-syn-more.link-btn, .wb-artslot-sheet-link.link-btn { min-height: 36px; padding: 0 8px; display: inline-flex; align-items: center; }
   .wb-acc-wrap .obs-acc-head { min-height: 40px; }
 }
+
+/* No-stack peer note in the Inspector (full warning stays in Checks/Advisor). */
+.wb-insp-nostack-note { margin: 0; display: flex; align-items: flex-start; gap: 4px; color: #e0c88f; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.wb-insp-nostack-note svg { flex: none; margin-top: 1px; }
+.wb-insp-swap-chip { gap: 3px; }
+.wb-insp-swap-kind { font-size: 11px; font-weight: 600; color: var(--faint); text-transform: none; letter-spacing: 0; }

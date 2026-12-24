@@ -173,35 +173,6 @@
   align-items: center;
 }
 
-.owner-token-help {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.owner-token-help summary {
-  cursor: pointer;
-  color: var(--gold-bright);
-  font-size: 11px;
-}
-
-.owner-token-help p {
-  margin-top: 6px;
-  line-height: 1.5;
-}
-
-.owner-token-help code {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-soft);
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1px 4px;
-  overflow-wrap: anywhere;
-}
-
 .owner-state-card {
   display: flex;
   align-items: flex-start;
@@ -994,6 +965,10 @@
   .owner-token-toggle,
   .owner-banner .btn {
     min-height: var(--touch-target);
+  }
+
+  .owner-unlock-actions .btn {
+    height: var(--touch-target);
   }
 
   .owner-tab {

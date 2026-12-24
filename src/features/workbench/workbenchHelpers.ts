@@ -1,4 +1,5 @@
-import type { Build, PartySlot } from '../../lib/types';
+import type { AppData, Build, DataIndexes, PartySlot } from '../../lib/types';
+import { validateBuild } from '../../lib/build';
 import type { PickerRequest, TraitSlotKind } from './types';
 
 /* ==========================================================================
@@ -227,12 +228,34 @@ export function slotFromSearch(search: string): number | null {
 }
 
 /* ==========================================================================
-   Trait-slot drag & drop (Sheet roster)
+   Trait-slot drag & drop (Sheet roster) — validation-driven, any valid source → any valid target
    ========================================================================== */
 
 export interface TraitSlotRef {
   slotIndex: number;
   kind: TraitSlotKind;
+}
+
+export interface TraitSwapIssue {
+  id: string;
+  message: string;
+}
+
+/**
+ * Lookups used to resolve trait values ↔ creatures and validate candidate builds.
+ * Built from the real data snapshot by `createTraitSwapLookup` (or stubbed in tests).
+ */
+export interface TraitSwapLookup {
+  /** Innate trait id of a creature id (null when unknown). */
+  traitOfCreature: (creatureId: string) => string | null;
+  /** Creature ids whose innate trait is the given trait id. */
+  creaturesWithTrait: (traitId: string) => readonly string[];
+  /** True when a trait id exists in the snapshot (used for Artifact Trait Slots). */
+  hasTrait?: (traitId: string) => boolean;
+  /** Human-readable trait name for notices. */
+  traitName?: (traitId: string) => string;
+  /** Real build validation errors for a candidate build. */
+  validateBuild?: (candidate: Build) => readonly TraitSwapIssue[];
 }
 
 export interface TraitSwapResult {
@@ -244,94 +267,228 @@ export interface TraitSwapResult {
   rejected?: boolean;
 }
 
+const traitLookupCache = new WeakMap<AppData, { index: DataIndexes; lookup: TraitSwapLookup }>();
+
+/** Build (and cache per data snapshot) the trait swap lookup from the real data + validator. */
+export function createTraitSwapLookup(data: AppData, index: DataIndexes): TraitSwapLookup {
+  const hit = traitLookupCache.get(data);
+  if (hit && hit.index === index) return hit.lookup;
+  const traitByCreature = new Map<string, string>();
+  for (const [cid, creature] of index.creatureById) traitByCreature.set(cid, creature.traitId);
+  const creaturesByTrait = new Map<string, string[]>();
+  for (const creature of data.creatures) {
+    if (!creature.traitId) continue;
+    const arr = creaturesByTrait.get(creature.traitId) ?? [];
+    arr.push(creature.id);
+    creaturesByTrait.set(creature.traitId, arr);
+  }
+  const lookup: TraitSwapLookup = {
+    traitOfCreature: (creatureId) => traitByCreature.get(creatureId) ?? null,
+    creaturesWithTrait: (traitId) => creaturesByTrait.get(traitId) ?? [],
+    hasTrait: (traitId) => index.traitById.has(traitId),
+    traitName: (traitId) => index.traitById.get(traitId)?.name ?? traitId,
+    validateBuild: (candidate) => validateBuild(candidate, data, index)
+      .filter((issue) => issue.severity === 'error')
+      .map((issue) => ({ id: issue.id, message: issue.message })),
+  };
+  traitLookupCache.set(data, { index, lookup });
+  return lookup;
+}
+
+/** Trait id currently shown in a trait slot (null when empty/unavailable). */
+export function traitSlotValue(slot: PartySlot, kind: TraitSlotKind, lookup: TraitSwapLookup): string | null {
+  if (kind === 'artifact') return slot.artifactTraitId ?? null;
+  if (kind === 'innate') return slot.creatureId ? lookup.traitOfCreature(slot.creatureId) : null;
+  if (!slot.creatureId || !slot.fusionId || slot.fusionId === slot.creatureId) return null;
+  return lookup.traitOfCreature(slot.fusionId);
+}
+
+/** Creature carrying a trait slot's value (innate/fused only; artifact slots store the trait id directly). */
+export function traitSlotCarrier(slot: PartySlot, kind: TraitSlotKind, lookup: TraitSwapLookup): string | null {
+  if (kind === 'innate') return slot.creatureId ?? null;
+  if (kind === 'fused') {
+    return slot.creatureId && slot.fusionId && slot.fusionId !== slot.creatureId ? slot.fusionId : null;
+  }
+  void lookup;
+  return null;
+}
+
 /**
- * Swap one trait slot with the matching trait slot in another party slot.
- * - artifact ↔ artifact: swaps artifactTraitId (empty target = move)
- * - innate ↔ innate: swaps the primary creatures, i.e. their class traits (both slots must hold a creature)
- * - fused ↔ fused: swaps fusion partners (never creates a self-fusion; empty target = move)
- * Cross-kind drops are rejected: an Artifact trait never leaves the Artifact Trait Slot.
+ * Validation-driven trait drop between ANY two trait slots (innate / fused / artifact, same or
+ * different party slots):
+ * - Occupied valid target → swaps the two trait values one-to-one.
+ * - Empty valid target → moves the trait value (clears the source slot role).
+ * - Innate/fused slots store a creature carrier for the trait (fusing uses that creature);
+ *   artifact slots store the trait id directly.
+ * - The candidate build is checked with the real build validator; new blocking errors reject
+ *   the drop with a clear notice (Artifact trait tier locks stay allowed for planning, matching
+ *   the Artifact trait picker). Warnings (e.g. does-not-stack) are left to Checks/Advisor.
  */
-export function swapTraitSlots(build: Build, from: TraitSlotRef, to: TraitSlotRef): TraitSwapResult {
+export function swapTraitSlots(build: Build, from: TraitSlotRef, to: TraitSlotRef, lookup: TraitSwapLookup): TraitSwapResult {
   const at = (i: number) => `Slot ${String(i + 1).padStart(2, '0')}`;
+  const kindLabel = (k: TraitSlotKind) => (k === 'innate' ? 'innate' : k === 'fused' ? 'fused' : 'artifact');
+  const nameOf = (tid: string) => lookup.traitName?.(tid) ?? tid;
+  const reject = (message: string): TraitSwapResult => ({ build, changed: false, rejected: true, message });
+  const noop: TraitSwapResult = { build, changed: false, message: '' };
+
   const a = build.party[from.slotIndex];
   const b = build.party[to.slotIndex];
-  if (!a || !b) return { build, changed: false, message: '' };
-  if (from.slotIndex === to.slotIndex && from.kind === to.kind) return { build, changed: false, message: '' };
+  if (!a || !b) return noop;
+  if (from.slotIndex === to.slotIndex && from.kind === to.kind) return noop;
+  const fromValue = traitSlotValue(a, from.kind, lookup);
+  if (!fromValue) return noop;
+  const toValue = traitSlotValue(b, to.kind, lookup);
+  if (toValue === fromValue) {
+    return { build, changed: false, message: `Both trait slots already hold ${nameOf(fromValue)}.` };
+  }
+  const sameSlot = from.slotIndex === to.slotIndex;
+  const targetOccupied = toValue != null;
 
-  if (from.kind !== to.kind) {
-    const artifactInvolved = from.kind === 'artifact' || to.kind === 'artifact';
-    return {
-      build,
-      changed: false,
-      rejected: true,
-      message: artifactInvolved
-        ? 'Artifact traits stay in Artifact Trait Slots — drop onto another slot’s Artifact trait to swap.'
-        : 'Drop a trait onto the same kind of trait slot in another slot to swap.',
-    };
+  interface RoleWrite {
+    slotIndex: number;
+    kind: TraitSlotKind;
+    value: string | null;
+    preferredCarrier: string | null;
   }
 
-  if (from.kind === 'artifact') {
-    if (!a.artifactTraitId) return { build, changed: false, message: '' };
-    if (a.artifactTraitId === b.artifactTraitId) return { build, changed: false, message: '' };
-    const party = build.party.map((s, i) => (
-      i === from.slotIndex ? { ...s, artifactTraitId: b.artifactTraitId }
-        : i === to.slotIndex ? { ...s, artifactTraitId: a.artifactTraitId }
-          : s
-    ));
-    const moved = !b.artifactTraitId;
-    return {
-      build: { ...build, party },
-      changed: true,
-      message: moved
-        ? `Moved the Artifact trait to ${at(to.slotIndex)}.`
-        : `Swapped Artifact traits between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`,
-    };
-  }
+  const writes: RoleWrite[] = [
+    { slotIndex: to.slotIndex, kind: to.kind, value: fromValue, preferredCarrier: traitSlotCarrier(a, from.kind, lookup) },
+    {
+      slotIndex: from.slotIndex,
+      kind: from.kind,
+      value: targetOccupied ? toValue : null,
+      preferredCarrier: targetOccupied ? traitSlotCarrier(b, to.kind, lookup) : null,
+    },
+  ];
 
-  if (from.kind === 'innate') {
-    if (!a.creatureId) return { build, changed: false, message: '' };
-    if (!b.creatureId) {
-      return { build, changed: false, rejected: true, message: `Choose a creature in ${at(to.slotIndex)} first to swap class traits.` };
+  const working = new Map<number, PartySlot>();
+  const slotFor = (idx: number): PartySlot => {
+    let slot = working.get(idx);
+    if (!slot) {
+      slot = { ...build.party[idx] };
+      working.set(idx, slot);
     }
-    if (a.creatureId === b.creatureId) return { build, changed: false, message: '' };
-    if (b.fusionId === a.creatureId || a.fusionId === b.creatureId) {
-      return { build, changed: false, rejected: true, message: 'Can’t swap those creatures — one would be fused with itself.' };
-    }
-    const party = build.party.map((s, i) => (
-      i === from.slotIndex ? { ...s, creatureId: b.creatureId }
-        : i === to.slotIndex ? { ...s, creatureId: a.creatureId }
-          : s
-    ));
-    return {
-      build: { ...build, party },
-      changed: true,
-      message: `Swapped creatures (class traits) between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`,
-    };
-  }
-
-  // Fused trait ↔ fused trait: move / swap the fusion partners.
-  if (!a.fusionId || a.fusionId === a.creatureId) return { build, changed: false, message: '' };
-  if (!b.creatureId) {
-    return { build, changed: false, rejected: true, message: `Choose a creature in ${at(to.slotIndex)} first to receive a fusion partner.` };
-  }
-  const targetPartner = b.fusionId && b.fusionId !== b.creatureId ? b.fusionId : null;
-  if (a.fusionId === b.creatureId) {
-    return { build, changed: false, rejected: true, message: 'Can’t move that partner there — a creature can’t fuse with itself.' };
-  }
-  if (targetPartner && targetPartner === a.creatureId) {
-    return { build, changed: false, rejected: true, message: 'Can’t swap those partners — one would fuse with itself.' };
-  }
-  if (a.fusionId === targetPartner) return { build, changed: false, message: '' };
-  const party = build.party.map((s, i) => (
-    i === from.slotIndex ? { ...s, fusionId: targetPartner }
-      : i === to.slotIndex ? { ...s, fusionId: a.fusionId }
-        : s
-  ));
-  return {
-    build: { ...build, party },
-    changed: true,
-    message: targetPartner
-      ? `Swapped fusion partners between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`
-      : `Moved the fusion partner to ${at(to.slotIndex)}.`,
+    return slot;
   };
+
+  // 1) Artifact roles store the trait id directly.
+  for (const write of writes) {
+    if (write.kind !== 'artifact') continue;
+    if (write.value && lookup.hasTrait && !lookup.hasTrait(write.value)) {
+      return reject(`That trait is not in this data snapshot, so it can’t go in the ${at(write.slotIndex)} artifact slot.`);
+    }
+    slotFor(write.slotIndex).artifactTraitId = write.value;
+  }
+
+  // 2) Innate/fused roles need a creature carrying the trait; resolve carriers per affected slot.
+  const creatureWritesBySlot = new Map<number, RoleWrite[]>();
+  for (const write of writes) {
+    if (write.kind === 'artifact') continue;
+    const arr = creatureWritesBySlot.get(write.slotIndex) ?? [];
+    arr.push(write);
+    creatureWritesBySlot.set(write.slotIndex, arr);
+  }
+
+  for (const [slotIdx, roleWrites] of creatureWritesBySlot) {
+    const slot = slotFor(slotIdx);
+    const pending = new Map<TraitSlotKind, RoleWrite>(roleWrites.map((w) => [w.kind, w] as const));
+
+    const writeOne = (write: RoleWrite, avoid: string | null): string | null => {
+      if (write.value == null) {
+        if (write.kind === 'innate') {
+          if (slot.fusionId) {
+            return `${at(slotIdx)} has a fusion partner — remove or move it before emptying the primary creature.`;
+          }
+          slot.creatureId = null;
+        } else {
+          slot.fusionId = null;
+        }
+        return null;
+      }
+      const candidates: string[] = [];
+      if (write.preferredCarrier) candidates.push(write.preferredCarrier);
+      for (const c of lookup.creaturesWithTrait(write.value)) {
+        if (!candidates.includes(c)) candidates.push(c);
+      }
+      let sawCandidate = false;
+      for (const cand of candidates) {
+        if (lookup.traitOfCreature(cand) !== write.value) continue;
+        sawCandidate = true;
+        if (avoid && cand === avoid) continue;
+        if (write.kind === 'innate') slot.creatureId = cand;
+        else slot.fusionId = cand;
+        return null;
+      }
+      if (sawCandidate) {
+        return `Can’t place ${nameOf(write.value)} in ${at(slotIdx)} ${kindLabel(write.kind)} — a creature can’t be fused with itself.`;
+      }
+      return `No creature in this data snapshot has ${nameOf(write.value)} as its innate trait, so it can’t fill the ${at(slotIdx)} ${kindLabel(write.kind)} slot.`;
+    };
+
+    if (pending.has('innate') && pending.has('fused')) {
+      // Same-slot innate ↔ fused swap: values differ, so their carriers differ. Resolve innate first.
+      const innateWrite = pending.get('innate')!;
+      const fusedWrite = pending.get('fused')!;
+      const errInnate = writeOne(innateWrite, null);
+      if (errInnate) return reject(errInnate);
+      const errFused = writeOne(fusedWrite, slot.creatureId ?? null);
+      if (errFused) return reject(errFused);
+    } else if (pending.has('innate')) {
+      // Fused role is untouched: avoid the existing fusion partner as the new primary.
+      const err = writeOne(pending.get('innate')!, slot.fusionId || null);
+      if (err) return reject(err);
+    } else if (pending.has('fused')) {
+      // Innate role is untouched: avoid the existing primary creature as the new partner.
+      const err = writeOne(pending.get('fused')!, slot.creatureId || null);
+      if (err) return reject(err);
+    }
+  }
+
+  const party = build.party.map((slot, i) => working.get(i) ?? slot);
+  const candidate: Build = { ...build, party };
+
+  // 3) Real-validation gate: reject any NEW blocking error (except Artifact trait tier locks,
+  //    which the picker allows to plan ahead of unlocking).
+  if (lookup.validateBuild) {
+    const before = new Set(lookup.validateBuild(build).map((e) => `${e.id}|${e.message}`));
+    const newErrors = lookup.validateBuild(candidate)
+      .filter((e) => !before.has(`${e.id}|${e.message}`))
+      .filter((e) => !e.id.endsWith('-artifact-trait-locked'));
+    if (newErrors.length > 0) return reject(newErrors[0].message);
+  } else {
+    // Structural fallback when no validator is supplied (pure unit tests).
+    for (const [idx, slot] of working.entries()) {
+      if (slot.creatureId && slot.fusionId && slot.creatureId === slot.fusionId) {
+        return reject(`${at(idx)}: a creature cannot be fused with itself. Choose a different fusion partner.`);
+      }
+      if (slot.fusionId && !slot.creatureId) {
+        return reject(`${at(idx)}: a fusion partner is selected without a primary creature.`);
+      }
+    }
+  }
+
+  // 4) Notice text.
+  let message: string;
+  if (from.kind === to.kind) {
+    if (from.kind === 'artifact') {
+      message = targetOccupied
+        ? `Swapped Artifact traits between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`
+        : `Moved the Artifact trait to ${at(to.slotIndex)}.`;
+    } else if (from.kind === 'innate') {
+      message = targetOccupied
+        ? `Swapped creatures (class traits) between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`
+        : `Moved the creature (innate trait) to ${at(to.slotIndex)}.`;
+    } else {
+      message = targetOccupied
+        ? `Swapped fusion partners between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`
+        : `Moved the fusion partner to ${at(to.slotIndex)}.`;
+    }
+  } else if (targetOccupied && toValue != null) {
+    message = sameSlot
+      ? `Swapped ${nameOf(fromValue)} (${kindLabel(from.kind)}) with ${nameOf(toValue)} (${kindLabel(to.kind)}) in ${at(from.slotIndex)}.`
+      : `Swapped ${nameOf(fromValue)} (${at(from.slotIndex)} ${kindLabel(from.kind)}) with ${nameOf(toValue)} (${at(to.slotIndex)} ${kindLabel(to.kind)}).`;
+  } else {
+    message = `Moved ${nameOf(fromValue)} from ${at(from.slotIndex)} ${kindLabel(from.kind)} to ${at(to.slotIndex)} ${kindLabel(to.kind)}.`;
+  }
+  return { build: candidate, changed: true, message };
 }

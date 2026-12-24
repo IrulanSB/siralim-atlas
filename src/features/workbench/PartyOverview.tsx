@@ -143,7 +143,6 @@ interface SlotScan {
   keywords: Map<string, number>;
   statusKinds: Set<string>;
   text: string;
-  traitIds: string[];
 }
 
 interface KeywordRow {
@@ -156,7 +155,7 @@ interface KeywordRow {
 
 const DEFAULT_VISIBLE_ROWS = 10;
 
-/** Compact party synergy matrix: shared mechanics, coverage gaps, warnings and next steps. */
+/** Compact party synergy matrix: shared mechanics, coverage gaps and next steps (warnings live in Checks/Advisor). */
 export function PartyOverview({
   build, index, issues, onOpenPicker, onOpenChecks, onChooseSpec, onOpenGear, hasSpec,
 }: PartyOverviewProps) {
@@ -186,27 +185,17 @@ export function PartyOverview({
         keywords: new Map(),
         statusKinds: new Set(),
         text: '',
-        traitIds: [],
       };
 
       const innate = creature ? index.traitById.get(creature.traitId) ?? null : null;
-      if (innate) {
-        slotScan.traitIds.push(innate.id);
-        addText(slotScan, innate.text);
-      }
+      if (innate) addText(slotScan, innate.text);
       if (hasFusion && fusion) {
         const fused = index.traitById.get(fusion.traitId) ?? null;
-        if (fused) {
-          slotScan.traitIds.push(fused.id);
-          addText(slotScan, fused.text);
-        }
+        if (fused) addText(slotScan, fused.text);
       }
       if (slot.artifactTraitId) {
         const artTrait = index.traitById.get(slot.artifactTraitId) ?? null;
-        if (artTrait) {
-          slotScan.traitIds.push(artTrait.id);
-          addText(slotScan, artTrait.text);
-        }
+        if (artTrait) addText(slotScan, artTrait.text);
       }
       const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
       addText(slotScan, artType?.note);
@@ -251,26 +240,6 @@ export function PartyOverview({
       .sort((a, b) => b.slotCount - a.slotCount || b.total - a.total || a.entry.title.localeCompare(b.entry.title));
 
     const sharedCount = rows.filter((r) => r.slotCount >= 2).length;
-
-    // Warnings: does-not-stack traits placed more than once across active trait slots.
-    const traitOccurrences = new Map<string, number[]>();
-    for (const slotScan of scans) {
-      for (const id of slotScan.traitIds) {
-        const arr = traitOccurrences.get(id) ?? [];
-        arr.push(slotScan.slotIndex);
-        traitOccurrences.set(id, arr);
-      }
-    }
-    const conflicts = [...traitOccurrences.entries()]
-      .filter(([id, slots]) => slots.length > 1 && !!index.traitById.get(id)?.doesNotStack)
-      .map(([id, slots]) => ({
-        id,
-        name: index.traitById.get(id)?.name ?? 'Unknown trait',
-        slots: [...new Set(slots)].sort((a, b) => a - b),
-        repeats: slots.length,
-      }))
-      .sort((a, b) => b.repeats - a.repeats || a.name.localeCompare(b.name));
-
     const coverage = COVERAGE_DEFS.map((def) => {
       const slots: number[] = [];
       for (const slotScan of scans) {
@@ -282,7 +251,7 @@ export function PartyOverview({
       return { def, slots };
     });
 
-    return { scans, rows, sharedCount, conflicts, coverage };
+    return { scans, rows, sharedCount, coverage };
   }, [build.party, index]);
 
   const errors = issues.filter((i) => i.severity === 'error').length;
@@ -469,22 +438,6 @@ export function PartyOverview({
         </div>
 
         <div className="wb-overview-side">
-          {scan.conflicts.length > 0 ? (
-            <div className="wb-syn-flags" aria-label="Synergy warnings">
-              <span className="wb-overview-next-kicker">Warnings</span>
-              <ul className="wb-syn-flag-list">
-                {scan.conflicts.slice(0, 2).map((conflict) => (
-                  <li key={conflict.id} className="wb-syn-flag">
-                    <AlertTriangle size={11} aria-hidden="true" />
-                    <span>
-                      <b>{conflict.name}</b> does not stack — placed {conflict.repeats}× in Slot {conflict.slots.map((s) => pad2(s + 1)).join(', ')}.
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
           <div className="wb-overview-next" aria-label="Next actions">
             <span className="wb-overview-next-kicker">Next steps</span>
             {actions.length > 0 ? (

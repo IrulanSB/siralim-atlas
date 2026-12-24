@@ -2,15 +2,14 @@
    App shell (v4 Siralim Industrial)
    Flat 36px sticky top bar (#101310), 34px workspace bar token, 3-tab primary nav
    with a 2px brass underline glider, full pinned footer, 3-tab 44px mobile nav,
-   Search + OS-aware Ctrl/⌘ K trigger at every width, and a fixed stacking budget
-   for mobile nav < job strip < palette < modal < toast.
+   jobs + Search + OS-aware Ctrl/⌘ K + Settings tools at every width, and a fixed
+   stacking budget for mobile nav < topbar < palette < modal < toast.
    ========================================================================== */
 
 :root {
   --shell-mobile-nav-h: 44px;
   --shell-z-topbar: 60;
   --shell-z-mobile-nav: 70;
-  --shell-z-jobstrip: 76;
   --shell-z-palette: 97;
   --shell-z-modal: 100;
   --shell-z-toast: 120;
@@ -341,10 +340,6 @@
 .page-head h1 { font-family: var(--font-display); font-weight: 800; font-size: 19px; letter-spacing: -0.012em; }
 .page-head p { color: var(--muted); max-width: 76ch; margin-top: 2px; font-size: 11.5px; line-height: 1.4; }
 
-/* --- Toast + optimizer job strip stacking budget --------------------------- */
-.opt-jobstrip { z-index: var(--shell-z-jobstrip); }
-.opt-job-toast { z-index: 96; }
-
 @media (max-width: 1100px) {
   .topnav-link { padding: 0 6px; font-size: 11px; letter-spacing: 0.035em; }
 }
@@ -381,7 +376,9 @@
   .topbar-tools { margin-left: 0; gap: 4px; }
   .topbar-tools .topbar-tool { height: 40px; min-width: 40px; padding: 0 8px; }
   .topbar-tools .topbar-tool svg { width: 17px; height: 17px; }
-  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 8px 0 9px; gap: 6px; }
+  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 8px 0 9px; gap: 5px; }
+  /* Touch topbars do not show keyboard shortcut hints; keeps room for jobs/search/settings. */
+  .topbar-tools .cmdk-trigger-hint { display: none; }
   .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
   .topbar.is-build .topbar-tools .topbar-tool.topbar-compare {
     display: inline-flex;
@@ -448,14 +445,11 @@
   .footer-meta { flex-direction: column; align-items: flex-start; gap: 2px; }
   .footer-meta > span + span::before { content: none; }
 
-  /* Toasts sit above the fixed mobile nav; a visible job strip pushes them higher. */
+  /* Toasts sit above the fixed mobile nav. */
   .toast {
     bottom: calc(var(--shell-mobile-nav-h) + 10px + env(safe-area-inset-bottom));
     max-width: calc(100vw - 16px);
     z-index: var(--shell-z-toast);
-  }
-  body.has-opt-jobstrip .toast {
-    bottom: calc(var(--shell-mobile-nav-h) + 48px + env(safe-area-inset-bottom));
   }
 }
 

@@ -193,7 +193,7 @@ export function ScoreAnatomy({ result, view, rows, onSelect }: ScoreAnatomyProps
         </div>
       </div>
       <p className="opt-anatomy-note">
-        Scores come from this run&apos;s real dual-benchmark evaluation; coverage is never scored.
+        Real dual-benchmark scores; coverage is never scored.
         {result.infeasible ? ' This run was infeasible.' : ''}
       </p>
     </section>

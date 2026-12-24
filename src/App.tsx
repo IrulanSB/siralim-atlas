@@ -12,6 +12,7 @@ import { HomePage } from './features/home/HomePage';
 import { EXTERNAL_LINKS } from './features/tutorial/tutorialData';
 import { detectModKey } from './features/command/commandSearch';
 import { CommandPalette } from './features/command/CommandPalette';
+import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
 
 // Route-level code splitting: Home stays in the initial shell for first paint; every other
 // page loads on demand. Workbox precaches all built JS chunks, so offline navigation still works.
@@ -216,6 +217,7 @@ function Topbar({
               <Scale size={17} aria-hidden="true" />
             </NavLink>
           )}
+          <TopbarJobs />
           <button
             type="button"
             className="topbar-tool cmdk-trigger"

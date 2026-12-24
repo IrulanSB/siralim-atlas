@@ -2,21 +2,19 @@ import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type RefObject,
 } from 'react';
-import { FastForward, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { RELIC_ICONS } from '../../../lib/gameIcons';
 import {
   BUILTIN_POOLS, encodeCandidatePoolMode, parseCandidatePoolMode,
   type CandidatePoolSelection, type CandidateMode,
 } from '../../../lib/sim/candidatePools';
-import { THEATRE_SPEEDS } from './theatrePacing';
 import './optimizeLiveStage.css';
 
 /* ==========================================================================
-   Siralim Atlas v4.0.0 — Q44 FINAL Optimize live stage
-   Phase Pipeline base + Formation Bay + Swap Bench + Fusion Crucible +
-   Battle Line Live, wired to real optimizer progress and real game assets.
-   Stage is decorative (aria-hidden): the parent keeps the accessible phase
-   text, detail line and progressbar.
+   Siralim Atlas v4.2 — Optimize live stage
+   Displays only real optimizer request/progress/result data: the source build
+   party while a job runs, real phase/percent/detail, and the accepted result
+   party on Done. Decorative visuals are aria-hidden; the parent keeps the
+   accessible phase text, detail line and progressbar.
    ========================================================================== */
 
 export type GearPolicyId = 'free' | 'upgrade' | 'keep';
@@ -32,7 +30,7 @@ export interface VariantLaneProp {
 export interface OptimizeLiveStageProps {
   /** Real optimizer progress percentage 0..100. */
   pct?: number;
-  /** Real optimizer phase label (verbatim). Missing/blank turns on the Efreet golden showcase loop. */
+  /** Real optimizer phase label (verbatim). */
   phase?: string;
   /** Real progress detail line. */
   detail?: string;
@@ -45,273 +43,18 @@ export interface OptimizeLiveStageProps {
   /** Per-variant task progress for the four real workers (Balanced / Fusion-focused / Roster-focused / Gear-focused). */
   variants?: VariantLaneProp[];
   running?: boolean;
-  /** Optional AppData for resolving arbitrary creatures/spells/relics not in the built-in fixture catalog. */
+  /** Optional AppData for resolving creatures/spells/traits/relics/specs by id. */
   data?: any;
   /** Pool label override (fallback: request.poolLabel / candidateMode). */
   poolLabel?: string;
-  /** Force showcase mode (Efreet golden fixture loop). */
-  demo?: boolean;
-  /** Freeze showcase at a fixed millisecond for previews/tests (0..12400). */
-  demoAtMs?: number;
   /** Override prefers-reduced-motion (tests / previews). */
   reducedMotion?: boolean;
-  /** Playback speed multiplier (default 1). Scales holds and one-shot motion. */
-  speed?: number;
-  onSpeedChange?: (speed: number) => void;
-  /** Skip pacing / jump to the final state (instant finish). */
-  onSkip?: () => void;
-  /** Notifies the host when the user pauses or manually steps the theatre. */
-  onPauseChange?: (paused: boolean) => void;
   className?: string;
 }
 
 /* --------------------------------------------------------------------------
-   Real asset catalog (Efreet golden fixture / 27 Burning-theme creatures)
+   Formatting helpers
    -------------------------------------------------------------------------- */
-
-export interface CreatureInfo {
-  id: string;
-  name: string;
-  klass: string | null;
-  traitName: string;
-  sprite: string | null;
-}
-
-export interface ArtifactView {
-  typeName: string;
-  tier: number;
-  extraUpgrade: boolean;
-  spellName: string | null;
-}
-
-export interface GemView {
-  spellName: string;
-  tier: number;
-}
-
-export interface RelicView {
-  id: string;
-  name: string;
-  icon: string | null;
-  rank: number;
-}
-
-export interface PartySlotView {
-  primary: CreatureInfo | null;
-  fusion: CreatureInfo | null;
-  artifact: ArtifactView | null;
-  artifactTrait: string | null;
-  nether: string[];
-  gems: GemView[];
-  relic: RelicView | null;
-  probe: Record<string, boolean>;
-  locked: Record<string, boolean>;
-}
-
-type CreatureTuple = [id: string, name: string, klass: string, family: string, traitName: string, sprite: string | null];
-
-const CREATURE_ROWS: CreatureTuple[] = [
-  ['creature:ashbone-efreet', 'Ashbone Efreet', 'Sorcery', 'Efreet', 'Infinite Inferno', 'sprites/spr_crits_battle_2292.png'],
-  ['creature:dreadful-efreet', 'Dreadful Efreet', 'Sorcery', 'Efreet', 'Stoke', 'sprites/spr_crits_battle_2293.png'],
-  ['creature:flametongue-efreet', 'Flametongue Efreet', 'Sorcery', 'Efreet', 'In Flames', 'sprites/spr_crits_battle_2294.png'],
-  ['creature:frostfire-efreet', 'Frostfire Efreet', 'Sorcery', 'Efreet', 'Living Flame', 'sprites/spr_crits_battle_2295.png'],
-  ['creature:obsidian-efreet', 'Obsidian Efreet', 'Sorcery', 'Efreet', 'Snuff', 'sprites/spr_crits_battle_2296.png'],
-  ['creature:volcanic-efreet', 'Volcanic Efreet', 'Sorcery', 'Efreet', 'Smolder', 'sprites/spr_crits_battle_2297.png'],
-  ['creature:wildfire-efreet', 'Wildfire Efreet', 'Sorcery', 'Efreet', 'Ashes to Ashes', 'sprites/spr_crits_battle_2298.png'],
-  ['creature:flamehook-pilwiz', 'Flamehook Pilwiz', 'Nature', 'Pilwiz', 'Kindling', 'sprites/spr_crits_battle_1592.png'],
-  ['creature:plague-soothsayer', 'Plague Soothsayer', 'Sorcery', 'Plague Doctor', 'Metaphor', 'sprites/spr_crits_battle_1620.png'],
-  ['creature:firewound-angel', 'Firewound Angel', 'Life', 'Angel', 'Pyre', 'sprites/spr_crits_battle_2082.png'],
-  ['creature:flamegrip-clutcher', 'Flamegrip Clutcher', 'Chaos', 'Clutcher', 'Vehemence', 'sprites/spr_crits_battle_2198.png'],
-  ['creature:maniac-huntsman', 'Maniac Huntsman', 'Chaos', 'Maniac', 'Bad Blood', 'sprites/spr_crits_battle_2338.png'],
-  ['creature:mite-skirmisher', 'Mite Skirmisher', 'Nature', 'Mite', 'Intensify', 'sprites/spr_crits_battle_2343.png'],
-  ['creature:mite-plaguespreader', 'Mite Plaguespreader', 'Nature', 'Mite', 'Villainy Thrives', 'sprites/spr_crits_battle_2345.png'],
-  ['creature:incendiary-smog', 'Incendiary Smog', 'Chaos', 'Smog', 'Vex', 'sprites/spr_crits_battle_2434.png'],
-  ['creature:magma-golem', 'Magma Golem', 'Chaos', 'Golem', 'Cataclysm', 'sprites/spr_crits_battle_2816.png'],
-  ['creature:gravewood-ghost', 'Gravewood Ghost', 'Death', 'Exotic', 'Inoculant', 'sprites/spr_crits_battle_2950.png'],
-  ['creature:singerbread-man', 'Singerbread Man', 'Chaos', 'Exotic', 'Sugar and Slice', 'sprites/spr_crits_battle_2984.png'],
-  ['creature:pyro-grimoire', 'Pyro Grimoire', 'Sorcery', 'Grimoire', 'Book of the Arsonist', 'sprites/spr_crits_battle_1396.png'],
-  ['creature:lavalotl', 'Lavalotl', 'Chaos', 'Exotic', 'Cauterize the Wound', 'sprites/spr_crits_battle_3035.png'],
-  ['creature:surya-cherub', 'Surya Cherub', 'Life', 'Cherub', 'Triple Suns', 'sprites/spr_crits_battle_3083.png'],
-  ['creature:dancing-effigy', 'Dancing Effigy', 'Death', 'Effigy', 'Jungle Boogie', null],
-  ['creature:furious-frank', 'Furious Frank', 'Chaos', 'Exotic', 'Barbecue Time', null],
-  ['creature:hot-lips', 'Hot Lips', 'Chaos', 'Exotic', 'Red Hot Kiss', null],
-  ['creature:noble-effigy', 'Noble Effigy', 'Death', 'Effigy', 'Malediction', null],
-  ['creature:ol-nog', "Ol' Nog", 'Chaos', 'Exotic', 'Bang-A-Rang', null],
-  ['creature:solaris', 'Solaris', 'Life', 'Exotic', 'Unrelenting Sun', null],
-];
-
-const CREATURE_CATALOG = new Map<string, CreatureInfo>(
-  CREATURE_ROWS.map(([id, name, klass, , traitName, sprite]) => [id, { id, name, klass, traitName, sprite }]),
-);
-/** All 27 real Burning-theme pool creatures (21 sprites + 6 initials fallbacks). */
-export const BURNING_THEME_IDS: readonly string[] = CREATURE_ROWS.map((r) => r[0]);
-
-const FIXTURE_SOURCE_IDS = [
-  'creature:wildfire-efreet',
-  'creature:volcanic-efreet',
-  'creature:frostfire-efreet',
-  'creature:ashbone-efreet',
-  'creature:dreadful-efreet',
-  'creature:obsidian-efreet',
-];
-
-const FIXTURE_FUSION_IDS = [
-  'creature:pyro-grimoire',
-  'creature:mite-skirmisher',
-  'creature:hot-lips',
-  'creature:mite-skirmisher',
-  'creature:mite-skirmisher',
-  'creature:mite-skirmisher',
-];
-
-const FIXTURE_ARTIFACTS: { typeId: string; spellId: string }[] = [
-  { typeId: 'staff', spellId: 'spell:balance-in-all-things' },
-  { typeId: 'staff', spellId: 'spell:balance-in-all-things' },
-  { typeId: 'sword', spellId: 'spell:blitz-howl' },
-  { typeId: 'staff', spellId: 'spell:blitz-howl' },
-  { typeId: 'helmet', spellId: 'spell:avalanche' },
-  { typeId: 'staff', spellId: 'spell:avalanche' },
-];
-
-const FIXTURE_ARTIFACT_TRAITS = [
-  'trait:infinite-inferno',
-  'trait:ember-soul',
-  'trait:ashes-to-ashes',
-  'trait:bad-blood',
-  'trait:firedevil-s-will',
-  'trait:vehemence',
-];
-
-const FIXTURE_NETHER_TRAITS: string[][] = [
-  ['trait:triple-suns', 'trait:master-of-efreets', 'trait:pyre'],
-  ['trait:jungle-boogie', 'trait:cataclysm', 'trait:sugar-and-slice'],
-  ['trait:metaphor', 'trait:barbecue-time', 'trait:ceaseless-flame'],
-  ['trait:master-of-effigies', 'trait:inoculant', 'trait:flubris-s-engulfing'],
-  ['trait:unrelenting-sun', 'trait:book-of-the-arsonist', 'trait:red-hot-kiss'],
-  ['trait:intensify', 'trait:cauterize-the-wound', 'trait:spoonor-s-other-breath'],
-];
-
-const FIXTURE_GEM_SPELLS: string[][] = [
-  ['spell:blinding-beam', 'spell:big-bang', 'spell:frost-hammer'],
-  ['spell:magma-shower', 'spell:avalanche', 'spell:boulder-crush'],
-  ['spell:napalm', 'spell:blitz-howl', 'spell:searing-flames'],
-  ['spell:magma-shower', 'spell:avalanche', 'spell:boulder-crush'],
-  ['spell:concussive-hailstorm', 'spell:avalanche', 'spell:boulder-crush'],
-  ['spell:magma-shower', 'spell:avalanche', 'spell:concussive-hailstorm'],
-];
-
-const FIXTURE_GEM_PROPS: string[][][] = [
-  [['gemprop:castsonextraenemy', 'gemprop:defensepenetration', 'gemprop:increasedhealing'], ['gemprop:castsonextraenemy', 'gemprop:defensepenetration', 'gemprop:increasedhealing'], ['gemprop:castsonextraenemy', 'gemprop:defensepenetration', 'gemprop:increasedhealing']],
-  [['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack']],
-  [['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack']],
-  [['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack']],
-  [['gemprop:castsonextraenemy', 'gemprop:defensepenetration', 'gemprop:increasedhealing'], ['gemprop:castsonextraenemy', 'gemprop:defensepenetration', 'gemprop:increasedhealing'], ['gemprop:castsonextraenemy', 'gemprop:defensepenetration', 'gemprop:increasedhealing']],
-  [['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack'], ['gemprop:defensepenetration', 'gemprop:potencyspeed', 'gemprop:potencyattack']],
-];
-
-const FIXTURE_RELICS = [
-  { relicId: 'relic:ribcracker', bearer: 0, rank: 100 },
-  { relicId: 'relic:brambleskin', bearer: 1, rank: 100 },
-  { relicId: 'relic:blazefury', bearer: 2, rank: 100 },
-  { relicId: 'relic:5740-ng', bearer: 3, rank: 100 },
-  { relicId: 'relic:amalgam', bearer: 4, rank: 100 },
-  { relicId: 'relic:whisper', bearer: 5, rank: 100 },
-];
-
-const FIXTURE_ANOINTMENT_IDS = [
-  'perk:pyromancer:firestarter',
-  'perk:hell-knight:enduring-rage',
-  'perk:sorcerer:unity',
-  'perk:toxicologist:carcinogen',
-  'perk:inquisitor:condemn',
-];
-
-const FIXTURE_CARDS = [
-  { slug: 'amphisbaena', name: 'Amphisbaena', tier: 3 },
-  { slug: 'arbiter', name: 'Arbiter', tier: 3 },
-  { slug: 'gargantuan', name: 'Gargantuan', tier: 3 },
-  { slug: 'phoenix', name: 'Phoenix', tier: 3 },
-];
-
-const SPEC_SAMPLE_NAMES = ['Pyromancer', 'Hell Knight', 'Sorcerer', 'Toxicologist', 'Inquisitor'];
-
-const SPELL_NAME_MAP: Record<string, string> = {
-  'blinding-beam': 'Blinding Beam',
-  'big-bang': 'Big Bang',
-  'frost-hammer': 'Frost Hammer',
-  'magma-shower': 'Magma Shower',
-  avalanche: 'Avalanche',
-  'boulder-crush': 'Boulder Crush',
-  napalm: 'Napalm',
-  'blitz-howl': 'Blitz Howl',
-  'searing-flames': 'Searing Flames',
-  'concussive-hailstorm': 'Concussive Hailstorm',
-  'balance-in-all-things': 'Balance In All Things',
-};
-
-const GEM_PROP_NAMES: Record<string, string> = {
-  castsonextraenemy: 'Casts on Extra Target',
-  defensepenetration: 'Defense Penetration',
-  increasedhealing: 'Increased Healing',
-  potencyspeed: 'Potency Based on Speed',
-  potencyattack: 'Potency Based on Attack',
-};
-
-const TRAIT_NAME_MAP: Record<string, string> = {
-  'infinite-inferno': 'Infinite Inferno',
-  'ember-soul': 'Ember Soul',
-  'ashes-to-ashes': 'Ashes to Ashes',
-  'bad-blood': 'Bad Blood',
-  'firedevil-s-will': "Firedevil's Will",
-  vehemence: 'Vehemence',
-  'triple-suns': 'Triple Suns',
-  'master-of-efreets': 'Master of Efreets',
-  pyre: 'Pyre',
-  'jungle-boogie': 'Jungle Boogie',
-  cataclysm: 'Cataclysm',
-  'sugar-and-slice': 'Sugar and Slice',
-  metaphor: 'Metaphor',
-  'barbecue-time': 'Barbecue Time',
-  'ceaseless-flame': 'Ceaseless Flame',
-  'master-of-effigies': 'Master of Effigies',
-  inoculant: 'Inoculant',
-  'flubris-s-engulfing': "Flubris's Engulfing",
-  'unrelenting-sun': 'Unrelenting Sun',
-  'book-of-the-arsonist': 'Book of the Arsonist',
-  'red-hot-kiss': 'Red Hot Kiss',
-  intensify: 'Intensify',
-  'cauterize-the-wound': 'Cauterize the Wound',
-  'spoonor-s-other-breath': "Spoonor's Other Breath",
-};
-
-const RELIC_NAME_MAP: Record<string, string> = {
-  ribcracker: 'Ribcracker',
-  brambleskin: 'Brambleskin',
-  blazefury: 'Blazefury',
-  '5740-ng': '5740-NG',
-  amalgam: 'Amalgam',
-  whisper: 'Whisper',
-  'moonfire-sunfury': 'Moonfire & Sunfury',
-  triumvir: 'Triumvir',
-};
-
-const PERK_NAME_MAP: Record<string, string> = {
-  firestarter: 'Firestarter',
-  'enduring-rage': 'Enduring Rage',
-  unity: 'Unity',
-  carcinogen: 'Carcinogen',
-  condemn: 'Condemn',
-};
-
-const BURNING_STATUS_ICON = 'sprites/icons/statuses/burning.png';
-
-function assetUrl(relative: string | null | undefined): string {
-  if (!relative) return '';
-  if (/^(?:https?:|data:|\/\/)/i.test(relative)) return relative;
-  const base = (import.meta as any).env?.BASE_URL ?? './';
-  const prefix = String(base).endsWith('/') ? String(base) : `${base}/`;
-  return `${prefix}${relative.replace(/^\/+/, '')}`;
-}
 
 function clampNum(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -345,11 +88,9 @@ function idSlug(id: string | null | undefined): string {
   return raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;
 }
 
-function nameFromId(id: string | null | undefined, map?: Record<string, string>): string {
+function nameFromId(id: string | null | undefined): string {
   const slug = idSlug(id);
   if (!slug) return '';
-  const hit = map?.[slug] ?? map?.[slug.toLowerCase()];
-  if (hit) return hit;
   const parts = slug.split('-');
   const out: string[] = [];
   for (const part of parts) {
@@ -402,12 +143,8 @@ function formatCompact(value: number): string {
 
 function artifactTypeName(typeId: string | null | undefined): string {
   const slug = idSlug(typeId).toLowerCase();
-  if (slug === 'staff') return 'Staff';
-  if (slug === 'sword') return 'Sword';
-  if (slug === 'helmet') return 'Helmet';
-  if (slug === 'shield') return 'Shield';
-  if (slug === 'boots') return 'Boots';
-  return slug ? titleCase(slug) : '';
+  if (!slug) return '';
+  return titleCase(slug);
 }
 
 function artifactAbbr(typeName: string | null | undefined): string {
@@ -547,7 +284,7 @@ export function buildRibbonCells(ctx: RibbonContext = {}): RibbonCell[] {
   if (moves.fusions && hasFusionVariant) push('refine-fusion', { policy: policyTag });
   push('refine-roster');
   push('refine-gear', { policy: policyTag });
-  if (specMode === 'choose') push('spec-revisit');
+  if (specMode === 'choose') push('spec-revisit', { policy: policyTag });
   push('ranking');
   push('enriching');
   push('merging');
@@ -987,351 +724,89 @@ export function variantReadout(lanes: readonly LaneInfo[]): string {
 }
 
 /* --------------------------------------------------------------------------
-   Efreet golden showcase loop (demo fallback when live props are absent)
+   Real build / result resolution
    -------------------------------------------------------------------------- */
 
-export const DEMO_LOOP_MS = 12400;
-export const DEMO_DONE_AT = 11500;
-export const DEMO_DONE_MS = 11800;
-const DEMO_DONE_DETAIL = '2440 builds evaluated; complete · 2440 evaluated';
-
-interface DemoBeat {
-  start: number;
-  end: number;
-  phase: string;
-  from: number;
-  to: number;
-  detail: string;
+export interface CreatureInfo {
+  id: string;
+  name: string;
+  klass: string | null;
+  traitName: string;
+  sprite: string | null;
 }
 
-const DEMO_BEATS: DemoBeat[] = [
-  { start: 0, end: 800, phase: 'Scoring candidate pools', from: 0, to: 3, detail: '27 shortlist / 27 partners from Burning theme (27 eligible, 1362 statted)' },
-  { start: 800, end: 2000, phase: 'Searching creature roster & fusions', from: 12, to: 16, detail: 'shortlist 27 from Burning theme (27 in pool) · 1 start · 2 evaluated' },
-  { start: 2000, end: 3000, phase: 'Pairing fusion partners', from: 26, to: 26, detail: 'partners 27 / wide 27 · 342 evaluated' },
-  { start: 3000, end: 3400, phase: 'Searching party order', from: 34, to: 34, detail: '553 evaluated' },
-  { start: 3400, end: 4400, phase: 'Searching trait placement', from: 40, to: 40, detail: 'pool 37 · 588 evaluated' },
-  { start: 4400, end: 5500, phase: 'Searching Spell Gems', from: 42, to: 42, detail: 'spells, tiers, properties · 588 evaluated' },
-  { start: 5500, end: 6500, phase: 'Searching Artifacts', from: 45, to: 45, detail: 'type, tier, stat/trick mods, spell slot · 606 evaluated' },
-  { start: 6500, end: 7500, phase: 'Searching Relics', from: 48, to: 48, detail: 'identity, bearer, rank · 732 evaluated' },
-  { start: 7500, end: 8400, phase: 'Searching Perks & Anointments', from: 50, to: 50, detail: 'spec perk ranks, anointments · 769 evaluated' },
-  { start: 8400, end: 9200, phase: 'Searching Cards & Guilds', from: 52, to: 52, detail: 'sets, tiers, guilds · 796 evaluated' },
-  { start: 9200, end: 9800, phase: 'Refining roster & fusions', from: 64, to: 75, detail: 'widened round 1: wider pools & option windows · 1598 evaluated' },
-  { start: 9800, end: 10600, phase: 'Refining gear after structure', from: 75, to: 84, detail: 're-converge after widened round 1 · 1959 evaluated' },
-  { start: 10600, end: 10900, phase: 'Ranking results', from: 94, to: 94, detail: '2440 evaluated' },
-  { start: 10900, end: 11200, phase: 'Enriching finalists', from: 96, to: 96, detail: '10 candidates with full expected/best/worst runs · 2440 evaluated' },
-  { start: 11200, end: 11500, phase: MERGING_PHASE, from: 99, to: 99, detail: 'All 4 variant searches finished.' },
-];
-
-function demoBeatAt(t: number): { phase: string; pct: number; detail: string } {
-  const clamped = clampNum(t, 0, DEMO_DONE_AT - 0.001);
-  for (const b of DEMO_BEATS) {
-    if (clamped >= b.start && clamped < b.end) {
-      const frac = (clamped - b.start) / Math.max(1, b.end - b.start);
-      return { phase: b.phase, pct: b.from + (b.to - b.from) * frac, detail: b.detail };
-    }
-  }
-  const last = DEMO_BEATS[DEMO_BEATS.length - 1];
-  return { phase: last.phase, pct: last.from, detail: last.detail };
+export interface ArtifactView {
+  typeName: string;
+  tier: number;
+  extraUpgrade: boolean;
+  spellName: string | null;
 }
 
-function demoLaneAt(key: VariantDef['key'], t: number): { phase: string; pct: number; detail: string } {
-  if (key === 'fusion') {
-    if (t >= 9160 && t < 9800) {
-      const base = demoBeatAt(t);
-      return { phase: 'Refining fusion pairings after gear', pct: Math.min(90, base.pct + 4), detail: 'partners 27 / wide 27' };
-    }
-    return demoBeatAt(Math.min(DEMO_DONE_AT - 1, t + 260));
-  }
-  if (key === 'roster') return demoBeatAt(Math.min(DEMO_DONE_AT - 1, t + 130));
-  if (key === 'gear') {
-    const off = t >= 9800 ? 200 : t < 3400 ? -160 : 90;
-    return demoBeatAt(clampNum(t + off, 0, DEMO_DONE_AT - 1));
-  }
-  return demoBeatAt(t);
+export interface GemView {
+  spellName: string;
+  tier: number;
+  properties: string[];
 }
 
-function demoFocus(leadPhase: string, t: number): { slot: number; candidateIndex: number } {
-  switch (leadPhase) {
-    case 'Scoring candidate pools':
-      return { slot: 0, candidateIndex: Math.floor(t / 110) % 10 };
-    case 'Searching creature roster & fusions':
-      return { slot: clampInt(Math.floor(((t - 800) / 1200) * 6), 0, 5), candidateIndex: 0 };
-    case 'Pairing fusion partners':
-      return { slot: clampInt(Math.floor(((t - 2000) / 1000) * 3), 0, 2), candidateIndex: 0 };
-    case 'Searching party order':
-      return { slot: clampInt(Math.floor(((t - 3000) / 400) * 6), 0, 5), candidateIndex: 0 };
-    case 'Searching trait placement':
-      return { slot: clampInt(Math.floor(((t - 3400) / 1000) * 6), 0, 5), candidateIndex: 0 };
-    case 'Searching Spell Gems':
-      return { slot: [1, 0, 2, 4, 5, 3][clampInt(Math.floor(((t - 4400) / 1100) * 6), 0, 5)], candidateIndex: 0 };
-    case 'Searching Artifacts':
-      return { slot: [0, 4, 2, 0, 4, 2][clampInt(Math.floor(((t - 5500) / 1000) * 6), 0, 5)], candidateIndex: 0 };
-    case 'Searching Relics':
-      return { slot: clampInt(Math.floor(((t - 6500) / 1000) * 6), 0, 5), candidateIndex: 0 };
-    case 'Searching Perks & Anointments':
-      return { slot: 0, candidateIndex: clampInt(Math.floor(((t - 7500) / 900) * 5), 0, 4) };
-    case 'Searching Cards & Guilds':
-      return { slot: 0, candidateIndex: clampInt(Math.floor(((t - 8400) / 800) * 4), 0, 3) };
-    case 'Refining fusion pairings after gear':
-      return { slot: clampInt(Math.floor(((t - 9160) / 640) * 6), 0, 5), candidateIndex: 0 };
-    case 'Refining roster & fusions':
-      return { slot: clampInt(Math.floor(((t - 9200) / 600) * 6), 0, 5), candidateIndex: 0 };
-    case 'Refining gear after structure':
-      return { slot: clampInt(Math.floor(((t - 9800) / 800) * 6), 0, 5), candidateIndex: clampInt(Math.floor(((t - 9800) / 400) * 4), 0, 3) };
-    default:
-      return { slot: 0, candidateIndex: 0 };
-  }
+export interface RelicView {
+  id: string;
+  name: string;
+  icon: string | null;
+  rank: number;
 }
 
-export interface DemoFrame {
-  ms: number;
-  pct: number;
-  phase: string;
-  detail: string;
-  variants: VariantLaneProp[];
-  focusSlot: number;
-  candidateIndex: number;
-  done: boolean;
+export interface PartySlotView {
+  primary: CreatureInfo | null;
+  fusion: CreatureInfo | null;
+  artifact: ArtifactView | null;
+  artifactTrait: string | null;
+  nether: string[];
+  gems: GemView[];
+  relic: RelicView | null;
+  locked: Record<string, boolean>;
 }
-
-/** Deterministic Efreet-golden showcase frame at a given millisecond (0..12400 loop). */
-export function demoFrameAt(ms: number): DemoFrame {
-  const raw = Number.isFinite(ms) ? ms : 0;
-  const t = ((raw % DEMO_LOOP_MS) + DEMO_LOOP_MS) % DEMO_LOOP_MS;
-  const done = t >= DEMO_DONE_AT;
-  if (done) {
-    return {
-      ms: t,
-      pct: 100,
-      phase: 'Done',
-      detail: DEMO_DONE_DETAIL,
-      variants: VARIANT_DEFS.map((d) => ({ key: d.key, label: d.label, pct: 100, phase: 'Done', done: true })),
-      focusSlot: 0,
-      candidateIndex: 0,
-      done: true,
-    };
-  }
-  const rawLanes = VARIANT_DEFS.map((d) => ({ def: d, ...demoLaneAt(d.key, t) }));
-  const variants: VariantLaneProp[] = rawLanes.map((l) => ({
-    key: l.def.key,
-    label: l.def.label,
-    pct: clampInt(l.pct, 0, 99),
-    phase: l.phase,
-    done: false,
-  }));
-  // Lead = most advanced running lane (ties keep canonical B/F/R/G order) — same rule as deriveLanes.
-  let leadIdx = 0;
-  for (let i = 1; i < variants.length; i += 1) {
-    if ((variants[i].pct ?? 0) > (variants[leadIdx].pct ?? 0)) leadIdx = i;
-  }
-  const lead = rawLanes[leadIdx];
-  const avg = rawLanes.reduce((sum, l) => sum + l.pct, 0) / rawLanes.length;
-  const pct = clampInt(avg, 0, 99);
-  const focus = demoFocus(lead.phase, t);
-  return {
-    ms: t,
-    pct,
-    phase: lead.phase,
-    detail: lead.detail,
-    variants,
-    focusSlot: focus.slot,
-    candidateIndex: focus.candidateIndex,
-    done: false,
-  };
-}
-
-/* --------------------------------------------------------------------------
-   Fixture builds / requests / result (real Efreet golden data)
-   -------------------------------------------------------------------------- */
-
-function emptyArtifactPlan() {
-  return { typeId: null, tier: 1, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null };
-}
-
-function emptyNetherPlan() {
-  return { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' };
-}
-
-function buildFixtureSourceBuild(): any {
-  return {
-    id: 'test_efreet_golden',
-    name: 'Efreet golden',
-    createdAt: '',
-    updatedAt: '',
-    dataVersion: '',
-    notes: '',
-    specializationId: null,
-    ascensionAllSpecs: false,
-    perkRanks: {},
-    perkOrder: [],
-    anointments: [],
-    relics: [],
-    cardTargets: {},
-    guildTargets: {},
-    party: FIXTURE_SOURCE_IDS.map((id, i) => ({
-      id: `slot_src_${i + 1}`,
-      creatureId: id,
-      fusionId: null,
-      artifact: emptyArtifactPlan(),
-      artifactTraitId: null,
-      nether: emptyNetherPlan(),
-      gems: [{ spellId: null, tier: 15, propertyIds: [null, null, null] }, { spellId: null, tier: 15, propertyIds: [null, null, null] }, { spellId: null, tier: 15, propertyIds: [null, null, null] }],
-      notes: '',
-    })),
-  };
-}
-
-function buildFixtureFinalBuild(): any {
-  return {
-    id: 'test_efreet_golden_best',
-    name: 'Efreet golden',
-    createdAt: '',
-    updatedAt: '',
-    dataVersion: '',
-    notes: '',
-    specializationId: null,
-    ascensionAllSpecs: false,
-    perkRanks: {},
-    perkOrder: [],
-    anointments: [...FIXTURE_ANOINTMENT_IDS],
-    relics: FIXTURE_RELICS.map((r) => ({ ...r })),
-    cardTargets: {
-      'cardset:amphisbaena': 3,
-      'cardset:arbiter': 3,
-      'cardset:gargantuan': 3,
-      'cardset:phoenix': 3,
-    },
-    guildTargets: {},
-    party: Array.from({ length: 6 }, (_, i) => ({
-      id: `slot_final_${i + 1}`,
-      creatureId: 'creature:volcanic-efreet',
-      fusionId: FIXTURE_FUSION_IDS[i],
-      artifact: {
-        typeId: FIXTURE_ARTIFACTS[i].typeId,
-        tier: 50,
-        extraUpgrade: true,
-        statSlots: [null, null, null],
-        trickSlots: [null, null],
-        spellSlotId: FIXTURE_ARTIFACTS[i].spellId,
-      },
-      artifactTraitId: FIXTURE_ARTIFACT_TRAITS[i],
-      nether: {
-        enabled: true,
-        rarity: 0,
-        traitIds: [...FIXTURE_NETHER_TRAITS[i]],
-        spellIds: [null, null, null],
-        extraGemSlots: 0,
-        note: '',
-      },
-      gems: FIXTURE_GEM_SPELLS[i].map((spellId, g) => ({
-        spellId,
-        tier: 15,
-        propertyIds: [...FIXTURE_GEM_PROPS[i][g]],
-      })),
-      notes: '',
-    })),
-  };
-}
-
-/** Efreet golden request (all moves on, Burning pool, free gear, spec lock). */
-export const DEMO_REQUEST: any = {
-  buildId: 'test_efreet_golden',
-  build: buildFixtureSourceBuild(),
-  sim: {
-    level: 100, horizon: 20, scenario: 'library', scenarioId: null, gearMode: 'benchmark', realmDepth: 1,
-    objective: 'clear', survivalTurns: 5,
-  },
-  goals: { damage: 8, ttk: 5, survivability: 4, consistency: 3, speed: 2, acquisition: 0, control: 3, worstSurvival: 0 },
-  acquisition: { hardMaxRd: null, softCost: false, maxCost: null },
-  moves: { ...ALL_MOVES_TRUE },
-  specMode: 'lock',
-  candidateMode: 'theme:burning',
-  fusionPolicy: 'prefer',
-  gearPolicy: 'free',
-  partnerPoolScope: 'same',
-  customPoolIds: [],
-  locks: {},
-  allowedSpecIds: null,
-  stageId: null,
-  gearCaps: null,
-  constraints: {},
-};
-
-/** Efreet golden showcase result (real fixture metrics + final build). */
-export const DEMO_RESULT: any = {
-  judged: 2440,
-  evaluatedCreatures: 1362,
-  elapsedMs: 21213,
-  specMode: 'lock',
-  chosenSpecName: null,
-  infeasible: false,
-  best: {
-    rank: 1,
-    score: 496400,
-    label: 'Volcanic Efreet + Pyro Grimoire / Volcanic Efreet + Mite Skirmisher / Volcanic Efreet + Hot Lips +3',
-    summary: 'Dummy: 969,604,004 damage (kills in 1 turn); Enemy attack: 80.5% team HP left, 1 death.',
-    metrics: {
-      expectedDamage: 969604004,
-      survivabilityPct: 80.5,
-      ttkTurns: 1,
-      consistencyPct: 100,
-      fusedCount: 6,
-    },
-    build: buildFixtureFinalBuild(),
-    changes: [],
-  },
-  alternatives: Array.from({ length: 9 }, (_, i) => ({ rank: i + 2, score: 0, metrics: {}, build: buildFixtureFinalBuild(), changes: [] })),
-};
-
-function demoFallbackBuild(): any {
-  return DEMO_REQUEST.build;
-}
-
-/* --------------------------------------------------------------------------
-   Build / request / result resolution
-   -------------------------------------------------------------------------- */
 
 export interface DataIdx {
   creatureById: Map<string, any>;
   relicById: Map<string, any>;
   spellById: Map<string, any>;
   traitById: Map<string, any>;
-  spellsByClass: Map<string, any[]>;
+  perkById: Map<string, any>;
+  artifactTypeById: Map<string, any>;
+  gemPropById: Map<string, any>;
+  cardById: Map<string, any>;
+  guildById: Map<string, any>;
   specs: any[];
 }
 
 function indexAppData(data: any): DataIdx {
   const idx: DataIdx = {
-    creatureById: new Map(), relicById: new Map(), spellById: new Map(), traitById: new Map(), spellsByClass: new Map(), specs: [],
+    creatureById: new Map(), relicById: new Map(), spellById: new Map(), traitById: new Map(),
+    perkById: new Map(), artifactTypeById: new Map(), gemPropById: new Map(), cardById: new Map(), guildById: new Map(), specs: [],
   };
   if (!data || typeof data !== 'object') return idx;
   for (const c of Array.isArray(data.creatures) ? data.creatures : []) if (c?.id) idx.creatureById.set(String(c.id), c);
   for (const r of Array.isArray(data.relics) ? data.relics : []) if (r?.id) idx.relicById.set(String(r.id), r);
-  for (const s of Array.isArray(data.spells) ? data.spells : []) {
-    if (!s?.id) continue;
-    idx.spellById.set(String(s.id), s);
-    const klass = String(s.klass ?? '').trim().toLowerCase();
-    if (klass) {
-      const list = idx.spellsByClass.get(klass) ?? [];
-      list.push(s);
-      idx.spellsByClass.set(klass, list);
-    }
-  }
+  for (const s of Array.isArray(data.spells) ? data.spells : []) if (s?.id) idx.spellById.set(String(s.id), s);
   for (const t of Array.isArray(data.traits) ? data.traits : []) if (t?.id) idx.traitById.set(String(t.id), t);
+  for (const p of Array.isArray(data.perks) ? data.perks : []) if (p?.id) idx.perkById.set(String(p.id), p);
+  for (const a of (Array.isArray(data.rules?.artifactTypes) ? data.rules.artifactTypes : Array.isArray(data.artifactTypes) ? data.artifactTypes : [])) if (a?.id) idx.artifactTypeById.set(String(a.id), a);
+  for (const g of Array.isArray(data.gemProps) ? data.gemProps : []) if (g?.id) idx.gemPropById.set(String(g.id), g);
+  for (const c of Array.isArray(data.cards) ? data.cards : []) if (c?.id) idx.cardById.set(String(c.id), c);
+  for (const g of Array.isArray(data.reference?.guilds) ? data.reference.guilds : []) if (g?.id) idx.guildById.set(String(g.id), g);
   if (Array.isArray(data.specs)) idx.specs = data.specs;
   return idx;
 }
 
 function resolveCreatureById(id: string, dataIdx: DataIdx): CreatureInfo {
   const raw = String(id ?? '').trim();
-  const catalog = CREATURE_CATALOG.get(raw);
   const dc = dataIdx.creatureById.get(raw);
   return {
     id: raw,
-    name: catalog?.name ?? dc?.name ?? (nameFromId(raw) || 'Creature'),
-    klass: catalog?.klass ?? dc?.klass ?? null,
-    traitName: catalog?.traitName ?? dc?.traitName ?? '',
-    sprite: catalog ? catalog.sprite : (dc?.sprite ?? null),
+    name: String(dc?.name ?? (nameFromId(raw) || 'Creature')),
+    klass: dc?.klass ?? null,
+    traitName: String(dc?.traitName ?? ''),
+    sprite: dc?.sprite ?? null,
   };
 }
 
@@ -1339,37 +814,35 @@ function resolveCreatureFromRaw(raw: any, dataIdx: DataIdx): CreatureInfo | null
   if (!raw) return null;
   if (typeof raw === 'string') return resolveCreatureById(raw, dataIdx);
   const id = String(raw.id ?? raw.creatureId ?? '').trim();
-  const catalog = id ? CREATURE_CATALOG.get(id) : undefined;
   const dc = id ? dataIdx.creatureById.get(id) : undefined;
-  const name = String(raw.name ?? catalog?.name ?? dc?.name ?? (id ? nameFromId(id) : '')).trim();
+  const name = String(raw.name ?? dc?.name ?? (id ? nameFromId(id) : '')).trim();
   if (!name && !id) return null;
-  const spriteValue = raw.sprite !== undefined ? raw.sprite : (catalog ? catalog.sprite : (dc?.sprite ?? null));
   return {
     id: id || name,
     name: name || 'Creature',
-    klass: raw.klass ?? catalog?.klass ?? dc?.klass ?? null,
-    traitName: String(raw.traitName ?? catalog?.traitName ?? dc?.traitName ?? ''),
-    sprite: spriteValue ? String(spriteValue) : null,
+    klass: raw.klass ?? dc?.klass ?? null,
+    traitName: String(raw.traitName ?? dc?.traitName ?? ''),
+    sprite: raw.sprite ? String(raw.sprite) : (dc?.sprite ?? null),
   };
 }
 
 function spellNameFromId(id: string | null | undefined, dataIdx: DataIdx): string {
   const raw = String(id ?? '').trim();
   if (!raw) return '';
-  return SPELL_NAME_MAP[idSlug(raw)] ?? dataIdx.spellById.get(raw)?.name ?? nameFromId(raw, SPELL_NAME_MAP);
+  return String(dataIdx.spellById.get(raw)?.name ?? nameFromId(raw));
 }
 
 function traitNameFromId(id: string | null | undefined, dataIdx: DataIdx): string {
   const raw = String(id ?? '').trim();
   if (!raw) return '';
-  return TRAIT_NAME_MAP[idSlug(raw)] ?? dataIdx.traitById.get(raw)?.name ?? nameFromId(raw, TRAIT_NAME_MAP);
+  return String(dataIdx.traitById.get(raw)?.name ?? nameFromId(raw));
 }
 
 function relicFromId(id: string | null | undefined, rank: number, dataIdx: DataIdx): RelicView | null {
   const raw = String(id ?? '').trim();
   if (!raw) return null;
+  const name = String(dataIdx.relicById.get(raw)?.name ?? nameFromId(raw));
   const slug = idSlug(raw);
-  const name = RELIC_NAME_MAP[slug] ?? dataIdx.relicById.get(raw)?.name ?? nameFromId(slug, RELIC_NAME_MAP);
   const iconKey = RELIC_ICONS[raw] ? raw : `relic:${slug}`;
   const icon = RELIC_ICONS[iconKey] ?? null;
   return { id: raw, name, icon, rank: Number.isFinite(rank) ? rank : 100 };
@@ -1378,8 +851,11 @@ function relicFromId(id: string | null | undefined, rank: number, dataIdx: DataI
 function artifactFromRaw(art: any, dataIdx: DataIdx): ArtifactView | null {
   if (!art) return null;
   const typeId = art.typeId ?? null;
-  let typeName = art.typeName ? artifactTypeName(art.typeName) : '';
-  if (!typeName && typeId) typeName = artifactTypeName(typeId);
+  let typeName = art.typeName ? String(art.typeName) : '';
+  if (!typeName && typeId) {
+    const lookup = dataIdx.artifactTypeById.get(String(typeId));
+    typeName = String(lookup?.name ?? artifactTypeName(typeId));
+  }
   if (!typeName) return null;
   const spellId = art.spellSlotId ?? null;
   const spellName = art.spellName ? String(art.spellName) : (spellId ? spellNameFromId(spellId, dataIdx) : null);
@@ -1391,14 +867,9 @@ function artifactFromRaw(art: any, dataIdx: DataIdx): ArtifactView | null {
   };
 }
 
-function emptyProbeFlags(): Record<string, boolean> {
-  return {};
-}
-
 function makeSlotView(): PartySlotView {
   return {
-    primary: null, fusion: null, artifact: null, artifactTrait: null, nether: [], gems: [], relic: null,
-    probe: emptyProbeFlags(), locked: emptyProbeFlags(),
+    primary: null, fusion: null, artifact: null, artifactTrait: null, nether: [], gems: [], relic: null, locked: {},
   };
 }
 
@@ -1427,7 +898,11 @@ function resolvePartyFromBuild(build: any, dataIdx: DataIdx): PartySlotView[] {
       view.gems = rawGems
         .map((g: any) => {
           const name = g?.spellName ? String(g.spellName) : (g?.spellId ? spellNameFromId(String(g.spellId), dataIdx) : '');
-          return name ? { spellName: name, tier: Math.max(1, Math.round(toNumber(g?.tier) ?? 15)) } : null;
+          if (!name) return null;
+          const properties = (Array.isArray(g?.propertyIds) ? g.propertyIds : [])
+            .filter(Boolean)
+            .map((pid: any) => String(dataIdx.gemPropById.get(String(pid))?.name ?? nameFromId(pid)));
+          return { spellName: name, tier: Math.max(1, Math.round(toNumber(g?.tier) ?? 15)), properties };
         })
         .filter((g): g is GemView => g != null);
     }
@@ -1445,9 +920,8 @@ function cloneSlotView(slot: PartySlotView): PartySlotView {
     artifact: slot.artifact ? { ...slot.artifact } : null,
     artifactTrait: slot.artifactTrait,
     nether: [...slot.nether],
-    gems: slot.gems.map((g) => ({ ...g })),
+    gems: slot.gems.map((g) => ({ ...g, properties: [...g.properties] })),
     relic: slot.relic ? { ...slot.relic } : null,
-    probe: { ...slot.probe },
     locked: { ...slot.locked },
   };
 }
@@ -1580,91 +1054,77 @@ function plateForAspectSource(aspect: 'traits' | 'gems' | 'artifacts' | 'relics'
   return relic ? plateRelic(relic, relic.name, `Rank ${relic.rank} · Slot ${index + 1}`) : plateEmpty('Empty relic', `Slot ${index + 1} · Relic`, 'R');
 }
 
-function gemPropsForSlot(slotIndex: number): string[] {
-  return FIXTURE_GEM_PROPS[slotIndex]?.[0]?.map((id) => GEM_PROP_NAMES[idSlug(id)] ?? nameFromId(id)) ?? [];
-}
-
 function slotFocusReadout(
   beat: BeatKind,
   slotIndex: number,
-  party: PartySlotView[],
   sourceParty: PartySlotView[],
   focusLocked: boolean,
   moves: Record<MoveId, boolean>,
   pool: PoolCoreInfo,
-  candidateIndex: number,
-  gearPolicy: GearPolicyId = 'free',
+  gearPolicy: GearPolicyId,
+  build: any,
 ): string {
-  const slot = slotIndex + 1;
-  const cur = party[slotIndex] ?? sourceParty[slotIndex];
-  const src = sourceParty[slotIndex] ?? cur;
+  const slotNo = slotIndex + 1;
+  const slot = sourceParty[slotIndex] ?? makeSlotView();
+  const primary = slot.primary;
+  const primaryName = primary ? primary.name.toUpperCase() : 'EMPTY SLOT';
   if (beat === 'queued') return 'WAITING FOR ACTIVE JOB';
   if (beat === 'starting' || beat === 'scan') return '';
   if (beat === 'roster') {
-    if (!moves.roster) return 'REPLACE CREATURES OFF · KEPT';
-    if (focusLocked) return `SLOT ${slot} LOCKED · KEPT`;
-    const cand = cur?.primary;
-    if (cand && src?.primary?.id === cand.id) return `SLOT ${slot} · ${cand.name.toUpperCase()} KEPT`;
-    return `SLOT ${slot} ← ${(cand?.name ?? 'CANDIDATE').toUpperCase()}`;
+    if (!moves.roster) return 'CREATURE SEARCH OFF · KEPT';
+    if (focusLocked) return `SLOT ${slotNo} LOCKED · KEPT`;
+    return `SLOT ${slotNo} · ${primaryName} · ${pool.label.toUpperCase()}`;
   }
-  if (beat === 'pairing') {
+  if (beat === 'pairing' || beat === 'refine-fusion') {
     if (!moves.fusions) return 'FUSION PARTNERS OFF · KEPT';
-    if (focusLocked) return `SLOT ${slot} FUSION LOCKED · KEPT`;
-    const p = cur?.fusion;
-    return `SLOT ${slot} + ${(p?.name ?? 'PARTNER').toUpperCase()}`;
+    if (focusLocked) return `SLOT ${slotNo} FUSION LOCKED · KEPT`;
+    return `SLOT ${slotNo} · ${primaryName}${slot.fusion ? ` + ${slot.fusion.name.toUpperCase()}` : ' · NO FUSION'}`;
   }
-  if (beat === 'order') return moves.order ? 'ORDER 1-6 CHECKED · KEPT' : 'ORDER DISABLED · KEPT';
+  if (beat === 'order') return moves.order ? 'ORDER 1–6 CHECKED · KEPT' : 'ORDER DISABLED · KEPT';
   if (beat === 'traits') {
-    if (focusLocked) return `SLOT ${slot} LOCKED · KEPT`;
+    if (focusLocked) return `SLOT ${slotNo} LOCKED · KEPT`;
     if (gearPolicy === 'keep') return 'GEAR POLICY KEEP · KEPT';
-    if (gearPolicy === 'upgrade' && !src?.artifactTrait && (src?.nether.length ?? 0) === 0) return 'NO EXISTING GEAR · KEPT';
-    const t = cur?.artifactTrait;
-    return `SLOT ${slot} ← ${(t ?? 'TRAIT PROBE').toUpperCase()}${gearPolicy === 'upgrade' ? ' · UPGRADE' : ''}`;
+    return `SLOT ${slotNo} · ${(slot.artifactTrait ?? 'NO TRAIT').toUpperCase()}`;
   }
   if (beat === 'gems') {
-    if (focusLocked) return `SLOT ${slot} GEM LOCKED · KEPT`;
+    if (focusLocked) return `SLOT ${slotNo} GEM LOCKED · KEPT`;
     if (gearPolicy === 'keep') return 'GEAR POLICY KEEP · KEPT';
-    if (gearPolicy === 'upgrade' && (src?.gems.length ?? 0) === 0) return 'NO EXISTING GEAR · KEPT';
-    const g = cur?.gems[0];
-    return `SLOT ${slot} GEM 1 ← ${(g?.spellName ?? 'SPELL PROBE').toUpperCase()}${g ? ` T${g.tier}` : ''}${gearPolicy === 'upgrade' ? ' · UPGRADE' : ''}`;
+    const g = slot.gems[0];
+    return `SLOT ${slotNo} · ${(g?.spellName ?? 'NO GEM').toUpperCase()}${g ? ` T${g.tier}` : ''}`;
   }
   if (beat === 'artifacts') {
-    if (focusLocked) return `SLOT ${slot} ARTIFACT LOCKED · KEPT`;
+    if (focusLocked) return `SLOT ${slotNo} ARTIFACT LOCKED · KEPT`;
     if (gearPolicy === 'keep') return 'GEAR POLICY KEEP · KEPT';
-    if (gearPolicy === 'upgrade' && !src?.artifact) return 'NO EXISTING GEAR · KEPT';
-    const a = cur?.artifact;
-    return `SLOT ${slot} ← ${a ? `${a.typeName.toUpperCase()} T${a.tier}${a.extraUpgrade ? '+' : ''}` : 'ARTIFACT PROBE'}${gearPolicy === 'upgrade' ? ' · UPGRADE' : ''}`;
+    const a = slot.artifact;
+    return `SLOT ${slotNo} · ${a ? `${a.typeName.toUpperCase()} T${a.tier}${a.extraUpgrade ? '+' : ''}` : 'NO ARTIFACT'}`;
   }
   if (beat === 'relics') {
-    if (focusLocked) return `SLOT ${slot} RELIC LOCKED · KEPT`;
+    if (focusLocked) return `SLOT ${slotNo} RELIC LOCKED · KEPT`;
     if (gearPolicy === 'keep') return 'GEAR POLICY KEEP · KEPT';
-    if (gearPolicy === 'upgrade' && !src?.relic) return 'NO EXISTING GEAR · KEPT';
-    const r = cur?.relic;
-    return `SLOT ${slot} ← ${r ? `${r.name.toUpperCase()} R${r.rank}` : 'RELIC PROBE'}${gearPolicy === 'upgrade' ? ' · UPGRADE' : ''}`;
+    return `SLOT ${slotNo} · ${slot.relic ? `${slot.relic.name.toUpperCase()} R${slot.relic.rank}` : 'NO RELIC'}`;
   }
   if (beat === 'perks') {
-    const name = PERK_NAME_MAP[idSlug(FIXTURE_ANOINTMENT_IDS[candidateIndex % FIXTURE_ANOINTMENT_IDS.length])];
-    return `ANOINTMENT ${name.toUpperCase()}`;
+    const count = Array.isArray(build?.anointments) ? build.anointments.length : 0;
+    return `ANOINTMENTS ${count}/5${moves.perks ? '' : ' · OFF'}`;
   }
   if (beat === 'cards') {
-    const card = FIXTURE_CARDS[candidateIndex % FIXTURE_CARDS.length];
-    return `${card.name.toUpperCase()} T${card.tier} · GUILDS NONE`;
+    const count = build?.cardTargets && typeof build.cardTargets === 'object'
+      ? Object.values(build.cardTargets).filter((v) => Number(v) > 0).length : 0;
+    return `CARD SETS ${count}/4${moves.cards ? '' : ' · OFF'}`;
   }
   if (beat === 'spec-check' || beat === 'spec-revisit') {
-    const specName = SPEC_SAMPLE_NAMES[candidateIndex % SPEC_SAMPLE_NAMES.length];
-    return specName.toUpperCase();
-  }
-  if (beat === 'refine-fusion') {
-    const p = cur?.fusion;
-    return `SLOT ${slot} + ${(p?.name ?? 'PARTNER').toUpperCase()}`;
+    const specId = build?.specializationId;
+    const specName = specId ? String(specId).split(':').pop()?.replace(/-/g, ' ') : '';
+    return (specName || 'SPECIALIZATION').toUpperCase();
   }
   if (beat === 'refine-roster') {
-    const cand = pool.isBurning ? cur?.primary : cur?.primary;
-    return `WIDER POOL · ${(cand?.name ?? 'CANDIDATE').toUpperCase()}`;
+    if (!moves.roster) return 'CREATURE SEARCH OFF · KEPT';
+    if (focusLocked) return `SLOT ${slotNo} LOCKED · KEPT`;
+    return `SLOT ${slotNo} · ${primaryName}`;
   }
   if (beat === 'refine-gear') {
-    const g = cur?.gems[candidateIndex % 3] ?? cur?.gems[0];
-    return `SLOT ${slot} · ${(g?.spellName ?? 'GEAR').toUpperCase()}${g ? ` T${g.tier}` : ''}`;
+    if (gearPolicy === 'keep') return 'GEAR POLICY KEEP · KEPT';
+    return `SLOT ${slotNo} · ${slot.artifact ? `${slot.artifact.typeName.toUpperCase()} T${slot.artifact.tier}` : 'GEAR'}`;
   }
   if (beat === 'ranking') return 'FINALISTS RANKED';
   if (beat === 'enriching') return 'FULL EXPECTED/BEST/WORST RUNS';
@@ -1707,7 +1167,7 @@ function deriveAccepted(result: any, dataIdx: DataIdx): AcceptedView | null {
   const build = best?.build && typeof best.build === 'object' ? best.build : null;
   const party = build ? resolvePartyFromBuild(build, dataIdx) : null;
   const outcome = formatOutcome(result);
-  const judgedRaw = toNumber(result.judged);
+  const judgedRaw = toNumber(result.judged ?? result.evaluatedBuilds);
   const finalistsRaw = Array.isArray(result.alternatives) ? 1 + result.alternatives.length : null;
   if (!party && !outcome && judgedRaw == null) return null;
   let fused = 0;
@@ -1741,11 +1201,10 @@ function artifactLine(slot: PartySlotView | null | undefined): string {
 }
 
 /* --------------------------------------------------------------------------
-   Stage model derivation (pure)
+   Stage model derivation (pure, real data only)
    -------------------------------------------------------------------------- */
 
 interface StageModel {
-  isDemo: boolean;
   phase: string;
   detail: string;
   pct: number;
@@ -1754,7 +1213,7 @@ interface StageModel {
   beat: BeatKind;
   cells: RibbonCell[];
   activeIndex: number;
-  pool: PoolCoreInfo & { candidates: CreatureInfo[] };
+  pool: PoolCoreInfo;
   lanes: LaneInfo[];
   variantsReadout: string;
   evaluated: number | null;
@@ -1762,9 +1221,7 @@ interface StageModel {
   finalistCount: number | null;
   focusSlot: number;
   focusLocked: boolean;
-  candidateIndex: number;
   sourceParty: PartySlotView[];
-  workingParty: PartySlotView[];
   displayParty: PartySlotView[];
   accepted: AcceptedView | null;
   bench: BenchModel;
@@ -1776,27 +1233,6 @@ interface StageModel {
   specMode: 'lock' | 'choose';
   locks: any;
   request: any;
-  variantMode: 'demo' | 'live';
-}
-
-interface DerivedPool extends PoolCoreInfo {
-  candidates: CreatureInfo[];
-}
-
-function burnCandidates(): CreatureInfo[] {
-  return BURNING_THEME_IDS.map((id) => CREATURE_CATALOG.get(id)).filter((c): c is CreatureInfo => !!c);
-}
-
-function uniquePartyCreatures(party: PartySlotView[]): CreatureInfo[] {
-  const seen = new Set<string>();
-  const out: CreatureInfo[] = [];
-  for (const slot of party) {
-    const p = slot.primary;
-    if (!p || seen.has(p.id)) continue;
-    seen.add(p.id);
-    out.push(p);
-  }
-  return out;
 }
 
 interface BenchContext {
@@ -1808,18 +1244,20 @@ interface BenchContext {
   gearPolicy: GearPolicyId;
   specMode: 'lock' | 'choose';
   locks: any;
-  pool: DerivedPool;
+  pool: PoolCoreInfo;
   sourceParty: PartySlotView[];
-  workingParty: PartySlotView[];
   focusSlot: number;
   focusLocked: boolean;
-  candidateIndex: number;
-  evaluated: number | null;
   finalistCount: number | null;
   accepted: AcceptedView | null;
   isDone: boolean;
-  specNames: string[];
-  requestScope?: string;
+  requestScope: string;
+  build: any;
+  specLabel: string;
+  allowedSpecCount: number | null;
+  anointmentNames: string[];
+  cardNames: string[];
+  guildNames: string[];
 }
 
 interface GearBenchPart {
@@ -1832,6 +1270,13 @@ interface GearBenchPart {
   caption: string;
 }
 
+const ASPECT_LABEL: Record<'traits' | 'gems' | 'artifacts' | 'relics', string> = {
+  traits: 'trait',
+  gems: 'spell gem',
+  artifacts: 'artifact',
+  relics: 'relic',
+};
+
 function buildGearBench(
   aspect: 'traits' | 'gems' | 'artifacts' | 'relics',
   ctx: BenchContext,
@@ -1839,20 +1284,22 @@ function buildGearBench(
 ): GearBenchPart {
   const slotIdx = ctx.focusSlot;
   const slotNo = slotIdx + 1;
-  const slot = ctx.workingParty[slotIdx];
-  const src = ctx.sourceParty[slotIdx];
+  const slot = ctx.sourceParty[slotIdx] ?? makeSlotView();
   const policy = ctx.gearPolicy;
   const locked = ctx.focusLocked || hasLock(ctx.locks, aspect === 'artifacts' ? ['artifact', 'gear'] : aspect === 'relics' ? ['relic', 'gear'] : [aspect, 'gear'], slotIdx);
-  const baseVerdict = opts.verdictOverride ?? 'INSERT';
+  const baseVerdict = opts.verdictOverride ?? 'SEARCH';
+  const aspectLabel = ASPECT_LABEL[aspect];
+  const curLabel = opts.curLabelOverride ?? `${aspectLabel.toUpperCase()} · SLOT ${slotNo}`;
+  const srcPlate = plateForAspectSource(aspect, slot, slotIdx);
 
   if (policy === 'keep') {
     return {
       kind: 'kept',
       verdict: 'KEPT',
-      curLabel: opts.curLabelOverride ?? `${aspect.toUpperCase()} · SLOT ${slotNo}`,
+      curLabel,
       candLabel: opts.candLabelOverride ?? 'GEAR POLICY · KEEP',
-      current: plateForAspectSource(aspect, src, slotIdx),
-      candidate: plateForAspectSource(aspect, slot, slotIdx),
+      current: srcPlate,
+      candidate: srcPlate,
       caption: 'gear policy: keep existing · no gear changes',
     };
   }
@@ -1860,190 +1307,89 @@ function buildGearBench(
     return {
       kind: 'kept',
       verdict: 'KEPT',
-      curLabel: opts.curLabelOverride ?? `${aspect.toUpperCase()} · SLOT ${slotNo}`,
+      curLabel,
       candLabel: opts.candLabelOverride ?? 'SLOT LOCKED',
-      current: plateForAspectSource(aspect, src, slotIdx),
-      candidate: plateForAspectSource(aspect, src, slotIdx),
-      caption: `slot ${slotNo} locked · ${aspect} kept`,
+      current: srcPlate,
+      candidate: srcPlate,
+      caption: `slot ${slotNo} locked · ${aspectLabel} kept`,
     };
   }
 
-  // Empty / free-slot identities.
-  const srcPlate = plateForAspectSource(aspect, src, slotIdx);
-  const curLabel = opts.curLabelOverride
-    ?? (aspect === 'gems' ? `GEM 1 · SLOT ${slotNo}` : `${aspect.slice(0, -1).toUpperCase()} · SLOT ${slotNo}`);
-  const candLabel = opts.candLabelOverride
-    ?? (aspect === 'traits' ? 'CANDIDATE · TRAIT'
-      : aspect === 'gems' ? 'CANDIDATE · SPELL'
-        : aspect === 'artifacts' ? 'CANDIDATE · ARTIFACT'
-          : 'CANDIDATE · RELIC');
-
   if (policy === 'upgrade') {
     const hasExisting = aspect === 'traits'
-      ? !!(src.artifactTrait || src.nether.length)
-      : aspect === 'gems' ? src.gems.length > 0 : aspect === 'artifacts' ? !!src.artifact : !!src.relic;
+      ? !!(slot.artifactTrait || slot.nether.length)
+      : aspect === 'gems' ? slot.gems.length > 0 : aspect === 'artifacts' ? !!slot.artifact : !!slot.relic;
     if (!hasExisting) {
       return {
         kind: 'kept',
         verdict: 'KEPT',
         curLabel,
-        candLabel: 'GEAR POLICY · UPGRADE',
+        candLabel: opts.candLabelOverride ?? 'UPGRADE · EMPTY',
         current: srcPlate,
-        candidate: plateEmpty('No existing gear', 'upgrade keeps gear identities', '—'),
-        caption: 'gear policy: upgrade existing · empty socket kept',
+        candidate: plateEmpty('No existing gear', 'upgrade keeps identities', '—'),
+        caption: 'gear policy: upgrade existing · empty slot kept',
       };
     }
-    if (aspect === 'artifacts' && src.artifact) {
-      const nextTier = Math.max(50, src.artifact.tier);
-      const candArt: ArtifactView = { ...src.artifact, tier: nextTier, extraUpgrade: true };
-      return {
-        kind: 'insert',
-        verdict: 'UPGRADE',
-        curLabel,
-        candLabel: opts.candLabelOverride ?? 'UPGRADE · SAME IDENTITY',
-        current: plateGlyph(artifactAbbr(src.artifact.typeName), `${src.artifact.typeName} T${src.artifact.tier}${src.artifact.extraUpgrade ? '+' : ''}`, src.artifact.spellName ? `Spell: ${src.artifact.spellName}` : 'No spell slot', 'artifact'),
-        candidate: plateGlyph(artifactAbbr(candArt.typeName), `${candArt.typeName} T${candArt.tier}+`, candArt.spellName ? `Spell: ${candArt.spellName}` : 'No spell slot', 'artifact'),
-        caption: `T${src.artifact.tier} → T${nextTier}+ · identity kept`,
-      };
-    }
-    if (aspect === 'gems' && src.gems[0]) {
-      const g = src.gems[0];
-      return {
-        kind: 'insert',
-        verdict: 'UPGRADE',
-        curLabel,
-        candLabel: opts.candLabelOverride ?? 'UPGRADE · SAME SPELL',
-        current: plateGlyph('G1', g.spellName, `T${g.tier} · Slot ${slotNo} Gem 1`, 'gem'),
-        candidate: plateGlyph('G1', g.spellName, `T15 · Slot ${slotNo} Gem 1`, 'gem'),
-        caption: `T${g.tier} → T15 · same spell kept`,
-      };
-    }
-    if (aspect === 'relics' && src.relic) {
-      return {
-        kind: 'insert',
-        verdict: 'UPGRADE',
-        curLabel,
-        candLabel: opts.candLabelOverride ?? 'UPGRADE · SAME RELIC',
-        current: plateRelic(src.relic, src.relic.name, `Rank ${src.relic.rank} · Slot ${slotNo}`),
-        candidate: plateRelic(src.relic, src.relic.name, `Rank 100 · Slot ${slotNo}`),
-        caption: `Rank ${src.relic.rank} → R100 · same relic kept`,
-      };
-    }
-    // traits: identities kept
     return {
-      kind: 'kept',
-      verdict: 'KEPT',
+      kind: 'insert',
+      verdict: opts.verdictOverride ?? 'UPGRADE',
       curLabel,
-      candLabel: 'GEAR POLICY · UPGRADE',
+      candLabel: opts.candLabelOverride ?? 'UPGRADE · SAME IDENTITY',
       current: srcPlate,
-      candidate: srcPlate,
-      caption: 'trait identities kept · upgrade existing',
+      candidate: plateGlyph('↑', 'Upgrade existing', `Slot ${slotNo} · ${aspectLabel} identity kept`, 'neutral'),
+      caption: opts.captionFallback ?? `gear policy: upgrade existing · candidate refines this ${aspectLabel}`,
     };
   }
 
-  // gearPolicy === 'free' (working state already applied the probe).
-  if (aspect === 'traits') {
-    const trait = slot.artifactTrait;
-    const triad = slot.nether;
-    if (!trait && triad.length === 0) {
-      return {
-        kind: 'kept', verdict: 'KEPT', curLabel, candLabel, current: srcPlate,
-        candidate: plateEmpty('No trait candidate', `Slot ${slotNo}`), caption: 'trait pool empty for this slot',
-      };
-    }
-    return {
-      kind: 'insert',
-      verdict: baseVerdict,
-      curLabel,
-      candLabel,
-      current: srcPlate,
-      candidate: plateGlyph('T', trait || 'Trait probe', triad.length ? `Nether: ${triad.join(' / ')}` : `Slot ${slotNo} · Artifact Trait`, 'trait'),
-      caption: `Artifact: ${trait || '—'} · Nether: ${triad.join(' · ') || '—'}`,
-    };
-  }
-  if (aspect === 'gems') {
-    const gem = slot.gems[0];
-    if (!gem) {
-      return {
-        kind: 'kept', verdict: 'KEPT', curLabel, candLabel, current: srcPlate,
-        candidate: plateEmpty('No spell candidate', `Slot ${slotNo} Gem 1`), caption: 'spell pool empty for effective class',
-      };
-    }
-    const props = gemPropsForSlot(slotIdx).join(' · ');
-    const effectiveClass = slot.fusion?.klass ?? slot.primary?.klass ?? null;
-    const classLabel = effectiveClass ? titleCase(effectiveClass) : '';
-    return {
-      kind: 'insert',
-      verdict: baseVerdict,
-      curLabel,
-      candLabel: opts.candLabelOverride ?? 'CANDIDATE · SPELL',
-      current: srcPlate,
-      candidate: plateGlyph('G1', gem.spellName, `T${gem.tier}${classLabel ? ` · ${classLabel}` : ''} · Slot ${slotNo} Gem 1`, 'gem'),
-      caption: props ? `Properties: ${props}` : `Slot ${slotNo} Gem 1 · T${gem.tier}`,
-    };
-  }
-  if (aspect === 'artifacts') {
-    const art = slot.artifact;
-    if (!art) {
-      return {
-        kind: 'kept', verdict: 'KEPT', curLabel, candLabel, current: srcPlate,
-        candidate: plateEmpty('No artifact candidate', `Slot ${slotNo}`), caption: 'artifact probe idle',
-      };
-    }
-    const title = `${art.typeName} T${art.tier}${art.extraUpgrade ? '+' : ''}`;
-    return {
-      kind: 'insert',
-      verdict: baseVerdict,
-      curLabel,
-      candLabel,
-      current: srcPlate,
-      candidate: plateGlyph(artifactAbbr(art.typeName), title, art.spellName ? `Spell: ${art.spellName}` : 'No spell slot', 'artifact'),
-      caption: art.spellName ? `Spell: ${art.spellName} · ${title}` : title,
-    };
-  }
-  // relics
-  const relic = slot.relic;
-  if (!relic) {
-    return {
-      kind: 'kept', verdict: 'KEPT', curLabel, candLabel, current: srcPlate,
-      candidate: plateEmpty('No relic candidate', `Slot ${slotNo}`), caption: 'relic probe idle',
-    };
-  }
+  // gearPolicy === 'free': search this slot's real item; never invent a candidate item.
+  const hasExisting = aspect === 'traits'
+    ? !!(slot.artifactTrait || slot.nether.length)
+    : aspect === 'gems' ? slot.gems.length > 0 : aspect === 'artifacts' ? !!slot.artifact : !!slot.relic;
   return {
     kind: 'insert',
     verdict: baseVerdict,
     curLabel,
-    candLabel,
+    candLabel: opts.candLabelOverride ?? `CANDIDATE · ${aspectLabel.toUpperCase()}`,
     current: srcPlate,
-    candidate: plateRelic(relic, relic.name, `Rank ${relic.rank} · Slot ${slotNo}`),
-    caption: `Rank ${relic.rank} · bearer slot ${slotNo} · ${relic.name}`,
+    candidate: plateGlyph('+', 'Search', `Slot ${slotNo} · ${hasExisting ? `replace ${aspectLabel}` : `fill ${aspectLabel}`}`, 'neutral'),
+    caption: opts.captionFallback ?? `searching ${aspectLabel} options for slot ${slotNo}`,
   };
+}
+
+function conciseDetail(detail: string | null | undefined, max = 104): string {
+  const text = String(detail ?? '').trim();
+  if (!text) return '';
+  const parts = text.split(' · ').map((p) => p.trim()).filter(Boolean);
+  const meaningful = parts.find((p) => !/^\d+\/\d+\s+variants?\s+done$/i.test(p)) ?? parts[0] ?? '';
+  const cleaned = meaningful.replace(/^Balanced:\s*/i, '');
+  return cleaned.length > max ? `${cleaned.slice(0, max - 1)}…` : cleaned;
 }
 
 function buildBenchModel(ctx: BenchContext): BenchModel {
   const {
-    beat, phase, detail, moves, gearPolicy, specMode, pool, sourceParty, workingParty, focusSlot, focusLocked,
-    candidateIndex, accepted, isDone, locks,
+    beat, phase, detail, moves, gearPolicy, specMode, pool, sourceParty, focusSlot, focusLocked,
+    accepted, isDone, locks,
   } = ctx;
-  const status = isDone ? (accepted ? 'RESULT' : '') : (beat === 'queued' ? '' : 'PROBE');
+  const shortDetail = conciseDetail(detail);
+  const status = isDone ? (accepted ? 'RESULT' : '') : (beat === 'queued' ? '' : 'LIVE');
   const slotNo = focusSlot + 1;
   const srcSlot = sourceParty[focusSlot] ?? makeSlotView();
-  const workSlot = workingParty[focusSlot] ?? srcSlot;
+  const srcPrimary = srcSlot.primary;
 
   if (beat === 'queued') {
     return {
       kind: 'status', verdict: 'QUEUED', status: '', curLabel: '', candLabel: '',
       current: { kind: 'none', title: '', sub: '' },
       candidate: plateGlyph('…', 'Queued', 'Waiting for the active job.', 'neutral'),
-      caption: detail || 'Waiting for the active optimizer job to finish.',
+      caption: shortDetail || 'Waiting for the active optimizer job to finish.',
     };
   }
   if (beat === 'starting') {
     return {
       kind: 'status', verdict: 'START', status: '', curLabel: '', candLabel: '',
       current: { kind: 'none', title: '', sub: '' },
-      candidate: plateGlyph('»', 'Starting workers', 'Loading simulator data once per worker.', 'neutral'),
-      caption: 'Starting background optimizer workers · data loads once per worker.',
+      candidate: plateGlyph('…', 'Starting workers', 'Loading simulator data once per worker.', 'neutral'),
+      caption: 'Starting background optimizer workers.',
     };
   }
   if (beat === 'infeasible') {
@@ -2087,7 +1433,7 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
         candidate: partner
           ? plateCreature(partner, partner.traitName || partner.klass || 'Partner')
           : (top ? plateForAspectSource('artifacts', top, 0) : plateEmpty('Accepted build', '')),
-        caption: captionBits.join(' · ') || detail || 'Done',
+        caption: captionBits.join(' · ') || detail || 'Accepted result',
         summary: summary || undefined,
       };
     }
@@ -2107,93 +1453,86 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
     };
   }
 
-  // Generic pool candidate cycling (real pool members only).
-  const poolList = pool.candidates;
-  let poolPick = poolList.length > 0 ? poolList[candidateIndex % poolList.length] : null;
-  if (poolPick && srcSlot.primary && poolPick.id === srcSlot.primary.id && poolList.length > 1) {
-    poolPick = poolList[(candidateIndex + 1) % poolList.length];
-  }
-
   if (beat === 'scoring') {
-    const cur = srcSlot.primary;
+    const counts = [
+      pool.eligible != null ? `${fmtInt(pool.eligible)} eligible` : '',
+      pool.statted != null ? `${fmtInt(pool.statted)} statted` : '',
+    ].filter(Boolean).join(' · ');
     return {
       kind: 'scan',
       verdict: 'SCAN',
       status,
-      curLabel: 'CURRENT · SLOT 1',
+      curLabel: `CURRENT · SLOT ${slotNo}`,
       candLabel: `CANDIDATE · ${pool.short}`,
-      current: plateCreature(cur, cur ? `Source · ${cur.klass ?? 'Creature'}` : 'Empty slot'),
-      candidate: plateCreature(poolPick, poolPick ? `${poolPick.klass ?? 'Creature'} · ${pool.label}` : pool.label),
-      caption: `shortlist / partners from ${pool.label}${pool.eligible != null ? ` · ${pool.eligible} eligible` : ''}`,
+      current: plateCreature(srcPrimary, srcPrimary ? `Source · ${srcPrimary.klass ?? 'Creature'}` : 'Empty slot'),
+      candidate: plateGlyph(pool.isBurning ? 'B' : 'P', pool.label, counts || 'Candidate pool scan', 'neutral'),
+      caption: shortDetail || `Scanning ${pool.label}`,
     };
   }
   if (beat === 'spec-check' || beat === 'spec-revisit') {
-    const specs = ctx.specNames.length > 0 ? ctx.specNames : SPEC_SAMPLE_NAMES;
-    const pick = specs[candidateIndex % specs.length] ?? SPEC_SAMPLE_NAMES[candidateIndex % SPEC_SAMPLE_NAMES.length];
+    const title = specMode === 'choose' ? 'Choose specialization' : 'Locked specialization';
+    const allowed = ctx.allowedSpecCount != null ? `${ctx.allowedSpecCount} allowed` : ctx.specLabel;
     return {
       kind: 'scan',
       verdict: beat === 'spec-check' ? 'CHECK' : 'REVISIT',
       status,
       curLabel: 'SPECIALIZATION',
-      candLabel: `ALLOWED · ${specs.length}`,
-      current: plateGlyph('S', specMode === 'choose' ? 'Choose spec' : 'Any spec', specMode === 'choose' ? 'Optimizer chooses' : 'Locked', 'spec'),
-      candidate: plateGlyph('S', pick, 'Allowed specialization', 'spec'),
-      caption: detail || `${specs.length} allowed`,
+      candLabel: `SCOPE · ${allowed.toUpperCase()}`,
+      current: plateGlyph('S', title, ctx.specLabel, 'spec'),
+      candidate: plateGlyph('S', allowed, specMode === 'choose' ? 'Allowed specializations' : 'Current build spec', 'spec'),
+      caption: shortDetail || `${title}: ${ctx.specLabel}`,
     };
   }
   if (beat === 'roster') {
     if (!moves.roster) {
       return {
-        kind: 'kept', verdict: 'KEPT', status, curLabel: `CURRENT · SLOT ${slotNo}`, candLabel: 'REPLACE CREATURES OFF',
-        current: plateCreature(srcSlot.primary, srcSlot.primary ? `Source · Slot ${slotNo}` : 'Empty slot'),
-        candidate: plateCreature(workSlot.primary, 'Fusion search continues'),
-        caption: 'creature replacement disabled · fusion pairing next',
+        kind: 'kept', verdict: 'KEPT', status, curLabel: `CURRENT · SLOT ${slotNo}`, candLabel: 'CREATURE SEARCH OFF',
+        current: plateCreature(srcPrimary, srcPrimary ? `Source · Slot ${slotNo}` : 'Empty slot'),
+        candidate: plateCreature(srcPrimary, 'Kept'),
+        caption: 'creature replacement disabled · kept',
       };
     }
-    const cur = srcSlot.primary;
-    const cand = workSlot.primary;
-    const same = !!cur && !!cand && cur.id === cand.id;
     const effLocked = focusLocked || hasLock(locks, ['creature'], focusSlot);
-    if (effLocked || same) {
+    if (effLocked) {
       return {
         kind: 'kept', verdict: 'KEPT', status,
-        curLabel: `CURRENT · SLOT ${slotNo}`,
-        candLabel: effLocked ? 'SLOT LOCKED' : `CANDIDATE · ${pool.short}`,
-        current: plateCreature(cur, cur ? `Source · Slot ${slotNo}` : 'Empty slot'),
-        candidate: plateCreature(cand, effLocked ? 'Creature locked' : 'Same creature kept'),
-        caption: effLocked ? `slot ${slotNo} locked · creature kept` : `slot ${slotNo} · ${cand?.name ?? 'creature'} kept`,
+        curLabel: `CURRENT · SLOT ${slotNo}`, candLabel: 'SLOT LOCKED',
+        current: plateCreature(srcPrimary, srcPrimary ? `Source · Slot ${slotNo}` : 'Empty slot'),
+        candidate: plateCreature(srcPrimary, 'Creature locked'),
+        caption: `slot ${slotNo} locked · creature kept`,
       };
     }
+    const counts = pool.eligible != null ? `${fmtInt(pool.eligible)} eligible` : pool.label;
     return {
-      kind: 'swap', verdict: 'SWAP', status,
+      kind: 'swap', verdict: 'SEARCH', status,
       curLabel: `CURRENT · SLOT ${slotNo}`,
-      candLabel: `CANDIDATE · ${pool.short}`,
-      current: plateCreature(cur, cur ? `Source · ${cur.klass ?? 'Creature'}` : 'Empty slot'),
-      candidate: plateCreature(cand, cand ? `${cand.klass ?? 'Creature'} · ${cand.traitName || pool.label}` : pool.label),
-      caption: `shortlist ${pool.eligible != null ? pool.eligible : '—'} · ${pool.label} · slot ${slotNo}`,
+      candLabel: `SHORTLIST · ${pool.short}`,
+      current: plateCreature(srcPrimary, srcPrimary ? `Source · ${srcPrimary.klass ?? 'Creature'}` : 'Empty slot'),
+      candidate: plateGlyph('?', 'Shortlist', `${pool.label} · ${counts}${pool.statted != null ? ` · ${fmtInt(pool.statted)} statted` : ''}`, 'neutral'),
+      caption: shortDetail || `Searching roster in ${pool.label}`,
     };
   }
   if (beat === 'pairing' || beat === 'refine-fusion') {
     const isRefine = beat === 'refine-fusion';
-    const primary = workSlot.primary ?? srcSlot.primary;
-    const partner = workSlot.fusion;
+    const primary = srcPrimary;
+    const partner = srcSlot.fusion;
     const scopeRaw = String(ctx.requestScope ?? 'same');
-    const scopeLabel = scopeRaw === 'any' ? 'ANY CREATURE' : scopeRaw === 'current' ? 'CURRENT ONLY' : 'SAME AS POOL';
+    const scopeLabel = scopeRaw === 'any' ? 'Any creature' : scopeRaw === 'current' ? 'Current only' : 'Same as pool';
     if (!moves.fusions) {
       return {
         kind: 'kept', verdict: 'KEPT', status, curLabel: `PRIMARY · SLOT ${slotNo}`, candLabel: 'FUSION PARTNERS OFF',
         current: plateCreature(primary, primary?.traitName || 'Primary'),
-        candidate: plateCreature(primary, 'No partner search'),
-        caption: 'fusion partners disabled · single creatures kept',
+        candidate: plateCreature(primary, 'Kept'),
+        caption: 'fusion partners disabled · kept',
       };
     }
     const effLocked = focusLocked || hasLock(locks, ['fusion'], focusSlot);
-    if (effLocked || !partner) {
+    if (effLocked) {
       return {
-        kind: 'kept', verdict: 'KEPT', status, curLabel: `PRIMARY · SLOT ${slotNo}`, candLabel: effLocked ? 'FUSION LOCKED' : `PARTNER · ${pool.short}`,
-        current: plateCreature(primary, primary?.traitName || 'Primary'),
-        candidate: partner && !effLocked ? plateCreature(partner, `${partner.klass ?? ''} · ${partner.traitName}`) : plateCreature(srcSlot.fusion, 'Fusion kept'),
-        caption: effLocked ? `slot ${slotNo} fusion locked · kept` : 'no partner candidate',
+        kind: 'kept', verdict: 'KEPT', status, curLabel: `PRIMARY · SLOT ${slotNo}`, candLabel: 'FUSION LOCKED',
+        current: plateCreature(primary, primary ? `${primary.klass ?? 'Creature'} · ${primary.traitName || 'Primary'}` : 'Primary'),
+        candidate: plateCreature(partner, partner ? 'Fusion kept' : 'Locked'),
+        caption: `slot ${slotNo} fusion locked · kept`,
       };
     }
     return {
@@ -2201,10 +1540,12 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
       verdict: isRefine ? 'REFINE' : 'FUSE',
       status,
       curLabel: `${isRefine ? 'REFINE' : 'PRIMARY'} · SLOT ${slotNo}`,
-      candLabel: `PARTNER · ${isRefine ? 'WIDE PAIRING' : scopeLabel}`,
+      candLabel: `PARTNER · ${scopeLabel.toUpperCase()}`,
       current: plateCreature(primary, primary ? `${primary.klass ?? 'Creature'} · ${primary.traitName || 'Primary'}` : 'Primary'),
-      candidate: plateCreature(partner, `${partner.klass ?? 'Partner'} · ${partner.traitName || 'Partner'}`),
-      caption: `Fused trait: ${partner.traitName || '—'} · Inherited class: ${partner.klass || '—'}`,
+      candidate: partner
+        ? plateCreature(partner, `${partner.klass ?? 'Partner'} · ${partner.traitName || 'Partner'}`)
+        : plateGlyph('+', 'Partner search', `${scopeLabel} · Slot ${slotNo}`, 'neutral'),
+      caption: shortDetail || (partner ? `Current fusion: ${partner.name}` : `Searching fusion partners · ${scopeLabel}`),
     };
   }
   if (beat === 'order') {
@@ -2215,71 +1556,79 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
       verdict: 'KEPT',
       status,
       curLabel: 'CURRENT · ORDER',
-      candLabel: gated ? 'CANDIDATE · ORDER OFF' : 'CANDIDATE · ORDER',
+      candLabel: gated ? 'CANDIDATE · ORDER OFF' : effLocked ? 'SLOT LOCKED' : 'CANDIDATE · ORDER',
       current: plateGlyph('1-6', 'Party order', 'Slots 1 2 3 4 5 6', 'order'),
-      candidate: plateGlyph(gated ? '–' : '=', gated ? 'Order disabled' : 'No reorder', gated ? 'moves.order off · kept' : 'Slots 1–6 kept', 'order'),
-      caption: gated ? 'party order move off · order kept' : effLocked ? `slot ${slotNo} position locked · kept` : 'order checked · no swap',
+      candidate: plateGlyph(gated || effLocked ? '—' : '=', gated ? 'Order disabled' : effLocked ? 'Position locked' : 'Order checked', gated ? 'moves.order off · kept' : effLocked ? `slot ${slotNo} locked · kept` : 'Slots 1–6 ordered', 'order'),
+      caption: gated ? 'party order move off · kept' : effLocked ? `slot ${slotNo} position locked · kept` : 'order checked · no swap',
     };
   }
   if (beat === 'traits' || beat === 'gems' || beat === 'artifacts' || beat === 'relics') {
-    const part = buildGearBench(beat, ctx);
-    return { ...part, status };
+    const part = buildGearBench(beat, ctx, { captionFallback: shortDetail || undefined });
+    const caption = part.verdict === 'KEPT' ? part.caption : (shortDetail || part.caption);
+    return { ...part, status, caption };
   }
   if (beat === 'perks') {
-    const idx = candidateIndex % FIXTURE_ANOINTMENT_IDS.length;
-    const name = PERK_NAME_MAP[idSlug(FIXTURE_ANOINTMENT_IDS[idx])] ?? nameFromId(FIXTURE_ANOINTMENT_IDS[idx], PERK_NAME_MAP);
-    const specLine = specMode === 'lock' ? 'Perks: none · any spec locked' : 'Perks & Anointments';
-    const policy = gearPolicy;
-    if (policy !== 'free') {
+    const count = ctx.anointmentNames.length;
+    const sub = count > 0 ? ctx.anointmentNames.slice(0, 3).join(' · ') : 'None';
+    if (!moves.perks) {
       return {
-        kind: 'kept', verdict: 'KEPT', status, curLabel: 'ANOINTMENTS · 0/5', candLabel: `GEAR POLICY · ${policy.toUpperCase()}`,
-        current: plateGlyph('5', 'Anointments', specLine, 'anoint'),
-        candidate: plateGlyph('A', name, policy === 'upgrade' ? 'No existing anointment to upgrade' : 'No anointment inserts', 'anoint'),
-        caption: `${specLine} · ${policy} keeps existing`,
+        kind: 'kept', verdict: 'KEPT', status, curLabel: `ANOINTMENTS · ${count}/5`, candLabel: 'PERKS OFF',
+        current: plateGlyph('A', `Anointments ${count}/5`, sub, 'anoint'),
+        candidate: plateGlyph('A', 'Perks & anointments off', 'Kept', 'anoint'),
+        caption: 'perk search disabled · kept',
       };
     }
     return {
-      kind: 'insert', verdict: 'INSERT', status,
-      curLabel: 'ANOINTMENTS · 0/5',
-      candLabel: 'CANDIDATE · ANOINTMENT',
-      current: plateGlyph('5', 'Anointments', specLine, 'anoint'),
-      candidate: plateGlyph('A', name, `Anointment ${idx + 1}/5 · ${specLine}`, 'anoint'),
-      caption: `${specLine} · anointment ${idx + 1}/5: ${name}`,
+      kind: 'insert', verdict: 'SEARCH', status,
+      curLabel: `ANOINTMENTS · ${count}/5`,
+      candLabel: 'CANDIDATE · PERK / ANOINTMENT',
+      current: plateGlyph('A', `Anointments ${count}/5`, sub, 'anoint'),
+      candidate: plateGlyph('+', 'Search perks', `${ctx.specLabel} · slots ${count}/5 filled`, 'anoint'),
+      caption: shortDetail || `Searching perks & anointments · ${ctx.specLabel}`,
     };
   }
   if (beat === 'cards') {
-    const idx = candidateIndex % FIXTURE_CARDS.length;
-    const card = FIXTURE_CARDS[idx];
-    const policy = gearPolicy;
-    if (policy !== 'free') {
+    const count = ctx.cardNames.length;
+    const guildCount = ctx.guildNames.length;
+    const sub = count > 0 ? ctx.cardNames.slice(0, 3).join(' · ') : 'None';
+    if (!moves.cards) {
       return {
-        kind: 'kept', verdict: 'KEPT', status, curLabel: 'CARDS · 0/4', candLabel: `GEAR POLICY · ${policy.toUpperCase()}`,
-        current: plateGlyph('4', 'Card sets', 'Guilds: none', 'card'),
-        candidate: plateGlyph('C', `${card.name} T${card.tier}`, policy === 'upgrade' ? 'No existing card set to upgrade' : 'No card inserts', 'card'),
-        caption: `Guilds: none · ${policy} keeps existing`,
+        kind: 'kept', verdict: 'KEPT', status, curLabel: `CARDS · ${count}/4`, candLabel: 'CARDS OFF',
+        current: plateGlyph('C', `Card sets ${count}/4`, sub, 'card'),
+        candidate: plateGlyph('C', 'Cards & guilds off', 'Kept', 'card'),
+        caption: 'card & guild search disabled · kept',
       };
     }
     return {
-      kind: 'insert', verdict: 'INSERT', status,
-      curLabel: 'CARDS · 0/4',
+      kind: 'insert', verdict: 'SEARCH', status,
+      curLabel: `CARDS · ${count}/4`,
       candLabel: 'CANDIDATE · CARD SET',
-      current: plateGlyph('4', 'Card sets', 'Guilds: none', 'card'),
-      candidate: plateGlyph('C', `${card.name} T${card.tier}`, 'Card set · Guilds: none', 'card'),
-      caption: `sets, tiers, guilds · ${card.name} T${card.tier} · Guilds: none`,
+      current: plateGlyph('C', `Card sets ${count}/4`, sub, 'card'),
+      candidate: plateGlyph('+', 'Search card sets', `${guildCount > 0 ? ctx.guildNames.slice(0, 2).join(', ') : 'No guild targets'} · ${count}/4 sets`, 'card'),
+      caption: shortDetail || (guildCount > 0 ? `Searching cards & guilds · ${ctx.guildNames.slice(0, 2).join(', ')}` : 'Searching cards & guilds'),
     };
   }
   if (beat === 'refine-roster') {
-    const cand = poolList.length > 0 ? poolList[candidateIndex % poolList.length] : workSlot.primary;
-    const cur = workSlot.primary ?? srcSlot.primary;
+    if (!moves.roster) {
+      return {
+        kind: 'kept', verdict: 'KEPT', status, curLabel: `REFINE · SLOT ${slotNo}`, candLabel: 'CREATURE SEARCH OFF',
+        current: plateCreature(srcPrimary, srcPrimary ? `Slot ${slotNo}` : 'Empty slot'),
+        candidate: plateCreature(srcPrimary, 'Kept'),
+        caption: 'creature replacement disabled · kept',
+      };
+    }
+    const effLocked = focusLocked || hasLock(locks, ['creature'], focusSlot);
     return {
-      kind: moves.roster ? 'refine' : 'kept',
-      verdict: moves.roster ? 'REFINE' : 'KEPT',
+      kind: effLocked ? 'kept' : 'refine',
+      verdict: effLocked ? 'KEPT' : 'REFINE',
       status,
       curLabel: `REFINE · SLOT ${slotNo}`,
-      candLabel: 'WIDENED ROUND',
-      current: plateCreature(cur, cur ? `${cur.klass ?? 'Creature'} · working` : 'No creature'),
-      candidate: plateCreature(cand, pool.isBurning ? `${cand?.klass ?? 'Creature'} · ${pool.label}` : `wider ${pool.label}`),
-      caption: detail || 'widened challenger round',
+      candLabel: effLocked ? 'CREATURE LOCKED' : 'WIDER POOL',
+      current: plateCreature(srcPrimary, srcPrimary ? `${srcPrimary.klass ?? 'Creature'} · source` : 'Empty slot'),
+      candidate: effLocked
+        ? plateCreature(srcPrimary, 'Kept')
+        : plateGlyph('+', 'Wider search', pool.label, 'neutral'),
+      caption: shortDetail || `Refining roster in ${pool.label}`,
     };
   }
   if (beat === 'refine-gear') {
@@ -2290,37 +1639,35 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
         kind: 'kept', verdict: 'KEPT', status,
         curLabel: `REFINE · SLOT ${slotNo}`,
         candLabel: gearPolicy === 'keep' ? 'GEAR POLICY · KEEP' : 'NO GEAR MOVES',
-        current: plateCreature(workSlot.primary, workSlot.primary ? `Slot ${slotNo}` : ''),
+        current: plateCreature(srcPrimary, srcPrimary ? `Slot ${slotNo}` : ''),
         candidate: plateGlyph('—', 'Gear held', gearPolicy === 'keep' ? 'keep existing' : 'gear moves off', 'neutral'),
-        caption: detail || 'gear refinement pass',
+        caption: shortDetail || 'gear refinement pass',
       };
     }
-    const aspect = enabled[candidateIndex % enabled.length];
+    const aspect = enabled[hashInt(`${phase}|${detail}|${Math.round(ctx.pct)}`) % enabled.length];
     const part = buildGearBench(aspect, ctx, {
       verdictOverride: 'REFINE',
       curLabelOverride: `REFINE · SLOT ${slotNo}`,
-      candLabelOverride: aspect === 'gems' ? 'REFINE · SPELL'
-        : aspect === 'artifacts' ? 'REFINE · ARTIFACT'
-          : aspect === 'relics' ? 'REFINE · RELIC' : 'REFINE · TRAIT',
+      candLabelOverride: `REFINE · ${ASPECT_LABEL[aspect].toUpperCase()}`,
+      captionFallback: shortDetail || undefined,
     });
     const effLocked = focusLocked || gearPolicy !== 'free';
     return {
       ...part,
       status,
-      caption: detail || part.caption,
-      kind: effLocked ? 'kept' : 'refine',
+      caption: part.verdict === 'KEPT' ? part.caption : (shortDetail || part.caption),
+      kind: effLocked ? 'kept' : part.kind,
     };
   }
   if (beat === 'ranking') {
-    const cur = workSlot.primary ?? srcSlot.primary;
     const count = ctx.finalistCount;
     return {
       kind: 'rank', verdict: 'RANK', status,
       curLabel: 'RANKING',
       candLabel: count != null ? `FINALISTS · ${count}` : 'FINALISTS',
-      current: plateGlyph('#1', count != null ? `${count} finalists` : 'Finalists', 'Ranked by objective score', 'neutral'),
-      candidate: plateCreature(cur, cur ? 'Top-ranked probe · settles on Done' : 'Awaiting Done', cur ? `${cur.name} · probe` : undefined),
-      caption: detail || 'Ranking results',
+      current: plateGlyph('#1', 'Ranking', count != null ? `${count} finalists` : 'By objective score', 'neutral'),
+      candidate: plateGlyph('#', count != null ? `${count} finalists` : 'Finalists', 'Awaiting accepted result', 'neutral'),
+      caption: shortDetail || 'Ranking results',
     };
   }
   if (beat === 'enriching') {
@@ -2331,7 +1678,7 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
       candLabel: 'FULL BENCHMARK RUNS',
       current: plateGlyph('E', 'Finalists', 'Expected · Best · Worst', 'neutral'),
       candidate: plateGlyph('R', count != null ? `${count} candidates` : 'Finalists', 'full expected/best/worst runs', 'neutral'),
-      caption: detail || 'full expected/best/worst runs',
+      caption: shortDetail || 'Full expected/best/worst runs',
     };
   }
   if (beat === 'merging') {
@@ -2341,62 +1688,37 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
       candLabel: 'MERGED RESULT',
       current: plateGlyph('BFRG', '4 variants', 'Balanced · Fusion · Roster · Gear', 'neutral'),
       candidate: plateGlyph('✓', 'Merged', 'All variant searches finished.', 'neutral'),
-      caption: detail || 'All 4 variant searches finished.',
+      caption: shortDetail || 'All 4 variant searches finished.',
     };
   }
   // Unknown / neutral phase card.
-  const cur = workSlot.primary ?? srcSlot.primary;
   return {
     kind: 'status', verdict: 'SCAN', status,
     curLabel: '', candLabel: '',
     current: { kind: 'none', title: '', sub: '' },
-    candidate: plateCreature(cur, detail || phase, cur?.name ?? phase),
-    caption: detail || phase,
+    candidate: plateCreature(srcPrimary, shortDetail || phase, srcPrimary?.name ?? phase),
+    caption: shortDetail || phase,
   };
 }
 
-function buildDerivedPool(
-  request: any,
-  detail: string,
-  poolLabelOverride: string | undefined,
-  known: { eligible?: number | null; statted?: number | null },
-  isBurningFallback: boolean,
-  sourceParty: PartySlotView[],
-): DerivedPool {
-  const core = resolvePoolInfo(request, detail, poolLabelOverride, known);
-  const isBurning = isBurningFallback || core.isBurning;
-  const candidates = isBurning ? burnCandidates() : uniquePartyCreatures(sourceParty);
-  return {
-    ...core,
-    isBurning,
-    short: isBurning ? 'BURNING POOL' : core.short,
-    candidates,
-  };
-}
-
-function fixtureProbeSlot(i: number, dataIdx: DataIdx): PartySlotView {
-  const slot = makeSlotView();
-  slot.primary = CREATURE_CATALOG.get('creature:volcanic-efreet') ?? null;
-  const partner = CREATURE_CATALOG.get(FIXTURE_FUSION_IDS[i]);
-  slot.fusion = partner ? { ...partner } : null;
-  const artDef = FIXTURE_ARTIFACTS[i];
-  slot.artifact = {
-    typeName: artifactTypeName(artDef.typeId),
-    tier: 50,
-    extraUpgrade: true,
-    spellName: spellNameFromId(artDef.spellId, dataIdx),
-  };
-  slot.artifactTrait = traitNameFromId(FIXTURE_ARTIFACT_TRAITS[i], dataIdx);
-  slot.nether = FIXTURE_NETHER_TRAITS[i].map((id) => traitNameFromId(id, dataIdx));
-  slot.gems = FIXTURE_GEM_SPELLS[i].map((id) => ({ spellName: spellNameFromId(id, dataIdx), tier: 15 }));
-  const relicDef = FIXTURE_RELICS[i];
-  slot.relic = relicFromId(relicDef.relicId, relicDef.rank, dataIdx);
-  return slot;
+function liveFocusDesired(beat: BeatKind, pct: number, detail: string, phase: string): number {
+  if (beat === 'roster') {
+    const frac = clampNum((pct - 10) / 10, 0, 0.999);
+    return Math.floor(frac * 6);
+  }
+  if (beat === 'pairing' || beat === 'refine-fusion') {
+    return hashInt(`${detail}|${Math.round(pct)}`) % 3;
+  }
+  if (beat === 'gems' || beat === 'relics' || beat === 'artifacts' || beat === 'traits') {
+    return hashInt(`${phase}|${detail}|${Math.round(pct)}`) % 6;
+  }
+  if (beat === 'order' || beat === 'refine-roster' || beat === 'refine-gear') {
+    return hashInt(`${detail}|${Math.round(pct)}`) % 6;
+  }
+  return 0;
 }
 
 function deriveStageModel(args: {
-  isDemo: boolean;
-  demoFrame: DemoFrame | null;
   pctProp: number | undefined;
   phaseProp: string | undefined;
   detailProp: string | undefined;
@@ -2409,12 +1731,10 @@ function deriveStageModel(args: {
   poolLabelProp: string | undefined;
   cachedPool: { eligible: number | null; statted: number | null };
 }): StageModel {
-  const isDemo = args.isDemo;
-  const frame = args.demoFrame;
-  const request = args.requestProp ?? DEMO_REQUEST;
-  const phase = isDemo ? (frame?.phase ?? 'Scoring candidate pools') : (String(args.phaseProp ?? '').trim() || 'Starting worker');
-  const detail = isDemo ? (frame?.detail ?? '') : String(args.detailProp ?? '');
-  const pctRaw = isDemo ? (frame?.pct ?? 0) : (toNumber(args.pctProp) ?? 0);
+  const request = args.requestProp ?? null;
+  const phase = String(args.phaseProp ?? '').trim() || 'Starting worker';
+  const detail = String(args.detailProp ?? '');
+  const pctRaw = toNumber(args.pctProp) ?? 0;
   const pct = clampNum(pctRaw, 0, 100);
   const pctDisplay = Math.round(pct);
   const isDone = isDonePhase(phase);
@@ -2423,130 +1743,68 @@ function deriveStageModel(args: {
   const specMode = request?.specMode === 'choose' ? 'choose' : 'lock';
   const locks = request?.locks && typeof request.locks === 'object' ? request.locks : {};
   // The job request carries the source build snapshot; explicit build prop is a fallback.
-  const build = request?.build ?? args.buildProp ?? demoFallbackBuild();
-  const result = isDemo ? (isDone && frame?.done ? DEMO_RESULT : undefined) : args.resultProp;
+  const build = request?.build ?? args.buildProp ?? null;
+  // Accepted state/outcome is only read from a real result on the terminal Done phase.
+  const result = isDone ? (args.resultProp ?? null) : null;
 
-  const variantsProp = isDemo ? frame?.variants : args.variantsProp;
-  const hasFusionVariant = isDemo
-    ? true
-    : (Array.isArray(args.variantsProp) && args.variantsProp.length > 0
-      ? args.variantsProp.some((v) => {
-        const def = variantDefFor(v);
-        return def?.key === 'fusion';
-      })
-      : true);
+  const variantsProp = args.variantsProp;
+  const hasFusionVariant = Array.isArray(variantsProp) && variantsProp.length > 0
+    ? variantsProp.some((v) => variantDefFor(v)?.key === 'fusion')
+    : true;
   const cells = buildRibbonCells({ moves, specMode, hasFusionVariant, gearPolicy, phase });
   const activeIndex = phaseToCellIndex(cells, phase);
-  // Beat comes from the real phase string: job-level phases keep their own card
-  // (Queued / Starting workers / Error / Infeasible / Done); worker and hidden phases
-  // use the resolved visible cell's beat so hidden moves never animate.
   const beat: BeatKind = beatKindForPhase(phase, cells);
 
   const sourceParty = resolvePartyFromBuild(build, args.dataIdx);
-  const knownPool = isDemo
-    ? { eligible: 27, statted: 1362 }
-    : { eligible: args.cachedPool.eligible, statted: args.cachedPool.statted };
-  const pool = buildDerivedPool(request, detail, args.poolLabelProp, knownPool, false, sourceParty);
+  const knownPool = { eligible: args.cachedPool.eligible, statted: args.cachedPool.statted };
+  const pool = resolvePoolInfo(request, detail, args.poolLabelProp, knownPool);
   const lanes = deriveLanes({ variants: variantsProp, detail, pct, phase, isDone });
   const variantsReadout = variantReadout(lanes);
 
-  const rank = BEAT_ORDER[beat] ?? 0;
-  const workingParty: PartySlotView[] = sourceParty.map((src, i) => {
-    const w = cloneSlotView(src);
-    const burning = pool.isBurning;
-    // Primary replacement probe
-    if (rank >= BEAT_ORDER.roster && moves.roster && !hasLock(locks, ['creature'], i)) {
-      const cand = burning ? (CREATURE_CATALOG.get('creature:volcanic-efreet') ?? null) : (pool.candidates.length > 0 ? pool.candidates[(i + 1) % pool.candidates.length] : null);
-      if (cand && cand.id !== w.primary?.id) {
-        w.primary = { ...cand };
-        w.probe.primary = true;
-      }
-    }
-    // Fusion partner probe
-    if (rank >= BEAT_ORDER.pairing && moves.fusions && !hasLock(locks, ['fusion'], i)) {
-      const partner = burning
-        ? (CREATURE_CATALOG.get(FIXTURE_FUSION_IDS[i]) ?? null)
-        : (pool.candidates.length > 0 ? pool.candidates[(i + 1) % pool.candidates.length] : null);
-      if (partner && partner.id !== w.primary?.id) {
-        w.fusion = { ...partner };
-        w.probe.fusion = true;
-      }
-    }
-    const fixture = fixtureProbeSlot(i, args.dataIdx);
-    if (rank >= BEAT_ORDER.traits && moves.traits) {
-      if (gearPolicy === 'free' && !hasLock(locks, ['traits', 'gear'], i)) {
-        w.artifactTrait = fixture.artifactTrait;
-        if (fixture.nether.length) {
-          w.nether = [...fixture.nether];
-          w.probe.nether = true;
-        }
-        w.probe.artifactTrait = true;
-      } else if (gearPolicy === 'upgrade' && w.artifactTrait && fixture.artifactTrait && w.artifactTrait !== fixture.artifactTrait) {
-        // upgrade keeps identities only
-      }
-    }
-    if (rank >= BEAT_ORDER.gems && moves.gems) {
-      if (gearPolicy === 'free' && !hasLock(locks, ['gems', 'gear'], i)) {
-        w.gems = fixture.gems.map((g) => ({ ...g }));
-        w.probe.gems = true;
-      } else if (gearPolicy === 'upgrade' && w.gems.length > 0) {
-        w.gems = w.gems.map((g) => ({ ...g, tier: Math.max(15, g.tier) }));
-      }
-    }
-    if (rank >= BEAT_ORDER.artifacts && moves.artifacts) {
-      if (gearPolicy === 'free' && !hasLock(locks, ['artifact', 'gear'], i) && fixture.artifact) {
-        w.artifact = { ...fixture.artifact };
-        w.probe.artifact = true;
-      } else if (gearPolicy === 'upgrade' && w.artifact) {
-        w.artifact = { ...w.artifact, tier: Math.max(50, w.artifact.tier), extraUpgrade: true };
-      }
-    }
-    if (rank >= BEAT_ORDER.relics && moves.relics) {
-      if (gearPolicy === 'free' && !hasLock(locks, ['relic', 'gear'], i) && fixture.relic) {
-        w.relic = { ...fixture.relic };
-        w.probe.relic = true;
-      } else if (gearPolicy === 'upgrade' && w.relic) {
-        w.relic = { ...w.relic, rank: Math.max(100, w.relic.rank) };
-      }
-    }
-    return w;
-  });
-
   const accepted = isDone && result ? deriveAccepted(result, args.dataIdx) : null;
   const acceptedParty = accepted?.party ?? null;
-  const displayParty = acceptedParty ? acceptedParty.map((s) => cloneSlotView(s)) : workingParty;
+  const displayParty = acceptedParty ? acceptedParty.map((s) => cloneSlotView(s)) : sourceParty.map((s) => cloneSlotView(s));
 
-  // Focus slot
-  const desired = isDemo && frame ? frame.focusSlot : liveFocusDesired(beat, pct, detail, phase);
+  const desired = liveFocusDesired(beat, pct, detail, phase);
   const focus = pickFocusSlot(desired, lockKeysForBeat(beat), locks);
   let focusSlot = focus.slot;
   let focusLocked = focus.locked;
   if (beat === 'refine-gear') {
     focusLocked = !focus.locked && hasLock(locks, ['gear'], focusSlot);
   }
-  let candidateIndex = isDemo && frame ? frame.candidateIndex : hashInt(`${phase}|${detail}|${pctDisplay}`) % 8;
-  // Candidate index for specific demo beats cycles as scripted; live only influences probe cycling.
-  if (beat === 'perks' && !isDemo) candidateIndex = hashInt(`${detail}|${pctDisplay}`) % 5;
-  if (beat === 'cards' && !isDemo) candidateIndex = hashInt(`${detail}|${pctDisplay}`) % 4;
-  if ((beat === 'spec-check' || beat === 'spec-revisit') && !isDemo) candidateIndex = hashInt(`${detail}|${pctDisplay}`) % SPEC_SAMPLE_NAMES.length;
 
   const evaluated = parseEvaluated(detail);
   const traitPool = parseTraitPool(detail);
   const finalistCount = parseFinalistCount(detail) ?? accepted?.finalists ?? null;
-  const specNames = args.dataIdx.specs.length > 0
-    ? args.dataIdx.specs.map((s: any) => String(s.name ?? '')).filter(Boolean)
+  const specId = build?.specializationId ? String(build.specializationId) : '';
+  const specRecord = specId ? args.dataIdx.specs.find((s: any) => String(s?.id) === specId) : null;
+  const specLabel = specRecord?.name
+    ? String(specRecord.name)
+    : specId ? (nameFromId(specId) || specId) : (specMode === 'choose' ? 'Choose spec' : 'Any spec');
+  const allowedSpecCount = specMode === 'choose'
+    ? (Array.isArray(request?.allowedSpecIds) ? request.allowedSpecIds.length : args.dataIdx.specs.length)
+    : null;
+  const anointmentNames = (Array.isArray(build?.anointments) ? build.anointments : [])
+    .filter(Boolean)
+    .map((pid: any) => String(args.dataIdx.perkById.get(String(pid))?.name ?? nameFromId(pid)));
+  const cardNames = build?.cardTargets && typeof build.cardTargets === 'object'
+    ? Object.entries(build.cardTargets).filter(([, v]) => Number(v) > 0)
+      .map(([id, tier]) => `${String(args.dataIdx.cardById.get(id)?.family ?? nameFromId(id))} T${tier}`)
     : [];
-  const baseSpecNames = specNames.length > 0 ? specNames : SPEC_SAMPLE_NAMES;
+  const guildNames = build?.guildTargets && typeof build.guildTargets === 'object'
+    ? Object.entries(build.guildTargets).filter(([, v]) => Number(v) > 0)
+      .map(([id, rank]) => `${String(args.dataIdx.guildById.get(id)?.name ?? nameFromId(id))} ${rank}`)
+    : [];
 
   const benchCtx: BenchContext = {
-    beat, phase, detail, pct, moves, gearPolicy, specMode, locks, pool, sourceParty, workingParty,
-    focusSlot, focusLocked, candidateIndex, evaluated, finalistCount, accepted, isDone,
-    specNames: baseSpecNames,
+    beat, phase, detail, pct, moves, gearPolicy, specMode, locks, pool, sourceParty,
+    focusSlot, focusLocked, finalistCount, accepted, isDone,
     requestScope: String(request?.partnerPoolScope ?? 'same'),
+    build, specLabel, allowedSpecCount, anointmentNames, cardNames, guildNames,
   };
   const bench = buildBenchModel(benchCtx);
 
-  // Corner readouts
+  // Corner readouts: only real evaluated builds, judged total and real outcome.
   let blText: string;
   if (isDone && accepted?.judged != null) {
     blText = `${fmtInt(accepted.judged)} BUILDS${accepted.finalists != null ? ` · ${fmtInt(accepted.finalists)} FINALISTS` : ''}`;
@@ -2562,17 +1820,12 @@ function deriveStageModel(args: {
   if (isDone && accepted?.outcome) {
     brText = accepted.outcome;
   } else {
-    let focusObj = slotFocusReadout(beat, focusSlot, workingParty, sourceParty, focusLocked, moves, pool, candidateIndex, gearPolicy);
-    if (beat === 'refine-gear' && bench.candidate.title) {
-      // Keep the BR object identical to the refinement object actually staged on the bench.
-      focusObj = `SLOT ${focusSlot + 1} · ${bench.candidate.title.toUpperCase()}`;
-    }
+    const focusObj = slotFocusReadout(beat, focusSlot, sourceParty, focusLocked, moves, pool, gearPolicy, build);
     const phaseUpper = phase.toUpperCase();
     brText = focusObj ? `${phaseUpper} · ${focusObj}` : phaseUpper;
   }
 
   return {
-    isDemo,
     phase,
     detail,
     pct,
@@ -2589,9 +1842,7 @@ function deriveStageModel(args: {
     finalistCount,
     focusSlot,
     focusLocked,
-    candidateIndex,
     sourceParty,
-    workingParty,
     displayParty,
     accepted,
     bench,
@@ -2603,30 +1854,20 @@ function deriveStageModel(args: {
     specMode,
     locks,
     request,
-    variantMode: isDemo ? 'demo' : 'live',
   };
-}
-
-function liveFocusDesired(beat: BeatKind, pct: number, detail: string, phase: string): number {
-  if (beat === 'roster') {
-    const frac = clampNum((pct - 12) / 4, 0, 0.999);
-    return Math.floor(frac * 6);
-  }
-  if (beat === 'pairing' || beat === 'refine-fusion') {
-    return hashInt(`${detail}|${Math.round(pct)}`) % 3;
-  }
-  if (beat === 'gems' || beat === 'relics' || beat === 'artifacts' || beat === 'traits') {
-    return hashInt(`${phase}|${detail}|${Math.round(pct)}`) % 6;
-  }
-  if (beat === 'order' || beat === 'refine-roster' || beat === 'refine-gear') {
-    return hashInt(`${detail}|${Math.round(pct)}`) % 6;
-  }
-  return 0;
 }
 
 /* --------------------------------------------------------------------------
    Visual sub-components
    -------------------------------------------------------------------------- */
+
+function assetUrl(relative: string | null | undefined): string {
+  if (!relative) return '';
+  if (/^(?:https?:|data:|\/\/)/i.test(relative)) return relative;
+  const base = (import.meta as any).env?.BASE_URL ?? './';
+  const prefix = String(base).endsWith('/') ? String(base) : `${base}/`;
+  return `${prefix}${relative.replace(/^\/+/, '')}`;
+}
 
 function Sprite({ creature, className = '', fallbackClass = '' }: { creature: CreatureInfo | null | undefined; className?: string; fallbackClass?: string }) {
   if (!creature) return <span className={`ols-sprite-missing ${fallbackClass}`} aria-hidden="true">—</span>;
@@ -2658,7 +1899,7 @@ function PlateWell({ plate, side = 'current' }: { plate: BenchPlate; side?: 'cur
     // plus the name readout instead of repeating the creature sprite.
     return (
       <span className="ols-pan-well is-creature-marker" data-plate="creature" data-creature={plate.creature.name} data-side={side}>
-        <span className="ols-glyph is-role" aria-hidden="true">{side === 'current' ? '●' : '→'}</span>
+        <span className="ols-glyph is-role" aria-hidden="true">{side === 'current' ? '●' : '＋'}</span>
       </span>
     );
   }
@@ -2929,14 +2170,13 @@ function PhaseRibbon({
 }
 
 /* --------------------------------------------------------------------------
-   Party tile grid (Formation Bay / Battle Line Live 3x2)
+   Party tile grid (single home for creatures: real source party / accepted party)
    -------------------------------------------------------------------------- */
 
 function PartyGrid({
-  party, sourceParty, focusSlot, beat, moves, locks, accepted, focusLocked,
+  party, focusSlot, beat, moves, locks, accepted, focusLocked,
 }: {
   party: PartySlotView[];
-  sourceParty: PartySlotView[];
   focusSlot: number;
   beat: BeatKind;
   moves: Record<MoveId, boolean>;
@@ -2945,13 +2185,13 @@ function PartyGrid({
   focusLocked: boolean;
 }) {
   const isRosterBeat = beat === 'roster' && moves.roster;
-  const seatClassFor = (i: number): string => {
+  const seatClassFor = (i: number, slot: PartySlotView): string => {
     if (accepted) return '';
-    if (beat === 'pairing' && moves.fusions && !hasLock(locks, ['fusion'], i)) return 'is-seating-partner';
-    if (beat === 'traits' && moves.traits) return 'is-seating-trait';
-    if (beat === 'gems' && moves.gems) return 'is-seating-gems';
-    if (beat === 'artifacts' && moves.artifacts) return 'is-seating-artifact';
-    if (beat === 'relics' && moves.relics) return 'is-seating-relic';
+    if (beat === 'pairing' && moves.fusions && slot.fusion && !hasLock(locks, ['fusion'], i)) return 'is-seating-partner';
+    if (beat === 'traits' && moves.traits && (slot.artifactTrait || slot.nether.length > 0)) return 'is-seating-trait';
+    if (beat === 'gems' && moves.gems && slot.gems.length > 0) return 'is-seating-gems';
+    if (beat === 'artifacts' && moves.artifacts && slot.artifact) return 'is-seating-artifact';
+    if (beat === 'relics' && moves.relics && slot.relic) return 'is-seating-relic';
     return '';
   };
   const tileLocked = (i: number): boolean => hasLock(locks, lockKeysForBeat(beat), i);
@@ -2970,22 +2210,15 @@ function PartyGrid({
     >
       {Array.from({ length: 6 }, (_, i) => {
         const slot = party[i] ?? makeSlotView();
-        const src = sourceParty[i] ?? makeSlotView();
         const isFocus = i === focusSlot && !accepted;
         const locked = tileLocked(i);
-        const classFor = seatClassFor(i);
-        const showRosterOverlay = isRosterBeat && !accepted && !locked && moves.roster && slot.primary && src.primary && slot.primary.id !== src.primary.id;
-        const basePrimary = showRosterOverlay ? src.primary : slot.primary;
-        const outgoing = showRosterOverlay;
-        const sameConfirm = isRosterBeat && !accepted && !locked && moves.roster && slot.primary && src.primary && slot.primary.id === src.primary.id;
+        const classFor = seatClassFor(i, slot);
         const delay = `${(i % 3) * 45 + Math.floor(i / 3) * 90}ms`;
         const tileClasses = [
           'ols-tile',
           isFocus ? 'is-focus' : '',
           locked ? 'is-locked' : '',
           classFor,
-          outgoing ? 'is-swapping' : '',
-          sameConfirm ? 'is-confirm' : '',
           accepted ? 'is-accepted' : '',
         ].filter(Boolean).join(' ');
         return (
@@ -2999,19 +2232,13 @@ function PartyGrid({
             data-gem-count={slot.gems.length}
             data-has-relic={slot.relic ? 'true' : undefined}
             data-has-trait={slot.artifactTrait ? 'true' : undefined}
-            data-probe={Object.keys(slot.probe).length > 0 ? 'true' : undefined}
             data-locked={locked ? 'true' : undefined}
             style={{ '--ols-i': i, '--ols-delay': delay } as CSSProperties}
           >
             <span className="ols-tile-num">{i + 1}</span>
-            <span className={`ols-tile-sprite${outgoing ? ' is-outgoing' : ''}${sameConfirm ? ' is-confirm-in' : ''}`}>
-              <Sprite creature={basePrimary} />
+            <span className="ols-tile-sprite">
+              <Sprite creature={slot.primary} />
             </span>
-            {outgoing && slot.primary ? (
-              <span className="ols-tile-incoming" data-incoming="true">
-                <Sprite creature={slot.primary} />
-              </span>
-            ) : null}
             {slot.fusion ? (
               <span className="ols-tile-partner" data-partner={slot.fusion.name}>
                 <Sprite creature={slot.fusion} />
@@ -3052,7 +2279,7 @@ function PartyGrid({
 }
 
 /* --------------------------------------------------------------------------
-   Causal artwork (rings, socket matrix, constellation link lines)
+   Hub readout
    -------------------------------------------------------------------------- */
 
 function Hub({
@@ -3111,7 +2338,7 @@ function Hub({
 }
 
 /* --------------------------------------------------------------------------
-   Hooks (reduced motion, pause offscreen/hidden, demo clock)
+   Hooks (reduced motion + offscreen/hidden animation pause)
    -------------------------------------------------------------------------- */
 
 function useReducedMotion(): boolean {
@@ -3167,31 +2394,6 @@ function useStagePaused(ref: RefObject<HTMLDivElement | null>): boolean {
   return paused;
 }
 
-function useDemoClock(
-  active: boolean,
-  stop: boolean,
-  fixedMs: number | undefined,
-  speed = 1,
-): { ms: number; replay: () => void } {
-  const [ms, setMs] = useState(0);
-  const rate = Math.max(0.25, Number.isFinite(speed) ? speed : 1);
-  useEffect(() => {
-    if (!active || stop || fixedMs != null) return undefined;
-    const step = 130;
-    const interval = Math.max(28, Math.round(step / rate));
-    const id = window.setInterval(() => {
-      setMs((prev) => (prev + step) % DEMO_LOOP_MS);
-    }, interval);
-    return () => window.clearInterval(id);
-  }, [active, stop, fixedMs, rate]);
-  const replay = useCallback(() => setMs(0), []);
-  if (fixedMs != null) {
-    const safe = Number.isFinite(fixedMs) ? fixedMs : 0;
-    return { ms: ((safe % DEMO_LOOP_MS) + DEMO_LOOP_MS) % DEMO_LOOP_MS, replay };
-  }
-  return { ms, replay };
-}
-
 /* --------------------------------------------------------------------------
    Main component
    -------------------------------------------------------------------------- */
@@ -3199,9 +2401,8 @@ function useDemoClock(
 export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
   const {
     pct, phase, detail, build, request, result, variants, running, data, poolLabel,
-    demo, demoAtMs, reducedMotion, speed = 1, onSpeedChange, onSkip, onPauseChange, className = '',
+    reducedMotion, className = '',
   } = props;
-  const stageSpeed = THEATRE_SPEEDS.includes(speed as typeof THEATRE_SPEEDS[number]) ? speed : 1;
 
   // Accept either the bare request/result or a job-like wrapper ({ request, result }).
   const requestInput = request?.request && !request.moves && !request.build ? request.request : request;
@@ -3212,32 +2413,10 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
   const reduced = reducedMotion ?? prefersReduced;
   const offscreenPaused = useStagePaused(rootRef);
 
-  // Playback controls: Pause holds the displayed frame; Prev/Next step the phase
-  // pipeline (never landing on Done unless the run is actually Done); Replay restarts
-  // the showcase loop or returns a live stage to following real optimizer progress.
-  const [heldByUser, setHeldByUser] = useState(false);
-  const [manualIndex, setManualIndex] = useState<number | null>(null);
-  const [frozen, setFrozen] = useState<{ phase: string; pct: number | undefined; detail: string | undefined } | null>(null);
-
-  const realPhase = String(phase ?? '').trim();
-  const isDemoBase = demo === true || !realPhase;
-  const manualActive = manualIndex != null;
-  const held = heldByUser || manualActive;
-  const animPaused = offscreenPaused || held;
-  useEffect(() => {
-    onPauseChange?.(held);
-  }, [held, onPauseChange]);
-  useEffect(() => () => { onPauseChange?.(false); }, [onPauseChange]);
-  const demoClock = useDemoClock(isDemoBase, offscreenPaused || reduced || held, demoAtMs, stageSpeed);
-  const isDemoDone = isDemoBase && reduced && demoAtMs == null && !manualActive;
-  const demoFrame = isDemoBase ? demoFrameAt(isDemoDone ? DEMO_DONE_AT : demoClock.ms) : null;
-
-  // Cache pool counts parsed from earlier progress details (details drop them later).
+  // Cache real pool counts parsed from earlier progress details (details drop them later).
   const poolCacheRef = useRef<{ eligible: number | null; statted: number | null }>({ eligible: null, statted: null });
   const dataIdx = useMemoDataIndex(data);
-  const baseArgs = {
-    isDemo: isDemoBase,
-    demoFrame,
+  const model = deriveStageModel({
     pctProp: pct,
     phaseProp: phase,
     detailProp: detail,
@@ -3249,105 +2428,26 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
     dataIdx,
     poolLabelProp: poolLabel,
     cachedPool: poolCacheRef.current,
-  };
-  const baseModel = deriveStageModel(baseArgs);
-  const cells = baseModel.cells;
-  const realDone = baseModel.isDone;
-  const doneCellIndex = cells.findIndex((c) => c.phase === 'Done');
-  // Done gating: stepping never lands on Done unless the real run is actually Done.
-  const maxStepIndex = realDone
-    ? Math.max(0, cells.length - 1)
-    : (doneCellIndex >= 0 ? Math.max(0, doneCellIndex - 1) : Math.max(0, cells.length - 1));
-  const stepIndex = manualActive ? clampInt(manualIndex as number, 0, maxStepIndex) : null;
-  const frozenActive = !isDemoBase && !manualActive && heldByUser && frozen != null;
-
-  let model = baseModel;
-  if (stepIndex != null) {
-    const cell = cells[stepIndex] ?? cells[0];
-    const stepPct = maxStepIndex > 0 ? Math.round((stepIndex / maxStepIndex) * (realDone ? 100 : 96)) : 0;
-    const stepIsDone = cell?.phase === 'Done';
-    model = deriveStageModel({
-      ...baseArgs,
-      isDemo: false,
-      demoFrame: null,
-      pctProp: stepPct,
-      phaseProp: cell?.phase ?? baseModel.phase,
-      detailProp: '',
-      variantsProp: variants,
-      resultProp: stepIsDone ? (isDemoBase ? DEMO_RESULT : (realDone ? resultInput : undefined)) : undefined,
-      runningProp: false,
-      cachedPool: poolCacheRef.current,
-    });
-  } else if (frozenActive && frozen) {
-    model = deriveStageModel({
-      ...baseArgs,
-      isDemo: false,
-      demoFrame: null,
-      pctProp: frozen.pct,
-      phaseProp: frozen.phase,
-      detailProp: frozen.detail,
-      runningProp: running,
-      cachedPool: poolCacheRef.current,
-    });
-  }
+  });
   if (model.pool.detailEligible != null) poolCacheRef.current.eligible = model.pool.detailEligible;
   if (model.pool.detailStatted != null) poolCacheRef.current.statted = model.pool.detailStatted;
-
-  // Step from the frame currently on screen (frozen / manual), not the advancing live props.
-  const stepBaseIndex = stepIndex ?? (model.activeIndex >= 0 ? clampInt(model.activeIndex, 0, maxStepIndex) : 0);
-  const paused = animPaused;
-  const togglePause = () => {
-    if (held) {
-      setHeldByUser(false);
-      setManualIndex(null);
-      setFrozen(null);
-      return;
-    }
-    if (!isDemoBase) {
-      setFrozen({
-        phase: realPhase,
-        pct: typeof pct === 'number' && Number.isFinite(pct) ? pct : undefined,
-        detail,
-      });
-    }
-    setHeldByUser(true);
-  };
-  const stepPhase = (delta: number) => {
-    const next = clampInt(stepBaseIndex + delta, 0, maxStepIndex);
-    setManualIndex(next);
-    setHeldByUser(false);
-    setFrozen(null);
-  };
-  const replayStage = () => {
-    setManualIndex(null);
-    setHeldByUser(false);
-    setFrozen(null);
-    if (isDemoBase) demoClock.replay();
-  };
 
   const activeCell = model.activeIndex >= 0 ? model.cells[model.activeIndex] : null;
   const phaseLabel = (activeCell?.phase ?? model.phase).toUpperCase();
   const hasAcceptedParty = !!(model.isDone && model.accepted?.party);
   const tileParty = model.displayParty;
-  const tileSourceParty = model.sourceParty;
   const showResultOutcome = !!(model.isDone && model.accepted?.outcome);
 
-  const rootStyle = {
-    '--ols-pct': `${model.pct}%`,
-    '--ols-speed': String(stageSpeed),
-    '--ols-pace': String(1 / Math.max(0.25, stageSpeed)),
-  } as CSSProperties;
-
+  const rootStyle = { '--ols-pct': `${model.pct}%` } as CSSProperties;
   const classes = [
     'ols',
     `ols-beat-${model.beat}`,
     model.isDone ? 'is-done' : '',
     model.isDone && model.accepted ? 'is-accepted' : '',
-    isDemoBase ? 'is-demo' : 'is-live',
+    'is-live',
     model.bench.kind === 'press' ? 'is-fusing' : '',
     reduced ? 'is-reduced' : '',
-    paused ? 'is-paused' : '',
-    held ? 'is-held' : '',
+    offscreenPaused ? 'is-paused' : '',
     !model.isDone && model.bench.status ? 'is-probing' : '',
     className,
   ].filter(Boolean).join(' ');
@@ -3358,18 +2458,6 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
     pool.eligible != null ? `${fmtInt(pool.eligible)} ELIGIBLE` : '',
     pool.statted != null ? `${fmtInt(pool.statted)} STATTED` : '',
   ].filter(Boolean).join(' · ');
-
-  const controlState = stepIndex != null
-    ? `Step ${stepIndex + 1}/${maxStepIndex + 1} · ${cells[stepIndex]?.phase ?? model.phase}`
-    : held
-      ? `Paused · ${model.phase}`
-      : reduced
-        ? 'Reduced motion · static'
-        : model.isDone
-          ? (model.accepted ? 'Done · accepted result' : 'Done')
-          : isDemoBase
-            ? 'Showcase replay'
-            : 'Following live';
 
   return (
     <div className="ols-shell">
@@ -3383,7 +2471,7 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
         data-beat={model.beat}
         data-active-index={model.activeIndex}
         data-pct={model.pctDisplay}
-        data-mode={model.variantMode}
+        data-mode="live"
         data-pool-burning={pool.isBurning ? 'true' : 'false'}
         data-pool-label={pool.label}
         data-verdict={model.bench.verdict}
@@ -3391,18 +2479,17 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
         data-focus-slot={model.focusSlot + 1}
         data-evaluated={model.evaluated ?? ''}
         data-reduced={reduced ? 'true' : undefined}
-        data-paused={paused ? 'true' : undefined}
-        data-held={held ? 'true' : undefined}
+        data-paused={offscreenPaused ? 'true' : undefined}
         data-accepted={model.isDone && model.accepted ? 'true' : undefined}
         data-running={model.isDone || model.phase === 'Queued' ? 'false' : (running === false ? 'false' : 'true')}
       >
-        {/* Top rail: pool (left) · variants (right) — data readouts only */}
+        {/* Top rail: pool (left) · variants (right) — real readouts only */}
         <div className="ols-rail ols-rail-top">
           <span className={`ols-pool${pool.isBurning ? ' is-burning' : ''}`} data-pool={pool.isBurning ? 'burning' : 'other'}>
             {pool.isBurning ? (
               <img
                 className="ols-pool-icon"
-                src={assetUrl(BURNING_STATUS_ICON)}
+                src={assetUrl('sprites/icons/statuses/burning.png')}
                 alt=""
                 draggable={false}
                 data-icon="burning"
@@ -3457,7 +2544,6 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
         <div className="ols-bay" data-beat={model.beat}>
           <PartyGrid
             party={tileParty}
-            sourceParty={tileSourceParty}
             focusSlot={model.focusSlot}
             beat={model.beat}
             moves={model.moves}
@@ -3485,79 +2571,7 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
 
         {/* Screen-reader-only live summary: the visible parent already provides accessible copy,
             this keeps the hidden stage's current state inspectable for tests/devtools. */}
-        <span className="ols-sr" data-phase-label={phaseLabel} data-state={model.variantMode} />
-      </div>
-
-      {/* Accessible playback controls live OUTSIDE the aria-hidden decorative stage. */}
-      <div className="ols-controls" role="group" aria-label="Live stage playback controls">
-        <span className="ols-controls-state">{controlState}</span>
-        <div className="ols-controls-btns">
-          <button
-            type="button"
-            className={`ols-ctrl-btn${held ? ' is-on' : ''}`}
-            aria-label={held ? 'Resume stage animation' : 'Pause stage animation'}
-            aria-pressed={held}
-            onClick={togglePause}
-          >
-            {held ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
-            <span>{held ? 'Resume' : 'Pause'}</span>
-          </button>
-          <button
-            type="button"
-            className="ols-ctrl-btn"
-            aria-label="Previous phase"
-            onClick={() => stepPhase(-1)}
-            disabled={maxStepIndex <= 0}
-          >
-            <SkipBack size={13} aria-hidden="true" />
-            <span>Prev</span>
-          </button>
-          <button
-            type="button"
-            className="ols-ctrl-btn"
-            aria-label="Next phase"
-            onClick={() => stepPhase(1)}
-            disabled={maxStepIndex <= 0}
-          >
-            <SkipForward size={13} aria-hidden="true" />
-            <span>Next</span>
-          </button>
-          <button
-            type="button"
-            className="ols-ctrl-btn"
-            aria-label={isDemoBase ? 'Replay stage animation' : 'Replay stage — follow live progress'}
-            onClick={replayStage}
-          >
-            <RotateCcw size={13} aria-hidden="true" />
-            <span>Replay</span>
-          </button>
-          {onSkip && (
-            <button
-              type="button"
-              className="ols-ctrl-btn ols-ctrl-skip"
-              aria-label="Skip stage playback to latest results"
-              onClick={onSkip}
-            >
-              <FastForward size={13} aria-hidden="true" />
-              <span>Skip</span>
-            </button>
-          )}
-          {onSpeedChange && (
-            <label className="ols-speed">
-              <span className="ols-sr">Playback speed</span>
-              <select
-                className="ols-ctrl-speed"
-                aria-label="Stage playback speed"
-                value={stageSpeed}
-                onChange={(e) => onSpeedChange(Number(e.target.value))}
-              >
-                {THEATRE_SPEEDS.map((value) => (
-                  <option key={value} value={value}>{value}×</option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
+        <span className="ols-sr" data-phase-label={phaseLabel} data-state="live" />
       </div>
     </div>
   );

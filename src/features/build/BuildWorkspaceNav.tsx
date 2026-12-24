@@ -1,8 +1,8 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, PencilRuler,
+  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, PencilRuler, Users,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -27,11 +27,13 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Edit · Numbers · Optimize · Upgrade · Playbook.
- * Compare lives in the primary top bar (build-scoped on build routes), not here. Submit build
- * lives in the build dot menu (and the /build/:id/submit route stays directly reachable).
- * Fusion lives inline in the Edit sheet (no Fusion tab). The active tab's brass underline is a
- * measured sliding glider (reduced-motion safe). ≤720px the tabs collapse into a dropdown.
+ * Shared build workspace bar: build name, Sheet · Team · Numbers · Optimize · Upgrade · Playbook.
+ * Sheet (`/build/:id`) and Team (`/build/:id?mode=team`) are the Workbench's two modes; Team is
+ * active only with `mode=team`, Sheet only without it, and subroutes (Numbers/…) highlight their
+ * own tab. Compare lives in the primary top bar (build-scoped on build routes), not here. Submit
+ * build lives in the build dot menu (and the /build/:id/submit route stays directly reachable).
+ * The active tab's brass underline is a measured sliding glider (reduced-motion safe). ≤720px the
+ * tabs collapse into a dropdown.
  */
 export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const base = `/build/${build.id}`;
@@ -40,26 +42,32 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const mobileMenuRef = useRef<HTMLDetailsElement>(null);
   const [glider, setGlider] = useState<GliderVars>(EMPTY_GLIDER);
 
-  const tabs: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
-    { to: base, label: 'Edit', icon: <PencilRuler size={13} aria-hidden="true" />, end: true },
-    { to: `${base}/numbers`, label: 'Numbers', icon: <BarChart3 size={13} aria-hidden="true" /> },
-    { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" /> },
-    { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" /> },
-    { to: `${base}/playbook`, label: 'Playbook', icon: <FileText size={13} aria-hidden="true" /> },
+  const onBase = location.pathname === base || location.pathname === `${base}/`;
+  const teamMode = new URLSearchParams(location.search).get('mode') === 'team';
+  const onSubroute = (to: string): boolean => location.pathname === to || location.pathname.startsWith(`${to}/`);
+
+  const tabs: { to: string; label: string; icon: ReactNode; active: boolean }[] = [
+    { to: base, label: 'Sheet', icon: <PencilRuler size={13} aria-hidden="true" />, active: onBase && !teamMode },
+    { to: `${base}?mode=team`, label: 'Team', icon: <Users size={13} aria-hidden="true" />, active: onBase && teamMode },
+    { to: `${base}/numbers`, label: 'Numbers', icon: <BarChart3 size={13} aria-hidden="true" />, active: onSubroute(`${base}/numbers`) },
+    { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" />, active: onSubroute(`${base}/optimize`) },
+    { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" />, active: onSubroute(`${base}/upgrade`) },
+    { to: `${base}/playbook`, label: 'Playbook', icon: <FileText size={13} aria-hidden="true" />, active: onSubroute(`${base}/playbook`) },
   ];
   const tabKey = tabs.map((tab) => `${tab.to}|${tab.label}`).join('|');
-  // Routes outside the tab set (build Compare, Replay) highlight no workspace tab; Compare is
-  // marked active in the primary top bar instead.
-  const activeTab = tabs.find((tab) => (
-    tab.end ? location.pathname === tab.to || location.pathname === `${tab.to}/` : location.pathname === tab.to || location.pathname.startsWith(`${tab.to}/`)
-  )) ?? null;
+  // Routes outside the tab set (build Compare, Replay, Submit) highlight no workspace tab; Compare
+  // is marked active in the primary top bar instead.
+  const activeTab = tabs.find((tab) => tab.active) ?? null;
   const mobileTabLabel = activeTab?.label ?? 'Tabs';
   const mobileTabIcon = activeTab?.icon ?? <List size={13} aria-hidden="true" />;
+  const closeMobileMenu = () => {
+    if (mobileMenuRef.current) mobileMenuRef.current.open = false;
+  };
 
-  // Close the mobile tabs dropdown after navigating (or starting navigation).
+  // Close the mobile tabs dropdown after navigating (including Sheet ↔ Team query changes).
   useEffect(() => {
     if (mobileMenuRef.current) mobileMenuRef.current.open = false;
-  }, [location.pathname, build.id]);
+  }, [location.pathname, location.search, build.id]);
 
   useEffect(() => {
     const wrap = tabsRef.current;
@@ -105,21 +113,21 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
       wrap.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
     };
-  }, [location.pathname, build.id, tabKey]);
+  }, [location.pathname, location.search, build.id, tabKey]);
 
   const tabsNode = (
     <div className="build-nav-tabbar">
       <div className="build-nav-tabs" ref={tabsRef}>
         {tabs.map((t) => (
-          <NavLink
+          <Link
             key={t.to}
             to={t.to}
-            end={t.end}
-            className={({ isActive }) => `build-nav-tab${isActive ? ' is-active' : ''}`}
+            aria-current={t.active ? 'page' : undefined}
+            className={`build-nav-tab${t.active ? ' is-active' : ''}`}
           >
             {t.icon}
             <span>{t.label}</span>
-          </NavLink>
+          </Link>
         ))}
         <span className="build-nav-glider" aria-hidden="true" style={glider} />
       </div>
@@ -131,16 +139,17 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
         </summary>
         <div className="build-nav-mobile-menu" role="menu" aria-label="Workspace tabs">
           {tabs.map((t) => (
-            <NavLink
+            <Link
               key={t.to}
               to={t.to}
-              end={t.end}
               role="menuitem"
-              className={({ isActive }) => `build-nav-mobile-item${isActive ? ' is-active' : ''}`}
+              aria-current={t.active ? 'page' : undefined}
+              className={`build-nav-mobile-item${t.active ? ' is-active' : ''}`}
+              onClick={closeMobileMenu}
             >
               {t.icon}
               <span>{t.label}</span>
-            </NavLink>
+            </Link>
           ))}
         </div>
       </details>

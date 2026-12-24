@@ -34,8 +34,10 @@ export interface RosterProps {
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
   onReorderSlot: (from: number, to: number) => void;
-  /** Sheet trait drag & drop: swap/move a trait slot with the same kind in another slot. */
+  /** Sheet trait drag & drop: swap/move a trait slot with another trait slot (validation-driven). */
   onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
+  /** True when dropping `from` on `to` would produce a valid change (drag-over affordance). */
+  canSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => boolean;
   onChooseSpec?: () => void;
   hasSpec: boolean;
 }
@@ -300,7 +302,7 @@ function TraitSlot({
       className={`wb-tslot is-${kind}${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}${missing ? ' is-missing' : ''}${cue ? ' is-cue' : ''}${dragging ? ' is-dragging' : ''}${dropState ? ` is-drop-${dropState}` : ''}`}
       data-trait-slot={kind}
       aria-pressed={active}
-      aria-label={`${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto another slot’s same trait, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
+      aria-label={`${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto any valid trait slot, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
       disabled={disabled}
       draggable={draggable}
       onClick={(e) => { e.stopPropagation(); onActivate(); }}
@@ -643,13 +645,14 @@ const RosterRow = React.memo(function RosterRow({
 
 export function Roster({
   build, data, index, issues, activeSlot, activeTrait, flash, hoverTrait,
-  onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, onChooseSpec, hasSpec,
+  onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, canSwapTrait, onChooseSpec, hasSpec,
 }: RosterProps) {
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [traitDrag, setTraitDrag] = useState<TraitSlotRef | null>(null);
   const traitDragRef = useRef<TraitSlotRef | null>(null);
+  const swapValidityRef = useRef<Map<string, boolean>>(new Map());
   const [traitOver, setTraitOver] = useState<(TraitSlotRef & { ok: boolean }) | null>(null);
   const [peek, setPeek] = useState<PeekState | null>(null);
   const [equipFlashes, setEquipFlashes] = useState<Record<string, number>>({});
@@ -818,12 +821,14 @@ export function Roster({
   // --- Trait drag & drop (innate â†” innate, fused â†” fused, artifact â†” artifact) ---
   const clearTraitDrag = () => {
     traitDragRef.current = null;
+    swapValidityRef.current.clear();
     setTraitDrag(null);
     setTraitOver(null);
   };
 
   const handleTraitDragStart = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
     traitDragRef.current = ref;
+    swapValidityRef.current.clear();
     setTraitDrag(ref);
     try {
       e.dataTransfer.effectAllowed = 'move';
@@ -843,7 +848,12 @@ export function Roster({
       setTraitOver(null);
       return;
     }
-    const ok = from.kind === ref.kind;
+    const cacheKey = `${from.slotIndex}:${from.kind}>${ref.slotIndex}:${ref.kind}`;
+    let ok = swapValidityRef.current.get(cacheKey);
+    if (ok === undefined) {
+      ok = canSwapTrait ? canSwapTrait(from, ref) : from.kind === ref.kind;
+      swapValidityRef.current.set(cacheKey, ok);
+    }
     setTraitOver((cur) => (
       cur && cur.slotIndex === ref.slotIndex && cur.kind === ref.kind && cur.ok === ok
         ? cur
@@ -940,7 +950,7 @@ export function Roster({
 
       <footer className="wb-roster-foot">
         <span className="wb-roster-foot-note">
-          Click a trait to pick · drag a trait (or Alt+↑↓) onto the same trait in another slot to swap · drag the grip to reorder · gear lives in Team → Gear.
+          Click a trait to pick · drag any trait to a valid slot (Alt+↑↓ swaps) · drag the grip to reorder · gear lives in Team → Gear.
         </span>
       </footer>
 

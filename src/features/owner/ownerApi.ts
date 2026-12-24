@@ -1,15 +1,13 @@
 /**
  * Browser client + pure helpers for the in-app Owner console (route #/owner).
  *
- * The admin token is supplied by the owner at runtime (never bundled in source), sent only as
- * `Authorization: Bearer` to the iru-api Worker admin endpoints, and stored on this device only
- * when the owner opts in (localStorage "remember" or sessionStorage session-only).
+ * The admin token is supplied at runtime, sent as `Authorization: Bearer` to the admin
+ * endpoints, and stored only when "Remember on this browser" is chosen.
  */
 
 export const OWNER_TOKEN_LOCAL_KEY = 'siralim-atlas.owner.token.v1';
 export const OWNER_TOKEN_SESSION_KEY = 'siralim-atlas.owner.token.session.v1';
 export const OWNER_TOKEN_MAX_LENGTH = 512;
-export const OWNER_TOKEN_HINT_PATH = 'C:\\Windows\\Temp\\opencode\\iru-api\\.admin-token.txt';
 /** Session-only by default: checking "Remember on this browser" opts into localStorage. */
 export const OWNER_REMEMBER_DEFAULT = false;
 export const OWNER_DEFAULT_TIMEOUT_MS = 15_000;
@@ -310,13 +308,13 @@ function resolveFetch(options: OwnerRequestOptions): typeof fetch | null {
 }
 
 function friendlyErrorMessage(status: number, code: string, serverMessage: string): string {
-  if (status === 401) return 'Token not accepted. Check the admin token and try again.';
+  if (status === 401) return 'Token not accepted. Try again.';
   if (status === 429) {
-    return serverMessage || 'Too many failed attempts. Wait a few minutes and try again.';
+    return serverMessage || 'Too many attempts. Try again later.';
   }
-  if (code === 'admin_unavailable') return 'Owner access is not configured on the server yet.';
-  if (status === 503) return 'The live API is temporarily unavailable. Try again shortly.';
-  if (status === 404) return serverMessage || 'That submission was not found. It may have been deleted or merged.';
+  if (code === 'admin_unavailable') return 'Owner access is not enabled.';
+  if (status === 503) return 'Service unavailable. Try again shortly.';
+  if (status === 404) return serverMessage || 'Submission not found.';
   if (serverMessage) return serverMessage;
   return `Request failed (HTTP ${status}).`;
 }
@@ -333,10 +331,10 @@ export async function ownerApiRequest<T>(
   const base = typeof apiBaseUrl === 'string' ? apiBaseUrl.trim().replace(/\/+$/, '') : '';
   const cleanToken = normalizeOwnerToken(token);
   if (!base) {
-    return { ok: false, status: 0, error: 'backend_disabled', message: 'The live API is not configured for this site.' };
+    return { ok: false, status: 0, error: 'backend_disabled', message: 'Owner tools are unavailable on this build.' };
   }
   if (!cleanToken) {
-    return { ok: false, status: 0, error: 'token_missing', message: 'Enter the owner admin token to continue.' };
+    return { ok: false, status: 0, error: 'token_missing', message: 'Enter the admin token.' };
   }
   const fetchImpl = resolveFetch(options);
   if (!fetchImpl) {
@@ -376,7 +374,7 @@ export async function ownerApiRequest<T>(
       ok: false,
       status: 0,
       error: 'network_error',
-      message: 'Could not reach the live API. Check your connection and try again.',
+      message: 'Could not reach the server. Check your connection and try again.',
     };
   } finally {
     if (timer) clearTimeout(timer);
@@ -429,7 +427,7 @@ export async function ownerApiRequest<T>(
       ok: false,
       status: response.status,
       error: 'invalid_response',
-      message: 'The live API returned an unexpected response.',
+      message: 'Unexpected response from the server.',
     };
   }
   return { ok: true, data: data as unknown as T };

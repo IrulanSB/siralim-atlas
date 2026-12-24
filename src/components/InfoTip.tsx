@@ -43,8 +43,11 @@ import './glossary.css';
      <button> or <a> — trigger is a real button).
    - triggerClassName: extra class on the trigger button.
    - hoverOpen: open on pointer hover (default true for tooltip, false for dialog).
-     Dialog popups opened by hover keep a short grace period on pointer leave so
-     the pointer can travel into the popup and click links.
+     Dialog popups opened by hover bridge the gap to the popup: the pointer can
+     travel slowly from trigger to popup, hover over the popup indefinitely and
+     click its links; moving away from both closes after a short grace. Nested
+     InfoTips inside a dialog portal into that popup so nested tooltips/links
+     never dismiss their parent.
    - focusOpen: open on keyboard focus (default true; keep true for tooltips).
    - open / defaultOpen / onOpenChange: optional controlled or initial state.
    - maxWidth: preferred popup width in px (still clamped to the viewport).
@@ -181,6 +184,62 @@ export function resolveTipPosition({
     left: round2(left),
     arrowOffset: round2(arrowOffset),
   };
+}
+
+/* ==========================================================================
+   Hover bridge (trigger → popup travel with live links)
+   ========================================================================== */
+
+/** Delay before a hover-open dialog starts closing after the pointer leaves it. */
+export const HOVER_LEAVE_GRACE_MS = 220;
+/** Re-check interval while the pointer lingers inside the trigger+popup bridge area. */
+export const HOVER_BRIDGE_RETRY_MS = 140;
+/** Margin around the trigger+popup cluster that still counts as heading for the popup. */
+export const HOVER_BRIDGE_MARGIN_PX = 6;
+
+export interface TipPoint {
+  x: number;
+  y: number;
+}
+
+type TipBounds = Pick<TipRect, 'left' | 'top' | 'right' | 'bottom'>;
+
+/**
+ * True when the pointer is inside (or within `margin` px of) the bounding box
+ * covering both the trigger and its popup. That box includes the visual gap
+ * between them, so a pointer slowly travelling from the trigger into the popup
+ * stays "near" while it crosses the gap; once it leaves the cluster the close
+ * timer can fire. Pure helper, unit-tested without a DOM.
+ */
+export function isPointNearTipCluster(
+  point: TipPoint | null | undefined,
+  trigger: TipBounds | null | undefined,
+  popup: TipBounds | null | undefined,
+  margin = HOVER_BRIDGE_MARGIN_PX,
+): boolean {
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+  const rects = [trigger, popup].filter((rect): rect is TipBounds => rect != null);
+  if (rects.length === 0) return false;
+  const left = Math.min(...rects.map((rect) => rect.left)) - margin;
+  const right = Math.max(...rects.map((rect) => rect.right)) + margin;
+  const top = Math.min(...rects.map((rect) => rect.top)) - margin;
+  const bottom = Math.max(...rects.map((rect) => rect.bottom)) + margin;
+  return point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
+}
+
+export interface TipHostSearchRoot {
+  closest(selector: string): Element | null;
+}
+
+/**
+ * Pick the portal target for an InfoTip: a tip rendered inside another
+ * `.info-tip-pop` (nested glossary keyword inside a tooltip) mounts its popup
+ * inside that parent popup so the parent's pointer/focus/outside-click
+ * containment keeps both alive. Top-level tips fall back to document.body.
+ */
+export function findNestedTipHost(root: TipHostSearchRoot | null | undefined): HTMLElement | null {
+  if (!root) return null;
+  return (root.closest('.info-tip-pop') as HTMLElement | null) ?? null;
 }
 
 /* ==========================================================================
@@ -518,7 +577,21 @@ export function InfoTip({
   stateRef.current = state;
   const isOpen = controlled ? Boolean(controlledOpen) : state.open;
 
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const leaveTimerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<TipPoint | null>(null);
+  const pointerMoveSeqRef = useRef(0);
+  const leaveSeqRef = useRef(0);
+  const clearLeaveTimer = useCallback(() => {
+    if (leaveTimerRef.current == null) return;
+    if (typeof window !== 'undefined') window.clearTimeout(leaveTimerRef.current);
+    leaveTimerRef.current = null;
+  }, []);
+
   const apply = useCallback((action: InfoTipAction) => {
+    if (action.type !== 'pointerLeave') clearLeaveTimer();
     if (disabled && action.type !== 'escape' && action.type !== 'outside' && action.type !== 'close') return;
     const prev = stateRef.current;
     const current = controlled ? { ...prev, open: Boolean(controlledOpen) } : prev;
@@ -528,21 +601,17 @@ export function InfoTip({
       setState(next);
     }
     if (controlled && next.open !== Boolean(controlledOpen)) onOpenChange?.(next.open);
-  }, [controlled, controlledOpen, disabled, onOpenChange]);
+  }, [clearLeaveTimer, controlled, controlledOpen, disabled, onOpenChange]);
 
-  const rootRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
-  const leaveTimerRef = useRef<number | null>(null);
-  const clearLeaveTimer = () => {
-    if (leaveTimerRef.current == null || typeof window === 'undefined') return;
-    window.clearTimeout(leaveTimerRef.current);
-    leaveTimerRef.current = null;
-  };
   const [mounted, setMounted] = useState(false);
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    /* Nested InfoTips portal into the parent popup so hover/focus/outside-click
+       containment keeps the parent open while a nested tip or link is used. */
+    const host = findNestedTipHost(rootRef.current);
+    setPortalHost((prev) => (prev === host ? prev : host));
   }, []);
 
   useEffect(() => () => {
@@ -550,6 +619,17 @@ export function InfoTip({
       window.clearTimeout(leaveTimerRef.current);
     }
   }, []);
+
+  /* Track pointer coordinates while open for the hover bridge's near-cluster check. */
+  useEffect(() => {
+    if (!isOpen || !allowHover || typeof document === 'undefined') return undefined;
+    const onMove = (event: PointerEvent) => {
+      pointerMoveSeqRef.current += 1;
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    return () => document.removeEventListener('pointermove', onMove);
+  }, [isOpen, allowHover]);
 
   const layout = useTipPosition({
     open: isOpen,
@@ -600,12 +680,25 @@ export function InfoTip({
   };
   const onPointerLeave = (event: React.PointerEvent) => {
     if (event.pointerType === 'touch') return;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    leaveSeqRef.current = pointerMoveSeqRef.current;
     if (variant === 'dialog' && allowHover && typeof window !== 'undefined') {
       clearLeaveTimer();
-      leaveTimerRef.current = window.setTimeout(() => {
+      const tryClose = () => {
         leaveTimerRef.current = null;
+        if (!stateRef.current.open) return;
+        const triggerBounds = triggerRef.current?.getBoundingClientRect() ?? null;
+        const popupBounds = popRef.current?.getBoundingClientRect() ?? null;
+        const movedSinceLeave = pointerMoveSeqRef.current > leaveSeqRef.current;
+        if (movedSinceLeave && isPointNearTipCluster(lastPointerRef.current, triggerBounds, popupBounds)) {
+          /* Still in the trigger↔popup corridor: keep hovering until the pointer
+             reaches the popup (its enter cancels this timer) or leaves the cluster. */
+          leaveTimerRef.current = window.setTimeout(tryClose, HOVER_BRIDGE_RETRY_MS);
+          return;
+        }
         apply({ type: 'pointerLeave' });
-      }, 160);
+      };
+      leaveTimerRef.current = window.setTimeout(tryClose, HOVER_LEAVE_GRACE_MS);
       return;
     }
     apply({ type: 'pointerLeave' });
@@ -678,7 +771,7 @@ export function InfoTip({
     </div>
   ) : null;
 
-  const portalTarget = mounted && typeof document !== 'undefined' ? document.body : null;
+  const portalTarget = mounted ? (portalHost ?? (typeof document !== 'undefined' ? document.body : null)) : null;
   const tooltipNode = popup ? (portalTarget ? createPortal(popup, portalTarget) : popup) : null;
 
   const triggerClasses = cx('info-tip-trigger', children ? 'is-custom' : 'is-icon', plain && 'is-plain', triggerClassName);

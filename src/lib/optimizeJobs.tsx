@@ -9,7 +9,7 @@ import {
   type OptimizeJob, type OptimizeJobInput, type VariantTaskProgress,
 } from './optimizeJobsCore';
 import { clearAllOptimizeResultState } from './optimizeStore';
-import { OptimizeJobsStrip, type JobToast } from '../features/sim/optimize/OptimizeJobsStrip';
+import type { JobToast } from '../features/sim/optimize/OptimizeJobsStrip';
 import type { StorageLike } from './playbookStore';
 
 export interface StartJobResult {
@@ -33,6 +33,7 @@ export interface OptimizeJobsContextValue {
   dismissJob: (jobId: string) => void;
   dismissBuildTerminal: (buildId: string) => void;
   dismissToast: () => void;
+  toast: JobToast | null;
   workerLimit: number;
 }
 
@@ -560,14 +561,6 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
     return () => clearTimeout(t);
   }, [toast]);
 
-  const visibleStrip = snapshot.jobs.some((j) => j.status === 'running' || j.status === 'paused'
-    || j.status === 'queued' || j.status === 'done' || j.status === 'error');
-  useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    document.body.classList.toggle('has-opt-jobstrip', visibleStrip);
-    return () => { document.body.classList.remove('has-opt-jobstrip'); };
-  }, [visibleStrip]);
-
   useEffect(() => () => {
     tokenRef.current += 1;
     runtimeRef.current?.clearTimers();
@@ -586,23 +579,13 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
     dismissJob,
     dismissBuildTerminal,
     dismissToast,
+    toast,
     workerLimit: workerLimitRef.current,
-  }), [snapshot.jobs, snapshot.activeJobId, startJob, resumeJob, cancelJob, moveQueuedJob, dismissJob, dismissBuildTerminal, dismissToast]);
+  }), [snapshot.jobs, snapshot.activeJobId, startJob, resumeJob, cancelJob, moveQueuedJob, dismissJob, dismissBuildTerminal, dismissToast, toast]);
 
   return (
     <OptimizeJobsContext.Provider value={value}>
       {children}
-      <OptimizeJobsStrip
-        jobs={snapshot.jobs}
-        activeJobId={snapshot.activeJobId}
-        toast={toast}
-        workerLimit={workerLimitRef.current}
-        onResumeJob={resumeJob}
-        onCancelJob={cancelJob}
-        onMoveQueuedJob={moveQueuedJob}
-        onDismissJob={dismissJob}
-        onDismissToast={dismissToast}
-      />
     </OptimizeJobsContext.Provider>
   );
 }

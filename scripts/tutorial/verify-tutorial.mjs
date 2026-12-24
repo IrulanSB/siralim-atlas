@@ -262,7 +262,7 @@ const MOBILE_DOCS = new Set(['mobile-home.png', 'optimize-mobile.png', 'playbook
   const readme = fs.readFileSync(path.join(SHOTS, 'README.md'), 'utf8');
   check('docs/screenshots/README.md lists every screenshot', DOCS.every((f) => readme.includes('`' + f + '`')), `${DOCS.filter((f) => !readme.includes('`' + f + '`')).join(', ') || 'all listed'}`);
   check('docs README calls out fixture Shared data + tutorial video + owner console', /fixture/i.test(readme) && readme.includes('tutorial-walkthrough-1080p.mp4') && readme.includes('owner-console.png'));
-  check('docs README flags screenshots as v4.1 captures predating v4.2.0', /predate v4\.2\.0/i.test(readme));
+  check('docs README flags screenshots as v4.1 captures predating v4.2.0/v4.2.1', /predate v4\.2\.0 and v4\.2\.1/i.test(readme));
 }
 for (const [f, label, w, h, maxKB] of [
   ['og-image.png', 'OG image', 1200, 630, 480],
@@ -412,15 +412,15 @@ if (!assetsOnly) {
       const txt = (await page.locator('.tutorial-page').innerText()).toLowerCase();
       check('tutorial page copy avoids banned wording / retired cuts', !/\b(official|verified|unverified|patch notes)\b|two cuts|complete tutorial|feature tour/.test(txt));
       const hasNew = [
-        'spec & perks first', 'use & next', 'synergy matrix',
-        'edit · numbers · optimize · upgrade · playbook', 'submit lives in the build',
+        'spec & perks first', 'use & next', 'synergy matrix', 'cross-slot',
+        'sheet · team · numbers · optimize · upgrade · playbook', 'submit lives in the build',
         'real auto-picked scenario', 'benchmark ladder', 'lead share',
-        'ten strategy presets', 'all move groups start off', 'pause, prev, next and replay', 'score anatomy',
+        'ten strategy presets', 'all move groups start off', 'live-only stage', 'no playback controls', 'top-bar jobs', 'score anatomy',
         'all, approved, in review, needs changes and declined', 'owner page at #/owner',
-        'horizon 20', 'version 4.2.0',
+        'horizon 20', 'version 4.2.1', 'swap with',
       ].every((needle) => txt.includes(needle));
-      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab/.test(txt);
-      check('tutorial copy reflects the v4.2 simulator-truth release (Spec & Perks first, Use & next, 5-tab workspace, real scenario/20-turn defaults, 10 presets/all moves off, new charts, Shared status categories, Owner page)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
+      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab|edit · numbers|pause, prev, next and replay|sheet \| team/.test(txt);
+      check('tutorial copy reflects the v4.2.1 release (Sheet/Team workspace rail, cross-slot swaps, live-only Optimize/topbar Jobs, trimmed Owner copy, 4.2.1)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
     }
     check('tutorial page does not overflow horizontally at 1440px', await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 0));
 
@@ -558,6 +558,18 @@ if (!assetsOnly) {
     check('/data redirects to /codex?tab=data', page.url().includes('#/codex?tab=data'), page.url().split('#')[1]);
     await goto('/guides/hell-knight-infernal-vanguard/endgame', '.hl-saved-row');
     check('/guides* redirects to Home', page.url().endsWith('#/'), page.url().split('#')[1]);
+    await goto('/build/demo_hk_end', '.wb-head');
+    const railTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+    const railTeamHref = await page.locator('.build-nav-tab', { hasText: /^Team$/ }).getAttribute('href').catch(() => '');
+    check('v4.2.1 workspace rail: Sheet · Team · Numbers · Optimize · Upgrade · Playbook (Team at ?mode=team, no in-page mode bar)',
+      railTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && railTeamHref === '#/build/demo_hk_end?mode=team' && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map((t) => t.trim()).join('|') === 'Sheet' && (await page.locator('.wb-mode-btn, .wb-mode-switch').count()) === 0 && !/\bEdit\b/.test(await page.locator('.build-nav').innerText()),
+      `tabs=${railTabs.join(' | ')} teamHref=${railTeamHref}`);
+    await goto('/owner', '.owner-unlock-form');
+    const ownerCopy = (await page.locator('.owner-page').innerText()).replace(/\s+/g, ' ');
+    const ownerRemember = await page.locator('#owner-remember-input').isChecked();
+    check('v4.2.1 Owner trimmed copy: no path/bundle/public-site hints, remember unchecked default, no token help',
+      /Review and publish community builds/i.test(ownerCopy) && /Remember on this browser/i.test(ownerCopy) && !/Where is the token|owner PC|C:\\|site bundle|public site|local file/i.test(ownerCopy) && ownerRemember === false && (await page.locator('.owner-token-help').count()) === 0,
+      `remember=${ownerRemember} copy=${ownerCopy.slice(0, 140)}`);
 
     // --- widths: 1280 / 960 tutorial, no overflow
     for (const w of [1280, 960]) {
@@ -617,7 +629,7 @@ if (!assetsOnly) {
           visibleCompareEntries,
         };
       });
-      check(`mobile 390px ${hash}: no horizontal overflow, workspace bar (5 tabs) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && o.mobileTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
+      check(`mobile 390px ${hash}: no horizontal overflow, workspace rail (6 tabs Sheet/Team) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && o.mobileTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
     }
     await mp.goto(BASE + '#/', { waitUntil: 'domcontentloaded' });
     await mp.waitForTimeout(900);

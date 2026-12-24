@@ -1,4 +1,4 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.1.0:
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.2.1:
 // Home (lean saved menu, Shared Approved/In review segments, /shared/:slug pages + API voting + Turnstile),
 // Workbench (6-tab workspace, Sheet/Team split with Team tabs), Numbers (4 hero tiles + Run overrides), Replay route,
 // Optimize (config/All jobs/stage), Playbook (Compact default + Export sheet), Submit (3 steps + direct backend),
@@ -1610,15 +1610,23 @@ try {
     await context.close();
   }
 
-  // ---------------------------------------------------------------- Workbench v4.2 (5-tab workspace, Sheet/Team, Party synergy, docked picker Use flow, trait swap)
+  // ---------------------------------------------------------------- Workbench v4.2.1 (6-tab rail Sheet/Team, URL mode, cross-slot swap, docked picker Use flow)
   if (want('workbench')) {
-    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD] });
+    const WARN_BUILD = makeBuild({
+      id: 'build_smoke_warn', name: 'Smoke Stack Watch', specId: 'spec:evoker',
+      creatureIds: ['creature:diamond-paragon', 'creature:diamond-paragon', 'creature:abomination-brute', 'creature:aegis-angel', 'creature:asura-gutslasher', 'creature:asura-fleshstomper'],
+      gear: 'full', updatedAt: '2026-05-30T12:00:00.000Z',
+    });
+    WARN_BUILD.party[0].fusionId = 'creature:abomination-brute';
+    WARN_BUILD.party[0].artifactTraitId = 'trait:diamond-attunement';
+    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, WARN_BUILD] });
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     const buildId = page.url().split('/build/')[1].split('/')[0];
     assert(buildId === MAIN_BUILD.id, 'opened main saved build');
     const navTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => norm(t));
-    assert(navTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', `workspace bar 5 tabs (Submit in build menu, no Compare): ${navTabs.join(' | ')}`);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-mobile-item').count()) === 5 && (await page.locator('.build-nav-tab', { hasText: /Submit|Compare/ }).count()) === 0, 'workspace bar + mobile dropdown have 5 tabs without Submit/Compare');
+    assert(navTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook', `workspace rail 6 tabs Sheet/Team/Numbers/Optimize/Upgrade/Playbook (Submit in build menu, no Compare): ${navTabs.join(' | ')}`);
+    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.build-nav-mobile-item').count()) === 6 && (await page.locator('.build-nav-tab', { hasText: /Submit|Compare/ }).count()) === 0, 'workspace rail + mobile dropdown have 6 tabs without Submit/Compare');
+    assert((await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}"]`).getAttribute('aria-current')) === 'page' && (await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}?mode=team"]`).count()) === 1, 'Sheet is active rail tab on /build/:id and Team links to ?mode=team');
     const editTopCompare = await page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('.topnav-link'));
       const find = (text) => links.find((a) => (a.textContent || '').trim() === text);
@@ -1626,7 +1634,7 @@ try {
       const builds = find('Builds');
       return { href: compare?.getAttribute('href'), active: !!compare?.classList.contains('is-active'), buildsActive: !!builds?.classList.contains('is-active') };
     });
-    assert(editTopCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !editTopCompare.active && editTopCompare.buildsActive, `topbar Compare is build-scoped on Edit, inactive, while Builds is active: ${JSON.stringify(editTopCompare)}`);
+    assert(editTopCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !editTopCompare.active && editTopCompare.buildsActive, `topbar Compare is build-scoped on Sheet, inactive, while Builds is active: ${JSON.stringify(editTopCompare)}`);
     assert((await page.locator('.wb-name-input').inputValue()) === MAIN_BUILD.name, 'saved build name loaded');
     assert((await page.locator('.wb-spec-chip-label').innerText()) === 'Evoker' && /Evoker — open Spec & Perks/.test(await page.locator('.wb-spec-chip').getAttribute('aria-label') || ''), 'header spec chip shows Evoker + opens Spec & Perks');
     assert(/^Saved/.test(norm(await page.locator('.wb-saved').innerText())), 'saved status visible');
@@ -1639,10 +1647,16 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForSelector('.wb-head-more-pop', { state: 'detached' });
 
-    // Edit workspace mode switch: Sheet | Team only (no Setup tab).
-    const modeBtns = (await page.locator('.wb-mode-btn').allInnerTexts()).map(norm);
-    assert(modeBtns.join('|') === 'Sheet|Team' && (await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Sheet', 'Sheet mode active with only Sheet/Team available (no Setup tab)');
-    assert((await page.locator('.wb-mode-btn', { hasText: 'Setup' }).count()) === 0 && (await page.locator('.wb-mode-btn', { hasText: /^Setup$/ }).count()) === 0, 'no Setup tab in workspace switch');
+    // Workspace rail Sheet/Team controls the workspace mode via URL (no in-page Sheet | Team mode bar).
+    assert((await page.locator('.wb-mode-btn, .wb-mode-switch, .wb-modebar, .wb-mode-bar').count()) === 0, 'no in-page Sheet | Team mode bar/switch (workspace rail owns the mode)');
+    await page.locator('.build-nav-tab', { hasText: 'Team' }).click();
+    await page.waitForSelector('.teamw');
+    await page.waitForTimeout(250);
+    assert(page.url().includes(`/build/${MAIN_BUILD.id}?mode=team`) && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Team' && (await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}?mode=team"]`).getAttribute('aria-current')) === 'page', 'Team rail tab opens ?mode=team + active');
+    await page.locator('.build-nav-tab', { hasText: 'Sheet' }).click();
+    await page.waitForSelector('.wb-row');
+    await page.waitForTimeout(250);
+    assert(!page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet', 'Sheet rail tab clears ?mode=team + active');
     await assertNoNativeTitles(page, 'Workbench sheet');
 
     // Sheet: creatures/traits + Party synergy matrix; no inline gear panel; single-handle rail collapse.
@@ -1651,7 +1665,7 @@ try {
     assert(norm(await row0.innerText()).includes('Aegis Angel') && (await row0.locator('.wb-tslot').count()) === 3, 'row 0 shows Aegis Angel + three trait slots');
     assert((await page.locator('.wb-sheet .wb-gear-panel, .wb-sheet .wb-gear-tabs, .wb-sheet .wb-gear-bar').count()) === 0, 'Sheet renders no inline gear panel/tabs');
     const rosterFoot = norm(await page.locator('.wb-roster-foot').innerText());
-    assert(/Alt\+↑↓/.test(rosterFoot) && /gear lives in Team → Gear/.test(rosterFoot), `Sheet roster footer explains trait swap + gear location: ${rosterFoot}`);
+    assert(/drag any trait to a valid slot/i.test(rosterFoot) && /Alt\+↑↓ swaps/.test(rosterFoot) && /gear lives in Team → Gear/.test(rosterFoot), `Sheet roster footer explains cross-slot trait swap + gear location: ${rosterFoot}`);
     const synergy = page.locator('.wb-synergy');
     const synergyFacts = {
       count: await synergy.count(),
@@ -1661,6 +1675,7 @@ try {
       cov: await synergy.locator('.wb-syn-cov').count(),
     };
     assert(synergyFacts.count === 1 && /party synergy/i.test(synergyFacts.title) && synergyFacts.matrix === 1 && synergyFacts.cov >= 1, `Party synergy matrix renders under roster: ${JSON.stringify(synergyFacts)}`);
+    assert((await synergy.locator('.wb-syn-flags, .wb-syn-flag').count()) === 0 && !/does not stack/i.test(norm(await synergy.innerText())), 'Party synergy matrix omits does-not-stack warning cards (moved to Inspector/Advisor/Checks)');
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'docked side panel defaults to Inspector');
     const inspText = norm(await page.locator('.wb-insp').innerText());
     assert(/Aegis Angel/i.test(inspText) && /Hand of Light/i.test(inspText), 'Inspector shows selected creature + trait');
@@ -1722,7 +1737,7 @@ try {
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForTimeout(250);
     assert(/Abomination Brute/.test(norm(await row1.innerText())), 'Use applies picker and updates roster row');
-    assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Sheet' && (await page.locator('.wb-sheet').count()) === 1, 'Sheet picker returns to Sheet');
+    assert(!page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('.wb-sheet').count()) === 1, 'Sheet picker returns to Sheet mode');
     await page.keyboard.press('Control+z');
     await waitStored(page, buildId, "b.party[1].creatureId === 'creature:diamond-paragon'");
     await page.waitForTimeout(250);
@@ -1765,7 +1780,7 @@ try {
     await waitStored(page, buildId, '!!b.party[0].artifactTraitId');
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForTimeout(250);
-    assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Sheet' && /Flesh Rot/i.test(norm(await row0.locator('.wb-tslot[data-trait-slot="artifact"]').innerText())), 'Artifact trait picker on Sheet applies and stays on Sheet');
+    assert(!page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && /Flesh Rot/i.test(norm(await row0.locator('.wb-tslot[data-trait-slot="artifact"]').innerText())), 'Artifact trait picker on Sheet applies and stays on Sheet');
     await page.keyboard.press('Control+z');
     await waitStored(page, buildId, 'b.party[0].artifactTraitId === null');
     await page.waitForTimeout(200);
@@ -1785,7 +1800,7 @@ try {
     await page.locator('.wb-spec-chip').click();
     await page.waitForSelector('.teamw');
     await page.waitForTimeout(200);
-    assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Team', 'spec chip switches to Team workspace');
+    assert(page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Team', 'spec chip opens Team workspace at ?mode=team + active rail tab');
     const teamTabLabels = await page.locator('.teamw-tab').evaluateAll((els) => els.map((el) => (el.innerText || '').split('\n')[0].trim()));
     assert(teamTabLabels.join('|') === 'Spec & Perks|Gear|Relics|Cards|Guilds|Notes' && teamTabLabels.length === 6, `Team tabs order Spec & Perks/Gear/Relics/Cards/Guilds/Notes: ${teamTabLabels.join(' | ')}`);
     assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Spec & Perks'), 'Team defaults to Spec & Perks first');
@@ -1833,7 +1848,7 @@ try {
     await page.waitForSelector('[data-gear-panel="gems"]');
     await page.locator('[data-gear-panel="gems"] .wb-gem').first().locator('button.wb-pickbtn, button.btn-secondary').first().click();
     await page.waitForSelector('.dp.wb-dock-picker');
-    assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Team', 'Team Gear picker keeps Team mode');
+    assert(page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Team', 'Team Gear picker keeps Team mode + ?mode=team');
     const gemSpellBefore = await page.evaluate((id) => {
       const list = JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]');
       return list.find((b) => b.id === id)?.party?.[0]?.gems?.[0]?.spellId ?? null;
@@ -1847,7 +1862,7 @@ try {
     await page.locator('.dp-use').click();
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForTimeout(250);
-    assert((await page.locator('[data-gear-tab="gems"]').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-gear-panel="gems"]').count()) === 1 && (await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Team', 'Gear picker Use returns to the same Spell Gems editor tab');
+    assert((await page.locator('[data-gear-tab="gems"]').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-gear-panel="gems"]').count()) === 1 && page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Team', 'Gear picker Use returns to the same Spell Gems editor tab in Team mode');
     await waitStored(page, buildId, gemSpellBefore
       ? `b.party[0].gems[0].spellId !== ${JSON.stringify(gemSpellBefore)} && !!b.party[0].gems[0].spellId`
       : '!!b.party[0].gems[0].spellId');
@@ -1861,14 +1876,41 @@ try {
     assert((await page.locator('.teamw-relic').count()) >= 1 && (await page.locator('.teamw-summary').count()) === 1, 'Team Relics tab lists planned relics under Team summary');
     await page.locator('.teamw-tab', { hasText: 'Spec & Perks' }).click();
     await page.waitForSelector('.setup');
-    await page.locator('.wb-mode-btn', { hasText: 'Sheet' }).click();
+    await page.locator('.build-nav-tab', { hasText: 'Sheet' }).click();
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(200);
-    assert((await page.locator('.wb-row').count()) === 6 && (await page.locator('.wb-sheet').count()) === 1 && await page.locator('.wb-synergy').isVisible(), 'returning to Sheet restores roster + Party synergy');
+    assert(!page.url().includes('mode=team') && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('.wb-row').count()) === 6 && (await page.locator('.wb-sheet').count()) === 1 && await page.locator('.wb-synergy').isVisible(), 'returning to Sheet clears ?mode=team and restores roster + Party synergy');
+
+    // Trait no-stack warnings live in Inspector/Checks (not Synergy); Inspector Swap with handles cross-kind swaps with Undo.
+    await gotoRoute(page, `/build/${WARN_BUILD.id}`);
+    await page.waitForSelector('.wb-row');
+    await page.waitForTimeout(300);
+    const warnSynergy = norm(await page.locator('.wb-synergy').innerText());
+    assert(!/does not stack/i.test(warnSynergy) && (await page.locator('.wb-syn-flags, .wb-syn-flag').count()) === 0, 'Party synergy matrix shows keyword/coverage matrix without does-not-stack warning cards');
+    const warnInsp = norm(await page.locator('.wb-insp-nostack-note').innerText());
+    assert(/does not stack/i.test(warnInsp) && /Slot 02/.test(warnInsp), `Inspector shows does-not-stack peer note for duplicate trait: ${warnInsp}`);
+    await page.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
+    await page.waitForTimeout(250);
+    const warnChecks = norm(await page.locator('.wb-dock-body').innerText());
+    assert(/Diamond Attunement does not stack/i.test(warnChecks) && /2 slots \(Innate, Artifact Trait\)/.test(warnChecks), `Checks lists duplicate non-stacking trait warning: ${warnChecks.slice(0, 220)}`);
+    await page.locator('.wb-dock-tab', { hasText: 'Inspector' }).click();
+    await page.waitForTimeout(200);
+    await page.locator('.wb-insp-trait-tab', { hasText: 'Innate' }).click();
+    await page.waitForTimeout(200);
+    const crossChip = page.locator('.wb-insp-swap-chip').filter({ has: page.locator('.wb-insp-swap-kind') }).first();
+    assert((await crossChip.count()) === 1 && /fused|artifact/i.test(await crossChip.getAttribute('aria-label') || ''), 'Inspector Swap with exposes a valid cross-kind destination chip');
+    await crossChip.click();
+    await waitStored(page, WARN_BUILD.id, "b.party[0].creatureId === 'creature:abomination-brute' && b.party[0].fusionId === 'creature:diamond-paragon'");
+    await page.waitForTimeout(250);
+    const swapToast = norm(await page.locator('.wb-toast').innerText());
+    assert(/Swapped/i.test(swapToast) && /Undo/i.test(swapToast), `cross-kind innate↔fused swap shows Undo toast: ${swapToast}`);
+    await page.keyboard.press('Control+z');
+    await waitStored(page, WARN_BUILD.id, "b.party[0].creatureId === 'creature:diamond-paragon' && b.party[0].fusionId === 'creature:abomination-brute'");
+    await page.waitForTimeout(200);
     await assertNoStaleCopy(page, 'Workbench');
     await assertNoNativeTitles(page, 'Workbench team');
     await assertFontFloor(page, 'Workbench');
-    ok('Workbench v4.2: 5-tab workspace bar (Submit in Build actions menu only), Sheet|Team switch, Sheet roster 6 rows + trait slots + no gear panel + Party synergy matrix + single-handle rail collapse (full-width roster), docked picker Back/Use/Use & next (click previews + hover card trait + Enter never adds + Esc closes filters→search→picker), fusion Use partner/Use & next advance, Sheet creature/artifact-trait apply/undo, Alt+Arrow trait swap + notice/undo, Team tabs Spec & Perks first then Gear/Relics/Cards/Guilds/Notes, Team Gear 6-slot strip + fixed Artifact/Nether/Spell Gems/Notes editor + picker Use stays in same tab, docked picker save/undo, 11px floor + 0 native titles');
+    ok('Workbench v4.2.1: 6-tab workspace rail Sheet/Team/Numbers/Optimize/Upgrade/Playbook (Team at ?mode=team, no in-page mode bar, Submit in Build actions menu), Sheet roster 6 rows + trait slots + no gear panel + Party synergy keyword/coverage matrix (no warnings) + single-handle rail collapse, docked picker Back/Use/Use & next (click previews + hover card trait + Enter never adds + Esc closes filters→search→picker), fusion Use partner/Use & next advance, Sheet creature/artifact-trait apply/undo, Alt+Arrow same-kind swap + Undo, Inspector Swap with cross-kind innate↔fused swap + Undo, no-stack warnings in Inspector/Checks, Team tabs Spec & Perks first then Gear/Relics/Cards/Guilds/Notes, Team Gear fixed editor + picker Use stays in same tab, 11px floor + 0 native titles');
     await context.close();
   }
 
@@ -2019,7 +2061,7 @@ try {
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/replay?beat=2&rng=best`), `replay deep link keeps query params: ${page.url()}`);
     const headText = norm(await page.locator('.replay-page-head').innerText());
     assert(/Replay/i.test(headText) && headText.includes(MAIN_BUILD.name), `replay page heading shows Replay + build: ${headText.slice(0, 160)}`);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', 'replay route keeps 5-tab workspace bar');
+    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook', 'replay route keeps 6-tab Sheet/Team workspace rail');
     const panel = page.locator('.replay-page .replay-panel');
     assert((await panel.getAttribute('data-rng')) === 'best' && (await panel.locator('.replay-rng-btn.is-active').innerText()).trim() === 'Best', 'rng=best selects Best trace on direct load');
     assert(Number(await panel.getAttribute('data-beats')) > 0, 'direct replay route renders events');
@@ -2279,7 +2321,7 @@ try {
     await page.waitForSelector('.submit-page');
     await page.waitForTimeout(450);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/submit`), `Submit opened at build-context route: ${page.url()}`);
-    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 5 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', 'build-context Submit embeds 5-tab workspace bar');
+    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 6 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook', 'build-context Submit embeds 6-tab Sheet/Team workspace rail');
     const stepBtns = page.locator('.submit-stepper .submit-step-btn');
     assert((await stepBtns.count()) === 3, 'Submit stepper shows 3 steps');
     const stepTexts = (await stepBtns.allInnerTexts()).map((t) => norm(t));
@@ -2671,7 +2713,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.2.0', `backup format/version/appVersion 4.2.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.2.1', `backup format/version/appVersion 4.2.1: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     assert(backupJson.prefs && typeof backupJson.prefs === 'object' && 'siralim-atlas.submit-drafts.v2' in backupJson.prefs && !('siralim-atlas.iru.pending.v1' in backupJson.prefs), 'backup includes submission drafts and excludes API cache');
     await page.waitForSelector('#settings-sec-storage .settings-status');
@@ -2803,7 +2845,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.2\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.2.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 4\.2\.1/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.2.1/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -2836,7 +2878,7 @@ try {
     await assertNoStaleCopy(page, 'Settings');
     await assertNoNativeTitles(page, 'Settings');
     await assertFontFloor(page, 'Settings');
-    ok('Settings v4.2 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.0 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 4 groups, About v4.2.0/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.2.1 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.1 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 4 groups, About v4.2.1/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -2928,19 +2970,22 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForSelector('.codex-drawer', { state: 'detached' });
 
-    // Owner route: token-once dialog, no admin token bundled or prefilled.
+    // Owner route: trimmed token-once dialog, no local paths/env/public-site hints.
     await gotoRoute(page, '/owner');
     await page.waitForSelector('.owner-unlock-form', { timeout: 10000 });
     const ownerText = norm(await page.locator('.owner-page').innerText());
-    assert(/Owner console/.test(ownerText) && /Admin token/.test(ownerText) && /Unlock owner console/.test(ownerText) && /never part of the site bundle/.test(ownerText), `Owner route renders token unlock dialog with bundle-honest copy: ${ownerText.slice(0, 180)}`);
+    assert(/Owner console/.test(ownerText) && /Review and publish community builds/.test(ownerText) && /Admin token/.test(ownerText) && /Remember on this browser/.test(ownerText), `Owner route renders trimmed token unlock dialog: ${ownerText.slice(0, 180)}`);
+    assert(!/Where is the token|owner PC|C:\\|site bundle|public site|never part of|local file|session-only unless/i.test(ownerText), `Owner unlock copy has no local path/bundle/site hints: ${ownerText.slice(0, 220)}`);
     const ownerToken = page.locator('#owner-token-input');
     const ownerFacts = {
       type: await ownerToken.getAttribute('type'),
       value: await ownerToken.inputValue(),
+      placeholder: await ownerToken.getAttribute('placeholder'),
       remember: await page.locator('#owner-remember-input').isChecked(),
-      help: (await page.locator('.owner-token-help summary').innerText()).trim(),
+      helpCount: await page.locator('.owner-token-help').count(),
+      unlockLabel: norm(await page.locator('.owner-unlock-form button[type="submit"]').innerText()),
     };
-    assert(ownerFacts.type === 'password' && ownerFacts.value === '' && ownerFacts.remember === false && ownerFacts.help.includes('Where is the token?'), `Owner dialog: empty password token input, remember-on-this-browser unchecked by default (session-only), token help disclosure: ${JSON.stringify(ownerFacts)}`);
+    assert(ownerFacts.type === 'password' && ownerFacts.value === '' && ownerFacts.placeholder === 'Enter admin token' && ownerFacts.remember === false && ownerFacts.helpCount === 0 && ownerFacts.unlockLabel === 'Unlock', `Owner dialog: empty password input, Enter admin token placeholder, remember unchecked default, trimmed Unlock button, no token help: ${JSON.stringify(ownerFacts)}`);
     await page.locator('#owner-remember-input').check();
     assert(await page.locator('#owner-remember-input').isChecked(), 'Owner dialog remember checkbox can opt into localStorage');
     await page.locator('#owner-remember-input').uncheck();
@@ -2995,7 +3040,9 @@ try {
     assert(buildShell.topbarBuild && buildShell.topbarPos === 'static' && buildShell.navPos === 'sticky' && buildShell.navH === 34, `build route scrolls topbar away + pins 34px workspace bar: ${JSON.stringify(buildShell)}`);
     assert(buildShell.footerCount === 0 && buildShell.mobileNavCount === 0 && buildShell.mainBuildClass, 'build workspace omits footer + mobile nav');
     const shellBuildTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
-    assert(shellBuildTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', `workspace bar 5 tabs (Submit in build menu, no Compare): ${shellBuildTabs.join(' | ')}`);
+    assert(shellBuildTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook', `workspace rail 6 tabs Sheet/Team/Numbers/Optimize/Upgrade/Playbook (Submit in build menu, no Compare): ${shellBuildTabs.join(' | ')}`);
+    const shellJobs = page.locator('.topbar-jobs-trigger');
+    assert((await shellJobs.count()) === 1 && /^Jobs/.test(norm(await shellJobs.innerText())) && /Background jobs/.test(await shellJobs.getAttribute('aria-label') || ''), 'global topbar Jobs chip renders on build routes');
     const readTopNav = () => page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('.topnav-link')).map((a) => ({
         text: (a.textContent || '').trim(),
@@ -3013,7 +3060,7 @@ try {
       };
     });
     const editTopNav = await readTopNav();
-    assert(editTopNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && !editTopNav.compareActive && editTopNav.buildsActive && editTopNav.mobileItems.length === 5 && !editTopNav.mobileItems.includes('Compare'), `build Edit: topbar Compare is build-scoped but inactive, Builds active, 5-tab workspace + dropdown without Compare: ${JSON.stringify(editTopNav)}`);
+    assert(editTopNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && !editTopNav.compareActive && editTopNav.buildsActive && editTopNav.mobileItems.length === 6 && !editTopNav.mobileItems.includes('Compare'), `build Sheet: topbar Compare is build-scoped but inactive, Builds active, 6-tab workspace + dropdown without Compare: ${JSON.stringify(editTopNav)}`);
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/compare`);
     await page.waitForSelector('.compare-page .compare-header-title h1');
     await page.waitForSelector('.compare-contender-card', { timeout: 25000 });
@@ -3039,10 +3086,10 @@ try {
       };
     });
     assert(buildCompareNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && buildCompareNav.compareActive && !buildCompareNav.buildsActive, `build Compare: topbar Compare stays build-scoped and is the only active topbar tab: ${JSON.stringify(buildCompareNav)}`);
-    assert(buildCompareNav.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.mobileItems.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 5-tab workspace bar (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
+    assert(buildCompareNav.tabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.mobileItems.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 6-tab Sheet/Team workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
     assert(buildCompareNav.duplicateCompareNav === 0 && buildCompareNav.footerCount === 0 && buildCompareNav.mobileNavCount === 0, `build Compare page has no duplicate Compare/topbar/footer/mobile nav: ${JSON.stringify(buildCompareNav)}`);
     await assertNoStaleCopy(page, 'Shell');
-    ok('Shell v4.2: 36px sticky topbar/3 links/hidden footer on build, 6-link footer incl Owner (no Tutorial), /owner token dialog (empty password input, remember unchecked default, help, no token in bundle), topbar Compare build-scoped + active on /build/:id/compare, 5-tab workspace bar without Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky 5-tab workspace bar');
+    ok('Shell v4.2.1: 36px sticky topbar/3 links/hidden footer on build, global topbar Jobs chip, 6-link footer incl Owner (no Tutorial), /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), topbar Compare build-scoped + active on /build/:id/compare, 6-tab Sheet/Team workspace rail without Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky workspace rail');
     await context.close();
 
     // Lazy route fallback while holding Codex chunk.
@@ -3140,12 +3187,12 @@ try {
     await page.waitForTimeout(500);
     assert((await page.locator('.tut-chapter.is-active').getAttribute('data-chapter-id')) === walkthroughChapters[0].id && /#\/tutorial$/.test(page.url()), `unknown ?chapter= falls back to first chapter + canonical URL: ${page.url()}`);
     const tutBody = norm(await page.locator('.tutorial-page').innerText()).toLowerCase();
-    assert(['spec & perks first', 'use & next', 'synergy matrix', 'edit · numbers · optimize · upgrade · playbook', 'submit lives in the build', 'real auto-picked scenario', 'benchmark ladder', 'ten strategy presets', 'all move groups start off', 'score anatomy', 'owner page at #/owner', 'horizon 20', 'version 4.2.0'].every((needle) => tutBody.includes(needle)), 'Tutorial copy reflects v4.2 simulator-truth release');
+    assert(['spec & perks first', 'use & next', 'synergy matrix', 'sheet · team · numbers · optimize · upgrade · playbook', 'submit lives in the build', 'real auto-picked scenario', 'benchmark ladder', 'lead share', 'ten strategy presets', 'all move groups start off', 'live-only stage', 'no playback controls', 'top-bar jobs', 'score anatomy', 'all, approved, in review, needs changes and declined', 'owner page at #/owner', 'horizon 20', 'version 4.2.1', 'cross-slot', 'swap with'].every((needle) => tutBody.includes(needle)) && !/edit · numbers|pause, prev, next and replay/.test(tutBody), 'Tutorial copy reflects v4.2.1 release (Sheet/Team rail, cross-slot swaps, live-only Optimize/topbar Jobs, trimmed Owner, 4.2.1)');
     await assertNoStaleCopy(page, 'Tutorial');
     await assertNoNativeTitles(page, 'Tutorial');
     await assertFontFloor(page, 'Tutorial');
     await shot(page, '18-tutorial-desktop', false);
-    ok('Tutorial v4.2 copy + single walkthrough video (Feature walkthrough 1:35) + poster/MP4/VTT, paused player, 12 chapters/rail, 8 quick-start steps, 9 visual guides, 5 download chips, collapsible transcript with chapter seek, ?chapter= deep links + unknown fallback, 11px floor');
+    ok('Tutorial v4.2.1 copy + single walkthrough video (Feature walkthrough 1:35) + poster/MP4/VTT, paused player, 12 chapters/rail, 8 quick-start steps, 9 visual guides, 5 download chips, collapsible transcript with chapter seek, ?chapter= deep links + unknown fallback, 11px floor');
     await context.close();
   }
 
@@ -3306,9 +3353,14 @@ try {
     await context.close();
   }
 
-  // ---------------------------------------------------------------- Optimize v4 (config, stage preset, live stage, All jobs modal, cancel)
+  // ---------------------------------------------------------------- Optimize v4.2.1 (left rail + main showcase/results, live-only progress, topbar Jobs)
   if (want('optimize')) {
-    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD] });
+    const ANIM_BUILD = makeBuild({
+      id: 'build_smoke_anim', name: 'Smoke Animator Squad', specId: 'spec:animator',
+      creatureIds: ['creature:animatus', 'creature:dread-wight', 'creature:asclepias-fae', 'creature:blessed-chimera', 'creature:gravekeeper', 'creature:lich-king'],
+      gear: 'full', updatedAt: '2026-05-27T12:00:00.000Z',
+    });
+    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD, ANIM_BUILD] });
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/optimize`);
     await page.waitForSelector('.optimize-page');
     await page.waitForTimeout(600);
@@ -3354,73 +3406,77 @@ try {
     await page.locator('details.opt-advanced > summary').click();
     await page.waitForTimeout(150);
     assert(!(await advanced.evaluate((el) => el.open)), 'Advanced setup closes from its summary');
+
+    // Left config rail + main showcase/results layout; no bottom job strip/body padding; no stage playback controls.
+    const optLayout = await page.evaluate(() => {
+      const layout = document.querySelector('.opt-layout');
+      const cfg = document.querySelector('.opt-config');
+      const main = document.querySelector('.opt-main');
+      const r = (el) => { const x = el.getBoundingClientRect(); return { x: Math.round(x.x), y: Math.round(x.y), w: Math.round(x.width), h: Math.round(x.height) }; };
+      return {
+        children: layout ? Array.from(layout.children).map((c) => String(c.className).split(' ')[0]) : [],
+        cfg: r(cfg), main: r(main),
+        strip: document.querySelectorAll('.opt-jobstrip, .opt-replay-strip').length,
+        legacyPad: document.body.classList.contains('has-opt-jobstrip') || document.body.classList.contains('has-opt-jobstrip-optimize') || document.body.classList.contains('has-opt-jobstrip-build'),
+        playback: document.querySelectorAll('.ols-controls, .ols-ctrl-btn, .opt-progress select, [aria-label="Stage playback speed"]').length,
+        jobsTrigger: (() => { const b = document.querySelector('.topbar-jobs-trigger'); return b ? { text: (b.innerText || '').replace(/\s+/g, ' ').trim(), aria: b.getAttribute('aria-label') || '', h: Math.round(b.getBoundingClientRect().height) } : null; })(),
+      };
+    });
+    assert(optLayout.children.join('|') === 'opt-config|opt-main' && optLayout.cfg.w >= 240 && optLayout.cfg.w <= 340 && optLayout.main.w > optLayout.cfg.w + 300 && optLayout.main.x > optLayout.cfg.x + optLayout.cfg.w - 5, `Optimize layout uses left config rail + main showcase/results column: ${JSON.stringify(optLayout)}`);
+    assert(optLayout.strip === 0 && !optLayout.legacyPad && optLayout.playback === 0, `Optimize has no bottom job strip, body padding or playback controls: ${JSON.stringify({ strip: optLayout.strip, legacyPad: optLayout.legacyPad, playback: optLayout.playback })}`);
+    assert(optLayout.jobsTrigger && /^Jobs/.test(optLayout.jobsTrigger.text) && /Background jobs \(\d+\)/.test(optLayout.jobsTrigger.aria), `global topbar Jobs chip renders on Optimize: ${JSON.stringify(optLayout.jobsTrigger)}`);
+
+    // All move groups on, start run -> live-only progress + topbar Jobs popover cancel.
     await page.locator('.opt-moves-section .opt-mini-actions button', { hasText: /^All$/ }).click();
     await page.waitForTimeout(200);
     assert((await page.locator('.opt-moves input:checked').count()) === 9, 'All enables 9/9 move groups for the run');
     await page.locator('.opt-run-btn').click();
-    await page.waitForSelector('.opt-jobstrip .opt-job-item.is-active', { timeout: 8000 });
     await page.waitForSelector('.opt-progress', { timeout: 8000 });
     await page.waitForTimeout(400);
-    assert(await page.locator('.opt-progress').isVisible(), 'progress card visible while running');
-    assert((await page.locator('.opt-progress [role="progressbar"][aria-label="Optimization progress"]').count()) === 1, 'progressbar labelled');
-    assert((await page.locator('.opt-progress .ols[aria-hidden="true"]').count()) === 1, 'OptimizeLiveStage decorative stage rendered aria-hidden');
-    assert((await page.locator('.opt-progress .opt-orb-core').count()) === 0, 'legacy animated orb removed');
-    const stageUi = await page.evaluate(() => {
-      const ols = document.querySelector('.opt-progress .ols');
-      const controls = document.querySelector('.opt-progress .ols-controls');
+    const live = await page.evaluate(() => {
+      const stage = document.querySelector('.opt-progress .ols');
+      const slot = document.querySelector('.opt-stage-slot');
+      const main = document.querySelector('.opt-main');
+      const r = (el) => { const x = el.getBoundingClientRect(); return { x: Math.round(x.x), y: Math.round(x.y), w: Math.round(x.width), h: Math.round(x.height) }; };
       return {
-        ariaHidden: ols?.getAttribute('aria-hidden'),
-        partyBays: document.querySelectorAll('.opt-progress .ols-party').length,
-        partyTiles: document.querySelectorAll('.opt-progress .ols-party .ols-tile').length,
-        controlsInsideStage: !!ols?.querySelector('.ols-controls'),
-        btnLabels: Array.from(controls?.querySelectorAll('.ols-ctrl-btn') || []).map((b) => b.getAttribute('aria-label')),
-        hasSpeed: !!controls?.querySelector('select[aria-label="Stage playback speed"]'),
+        ariaHidden: stage?.getAttribute('aria-hidden'),
+        mode: stage?.getAttribute('data-mode'),
+        tiles: document.querySelectorAll('.opt-progress .ols-party .ols-tile').length,
+        bays: document.querySelectorAll('.opt-progress .ols-party').length,
         lanes: document.querySelectorAll('.opt-progress .ols-lanes .ols-lane').length,
+        controls: document.querySelectorAll('.ols-controls, .ols-ctrl-btn, .opt-progress select').length,
+        progressBtns: Array.from(document.querySelectorAll('.opt-progress button')).map((b) => (b.innerText || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()),
+        bar: (() => { const b = document.querySelector('.opt-progress [role="progressbar"][aria-label="Optimization progress"]'); return b ? { now: b.getAttribute('aria-valuenow'), text: b.getAttribute('aria-valuetext') || '' } : null; })(),
+        stage: r(stage), slot: r(slot), main: r(main),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        jobs: (() => { const b = document.querySelector('.topbar-jobs-trigger'); return b ? { cls: b.className, text: (b.innerText || '').replace(/\s+/g, ' ').trim(), aria: b.getAttribute('aria-label') || '' } : null; })(),
+        toastSlot: !!document.querySelector('#opt-job-toast-slot'),
       };
     });
-    assert(stageUi.ariaHidden === 'true' && stageUi.partyBays === 1 && stageUi.partyTiles === 6 && !stageUi.controlsInsideStage && stageUi.btnLabels.length === 5 && stageUi.btnLabels[0] === 'Pause stage animation' && stageUi.btnLabels[1] === 'Previous phase' && stageUi.btnLabels[2] === 'Next phase' && stageUi.hasSpeed && stageUi.lanes === 4, `Stage: single 3×2 party bay (6 tiles), 4 variant lanes, accessible controls outside aria-hidden stage: ${JSON.stringify(stageUi)}`);
-    const pauseStage = page.locator('.opt-progress .ols-ctrl-btn[aria-label="Pause stage animation"]');
-    if (await pauseStage.count()) {
-      await pauseStage.click();
-      await page.waitForTimeout(150);
-      assert((await page.locator('.opt-progress .ols-ctrl-btn[aria-label="Resume stage animation"]').count()) === 1, 'Pause control toggles to Resume on the live stage');
-      await page.locator('.opt-progress .ols-ctrl-btn[aria-label="Resume stage animation"]').click();
-      await page.waitForTimeout(100);
-    }
-    // Desktop full-width live theatre above the config/results layout, status below the stage.
-    const theatre = await page.evaluate(() => {
-      const slot = document.querySelector('.opt-stage-slot');
-      const stage = document.querySelector('.opt-live-stage');
-      const ols = document.querySelector('.opt-progress .ols');
-      const body = document.querySelector('.opt-progress .opt-orb-body');
-      const layout = document.querySelector('.opt-layout');
-      if (!slot || !stage || !ols || !body || !layout) return null;
-      const r = (el) => { const x = el.getBoundingClientRect(); return { left: x.left, top: x.top, bottom: x.bottom, width: x.width, height: x.height }; };
-      return { slot: r(slot), stage: r(stage), ols: r(ols), body: r(body), layout: r(layout), overflow: document.documentElement.scrollWidth - window.innerWidth };
-    });
-    assert(theatre && theatre.ols.width >= 1150 && theatre.ols.height >= 240 && theatre.ols.height <= 340, `desktop Optimize theatre is full-width with 240-340px stage: ${JSON.stringify(theatre?.ols)}`);
-    assert(theatre.body.top >= theatre.stage.bottom - 1 && theatre.layout.top >= theatre.slot.bottom - 1, `Optimize status sits below stage and theatre sits above layout: stageBottom=${theatre?.stage.bottom} bodyTop=${theatre?.body.top} slotBottom=${theatre?.slot.bottom} layoutTop=${theatre?.layout.top}`);
-    assert(theatre.overflow <= 0, `Optimize theatre has no horizontal overflow: ${theatre.overflow}px`);
-    const allJobsBtn = page.locator('.opt-jobstrip .opt-jobs-all-btn');
-    assert((await allJobsBtn.count()) === 1 && /All jobs \(1\)/.test(norm(await allJobsBtn.innerText())), 'job strip All jobs (1) button present');
-    await allJobsBtn.click();
-    await page.waitForSelector('.opt-jobs-modal');
+    assert(live.ariaHidden === 'true' && live.mode === 'live' && live.tiles === 6 && live.bays === 1 && live.lanes === 4 && live.controls === 0 && live.progressBtns.join('|') === 'Cancel search' && live.bar && Number(live.bar.now) >= 0 && Number(live.bar.now) <= 100, `live-only Optimize stage shows real progress: single 3x2 party bay, 4 lanes, only Cancel search, no playback controls: ${JSON.stringify(live)}`);
+    assert(live.slot.x >= live.main.x - 2 && live.slot.w >= live.main.w - 80 && live.slot.y >= live.main.y - 2 && live.overflow <= 0 && live.toastSlot, `live showcase fills main column beside left rail + reserved toast slot: ${JSON.stringify({ slot: live.slot, main: live.main, overflow: live.overflow })}`);
+    assert(live.jobs && /is-running/.test(live.jobs.cls) && /\d+%/.test(live.jobs.text) && /running \d+%/.test(live.jobs.aria), `topbar Jobs chip reflects live run progress: ${JSON.stringify(live.jobs)}`);
+    await page.locator('.topbar-jobs-trigger').click();
+    await page.waitForSelector('#topbar-jobs-pop');
     await page.waitForTimeout(250);
-    const jobsModalText = norm(await page.locator('.opt-jobs-modal').innerText());
-    assert(/Background jobs \(1\)/.test(jobsModalText) && /ACTIVE/.test(jobsModalText) && jobsModalText.includes(MAIN_BUILD.name), `All jobs modal lists active job: ${jobsModalText.slice(0, 220)}`);
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('.opt-jobs-modal', { state: 'detached' });
-    const progressCancel = page.locator('.opt-progress .opt-progress-actions button', { hasText: /Cancel search/i });
-    assert((await progressCancel.count()) === 1, 'Cancel search co-located in progress card');
-    await progressCancel.click();
+    const jobsPop = norm(await page.locator('#topbar-jobs-pop').innerText());
+    assert(/Background jobs/i.test(jobsPop) && (await page.locator('#topbar-jobs-pop .opt-jobs-group').first().getAttribute('aria-label')) === 'Active job' && jobsPop.includes(MAIN_BUILD.name) && /Cancel/i.test(jobsPop) && /Close/i.test(jobsPop), `topbar Jobs popover opens with active job and Cancel: ${jobsPop.slice(0, 220)}`);
+    await page.locator('#topbar-jobs-pop button[aria-label^="Cancel optimization"]').click();
     await page.waitForSelector('.opt-progress', { state: 'detached', timeout: 8000 });
-    await page.waitForFunction(() => document.querySelectorAll('.opt-jobstrip .opt-job-item.is-active').length === 0, null, { timeout: 8000 });
-    await page.waitForTimeout(300);
-    assert(/Optimization cancelled/i.test(norm(await page.locator('.toast').innerText())), 'cancel notice appears');
-    assert((await page.locator('.opt-error').count()) === 0, 'cancel does not surface an error');
+    await page.waitForTimeout(400);
+    if ((await page.locator('#topbar-jobs-pop').count()) === 0) {
+      await page.locator('.topbar-jobs-trigger').click();
+      await page.waitForSelector('#topbar-jobs-pop');
+      await page.waitForTimeout(200);
+    }
+    const cancelledPop = norm(await page.locator('#topbar-jobs-pop').innerText());
+    assert(/Finished/i.test(cancelledPop) && /Cancelled/i.test(cancelledPop) && cancelledPop.includes(MAIN_BUILD.name), `cancel from topbar Jobs marks the job Cancelled in Finished: ${cancelledPop.slice(0, 220)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    assert((await page.locator('#topbar-jobs-pop').count()) === 0 && (await page.locator('.opt-error').count()) === 0, 'Esc closes jobs popover + cancel does not surface an error');
     assert(/Run optimizer/i.test(norm(await page.locator('.opt-run-btn').innerText())) && !(await page.locator('.opt-run-btn').isDisabled()), 'Run optimizer returns enabled after cancel');
 
-    // Second build defaults All creatures + cancel from job strip.
+    // Second build defaults All creatures + cancel from topbar Jobs popover.
     await gotoRoute(page, `/build/${ALPHA_BUILD.id}/optimize`);
     await page.waitForSelector('.optimize-page');
     await page.waitForTimeout(500);
@@ -3428,15 +3484,19 @@ try {
     await page.locator('.opt-moves-section .opt-mini-actions button', { hasText: /^All$/ }).click();
     await page.waitForTimeout(150);
     await page.locator('.opt-run-btn').click();
-    await page.waitForSelector('.opt-jobstrip .opt-job-item.is-active', { timeout: 8000 });
     await page.waitForSelector('.opt-progress', { timeout: 8000 });
     await page.waitForTimeout(300);
-    const activeCancel = page.locator('.opt-progress .opt-progress-actions button', { hasText: /Cancel search/i });
-    await activeCancel.click();
-    await page.waitForFunction(() => document.querySelectorAll('.opt-jobstrip .opt-job-item.is-active').length === 0, null, { timeout: 8000 });
+    await page.locator('.topbar-jobs-trigger').click();
+    await page.waitForSelector('#topbar-jobs-pop');
     await page.waitForTimeout(200);
+    const activeCancel = page.locator('#topbar-jobs-pop button[aria-label^="Cancel optimization"]');
+    assert((await activeCancel.count()) === 1, 'topbar Jobs popover exposes Cancel for active job');
+    await activeCancel.click();
+    await page.waitForSelector('.opt-progress', { state: 'detached', timeout: 8000 });
+    await page.waitForTimeout(250);
+    if (await page.locator('#topbar-jobs-pop').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(200); }
 
-    // Fast complete run (Current build pool + only Party order) -> result header, replay strip, Replay stage / Hide stage.
+    // Fast complete run (Current build pool + Party order): live stage -> settled results, in-flow toast, no replay strip.
     await page.locator('.opt-pool-card').click();
     await page.waitForSelector('.cnp-modal');
     await page.locator('.cnp-row', { has: page.locator('.cnp-row-label', { hasText: /^Current build$/ }) }).click();
@@ -3452,44 +3512,82 @@ try {
     assert((await page.locator('.opt-moves input:checked').count()) === 1, 'Optimizer run limited to one move group for fast completion');
     await page.locator('.opt-run-btn').click();
     await page.waitForSelector('.opt-progress', { timeout: 10000 });
-    await page.waitForSelector('.opt-replay-strip', { timeout: 90000 });
-    await page.waitForTimeout(400);
-    const strip = page.locator('.opt-replay-strip');
-    const stripBox = await strip.boundingBox();
-    const stripText = norm(await strip.innerText());
-    assert((await page.locator('.opt-progress').count()) === 0 && stripBox && stripBox.height >= 40 && stripBox.height <= 48, `finished Optimize collapses to compact replay strip: ${JSON.stringify({ h: stripBox?.height, text: stripText.slice(0, 80) })}`);
-    assert(/Best result/i.test(stripText) && /Candidate #\d+/.test(stripText) && /Replay stage/.test(stripText), `replay strip shows best result summary + Replay stage: ${stripText}`);
+    await page.waitForTimeout(300);
+    assert((await page.locator('.opt-progress .ols-controls, .opt-progress .ols-ctrl-btn, .opt-progress select').count()) === 0 && (await page.locator('.opt-progress .ols-tile').count()) === 6, 'live-only progress keeps real 6-tile party with no playback controls');
+    await page.waitForSelector('.opt-result-head', { timeout: 90000 });
+    await page.waitForSelector('.opt-progress', { state: 'detached', timeout: 10000 });
+    await page.waitForTimeout(450);
+    assert((await page.locator('.opt-progress, .opt-replay-strip, .opt-jobstrip').count()) === 0, 'finished Optimize settles on results with live stage/playback/replay strip gone');
     const resultHead = page.locator('.opt-result-head');
-    assert((await resultHead.count()) === 1 && (await page.locator('.opt-placeholder').count()) === 0, 'Optimize renders result panel and drops placeholder after run');
+    const resultHeadText = norm(await resultHead.innerText());
+    assert((await resultHead.count()) === 1 && /Results/.test(resultHeadText) && /Save copy/.test(resultHeadText), `Optimize results header renders after live progress: ${resultHeadText.slice(0, 140)}`);
     const resultActions = (await resultHead.locator('.opt-actions-row > button, .opt-actions-row > .opt-export-menu > button').allInnerTexts()).map(norm);
     assert(resultActions.length === 4 && /^Save copy(?: anyway)?$/.test(resultActions[0]) && resultActions[1] === 'Save & Compare' && resultActions[2] === 'Export' && resultActions[3] === 'Pin candidate', `result header actions trimmed to Save copy / Save & Compare / Export / Pin candidate: ${resultActions.join(' | ')}`);
     const saveCompareBtns = page.locator('button', { hasText: /Save & Compare/i });
     const saveCompareCount = await saveCompareBtns.count();
     const saveCompareInHeader = saveCompareCount === 1 && await saveCompareBtns.first().evaluate((el) => !!el.closest('.opt-result-head'));
     assert((await page.locator('.opt-result-head .opt-actions-row button', { hasText: /Save & Compare/i }).count()) === 1 && saveCompareInHeader, `single Save & Compare action in results header (count=${saveCompareCount})`);
+    assert((await page.locator('.opt-replay-strip, .opt-replay-stage-btn, .opt-progress.is-done-stage').count()) === 0 && !/Replay stage|Hide stage|Skip to results/i.test(norm(await page.locator('.optimize-page').innerText())), 'stage replay strip and playback controls are gone from results');
     const replayBtnTexts = (await page.locator('.opt-replay-btn').allInnerTexts()).map(norm);
-    assert(replayBtnTexts.join('|') === 'Replay dummy|Replay enemy', `result panel exposes Replay dummy/enemy actions: ${replayBtnTexts.join(' | ')}`);
+    assert(replayBtnTexts.join('|') === 'Replay dummy|Replay enemy', `result panel exposes on-demand Replay dummy/enemy actions: ${replayBtnTexts.join(' | ')}`);
     const anatomy = page.locator('.opt-anatomy-block[aria-label="Score anatomy charts"]');
     const anatomyText = norm(await anatomy.innerText());
     assert((await anatomy.count()) === 1 && /Score anatomy/i.test(anatomyText) && (await anatomy.locator('.opt-anatomy-chart').count()) === 2 && (await anatomy.locator('.opt-ladder-row').count()) >= 2 && /Objective breakdown/i.test(anatomyText) && /Accepted/i.test(anatomyText) && /Worst-case enemy run/i.test(anatomyText) && /% team HP/i.test(anatomyText), `Score anatomy renders score ladder + objective breakdown + worst-case enemy metrics: ${anatomyText.slice(0, 220)}`);
     const outcomeChart = page.locator('.opt-outcome-block .opt-chart');
     assert((await outcomeChart.count()) === 1 && (await outcomeChart.locator('.opt-chart-row').count()) >= 4, 'Outcome dashboard renders before/after comparison chart with real benchmark rows');
-    await page.locator('.opt-replay-stage-btn').click();
-    await page.waitForSelector('.opt-progress.is-done-stage[aria-label="Optimizer stage replay"]');
+    const doneToast = page.locator('#opt-job-toast-slot .opt-job-toast');
+    assert((await doneToast.count()) === 1 && /Optimization complete/i.test(norm(await doneToast.innerText())) && /Open results/.test(norm(await doneToast.innerText())), 'done toast renders inline in reserved Optimize slot');
+    await page.locator('.topbar-jobs-trigger').click();
+    await page.waitForSelector('#topbar-jobs-pop');
     await page.waitForTimeout(250);
-    assert(/Done/.test(norm(await page.locator('.opt-progress.is-done-stage').innerText())) && (await page.locator('.opt-progress.is-done-stage .ols').count()) === 1, 'Replay stage reopens the Done stage');
-    const hideStage = page.locator('.opt-progress.is-done-stage .opt-progress-actions button', { hasText: 'Hide stage' });
-    assert((await hideStage.count()) === 1, 'Done stage exposes Hide stage control');
-    await hideStage.click();
-    await page.waitForSelector('.opt-replay-strip');
+    const finishedPop = norm(await page.locator('#topbar-jobs-pop').innerText());
+    assert(/Finished/i.test(finishedPop) && /Open results/i.test(finishedPop) && (await page.locator('#topbar-jobs-pop button[aria-label^="Dismiss"]').count()) >= 1, `topbar Jobs popover lists finished job with Open results + Dismiss: ${finishedPop.slice(0, 220)}`);
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
-    assert((await page.locator('.opt-progress').count()) === 0 && (await page.locator('.opt-replay-strip').count()) === 1, 'Hide stage collapses back to replay strip');
     await assertNoStaleCopy(page, 'Optimize');
     await assertNoNativeTitles(page, 'Optimize');
     await assertFontFloor(page, 'Optimize');
     await shot(page, '15-optimize-desktop', false);
 
-    // Phone optimize: stacked readable stage with Pause/Prev/Next/Replay controls, 12px captions, reduced motion static.
+    // Animator/Animatus: live source party shows Animatus once and the accepted result stays legal (no duplicate frames).
+    await gotoRoute(page, `/build/${ANIM_BUILD.id}/optimize`);
+    await page.waitForSelector('.optimize-page');
+    await page.waitForTimeout(450);
+    await page.locator('.opt-pool-card').click();
+    await page.waitForSelector('.cnp-modal');
+    await page.locator('.cnp-row', { has: page.locator('.cnp-row-label', { hasText: /^Current build$/ }) }).click();
+    await page.waitForTimeout(120);
+    await page.locator('.cnp-modal .btn-primary', { hasText: 'Done' }).click();
+    await page.waitForSelector('.cnp-modal', { state: 'detached' });
+    await page.waitForTimeout(200);
+    await page.locator('.opt-moves-section .opt-mini-actions button', { hasText: /^None$/ }).click();
+    await page.waitForTimeout(100);
+    await page.locator('.opt-move', { hasText: 'Party order' }).locator('input').check();
+    await page.waitForTimeout(120);
+    await page.locator('.opt-run-btn').click();
+    await page.waitForSelector('.opt-progress .ols-party', { timeout: 10000 });
+    const animLive = await page.evaluate(() => {
+      const imgs = Array.from(document.querySelectorAll('.opt-progress .ols-tile-sprite img')).map((i) => i.getAttribute('src') || '');
+      return { tileCount: document.querySelectorAll('.opt-progress .ols-tile').length, animatusCount: imgs.filter((s) => /spr_crits_battle_1868\.png/.test(s)).length, imgs };
+    });
+    assert(animLive.tileCount === 6 && animLive.animatusCount === 1, `Animator live showcase renders real source party with Animatus once (no duplicate probe frames): ${JSON.stringify(animLive)}`);
+    await page.waitForSelector('.opt-result-head', { timeout: 90000 });
+    await page.waitForSelector('.opt-progress', { state: 'detached', timeout: 10000 });
+    await page.waitForTimeout(350);
+    const animStored = await page.evaluate((id) => {
+      const raw = localStorage.getItem(`atlas.optimize.result.build.${id}.v1`);
+      const parsed = raw ? JSON.parse(raw) : null;
+      const rr = parsed?.snapshot?.result ?? parsed?.result ?? null;
+      const best = rr?.best ?? null;
+      const party = best?.build?.party || best?.benchmarks?.dummy?.build?.party || [];
+      const partyIds = party.map((s) => s?.creatureId).filter(Boolean);
+      return { rank: best?.rank ?? null, score: best?.score ?? null, partyIds, animatusCount: partyIds.filter((c) => c === 'creature:animatus').length };
+    }, ANIM_BUILD.id);
+    assert(animStored.rank === 1 && Number.isFinite(animStored.score) && animStored.animatusCount <= 1, `Animator accepted result is legal with at most one Animatus: ${JSON.stringify(animStored)}`);
+    await assertNoNativeTitles(page, 'Optimize Animator');
+    await assertFontFloor(page, 'Optimize Animator');
+
+    // Phone optimize: stacked live-only stage, no playback controls, no replay strip; results after Done.
     {
       const { context: mctx, page: mp } = await newPage(
         { width: 390, height: 844 },
@@ -3514,35 +3612,29 @@ try {
       await mp.waitForTimeout(350);
       const phoneStage = await mp.evaluate(() => {
         const stage = document.querySelector('.opt-live-stage');
+        const slot = document.querySelector('.opt-stage-slot');
         const ols = document.querySelector('.opt-progress .ols');
         const body = document.querySelector('.opt-progress .opt-orb-body');
-        const controls = document.querySelector('.ols-controls');
-        const caption = document.querySelector('.ols-bench-cap');
-        if (!stage || !ols || !body || !controls) return null;
-        const r = (el) => { const x = el.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, width: x.width, height: x.height }; };
+        const r = (el) => { const x = el.getBoundingClientRect(); return { x: Math.round(x.x), y: Math.round(x.y), w: Math.round(x.width), h: Math.round(x.height), bottom: Math.round(x.bottom) }; };
         return {
-          stage: r(stage), ols: r(ols), body: r(body),
+          stage: r(stage), slot: r(slot), ols: r(ols), body: r(body),
           overflow: document.documentElement.scrollWidth - window.innerWidth,
-          controlsText: (controls.innerText || '').replace(/\s+/g, ' ').trim(),
-          controlBtns: Array.from(document.querySelectorAll('.ols-ctrl-btn')).map((b) => ({ text: (b.textContent || '').trim(), h: Math.round(b.getBoundingClientRect().height) })),
-          captionPx: caption ? parseFloat(getComputedStyle(caption).fontSize) : 0,
-          scanCount: document.querySelectorAll('.ols-scan').length,
-          reduced: ols.classList.contains('is-reduced') || ols.getAttribute('data-reduced') === 'true',
+          controls: document.querySelectorAll('.opt-progress .ols-controls, .opt-progress .ols-ctrl-btn, .opt-progress select').length,
+          progressBtns: Array.from(document.querySelectorAll('.opt-progress button')).map((b) => (b.innerText || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim()),
           partyBays: document.querySelectorAll('.opt-progress .ols-party').length,
           partyTiles: document.querySelectorAll('.opt-progress .ols-party .ols-tile').length,
-          controlsInsideStage: !!ols.querySelector('.ols-controls'),
-          hasSpeed: !!controls.querySelector('select[aria-label="Stage playback speed"]'),
+          reduced: ols?.classList.contains('is-reduced') || ols?.getAttribute('data-reduced') === 'true',
+          strip: document.querySelectorAll('.opt-jobstrip, .opt-replay-strip').length,
         };
       });
-      assert(phoneStage && phoneStage.ols.width >= 320 && phoneStage.ols.width <= 374 && phoneStage.ols.height >= 280 && phoneStage.ols.height <= 420, `phone Optimize stage stacked readable ~356x? : ${JSON.stringify(phoneStage?.ols)}`);
-      assert(phoneStage.body.top >= phoneStage.stage.bottom - 1 && phoneStage.overflow <= 0, `phone Optimize status below stage + no overflow: ${JSON.stringify({ stageBottom: phoneStage.stage.bottom, bodyTop: phoneStage.body.top, overflow: phoneStage.overflow })}`);
-      assert(phoneStage.controlsText.includes('Pause') && phoneStage.controlsText.includes('Prev') && phoneStage.controlsText.includes('Next') && phoneStage.controlsText.includes('Replay') && phoneStage.controlsText.includes('Skip') && phoneStage.controlBtns.length === 5 && phoneStage.controlBtns.every((b) => b.h >= 36) && phoneStage.hasSpeed && !phoneStage.controlsInsideStage, `phone stage exposes Pause/Prev/Next/Replay/Skip + speed outside stage: ${phoneStage.controlsText} ${JSON.stringify(phoneStage.controlBtns)}`);
-      assert(phoneStage.captionPx >= 12, `phone stage captions >=12px: ${phoneStage.captionPx}px`);
-      assert(phoneStage.reduced && phoneStage.scanCount === 0 && phoneStage.partyBays === 1 && phoneStage.partyTiles === 6, `reduced motion phone stage is static with one 3×2 party bay: ${JSON.stringify({ reduced: phoneStage.reduced, scan: phoneStage.scanCount, bays: phoneStage.partyBays, tiles: phoneStage.partyTiles })}`);
-      await mp.waitForSelector('.opt-replay-strip', { timeout: 90000 });
+      assert(phoneStage.slot && phoneStage.slot.w >= 300 && phoneStage.slot.w <= 374 && phoneStage.slot.h >= 240 && phoneStage.body.y >= phoneStage.stage.bottom - 4 && phoneStage.overflow <= 0, `phone Optimize live stage stacks in viewport without overflow: ${JSON.stringify(phoneStage).slice(0, 400)}`);
+      assert(phoneStage.controls === 0 && phoneStage.progressBtns.join('|') === 'Cancel search' && phoneStage.partyBays === 1 && phoneStage.partyTiles === 6 && phoneStage.reduced && phoneStage.strip === 0, `phone live-only stage has one 3x2 party bay, no playback controls or strip: ${JSON.stringify(phoneStage).slice(0, 380)}`);
+      await mp.waitForSelector('.opt-result-head', { timeout: 90000 });
+      await mp.waitForSelector('.opt-progress', { state: 'detached', timeout: 10000 });
+      assert((await mp.locator('.opt-progress, .opt-replay-strip, .opt-jobstrip').count()) === 0 && await mp.locator('.opt-result-head').isVisible(), 'phone Optimize settles on results with no playback replay strip');
       await mctx.close();
     }
-    ok('Optimize v4.2: runbar Goal/pool/Run, config Goal/Pool/What may change/Scoring with 10 strategy presets (Balanced default, Never die No-loss badge), 0/9 moves default → All, Advanced setup opens/closes (20-turn snapshot, gear policy, stage preset+caps, per-build config only), Run → full-width desktop theatre (single 3×2 party bay, 4 lanes, aria-hidden stage, accessible Pause/Resume/Prev/Next/Replay/Skip + speed outside, progressbar) + job strip All jobs (1) modal, cancel active + notice, ALPHA defaults All creatures, fast complete run → replay strip + 4-action result header (Save copy/Save & Compare/Export/Pin) + outcome before/after chart + Score anatomy (score ladder, objective breakdown, worst-case enemy HP/deaths) + Replay dummy/enemy + Replay stage/Hide stage, phone stacked stage (Pause/Prev/Next/Replay/Skip+speed, 12px captions, reduced-motion static, 3×2 bay), 0 native titles, 11px floor');
+    ok('Optimize v4.2.1: left config rail + main showcase/results, 10 presets (Balanced/Never die No-loss), 0/9 moves -> All, Advanced setup (20-turn snapshot/gear policy/stage caps per-build), live-only stage (real 6-tile source party, 4 lanes, no playback controls, Cancel only) + global topbar Jobs chip/popover (active cancel, finished Open results/Dismiss), fast current-pool run settles on results (4 actions, anatomy, outcome chart, inline done toast, no replay strip), Animator source/results show Animatus once and stay legal, phone stacked live-only stage -> results, 0 native titles, 11px floor');
     await context.close();
   }
 
@@ -3575,7 +3667,7 @@ try {
 
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     await assertNoOverflow(page, 'mobile workbench');
-    assert((await page.locator('.build-nav-tab').count()) === 5, 'mobile workspace tabs count 5');
+    assert((await page.locator('.build-nav-tab').count()) === 6, 'mobile workspace rail tabs count 6');
     const mobileEditCompare = await page.evaluate(() => {
       const cmp = Array.from(document.querySelectorAll('.topnav-link')).find((a) => (a.textContent || '').trim() === 'Compare');
       const compact = document.querySelector('.topbar-compare');
@@ -3600,7 +3692,7 @@ try {
         visibleNavCompare,
       };
     });
-    assert(mobileEditCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !mobileEditCompare.active && mobileEditCompare.items.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', `mobile Edit: topbar Compare is build-scoped + workspace dropdown has 5 tabs (no Submit/Compare): ${JSON.stringify(mobileEditCompare)}`);
+    assert(mobileEditCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !mobileEditCompare.active && mobileEditCompare.items.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook', `mobile Sheet: topbar Compare is build-scoped + workspace dropdown has 6 tabs (no Submit/Compare): ${JSON.stringify(mobileEditCompare)}`);
     assert(mobileEditCompare.compact && mobileEditCompare.compact.visible && mobileEditCompare.compact.href === `#/build/${MAIN_BUILD.id}/compare` && mobileEditCompare.compact.label === 'Compare' && !mobileEditCompare.compact.active && mobileEditCompare.compact.w >= 44 && mobileEditCompare.compact.h >= 44 && mobileEditCompare.visibleNavCompare === 1, `mobile Edit: exactly one visible Compare entry (44px compact topbar link -> build Compare): ${JSON.stringify(mobileEditCompare)}`);
     assert((await page.locator('.wb-row').count()) === 6 && await page.locator('.wb-roster').isVisible(), 'mobile Workbench renders six roster rows');
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'mobile Workbench docks Inspector');
@@ -3721,7 +3813,7 @@ try {
         visibleNavCompare,
       };
     });
-    assert(mobileCompareNav.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.active && mobileCompareNav.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.items.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.duplicateCompareNav === 0, `mobile build Compare: topbar Compare build-scoped + active, 5 workspace tabs/dropdown without Submit/Compare, summary Tabs, no duplicate nav: ${JSON.stringify(mobileCompareNav)}`);
+    assert(mobileCompareNav.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.active && mobileCompareNav.tabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.items.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.duplicateCompareNav === 0, `mobile build Compare: topbar Compare build-scoped + active, 6-tab Sheet/Team workspace/dropdown without Submit/Compare, summary Tabs, no duplicate nav: ${JSON.stringify(mobileCompareNav)}`);
     assert(mobileCompareNav.compact && mobileCompareNav.compact.visible && mobileCompareNav.compact.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.compact.label === 'Compare' && mobileCompareNav.compact.active && mobileCompareNav.compact.ariaCurrent === 'page' && mobileCompareNav.compact.w >= 44 && mobileCompareNav.compact.h >= 44 && mobileCompareNav.visibleNavCompare === 1, `mobile build Compare: compact topbar Compare is the single visible Compare entry and is active (aria-current=page): ${JSON.stringify(mobileCompareNav)}`);
     await gotoRoute(page, '/settings?section=storage');
     await page.waitForSelector('.settings-page');
@@ -3766,9 +3858,9 @@ try {
         };
       });
       const isCompare = sub === '/compare';
-      assert(info.visible && info.href === `#/build/${MAIN_BUILD.id}/compare` && info.label === 'Compare' && info.w >= 44 && info.h >= 44 && info.visibleNavCompare === 1 && info.active === isCompare && (isCompare ? info.ariaCurrent === 'page' : info.ariaCurrent == null) && info.workspaceTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && info.mobileItems.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: single 44px topbar Compare ${isCompare ? 'active' : 'inactive'} → build Compare, 5-tab workspace/dropdown, no overflow: ${JSON.stringify(info)}`);
+      assert(info.visible && info.href === `#/build/${MAIN_BUILD.id}/compare` && info.label === 'Compare' && info.w >= 44 && info.h >= 44 && info.visibleNavCompare === 1 && info.active === isCompare && (isCompare ? info.ariaCurrent === 'page' : info.ariaCurrent == null) && info.workspaceTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && info.mobileItems.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: single 44px topbar Compare ${isCompare ? 'active' : 'inactive'} → build Compare, 6-tab Sheet/Team workspace/dropdown, no overflow: ${JSON.stringify(info)}`);
     }
-    ok('Mobile 390px: 3-link mobile nav (Compare hidden on build routes), single 44px in-build topbar Compare on all 8 build subroutes (active/aria-current on build Compare), 5-tab workspace/dropdown without Submit/Compare, dense Home + Shared empty, Codex visual grid 30/page, 6 roster rows + docked Inspector, Numbers 4 tiles + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings; no horizontal overflow');
+    ok('Mobile 390px: 3-link mobile nav (Compare hidden on build routes), single 44px in-build topbar Compare on all 8 build subroutes (active/aria-current on build Compare), 6-tab Sheet/Team workspace/dropdown without Submit/Compare, dense Home + Shared empty, Codex visual grid 30/page, 6 roster rows + docked Inspector, Numbers 4 tiles + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings; no horizontal overflow');
     await context.close();
   }
 
@@ -3781,7 +3873,7 @@ try {
     assert(navNamed && !(await page.locator('.mobile-nav').isVisible().catch(() => false)), 'tablet top nav keeps visible text labels and mobile nav hidden');
     await assertNoOverflow(page, 'tablet home');
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 5 tabs + 6 roster rows');
+    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 6 tabs + 6 roster rows');
     await assertNoOverflow(page, 'tablet workbench');
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/optimize`);
     await page.waitForSelector('.optimize-page');
@@ -3792,7 +3884,7 @@ try {
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/playbook`);
     await page.waitForSelector('.playbook-page .plan-page-sheet');
     await assertNoOverflow(page, 'tablet playbook');
-    ok('Tablet 820px: labelled top nav, 5-tab workspace, 6 roster rows, inline Optimize run, Playbook sheet, no horizontal overflow');
+    ok('Tablet 820px: labelled top nav, 6-tab Sheet/Team workspace, 6 roster rows, inline Optimize run, Playbook sheet, no horizontal overflow');
     await context.close();
   }
 

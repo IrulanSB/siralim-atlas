@@ -6,9 +6,7 @@
    text/glyph comparison (no duplicate sprites, no decorative connector lines,
    no socket matrix, no ambient particles). Active state is shown with outline /
    highlight / one-shot state-change motion only.
-   Motion: finite one-shot animations scaled by --ols-pace (1x default), paused
-   with .is-paused (offscreen/hidden) and fully static under .is-reduced /
-   prefers-reduced-motion.
+   Motion: finite one-shot animations, paused while offscreen/hidden (.is-paused)\r\n   and fully static under .is-reduced / prefers-reduced-motion.
    ========================================================================== */
 
 .ols {
@@ -29,7 +27,6 @@
   --ols-danger: var(--danger, #d7766a);
   --ols-sans: var(--font-sans, 'Segoe UI', system-ui, sans-serif);
   --ols-mono: var(--font-mono, 'Cascadia Code', Consolas, monospace);
-  --ols-pace: 1;
 
   position: relative;
   display: grid;
@@ -243,7 +240,7 @@
   gap: 2px;
   padding: 0 2px;
   white-space: nowrap;
-  transition: transform calc(160ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.75, 0.25, 1);
+  transition: transform 160ms cubic-bezier(0.2, 0.75, 0.25, 1);
   will-change: transform;
 }
 .ols-ribbon.is-idle .ols-ribbon-track { transform: translate3d(0, 0, 0) !important; }
@@ -389,7 +386,7 @@
   bottom: 0;
   background: rgba(192, 162, 92, 0.7);
   border-radius: 1px;
-  transition: width calc(160ms * var(--ols-pace, 1)) linear;
+  transition: width 160ms linear;
 }
 .ols-lane.is-lead .ols-lane-fill { background: var(--ols-brass-bright); }
 .ols-lane.is-done .ols-lane-fill { background: rgba(143, 179, 127, 0.7); }
@@ -400,7 +397,7 @@
   height: 6px;
   margin-left: -1px;
   background: #d8dccd;
-  transition: left calc(160ms * var(--ols-pace, 1)) linear;
+  transition: left 160ms linear;
 }
 .ols-lane.is-pending .ols-lane-pin { opacity: 0.35; }
 .ols-lane-label {
@@ -456,7 +453,7 @@
   border-radius: 2px;
   background: rgba(14, 18, 13, 0.68);
   overflow: hidden;
-  transition: border-color calc(140ms * var(--ols-pace, 1)) ease, background calc(140ms * var(--ols-pace, 1)) ease;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 .ols-tile.is-accepted {
   border-color: rgba(192, 162, 92, 0.48);
@@ -498,8 +495,8 @@
   border-color: rgba(192, 162, 92, 0.34);
 }
 .ols-tile.is-order-scan .ols-tile-num {
-  animation: ols-num-scan calc(480ms * var(--ols-pace, 1)) ease both;
-  animation-delay: calc(var(--ols-i, 0) * 42ms * var(--ols-pace, 1));
+  animation: ols-num-scan 480ms ease both;
+  animation-delay: calc(var(--ols-i, 0) * 42ms);
 }
 .ols-tile-num {
   position: absolute;
@@ -513,8 +510,7 @@
   color: var(--ols-faint);
 }
 .ols-tile.is-focus .ols-tile-num { color: var(--ols-brass-bright); }
-.ols-tile-sprite,
-.ols-tile-incoming {
+.ols-tile-sprite {
   position: absolute;
   left: 50%;
   top: 43%;
@@ -526,29 +522,6 @@
   image-rendering: pixelated;
 }
 .ols-tile-sprite { z-index: 1; }
-.ols-tile-incoming { z-index: 2; }
-.ols-tile.is-swapping .ols-tile-sprite.is-outgoing {
-  animation: ols-swap-out calc(300ms * var(--ols-pace, 1)) cubic-bezier(0.3, 0.6, 0.3, 1) both;
-  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
-}
-.ols-tile.is-swapping .ols-tile-incoming {
-  animation: ols-swap-in calc(320ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
-}
-.ols-tile.is-confirm .ols-tile-sprite {
-  animation: ols-confirm calc(380ms * var(--ols-pace, 1)) ease both;
-  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
-}
-.ols-tile.is-confirm::after {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  border: 1px solid rgba(226, 196, 122, 0.55);
-  border-radius: 2px;
-  pointer-events: none;
-  animation: ols-confirm-ring calc(380ms * var(--ols-pace, 1)) ease both;
-  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
-}
 .ols-tile-partner {
   position: absolute;
   right: 1px;
@@ -567,8 +540,8 @@
 .ols-tile-partner .ols-monogram { font-size: 11px; }
 .ols-tile-partner .ols-sprite-img { width: 12px; height: 12px; }
 .ols-tile.is-seating-partner .ols-tile-partner {
-  animation: ols-dock calc(400ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 48ms * var(--ols-pace, 1));
+  animation: ols-dock 400ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 48ms);
 }
 .ols-plus {
   position: absolute;
@@ -613,8 +586,8 @@
   color: var(--ols-brass);
 }
 .ols-tile.is-seating-relic .ols-tile-relic {
-  animation: ols-seat calc(320ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 48ms * var(--ols-pace, 1));
+  animation: ols-seat 320ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 48ms);
 }
 .ols-tile-strip {
   position: absolute;
@@ -656,17 +629,17 @@
 .ols-cell-t,
 .ols-cell-n { width: 5px; }
 .ols-tile.is-seating-gems .ols-cell-g.is-on {
-  animation: ols-pip calc(300ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc((var(--ols-i, 0) * 40ms + var(--ols-g, 0) * 46ms) * var(--ols-pace, 1));
+  animation: ols-pip 300ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 40ms + var(--ols-g, 0) * 46ms);
 }
 .ols-tile.is-seating-artifact .ols-cell-a.is-on {
-  animation: ols-pip calc(280ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 40ms * var(--ols-pace, 1));
+  animation: ols-pip 280ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 40ms);
 }
 .ols-tile.is-seating-trait .ols-cell-t.is-on,
 .ols-tile.is-seating-trait .ols-cell-n.is-on {
-  animation: ols-pip calc(300ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc((var(--ols-i, 0) * 40ms + 50ms) * var(--ols-pace, 1));
+  animation: ols-pip 300ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 40ms + 50ms);
 }
 
 .ols-sprite-img {
@@ -756,7 +729,7 @@
   fill: none;
   stroke: var(--ols-brass-bright);
   stroke-width: 1.8;
-  transition: stroke-dasharray calc(160ms * var(--ols-pace, 1)) linear;
+  transition: stroke-dasharray 160ms linear;
 }
 .ols-ring-inner {
   fill: none;
@@ -813,7 +786,7 @@
   display: block;
   height: 100%;
   background: var(--ols-brass-bright);
-  transition: width calc(160ms * var(--ols-pace, 1)) linear;
+  transition: width 160ms linear;
 }
 .ols-seg.is-full > b { background: var(--ols-brass-bright); }
 .ols-seg.is-part > b { background: var(--ols-brass); }
@@ -957,15 +930,15 @@
   border-radius: 2px;
   background: var(--ols-panel);
   overflow: hidden;
-  transition: border-color calc(160ms * var(--ols-pace, 1)) ease, background calc(160ms * var(--ols-pace, 1)) ease;
+  transition: border-color 160ms ease, background 160ms ease;
 }
 .ols-pan-cur { border-left: 2px solid #465040; }
 .ols-pan-cand { border-right: 2px solid rgba(226, 196, 122, 0.52); background: #11160f; }
 .ols-bench.is-kept .ols-pan-cand { border-right-color: #3d463a; background: var(--ols-panel); }
 .ols-bench.is-result .ols-pan-cur { border-left-color: var(--ols-brass-bright); }
 .ols-bench.is-result .ols-pan-cand { border-right-color: var(--ols-brass-bright); background: #151a11; }
-.ols-bench.is-result .ols-pan-cand { animation: ols-result-in calc(380ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both; }
-.ols-bench.is-result .ols-pan-cur { animation: ols-result-cur calc(380ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.ols-bench.is-result .ols-pan-cand { animation: ols-result-in 380ms cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.ols-bench.is-result .ols-pan-cur { animation: ols-result-cur 380ms cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 .ols-bench.is-press .ols-pan-cand { border-right-color: var(--ols-brass-bright); background: #151a11; }
 .ols-bench.is-press .ols-causal { color: var(--ols-brass-bright); }
 
@@ -1060,7 +1033,7 @@
 .ols-bench-scan .ols-pan-cand .ols-pan-well,
 .ols-bench-swap .ols-pan-cand .ols-pan-well,
 .ols-bench-kept .ols-pan-cand .ols-pan-well {
-  animation: ols-probe-in calc(180ms * var(--ols-pace, 1)) ease both;
+  animation: ols-probe-in 180ms ease both;
 }
 
 /* Status card (Queued / Starting / Done without result / error / infeasible) */
@@ -1116,8 +1089,8 @@
   font-family: var(--ols-mono);
   font-size: 11px;
   font-weight: 700;
-  animation: ols-merge-chip calc(700ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 70ms * var(--ols-pace, 1));
+  animation: ols-merge-chip 700ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 70ms);
 }
 .ols-merge-arrow { color: var(--ols-brass); font-size: 11px; line-height: 1; }
 .ols-merge-out {
@@ -1131,8 +1104,8 @@
   color: #10130d;
   font-size: 11px;
   font-weight: 800;
-  animation: ols-merge-out calc(480ms * var(--ols-pace, 1)) ease both;
-  animation-delay: calc(300ms * var(--ols-pace, 1));
+  animation: ols-merge-out 480ms ease both;
+  animation-delay: 300ms;
 }
 
 .ols-bench-foot {
@@ -1223,7 +1196,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Shell + accessible playback controls (outside the aria-hidden stage)
+   Shell wrapper
    -------------------------------------------------------------------------- */
 .ols-shell {
   --ols-brass: var(--gold, #c0a25c);
@@ -1239,111 +1212,10 @@
   --ols-mono: var(--font-mono, 'Cascadia Code', Consolas, monospace);
   display: flex;
   flex-direction: column;
-  gap: 4px;
   width: 100%;
   min-width: 0;
 }
-.ols-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  min-width: 0;
-  flex-wrap: wrap;
-  font-family: var(--ols-mono);
-}
-.ols-controls-state {
-  flex: 1 1 140px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  line-height: 1.2;
-  color: var(--ols-muted);
-}
-.ols-controls-btns {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.ols-ctrl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--ols-line-strong);
-  border-radius: 2px;
-  background: #11160f;
-  color: var(--ols-soft);
-  font-family: var(--ols-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-user-select: none;
-  user-select: none;
-}
-.ols-ctrl-btn svg { flex: none; display: block; }
-.ols-ctrl-btn:hover:not(:disabled) {
-  border-color: var(--ols-brass);
-  color: var(--ols-brass-bright);
-  background: #151b12;
-}
-.ols-ctrl-btn:active:not(:disabled) { background: #1a2115; }
-.ols-ctrl-btn.is-on {
-  border-color: var(--ols-brass-bright);
-  background: rgba(192, 162, 92, 0.18);
-  color: var(--ols-brass-bright);
-}
-.ols-ctrl-btn:focus-visible {
-  outline: 2px solid var(--ols-brass-bright);
-  outline-offset: 1px;
-}
-.ols-ctrl-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.ols-ctrl-skip {
-  border-color: rgba(226, 196, 122, 0.5);
-  color: var(--ols-brass-bright);
-}
-.ols-speed {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-}
-.ols-ctrl-speed {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 4px 0 6px;
-  border: 1px solid var(--ols-line-strong);
-  border-radius: 2px;
-  background: #11160f;
-  color: var(--ols-soft);
-  font-family: var(--ols-mono);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-}
-.ols-ctrl-speed:hover {
-  border-color: var(--ols-brass);
-  color: var(--ols-brass-bright);
-}
-.ols-ctrl-speed:focus-visible {
-  outline: 2px solid var(--ols-brass-bright);
-  outline-offset: 1px;
-}
+
 
 /* --------------------------------------------------------------------------
    Container queries (desktop theatre sizing inside the full-width stage)
@@ -1378,8 +1250,7 @@
     }
     .ols-party { gap: 3px; }
     .ols-tile-num { font-size: 11px; left: 3px; top: 2px; }
-    .ols-tile-sprite,
-    .ols-tile-incoming { width: 42px; height: 42px; top: 43%; }
+    .ols-tile-sprite { width: 42px; height: 42px; top: 43%; }
     .ols-tile-partner { width: 20px; height: 20px; right: 2px; bottom: 13px; }
     .ols-tile-partner .ols-sprite-img { width: 17px; height: 17px; }
     .ols-plus { font-size: 11px; left: -5px; top: -6px; }
@@ -1425,7 +1296,7 @@
     }
     .ols-pan-text em { font-size: 11px; line-height: 1.18; }
     .ols-causal svg { width: 14px; height: 16px; }
-    .ols-bench-foot { height: 16px; font-size: 11px; }
+    .ols-bench-foot { height: auto; min-height: 16px; font-size: 11px; line-height: 1.15; }
     .ols-bench-cap {
       white-space: normal;
       display: -webkit-box;
@@ -1449,8 +1320,8 @@
     .ols-rail { font-size: 11px; }
   }
 
-  /* Desktop theatre: wide containers (>=900px, e.g. 1234px at 1440 viewport). */
-  @container (min-width: 900px) {
+  /* Desktop theatre: wide containers (>=1180px; full workspace width). */
+  @container (min-width: 1180px) {
     .ols-rail { font-size: 12px; gap: 10px; letter-spacing: 0.06em; }
     .ols-pool { gap: 6px; }
     .ols-pool-icon { width: 15px; height: 15px; }
@@ -1475,8 +1346,7 @@
     .ols-party { gap: 5px; }
     .ols-tile { border-radius: 2px; }
     .ols-tile-num { font-size: 12px; left: 5px; top: 4px; }
-    .ols-tile-sprite,
-    .ols-tile-incoming { width: 64px; height: 64px; top: 42%; }
+    .ols-tile-sprite { width: 64px; height: 64px; top: 42%; }
     .ols-tile-partner { width: 28px; height: 28px; right: 5px; bottom: 19px; border-radius: 2px; }
     .ols-tile-partner .ols-sprite-img { width: 24px; height: 24px; }
     .ols-tile-partner .ols-monogram { font-size: 12px; }
@@ -1512,7 +1382,7 @@
     .ols-pan-text b { font-size: 15px; line-height: 1.15; }
     .ols-pan-text em { font-size: 12px; line-height: 1.25; -webkit-line-clamp: 3; }
     .ols-causal svg { width: 22px; height: 24px; }
-    .ols-bench-foot { height: 22px; font-size: 12px; }
+    .ols-bench-foot { height: auto; min-height: 22px; font-size: 12px; line-height: 1.15; }
     .ols-status-card { max-height: none; padding: 10px 14px; gap: 12px; border-radius: 2px; }
     .ols-status-card .ols-pan-well { width: 54px; height: 54px; }
     .ols-status-card .ols-pan-text b { font-size: 15px; }
@@ -1533,13 +1403,7 @@
    operation readout underneath, result/status line.
    -------------------------------------------------------------------------- */
 @media (max-width: 720px) {
-  .ols-shell { gap: 5px; }
-  .ols-controls { gap: 4px; }
-  .ols-controls-state { flex: 1 1 100%; font-size: 11px; height: 15px; line-height: 15px; }
-  .ols-controls-btns { flex: 1 1 100%; flex-wrap: wrap; gap: 4px; }
-  .ols-ctrl-btn { flex: 1 1 calc(33.333% - 4px); height: 36px; min-height: 36px; padding: 0 6px; font-size: 12px; gap: 4px; }
-  .ols-speed { flex: 1 1 calc(33.333% - 4px); }
-  .ols-ctrl-speed { width: 100%; height: 36px; min-height: 36px; padding: 0 4px 0 8px; font-size: 12px; }
+  .ols-shell { gap: 0; }
 
   .ols {
     display: grid;
@@ -1635,7 +1499,7 @@
   .ols-lane-pin { top: -1.5px; height: 6px; width: 2px; }
 
   .ols-party { grid-area: party; height: 92px; gap: 3px; }
-  .ols-tile-sprite, .ols-tile-incoming { width: 32px; height: 32px; top: 40%; }
+  .ols-tile-sprite { width: 32px; height: 32px; top: 40%; }
   .ols-tile-num { font-size: 11px; left: 3px; top: 2px; }
   .ols-tile-partner { width: 17px; height: 17px; right: 2px; bottom: 11px; }
   .ols-tile-partner .ols-sprite-img { width: 14px; height: 14px; }

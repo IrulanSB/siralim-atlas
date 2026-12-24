@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { OptimizeJob } from '../../../lib/optimizeJobsCore';
 import {
-  OptimizeJobsPanel, OptimizeJobsStrip, type OptimizeJobsStripProps,
+  OptimizeJobToastView, OptimizeJobsList, TopbarJobsMenu,
+  type OptimizeJobsListProps, type TopbarJobsMenuProps,
 } from './OptimizeJobsStrip';
 
 function job(overrides: Partial<OptimizeJob> & { id: string; buildName: string }): OptimizeJob {
@@ -23,28 +24,47 @@ function job(overrides: Partial<OptimizeJob> & { id: string; buildName: string }
 }
 
 const noop = () => ({ cancelled: false, wasActive: false, job: null });
-const stripProps = (overrides: Partial<OptimizeJobsStripProps>): OptimizeJobsStripProps => ({
+
+const listProps = (overrides: Partial<OptimizeJobsListProps>): OptimizeJobsListProps => ({
   jobs: [],
   activeJobId: null,
-  toast: null,
+  workerLimit: 4,
+  now: 2500,
+  onResumeJob: () => null,
+  onCancelJob: noop,
+  onMoveQueuedJob: () => false,
+  onDismissJob: () => undefined,
+  onClose: () => undefined,
+  ...overrides,
+});
+
+const menuProps = (overrides: Partial<TopbarJobsMenuProps>): TopbarJobsMenuProps => ({
+  jobs: [],
+  activeJobId: null,
   workerLimit: 4,
   onResumeJob: () => null,
   onCancelJob: noop,
   onMoveQueuedJob: () => false,
   onDismissJob: () => undefined,
-  onDismissToast: () => undefined,
   ...overrides,
 });
 
-function renderStrip(props: OptimizeJobsStripProps): string {
+function renderList(props: OptimizeJobsListProps): string {
   return renderToStaticMarkup(
     createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] },
-      createElement(OptimizeJobsStrip, props)),
+      createElement(OptimizeJobsList, props)),
   );
 }
 
-describe('OptimizeJobsStrip compact layout', () => {
-  it('shows the active job, first queued job, single All jobs (N) button and worker count', () => {
+function renderMenu(props: TopbarJobsMenuProps): string {
+  return renderToStaticMarkup(
+    createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] },
+      createElement(TopbarJobsMenu, props)),
+  );
+}
+
+describe('TopbarJobsMenu (global topbar jobs trigger)', () => {
+  it('renders a compact running-job trigger with real pct, count and progress bar', () => {
     const jobs: OptimizeJob[] = [
       job({
         id: 'active',
@@ -54,102 +74,57 @@ describe('OptimizeJobsStrip compact layout', () => {
         progress: { phase: 'Searching Artifacts', pct: 42, detail: 'slot 2' },
       }),
       job({ id: 'q1', buildName: 'Queued One', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
-      job({ id: 'q2', buildName: 'Queued Two', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
       job({ id: 'done', buildName: 'Done Build', status: 'done', finishedAt: 1500 }),
     ];
-    const html = renderStrip(stripProps({ jobs, activeJobId: 'active', workerLimit: 3 }));
-    expect(html).toContain('Active Build');
-    expect(html).toContain('Searching Artifacts');
+    const html = renderMenu(menuProps({ jobs, activeJobId: 'active', workerLimit: 3 }));
+    expect(html).toContain('topbar-jobs-wrap');
+    expect(html).toContain('topbar-jobs-trigger');
+    expect(html).toContain('is-active');
+    expect(html).toContain('is-running');
     expect(html).toContain('42%');
-    expect(html).toContain('Queued One');
-    expect(html).not.toContain('Queued Two');
-    expect(html).not.toContain('+1');
-    expect(html).toContain('All jobs (4)');
-    expect(html).toContain('Workers 3/4');
-    // Strip has exactly one button (All jobs); cancels live in the All jobs panel.
-    expect((html.match(/<button/g) ?? []).length).toBe(1);
-    expect(html).not.toContain('Cancel');
-    expect(html).not.toContain('+2');
+    expect(html).toContain('topbar-jobs-count');
+    expect(html).toContain('>3<');
+    expect(html).toContain('topbar-jobs-bar');
+    expect(html).toContain('width:42%');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('Background jobs: Active Build running 42%, 3 jobs. Open jobs.');
+    // No bottom strip markup remains in the DOM.
+    expect(html).not.toContain('opt-jobstrip');
+    expect(html).not.toContain('All jobs (');
+    expect(html).not.toContain('title=');
   });
 
-  it('shows a paused active job without auto-resuming or adding cancel buttons', () => {
-    const jobs: OptimizeJob[] = [
-      job({
-        id: 'paused',
-        buildName: 'Paused Build',
-        status: 'paused',
-        progress: { phase: 'Searching Relics', pct: 51 },
-      }),
-      job({ id: 'q1', buildName: 'Waiting Build', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
-    ];
-    const html = renderStrip(stripProps({ jobs, activeJobId: 'paused' }));
-    expect(html).toContain('Paused Build');
-    expect(html).toContain('Paused');
-    expect(html).toContain('is-paused');
-    expect(html).toContain('Waiting Build');
-    expect(html).toContain('All jobs (2)');
-    expect(html).not.toContain('Cancel');
-    expect(html).not.toContain('Resume');
-  });
+  it('shows paused/queued state without progress pct and shows Jobs count when idle', () => {
+    const paused = job({
+      id: 'paused', buildName: 'Paused Build', status: 'paused',
+      progress: { phase: 'Searching Relics', pct: 51 },
+    });
+    const pausedHtml = renderMenu(menuProps({ jobs: [paused], activeJobId: 'paused' }));
+    expect(pausedHtml).toContain('Paused');
+    expect(pausedHtml).toContain('is-active');
+    expect(pausedHtml).not.toContain('is-running');
+    expect(pausedHtml).not.toContain('topbar-jobs-bar');
 
-  it('renders a done toast with Open results and dismiss while keeping the compact strip to one button', () => {
-    const html = renderStrip(stripProps({
-      toast: {
-        id: 1,
-        jobId: 'done-1',
-        buildId: 'build-1',
-        buildName: 'Done Build',
-        kind: 'done',
-        message: 'Optimization complete for “Done Build” — results ready.',
-      },
-    }));
-    expect(html).toContain('Optimization complete');
-    expect(html).toContain('Open results');
-    expect(html).toContain('Dismiss notification');
-  });
+    const queued = job({ id: 'q', buildName: 'Queued Build', status: 'queued', progress: { phase: 'Queued', pct: 0 } });
+    const queuedHtml = renderMenu(menuProps({ jobs: [queued], activeJobId: 'q' }));
+    expect(queuedHtml).toContain('Jobs');
+    expect(queuedHtml).not.toContain('topbar-jobs-bar');
+    expect(queuedHtml).toContain('Background jobs (1). Open jobs.');
 
-  it('keeps the active strip phase truthful when a variant reports Done before the job is terminal', () => {
-    const jobs: OptimizeJob[] = [
-      job({
-        id: 'active', buildName: 'Active Build', status: 'running', startedAt: 1000,
-        progress: { phase: 'Done', pct: 100, detail: '2440 builds evaluated' },
-      }),
-    ];
-    const html = renderStrip(stripProps({ jobs, activeJobId: 'active' }));
-    expect(html).toContain('Merging variant results');
-    expect(html).not.toContain('>Done<');
-  });
-
-  it('renders the first terminal state when no job is active or queued', () => {
-    const jobs: OptimizeJob[] = [
-      job({ id: 'done', buildName: 'Ready Build', buildId: 'build-9', status: 'done', finishedAt: 2000 }),
-      job({ id: 'err', buildName: 'Broken Build', status: 'error', finishedAt: 1000, error: 'boom' }),
-    ];
-    const html = renderStrip(stripProps({ jobs }));
-    expect(html).toContain('Results ready');
-    expect(html).toContain('Ready Build');
-    expect(html).toContain('All jobs (2)');
-    expect((html.match(/<button/g) ?? []).length).toBe(1);
-  });
-
-  it('keeps All jobs reachable when only cancelled history remains', () => {
-    const jobs: OptimizeJob[] = [
-      job({ id: 'cancel', buildName: 'Cancelled Build', status: 'cancelled', finishedAt: 100 }),
-    ];
-    const html = renderStrip(stripProps({ jobs }));
-    expect(html).toContain('All jobs (1)');
-    expect(html).toContain('Workers 4/4');
+    const idleJobs: OptimizeJob[] = [job({ id: 'done', buildName: 'Done Build', status: 'done', finishedAt: 2000 })];
+    const idle = renderMenu(menuProps({ jobs: idleJobs }));
+    expect(idle).toContain('Jobs');
+    expect(idle).toContain('Background jobs (1). Open jobs.');
+    expect(idle).toContain('>1<');
   });
 });
 
-describe('OptimizeJobsPanel (All jobs)', () => {
-  it('renders rows with Resume/Cancel, queued reorder/cancel, Open results and dismiss', () => {
+describe('OptimizeJobsList (popover/sheet job rows)', () => {
+  it('groups active, queued and finished jobs with resume/cancel/reorder/open/dismiss', () => {
     const jobs: OptimizeJob[] = [
       job({
-        id: 'paused',
-        buildName: 'Build active',
-        status: 'paused',
-        startedAt: 100,
+        id: 'paused', buildName: 'Build active', status: 'paused', startedAt: 100,
         progress: { phase: 'Searching Artifacts', pct: 37, detail: 'slot 1' },
       }),
       job({ id: 'q1', buildName: 'Build q1', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
@@ -158,21 +133,10 @@ describe('OptimizeJobsPanel (All jobs)', () => {
       job({ id: 'err', buildName: 'Build err', status: 'error', finishedAt: 2500, error: 'worker crashed' }),
       job({ id: 'cancel', buildName: 'Build cancel', status: 'cancelled', finishedAt: 2000 }),
     ];
-    const html = renderToStaticMarkup(
-      createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] },
-        createElement(OptimizeJobsPanel, {
-          jobs,
-          activeJobId: 'paused',
-          workerLimit: 4,
-          onResumeJob: () => null,
-          onCancelJob: noop,
-          onMoveQueuedJob: () => false,
-          onDismissJob: () => undefined,
-          onClose: () => undefined,
-        })),
-    );
-    expect(html).toContain('Background jobs (6)');
-    expect(html).toContain('Auto workers 4 of 4');
+    const html = renderList(listProps({ jobs, activeJobId: 'paused' }));
+    expect(html).toContain('Active');
+    expect(html).toContain('Queued');
+    expect(html).toContain('Finished');
     expect(html).toContain('Resume optimization for Build active');
     expect(html).toContain('Cancel paused optimization for Build active');
     expect(html).toContain('Move queued job Build q1 up');
@@ -186,5 +150,72 @@ describe('OptimizeJobsPanel (All jobs)', () => {
     expect(html).toContain('Results ready');
     expect(html).toContain('Paused');
     expect(html).toContain('Cancel');
+    expect(html).toContain('37%');
+    expect(html).toContain('data-worker-limit="4"');
+  });
+
+  it('shows a truthful running status (never premature Done) with elapsed + pct', () => {
+    const jobs: OptimizeJob[] = [
+      job({
+        id: 'active', buildName: 'Active Build', status: 'running', startedAt: 1000,
+        progress: { phase: 'Done', pct: 100, detail: '2440 builds evaluated' },
+      }),
+    ];
+    const html = renderList(listProps({ jobs, activeJobId: 'active', now: 2500 }));
+    expect(html).toContain('Merging variant results');
+    expect(html).not.toContain('>Results ready<');
+    expect(html).toContain('100%');
+    expect(html).toContain('1.5s');
+  });
+
+  it('renders an empty state when there are no jobs', () => {
+    const html = renderList(listProps({}));
+    expect(html).toContain('No optimizer jobs. Start a run from any build');
+  });
+});
+
+describe('OptimizeJobToastView (in-flow Optimize slot + fixed non-optimize toast)', () => {
+  it('renders a done toast with Open results and dismiss', () => {
+    const html = renderToStaticMarkup(
+      createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] },
+        createElement(OptimizeJobToastView, {
+          inline: true,
+          toast: {
+            id: 1,
+            jobId: 'done-1',
+            buildId: 'build-1',
+            buildName: 'Done Build',
+            kind: 'done',
+            message: 'Optimization complete for “Done Build” — results ready.',
+          },
+          onDismiss: () => undefined,
+        })),
+    );
+    expect(html).toContain('opt-job-toast is-done is-inline');
+    expect(html).toContain('Optimization complete');
+    expect(html).toContain('Open results');
+    expect(html).toContain('Dismiss notification');
+    expect(html).toContain('/build/build-1/optimize');
+  });
+
+  it('renders an error toast without Open results and supports the fixed variant', () => {
+    const html = renderToStaticMarkup(
+      createElement(MemoryRouter, { initialEntries: ['/'] },
+        createElement(OptimizeJobToastView, {
+          toast: {
+            id: 2,
+            jobId: 'err-1',
+            buildId: 'build-1',
+            buildName: 'Broken Build',
+            kind: 'error',
+            message: 'Optimizer failed.',
+          },
+          onDismiss: () => undefined,
+        })),
+    );
+    expect(html).toContain('opt-job-toast is-error is-fixed');
+    expect(html).toContain('Optimizer failed.');
+    expect(html).not.toContain('Open results');
+    expect(html).toContain('Dismiss notification');
   });
 });

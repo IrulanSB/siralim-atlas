@@ -476,8 +476,9 @@ export function TutorialPage() {
         <p className="tut-footnote">
           The video and screenshots were recorded from the app with four seeded demo builds. Shared builds,
           in-review submissions and votes shown in the video and docs screenshots use deterministic fixture
-          responses; no test data is written to the live backend. The owner console is a separate local PC tool
-          and is not part of the public site.
+          responses; no test data is written to the live backend. The in-app Owner page handles moderation on
+          the site (Worker ADMIN_TOKEN kept privately); the local owner console remains an optional fallback
+          tool and is not part of the public site.
         </p>
       </div>
     </div>

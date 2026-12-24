@@ -1,5 +1,6 @@
 /* Siralim Industrial build workspace bar — single sticky 34px flat row.
-   Order: back · build name · spec · Edit · Numbers · Optimize · Upgrade · Playbook · status.
+   Order: back · build name · spec · Sheet · Team · Numbers · Optimize · Upgrade · Playbook · status.
+   Sheet/Team are the Workbench modes (`/build/:id` and `/build/:id?mode=team`).
    Submit build lives in the build dot menu; Compare lives in the primary top bar (build-scoped on build routes). */
 .build-nav {
   position: sticky;

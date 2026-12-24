@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import type { AdvicePickerTarget } from '../../lib/advisor';
-import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
+import { effectiveBaseStats, effectiveCreatureClass, traitRefsForSlot } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
 import { CreatureSprite } from '../../components/ui';
 import { Chip, TraitBlock } from '../../components/obsidian';
@@ -36,6 +36,8 @@ export interface InspectorPanelProps {
   onOpenPicker: (req: PickerRequest) => void;
   /** Touch/keyboard-accessible alternative to trait drag & drop: swap the active trait slot with another slot's same trait slot. */
   onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
+  /** Valid destination slots/kinds for the active trait (from the shared validation-driven helper). */
+  swapDestinations?: (from: TraitSlotRef) => TraitSlotRef[];
   /** Navigate to Team → Gear with this slot selected. */
   onOpenGear: (slotIndex: number) => void;
   issues: ValidationIssue[];
@@ -197,7 +199,7 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
 const InspectorBody = React.memo(function InspectorBody({
   slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, issues, slotIssues,
   onSelectTrait, onOpenPicker, onOpenGear, onOpenSources, onTabChange, onChooseSpec, hasSpec,
-  onSwapTrait, partyCount,
+  onSwapTrait, party, swapTargets,
 }: {
   slot: PartySlot;
   slotIndex: number;
@@ -216,7 +218,8 @@ const InspectorBody = React.memo(function InspectorBody({
   onChooseSpec?: () => void;
   hasSpec: boolean;
   onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
-  partyCount: number;
+  party: PartySlot[];
+  swapTargets: TraitSlotRef[];
 }) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -236,12 +239,22 @@ const InspectorBody = React.memo(function InspectorBody({
   const errors = slotIssues.filter((i) => i.severity === 'error').length;
   const warnings = slotIssues.filter((i) => i.severity === 'warning').length;
   const infos = slotIssues.length - errors - warnings;
-  const canSwapActiveTrait = !!onSwapTrait && partyCount > 1 && (
+  const canSwapActiveTrait = !!onSwapTrait && party.length > 1 && (
     activeTrait === 'innate' ? !!slot.creatureId && !!creature
       : activeTrait === 'fused' ? hasFusion
         : !!slot.artifactTraitId
   );
   const swapTraitLabel = activeTrait === 'innate' ? 'class (innate)' : activeTrait;
+  const kindText = (k: TraitSlotKind) => (k === 'innate' ? 'innate' : k === 'fused' ? 'fused' : 'artifact');
+  // Real-rule no-stack context (Checks/Advisor own the full warning; Inspector shows the local peer note).
+  const noStackPeers = traitInfo?.trait && traitInfo.doesNotStack
+    ? party
+      .map((peerSlot, i) => ({
+        slotIndex: i,
+        sources: traitRefsForSlot(peerSlot, index).filter((r) => r.traitId === traitInfo.trait!.id).map((r) => r.source),
+      }))
+      .filter(({ slotIndex: i, sources }) => sources.length > 0 && i !== targetSlotIndex)
+    : [];
 
   if (!creature) {
     return (
@@ -378,22 +391,36 @@ const InspectorBody = React.memo(function InspectorBody({
             </div>
           )
         ) : null}
-        {canSwapActiveTrait && onSwapTrait ? (
-          <div className="wb-insp-swap" role="group" aria-label={`Swap ${swapTraitLabel} trait with another slot`}>
+        {noStackPeers.length > 0 ? (
+          <p className="wb-insp-nostack-note">
+            <AlertTriangle size={12} aria-hidden="true" />
+            <span>
+              Does not stack — also on {noStackPeers.map(({ slotIndex: i, sources }) => `Slot ${pad2(i + 1)} (${sources.join(', ')})`).join(' · ')}.
+            </span>
+          </p>
+        ) : null}
+        {canSwapActiveTrait && swapTargets.length > 0 ? (
+          <div className="wb-insp-swap" role="group" aria-label={`Swap ${swapTraitLabel} trait with another trait slot`}>
             <span className="wb-insp-swap-label">Swap with</span>
-            {Array.from({ length: partyCount }, (_, i) => i)
-              .filter((i) => i !== slotIndex)
-              .map((i) => (
+            {swapTargets.map((target) => {
+              const sameKind = target.kind === activeTrait;
+              const sameSlot = target.slotIndex === slotIndex;
+              const aria = sameSlot
+                ? `Swap ${swapTraitLabel} trait with this slot’s ${kindText(target.kind)} trait`
+                : `Swap ${swapTraitLabel} trait with Slot ${pad2(target.slotIndex + 1)}${sameKind ? '' : ` ${kindText(target.kind)}`} trait`;
+              return (
                 <button
-                  key={i}
+                  key={`${target.slotIndex}:${target.kind}`}
                   type="button"
                   className="chip dp-chip-sm wb-insp-swap-chip"
-                  aria-label={`Swap ${swapTraitLabel} trait with Slot ${pad2(i + 1)}`}
-                  onClick={() => onSwapTrait({ slotIndex, kind: activeTrait }, { slotIndex: i, kind: activeTrait })}
+                  aria-label={aria}
+                  onClick={() => onSwapTrait?.({ slotIndex, kind: activeTrait }, target)}
                 >
-                  {pad2(i + 1)}
+                  {sameSlot ? 'Here' : pad2(target.slotIndex + 1)}
+                  {!sameKind ? <span className="wb-insp-swap-kind">{kindText(target.kind)}</span> : null}
                 </button>
-              ))}
+              );
+            })}
           </div>
         ) : null}
       </section>
@@ -493,7 +520,7 @@ function SlotIssueList({ issues, onTabChange, limit }: { issues: ValidationIssue
 }
 
 export function InspectorPanel({
-  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onSwapTrait, onOpenGear,
+  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onSwapTrait, swapDestinations, onOpenGear,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
@@ -504,6 +531,15 @@ export function InspectorPanel({
   const sourceCount = sourceFocus ? 1 : slot ? buildSlotSourceEntries(slot, data, index).length : 0;
   const activeTab: AsideTab = tab;
   const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const swapTargets = React.useMemo<TraitSlotRef[]>(() => {
+    if (!slot) return [];
+    const from: TraitSlotRef = { slotIndex: safeSlotIndex, kind: activeTrait };
+    if (swapDestinations) return swapDestinations(from);
+    return build.party
+      .map((_, i) => i)
+      .filter((i) => i !== safeSlotIndex)
+      .map((i) => ({ slotIndex: i, kind: activeTrait }));
+  }, [build.party, slot, safeSlotIndex, activeTrait, swapDestinations]);
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
     const order: AsideTab[] = ['inspector', 'advisor', 'checks', 'sources'];
@@ -572,7 +608,8 @@ export function InspectorPanel({
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}
             onSwapTrait={onSwapTrait}
-            partyCount={build.party.length}
+            party={build.party}
+            swapTargets={swapTargets}
           />
         ) : null}
         {activeTab === 'advisor' ? (

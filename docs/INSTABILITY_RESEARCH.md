@@ -2,7 +2,7 @@
 
 **Game name:** **Realm Instability** (not "Realm Insanity" — "insanity" is only a common player misnomer kept as a search alias in `scenarios.json` metadata; the installed game strings and wiki call it Realm Instability).
 
-Status in the Atlas simulator (v4.2.0): **`partially_modeled`** (`src/lib/sim/instability.ts`, `pipeline/instability_research.json`). The scale is real (0–5; 0 = off, unlocked after the Realm Depth 33 story boss; not Gate difficulty) and is accepted in **Settings → Sim & replay** and in Numbers' local **Run overrides** drawer. The game publishes no per-level fusion chance, property power or enemy stat table, so the simulator models only what it can label honestly: enemy fusion presence is a deterministic **modeled approximation**, while Realm Properties are counted as metadata and their effects are **not simulated**.
+Status in the Atlas simulator (v4.2.1): **`partially_modeled`** (`src/lib/sim/instability.ts`, `pipeline/instability_research.json`). The scale is real (0–5; 0 = off, unlocked after the Realm Depth 33 story boss; not Gate difficulty) and is accepted in **Settings → Sim & replay** and in Numbers' local **Run overrides** drawer. The game publishes no per-level fusion chance, property power or enemy stat table, so the simulator models only what it can label honestly: enemy fusion presence is a deterministic **modeled approximation**, while Realm Properties are counted as metadata and their effects are **not simulated**.
 
 ## Sources inspected
 

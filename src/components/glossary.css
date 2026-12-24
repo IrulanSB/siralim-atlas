@@ -126,6 +126,9 @@
 }
 
 /* --- Glossary tooltip body --------------------------------------------- */
+/* Nested dialog inside another tooltip stays in the parent's stacking context above its content. */
+.info-tip-pop .info-tip-pop { z-index: 160; }
+
 .info-tip-pop.gloss-tip { padding: 8px 10px; }
 .gloss-tip-body {
   display: flex;

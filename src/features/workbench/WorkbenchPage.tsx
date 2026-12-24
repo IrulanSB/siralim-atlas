@@ -40,7 +40,7 @@ import type { SetupDraft, SignatureCreatureOutcome } from './setupHelpers';
 import { TeamWorkspace } from './TeamWorkspace';
 import { AdvisorPanelView, useAdvisorReport } from './AdvisorPanel';
 import {
-  applyPartyReorder, matchWorkbenchShortcut, parseSlotParam, reorderPartySlots, swapTraitSlots,
+  applyPartyReorder, createTraitSwapLookup, matchWorkbenchShortcut, parseSlotParam, reorderPartySlots, swapTraitSlots,
 } from './workbenchHelpers';
 import type { TraitSlotRef } from './workbenchHelpers';
 import type { AdvicePickerTarget } from '../../lib/advisor';
@@ -558,7 +558,24 @@ export function WorkbenchPage() {
   const saveStatus = useBuildSaveStatus(buildId);
 
   // --- Layout state ---
-  const [mode, setMode] = useState<EditMode>('sheet');
+  // Sheet | Team is controlled by the URL (`?mode=team`), matching the workspace rail tabs.
+  const mode: EditMode = useMemo(
+    () => (new URLSearchParams(location.search).get('mode') === 'team' ? 'team' : 'sheet'),
+    [location.search],
+  );
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const autoSpecNavRef = useRef<string | null>(null);
+  const setMode = useCallback((next: EditMode, opts?: { replace?: boolean }) => {
+    const loc = locationRef.current;
+    const params = new URLSearchParams(loc.search);
+    const isTeam = params.get('mode') === 'team';
+    if ((next === 'team') === isTeam) return;
+    if (next === 'team') params.set('mode', 'team');
+    else params.delete('mode');
+    const qs = params.toString();
+    navigate(`${loc.pathname}${qs ? `?${qs}` : ''}${loc.hash}`, { replace: opts?.replace ?? false, state: null });
+  }, [navigate]);
   const [activeSlot, setActiveSlot] = useState(0);
   const [activeTrait, setActiveTrait] = useState<TraitSlotKind>('innate');
   const [hoverTrait, setHoverTrait] = useState<{ slotIndex: number; kind: TraitSlotKind } | null>(null);
@@ -618,6 +635,7 @@ export function WorkbenchPage() {
     [picker, build, data, index, pickerSets],
   );
   const slotParam = useMemo(() => parseSlotParam(location.search, build?.party.length ?? 6), [location.search, build?.party.length]);
+  const traitSwapLookup = useMemo(() => createTraitSwapLookup(data, index), [data, index]);
 
   const showNotice = useCallback((text: string, opts?: { undo?: boolean }) => {
     noticeSeqRef.current += 1;
@@ -659,6 +677,26 @@ export function WorkbenchPage() {
 
   useEffect(() => { writeDockCollapsed(dockCollapsed); }, [dockCollapsed]);
 
+  // Mode transitions (workspace rail Sheet/Team tabs, Back/Forward, or internal navigation) drop
+  // transient UI from the other mode unless this same render intentionally opened a new picker/sheet.
+  const prevModeRef = useRef<EditMode>(mode);
+  const prevPickerForModeRef = useRef<PickerRequest | null>(picker);
+  const prevMobileDockForModeRef = useRef(mobileDockOpen);
+  useEffect(() => {
+    const prevMode = prevModeRef.current;
+    const prevPicker = prevPickerForModeRef.current;
+    const prevMobile = prevMobileDockForModeRef.current;
+    prevModeRef.current = mode;
+    prevPickerForModeRef.current = picker;
+    prevMobileDockForModeRef.current = mobileDockOpen;
+    if (prevMode === mode) return;
+    setSourceFocus(null);
+    setHoverTrait(null);
+    const pickerJustOpened = picker != null && picker !== prevPicker;
+    if (!pickerJustOpened) setPicker(null);
+    if (mobileDockOpen === prevMobile) setMobileDockOpen(false);
+  }, [mode, picker, mobileDockOpen]);
+
   // Lock the page behind the mobile bottom sheet (inspector / picker) while it is open.
   useEffect(() => {
     if (!mobileDockOpen || typeof document === 'undefined') return;
@@ -670,10 +708,71 @@ export function WorkbenchPage() {
     return () => root.classList.remove('wb-dock-sheet-open');
   }, [mobileDockOpen]);
 
-  // Opening a different build starts fresh at Slot 01 on the Sheet.
+  // Wheel anywhere over the build workspace scrolls the active content:
+  // native scrolling handles any scrollable panel under the pointer; wheel over headers,
+  // gaps or non-scrolling panels forwards to the sheet/Team/picker scroller instead of
+  // doing nothing (the desktop workspace fills the viewport, so the page itself never scrolls).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof window === 'undefined') return;
+    const isScrollableY = (el: HTMLElement): boolean => {
+      if (el.scrollHeight <= el.clientHeight + 1) return false;
+      const overflowY = window.getComputedStyle(el).overflowY;
+      return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
+    };
+    const canScroll = (el: HTMLElement, dy: number): boolean => (
+      dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0
+    );
+    const findNativeScroller = (target: EventTarget | null, dy: number): HTMLElement | null => {
+      let el: HTMLElement | null = target instanceof HTMLElement ? target : null;
+      while (el && el !== root) {
+        if (isScrollableY(el)) {
+          if (canScroll(el, dy)) return el;
+          return null;
+        }
+        el = el.parentElement;
+      }
+      return null;
+    };
+    const forwardScroller = (target: HTMLElement | null, dy: number): HTMLElement | null => {
+      const inDock = !!target?.closest('.wb-dock');
+      if (inDock) {
+        const picker = root.querySelector<HTMLElement>('.wb-dock .wb-dock-picker.dp');
+        if (picker && isScrollableY(picker) && canScroll(picker, dy)) return picker;
+        const inspector = root.querySelector<HTMLElement>('.wb-dock .wb-dock-body');
+        if (inspector && isScrollableY(inspector) && canScroll(inspector, dy)) return inspector;
+      }
+      const sheetScroller = root.querySelector<HTMLElement>('.wb-sheet:not(.wb-team-view) > .wb-roster-col');
+      if (sheetScroller && isScrollableY(sheetScroller)) return sheetScroller;
+      const teamCandidates = root.querySelectorAll<HTMLElement>(
+        '.wb-team-view .teamw .wb-gear-body, .wb-team-view .teamw .setup-perk-list, .wb-team-view .teamw .setup-detail, .wb-team-view .teamw .setup-list, .wb-team-view .teamw > .teamw-panel',
+      );
+      for (const el of teamCandidates) {
+        if (el.offsetParent !== null && isScrollableY(el)) return el;
+      }
+      return null;
+    };
+    const onWheel = (ev: WheelEvent) => {
+      if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey) return;
+      if (ev.deltaY === 0 || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
+      const dy = ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? window.innerHeight : 1);
+      const target = ev.target instanceof HTMLElement ? ev.target : null;
+      // Scroll the nearest scrollable panel under the pointer ourselves: Chromium does not chain
+      // wheel scrolling past overflow:hidden wrappers (cards/rows), so native scrolling inside the
+      // sheet silently failed unless the pointer hovered the background.
+      const scroller = findNativeScroller(target, dy) ?? forwardScroller(target, dy);
+      if (!scroller) return;
+      ev.preventDefault();
+      scroller.scrollTop += dy;
+    };
+    root.addEventListener('wheel', onWheel, { passive: false });
+    return () => root.removeEventListener('wheel', onWheel);
+  }, [buildId]);
+
+  // Opening a different build starts fresh at Slot 01 (mode follows the URL: Sheet, or Team with ?mode=team).
   useEffect(() => {
     lastSlotRef.current = 0;
-    setMode('sheet');
+    autoSpecNavRef.current = null;
     setActiveSlot(0);
     setActiveTrait('innate');
     setHoverTrait(null);
@@ -694,27 +793,23 @@ export function WorkbenchPage() {
     setSpecSealKey(0);
   }, [id]);
 
-  // Specialization-first flow: new-build navigation state OR a completely blank build,
-  // unless the user already skipped the chooser for this build in this tab.
+  // Specialization-first flow: a completely blank build opens Spec & Perks on Team once per build
+  // (unless the user already skipped the chooser for this build in this tab).
   useEffect(() => {
     if (!build) return;
-    if (routeState?.chooseSpec) {
-      setSetupFirstRun(true);
-      setTeamTab('spec');
-      setMode('team');
-      setPicker(null);
-      setMobileDockOpen(false);
-      return;
-    }
+    if (routeState?.chooseSpec || routeState?.openAdvisor) return;
     if (blankBuild && !hasSpecSkipMarker(build.id)) {
       setSetupFirstRun(true);
       setTeamTab('spec');
-      setMode((prev) => (prev === 'sheet' ? 'team' : prev));
+      if (mode !== 'team' && autoSpecNavRef.current !== build.id) {
+        autoSpecNavRef.current = build.id;
+        setMode('team', { replace: true });
+      }
       setPicker((prev) => (prev ? null : prev));
     }
-  }, [build?.id, blankBuild, routeState?.chooseSpec]);
+  }, [build?.id, blankBuild, routeState?.chooseSpec, routeState?.openAdvisor, mode, setMode]);
 
-  // Apply route navigation intents (New build → chooseSpec, Numbers/Optimize → openAdvisor), then clear state.
+  // Apply route navigation intents (New build → Team Spec & Perks, Numbers/Optimize → openAdvisor), then clear state.
   useEffect(() => {
     if (!build || !routeState) return;
     const wantsChoose = routeState.chooseSpec === true;
@@ -723,24 +818,25 @@ export function WorkbenchPage() {
     if (wantsChoose) {
       setSetupFirstRun(true);
       setTeamTab('spec');
-      setMode('team');
       setPicker(null);
       setMobileDockOpen(false);
     }
     if (wantsAdvisor) {
-      setMode('sheet');
       setPicker(null);
       setAsideTab('advisor');
     }
-    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+    const params = new URLSearchParams(location.search);
+    if (wantsChoose) params.set('mode', 'team');
+    else if (wantsAdvisor) params.delete('mode');
+    const qs = params.toString();
+    navigate(`${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`, { replace: true, state: null });
   }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash]);
 
-  // Legacy deep links: `/build/:id/fusion?slot=N` redirects here; `?slot=N` selects that slot.
+  // Legacy deep links: `/build/:id/fusion?slot=N` redirects here; `?slot=N` selects that slot on the Sheet.
   useEffect(() => {
     if (!build || slotParam == null) return;
     lastSlotRef.current = slotParam;
     setActiveSlot(slotParam);
-    setMode('sheet');
     setHoverTrait(null);
     navigate(location.pathname, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -805,13 +901,7 @@ export function WorkbenchPage() {
     }, 900);
   }, []);
 
-  // --- Mode + tabs ---
-  const goToSheet = useCallback(() => {
-    setMode('sheet');
-    setPicker(null);
-    setMobileDockOpen(false);
-  }, []);
-
+  // --- Mode + tabs (mode is URL-driven: `?mode=team` → Team, otherwise Sheet) ---
   const openTeam = useCallback(() => {
     setMode('team');
     setPicker(null);
@@ -1193,15 +1283,42 @@ export function WorkbenchPage() {
   };
 
   /** Sheet trait drag & drop (or Alt+Arrow): swap/move same-kind traits with Undo. */
+  /** Sheet trait drag & drop / Alt+Arrow / Inspector "Swap with": validation-driven cross-slot swap or move with Undo. */
   const swapTraits = (from: TraitSlotRef, to: TraitSlotRef) => {
     if (!build) return;
-    const result = swapTraitSlots(build, from, to);
+    const result = swapTraitSlots(build, from, to, traitSwapLookup);
     if (!result.changed) {
       if (result.rejected && result.message) showNotice(result.message);
       return;
     }
     runToolUpdate(() => result.build, result.message);
     triggerFlash(to.slotIndex, to.kind);
+  };
+
+  /** Drag-over affordance: whether dropping `from` on `to` would produce a valid change. */
+  const canSwapTraits = (from: TraitSlotRef, to: TraitSlotRef): boolean => (
+    !!build && swapTraitSlots(build, from, to, traitSwapLookup).changed
+  );
+
+  /** Valid Inspector swap destinations for a trait slot (same-kind swaps first, then cross-kind). */
+  const traitSwapDestinations = (from: TraitSlotRef): TraitSlotRef[] => {
+    if (!build) return [];
+    const out: TraitSlotRef[] = [];
+    const kinds: TraitSlotKind[] = ['innate', 'fused', 'artifact'];
+    build.party.forEach((_, i) => {
+      if (i === from.slotIndex) return;
+      const to = { slotIndex: i, kind: from.kind };
+      if (swapTraitSlots(build, from, to, traitSwapLookup).changed) out.push(to);
+    });
+    build.party.forEach((_, i) => {
+      for (const kind of kinds) {
+        if (kind === from.kind) continue;
+        if (i === from.slotIndex && kind === from.kind) continue;
+        const to = { slotIndex: i, kind };
+        if (swapTraitSlots(build, from, to, traitSwapLookup).changed) out.push(to);
+      }
+    });
+    return out;
   };
 
   const applyMaxResolved = (resolved: MaxResolved) => {
@@ -2029,7 +2146,6 @@ export function WorkbenchPage() {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const safeSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
   const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex);
-  const teamIssues = issues.filter((i) => i.scope !== 'slot');
   const hasChecksIssues = sum.error > 0 || sum.warning > 0;
   const savedLabel = saveStatus.state === 'saving'
     ? 'Saving…'
@@ -2252,37 +2368,6 @@ export function WorkbenchPage() {
       ) : null}
 
       <div className="wb-shell" ref={workspaceRef}>
-        <div className="wb-modebar">
-          <div className="wb-mode-switch" role="tablist" aria-label="Workbench view">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'sheet'}
-              className={`wb-mode-btn${mode === 'sheet' ? ' is-active' : ''}`}
-              onClick={goToSheet}
-            >
-              Sheet
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'team'}
-              className={`wb-mode-btn${mode === 'team' ? ' is-active' : ''}`}
-              onClick={openTeam}
-            >
-              Team
-              {teamIssues.length > 0 ? <span className="wb-mode-badge">{teamIssues.length}</span> : null}
-            </button>
-          </div>
-          <span className="wb-mode-meta">
-            {mode === 'team'
-              ? picker ? 'Docked picker — Back returns to Team' : 'Team — Spec & Perks, Gear, Relics, Cards, Guilds & Notes'
-              : picker
-                ? 'Docked picker — Back or Esc returns to the Inspector'
-                : 'Party sheet — choose creatures and traits'}
-          </span>
-        </div>
-
         {mode === 'team' ? (
           <div className={`wb-team-view${picker && pickerView ? ' wb-sheet wb-team-sheet' : ''}${mobileDockOpen ? ' is-mobile-dock-open' : ''}`}>
             <div className="wb-roster-col">
@@ -2358,6 +2443,7 @@ export function WorkbenchPage() {
                 onOpenPicker={handleOpenPicker}
                 onReorderSlot={reorderSlot}
                 onSwapTrait={swapTraits}
+                canSwapTrait={canSwapTraits}
                 onChooseSpec={openTeamSpec}
                 hasSpec={!!spec}
               />
@@ -2445,6 +2531,7 @@ export function WorkbenchPage() {
                   onSelectTrait={selectTrait}
                   onOpenPicker={handleOpenPicker}
                   onSwapTrait={swapTraits}
+                  swapDestinations={traitSwapDestinations}
                   onOpenGear={(slotIndex) => {
                     const slot = build.party[slotIndex];
                     openGearAt(slotIndex, slot ? gearTabs[slot.id] ?? GEAR_TAB_DEFAULT : GEAR_TAB_DEFAULT);

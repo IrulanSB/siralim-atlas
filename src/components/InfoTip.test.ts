@@ -2,13 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
-  InfoTip,
-  INITIAL_INFO_TIP_STATE,
-  infoTipReducer,
-  resolveTipPosition,
-  type InfoTipAction,
-  type InfoTipState,
-  type TipRect,
+  HOVER_BRIDGE_MARGIN_PX, HOVER_LEAVE_GRACE_MS, InfoTip, INITIAL_INFO_TIP_STATE, findNestedTipHost,
+  infoTipReducer, isPointNearTipCluster, resolveTipPosition, type InfoTipAction, type InfoTipState, type TipRect,
 } from './InfoTip';
 import { InfoTip as ObsidianInfoTip } from './obsidian';
 import { InfoTip as UiInfoTip } from './ui';
@@ -286,6 +281,44 @@ describe('resolveTipPosition edge flipping and clamping', () => {
     expect(pos.top).toBe(8);
     expect(pos.left).toBeGreaterThanOrEqual(8);
     expect(pos.left).toBeLessThanOrEqual(tight.width - 8 - 80);
+  });
+
+  it('keeps a hover-open dialog alive while the pointer travels from trigger into the popup (bridge cluster)', () => {
+    const trigger = rect(100, 200, 40, 20);
+    const popup = rect(80, 150, 100, 44); // 6px gap above the trigger
+    // In the visual gap between trigger and popup.
+    expect(isPointNearTipCluster({ x: 120, y: 197 }, trigger, popup)).toBe(true);
+    // Hovering popup content anywhere inside its box.
+    expect(isPointNearTipCluster({ x: 170, y: 160 }, trigger, popup)).toBe(true);
+    // Tiny wobble just outside the trigger within the margin.
+    expect(isPointNearTipCluster({ x: 95, y: 210 }, trigger, popup)).toBe(true);
+    expect(isPointNearTipCluster({ x: 80 - HOVER_BRIDGE_MARGIN_PX - 1, y: 160 }, trigger, popup)).toBe(false);
+    // Away from both trigger and popup.
+    expect(isPointNearTipCluster({ x: 300, y: 100 }, trigger, popup)).toBe(false);
+    expect(isPointNearTipCluster({ x: 120, y: 300 }, trigger, popup)).toBe(false);
+    // Works with only one rect present and rejects missing coordinates.
+    expect(isPointNearTipCluster({ x: 110, y: 205 }, trigger, null)).toBe(true);
+    expect(isPointNearTipCluster({ x: 110, y: 160 }, null, popup)).toBe(true);
+    expect(isPointNearTipCluster(null, trigger, popup)).toBe(false);
+    expect(isPointNearTipCluster({ x: 110, y: 205 }, null, null)).toBe(false);
+    // Leave grace is long enough for slow pointer travel before the first close check.
+    expect(HOVER_LEAVE_GRACE_MS).toBeGreaterThanOrEqual(200);
+  });
+
+  it('portals nested tips into the parent popup (host lookup) and falls back at top level', () => {
+    const parentPopup = { tag: 'popup' } as unknown as Element;
+    expect(findNestedTipHost({ closest: (selector) => (selector === '.info-tip-pop' ? parentPopup : null) })).toBe(parentPopup);
+    expect(findNestedTipHost({ closest: () => null })).toBeNull();
+    expect(findNestedTipHost(null)).toBeNull();
+  });
+
+  it('pins on click after hover and survives pointer leave (action sequence for clickable links)', () => {
+    const hovered = run(INITIAL_INFO_TIP_STATE, { type: 'pointerEnter' });
+    const onPopup = run(hovered, { type: 'pointerLeave' }, { type: 'pointerEnter' });
+    expect(onPopup).toMatchObject({ open: true, hovered: true, pinned: false });
+    const pinned = run(onPopup, { type: 'triggerClick' }, { type: 'pointerLeave' }, { type: 'blur' });
+    expect(pinned).toMatchObject({ open: true, pinned: true, hovered: false });
+    expect(infoTipReducer(pinned, { type: 'outside' })).toMatchObject({ open: false, pinned: false });
   });
 
   it('clamps vertical position for side placements on short viewports', () => {

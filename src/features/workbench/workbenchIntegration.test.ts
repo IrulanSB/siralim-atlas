@@ -651,7 +651,7 @@ describe('DockPicker (select-to-preview, explicit Use, no pre-roll FX)', () => {
 });
 
 describe('PartyOverview synergy matrix (Q2-B)', () => {
-  it('highlights shared keywords, flags does-not-stack overlaps and lists coverage gaps + next steps', () => {
+  it('highlights shared keywords, lists coverage gaps + next steps, and leaves trait warnings to Checks/Advisor', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Synergy');
     build.party[0] = slotWith(AEGIS.id, null);
     build.party[1] = slotWith(AEGIS.id, null);
@@ -672,10 +672,10 @@ describe('PartyOverview synergy matrix (Q2-B)', () => {
     expect(html).toContain('Shelled');
     expect(html).toContain('is-shared');
     expect(html).toContain('2/6');
-    // Smoking Kills is does-not-stack and placed in Slot 03 (artifact trait) and Slot 04 (innate).
-    expect(html).toContain('Smoking Kills');
-    expect(html).toContain('does not stack');
-    expect(html).toContain('Slot 03, 04');
+    // Trait warnings live in Inspector/Advisor/Checks, not the synergy matrix.
+    expect(html).not.toContain('wb-syn-flags');
+    expect(html).not.toContain('does not stack');
+    expect(html).not.toContain('Slot 03, 04');
     // Coverage gaps are derived from real party text, not a stat chart.
     expect(html).toContain('Cleanse / revive');
     expect(html).toContain('is-gap');
@@ -683,5 +683,20 @@ describe('PartyOverview synergy matrix (Q2-B)', () => {
     // Contextual next steps + checks pill remain.
     expect(html).toContain('Choose creature · Slot 05');
     expect(html).toContain('Checks clean');
+  });
+
+  it('shows the no-stack peer note in the Inspector for duplicate non-stacking traits', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'No-stack peer');
+    build.party[0] = slotWith(SMOKE.id, null);
+    build.party[1] = slotWith(SMOKE.id, null);
+    const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      build,
+      activeSlot: 0,
+      activeTrait: 'innate',
+      tab: 'inspector',
+    }))));
+    expect(html).toContain('wb-insp-nostack-note');
+    expect(html).toContain('Does not stack');
+    expect(html).toContain('Slot 02 (Innate)');
   });
 });

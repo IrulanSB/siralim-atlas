@@ -119,7 +119,7 @@ describe('app shell integration (src/App.tsx)', () => {
     expect(appSource).toContain('<Kbd>{modKey}</Kbd><Kbd>K</Kbd>');
     expect(appSource).toContain('Search and jump (${paletteShortcutLabel})');
     expect(shellCss).toContain('.topbar-tools .cmdk-trigger-hint');
-    expect(shellCss).not.toMatch(/\.cmdk-trigger-hint\s*\{\s*display:\s*none/);
+    expect(shellCss).toMatch(/@media \(max-width: 720px\)[\s\S]*?\.topbar-tools \.cmdk-trigger-hint \{ display: none; \}/);
     expect(shellCss).not.toContain('.brand-sub');
   });
 
@@ -201,15 +201,16 @@ describe('command palette component + flat 760px styles', () => {
 });
 
 describe('shell.css stacking + mobile budget', () => {
-  it('defines the z-index budget and keeps job strips/toasts above the mobile nav', () => {
+  it('defines the z-index budget for topbar/mobile nav/palette/modal/toast and drops the retired bottom job strip', () => {
+    expect(shellCss).toContain('--shell-z-topbar: 60');
     expect(shellCss).toContain('--shell-z-mobile-nav: 70');
-    expect(shellCss).toContain('--shell-z-jobstrip: 76');
     expect(shellCss).toContain('--shell-z-palette: 97');
     expect(shellCss).toContain('--shell-z-modal: 100');
     expect(shellCss).toContain('--shell-z-toast: 120');
-    expect(shellCss).toContain('.opt-jobstrip { z-index: var(--shell-z-jobstrip); }');
+    expect(shellCss).not.toContain('--shell-z-jobstrip');
+    expect(shellCss).not.toContain('.opt-jobstrip');
+    expect(shellCss).not.toContain('body.has-opt-jobstrip');
     expect(shellCss).toContain('bottom: calc(var(--shell-mobile-nav-h) + 10px + env(safe-area-inset-bottom));');
-    expect(shellCss).toContain('body.has-opt-jobstrip .toast');
     expect(shellCss).toContain('padding-bottom: calc(var(--shell-mobile-nav-h) + env(safe-area-inset-bottom));');
     expect(paletteCss).toContain('z-index: 97');
     expect(paletteCss).not.toContain('z-index: 96');
