@@ -1,4 +1,4 @@
-// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+﻿// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -135,8 +135,11 @@ describe('SetupWorkspace (SSR markup)', () => {
     expect(html).toContain('setup-left');
     expect(html).toContain('setup-detail');
     expect(html).toContain('setup-perks');
-    expect(html).toContain('Choose &amp; add creatures');
-    expect(html).toContain('Skip for now');
+    expect(html).toContain('Save &amp; add creatures');
+    expect(html).toContain('Discard changes');
+    expect(html).not.toContain('Skip for now');
+    expect(html).not.toContain('setup-back');
+    expect(html).not.toContain('setup-close');
     expect(html).toContain('All');
     expect(html).toContain('Starter');
     expect(html).toContain('Advanced');
@@ -172,6 +175,9 @@ describe('SetupWorkspace (SSR markup)', () => {
     }));
     expect(html).toContain('Select a specialization');
     expect(html).toContain('Skip for now');
+    expect(html).not.toContain('Discard changes');
+    expect(html).toContain('Save &amp; add creatures');
+    expect(html).not.toContain('Choose &amp; add creatures');
     expect(html).not.toContain('data-perk-id=');
     expect(html).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
     expect(html).not.toContain('Current</span>');
@@ -213,13 +219,14 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     createElement(BuildWorkspaceNav, { build }),
   ));
 
-  it('renders 6 tabs (Sheet · Team · Numbers · Optimize · Upgrade · Playbook; Submit lives in the workbench menu) with Sheet/Team hrefs and a mobile dropdown', () => {
+  it('renders 5 tabs (Sheet, Numbers, Optimize, Upgrade and Playbook; no Team tab; Submit lives in the workbench menu) with a mobile dropdown', () => {
     const build = richBuild();
     const html = renderNav(build, `/build/${build.id}`);
-    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
-    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
     expect(html).toContain('Sheet');
-    expect(html).toContain('Team');
+    expect(html).not.toContain('>Team<');
+    expect(html).not.toContain('mode=team');
     expect(html).toContain('Numbers');
     expect(html).toContain('Optimize');
     expect(html).toContain('Upgrade');
@@ -230,7 +237,7 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect(html).not.toContain('Compare');
     expect(html).not.toContain(`/build/${build.id}/compare`);
     expect(html).toContain(`href="/build/${build.id}"`);
-    expect(html).toContain(`href="/build/${build.id}?mode=team"`);
+    expect(html).not.toContain('mode=team');
     expect(html).toContain(`href="/build/${build.id}/numbers"`);
     expect(html).toContain(`href="/build/${build.id}/optimize"`);
     expect(html).toContain(`href="/build/${build.id}/upgrade"`);
@@ -240,7 +247,7 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect(html).not.toContain('Integrated picker');
   });
 
-  it('activates Sheet on /build/:id without mode=team (including other query params) and Team only with mode=team', () => {
+  it('activates Sheet on /build/:id (including query params and legacy mode=team)', () => {
     const build = richBuild();
     const sheetHtml = renderNav(build, `/build/${build.id}`);
     expect(activeTabLabels(sheetHtml)).toEqual(['Sheet']);
@@ -252,25 +259,25 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect(activeTabLabels(slotHtml)).toEqual(['Sheet']);
 
     const teamHtml = renderNav(build, `/build/${build.id}?mode=team`);
-    expect(activeTabLabels(teamHtml)).toEqual(['Team']);
-    expect(activeMobileLabels(teamHtml)).toEqual(['Team']);
+    expect(activeTabLabels(teamHtml)).toEqual(['Sheet']);
+    expect(activeMobileLabels(teamHtml)).toEqual(['Sheet']);
     expect(teamHtml).toContain('aria-current="page"');
-    expect(teamHtml).toContain('Workspace tabs — Team');
+    expect(teamHtml).toContain('Workspace tabs — Sheet');
     expect((teamHtml.match(/aria-current="page"/g) ?? []).length).toBe(2); // desktop rail + mobile menu row
   });
 
-  it('highlights subroute tabs, leaves no workspace tab active on Compare/Submit, and keeps 6 tabs on every route', () => {
+  it('highlights subroute tabs, leaves no workspace tab active on Compare/Submit, and keeps 5 tabs on every route', () => {
     const build = richBuild();
     const numbersHtml = renderNav(build, `/build/${build.id}/numbers`);
-    expect((numbersHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((numbersHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
     expect(activeTabLabels(numbersHtml)).toEqual(['Numbers']);
     expect(activeMobileLabels(numbersHtml)).toEqual(['Numbers']);
     expect(numbersHtml).toContain('Workspace tabs — Numbers');
 
     const compareHtml = renderNav(build, `/build/${build.id}/compare`);
-    expect((compareHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((compareHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
     expect((compareHtml.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
-    expect((compareHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((compareHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
     expect((compareHtml.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
     expect(compareHtml).toContain('Workspace tabs — Tabs');
 
@@ -280,3 +287,6 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect(submitHtml).toContain('Workspace tabs — Tabs');
   });
 });
+
+
+

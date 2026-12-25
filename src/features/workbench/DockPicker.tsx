@@ -18,7 +18,9 @@ import {
   type CreatureFilterState, type CreatureSearchEntry, type CreatureSearchIndex, type CreatureSortId, type CreatureUsageContext,
 } from '../../lib/pickerUtils';
 import { Chip, IconWell } from '../../components/obsidian';
-import { InfoTip } from '../../components/InfoTip';
+import {
+  HOVER_BRIDGE_RETRY_MS, HOVER_LEAVE_GRACE_MS, InfoTip, isPointNearTipCluster, type TipPoint,
+} from '../../components/InfoTip';
 import { buildCreatureUsageContext } from './pickerConfig';
 import type { PickerView } from './pickerConfig';
 import {
@@ -74,6 +76,165 @@ function scrollRowInRoot(root: HTMLElement | null, row: HTMLElement | null): voi
 function ownsArrowKeys(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.tagName === 'SELECT' || target.tagName === 'TEXTAREA';
+}
+
+interface PickerHoverPeek {
+  index: number;
+  el: HTMLElement;
+}
+
+/**
+ * Hover-peek lifecycle for picker rows. Opens immediately on row hover, then
+ * keeps the portaled PickerPeek mounted while the pointer crosses the gap to
+ * the card or rests on it (cluster geometry + retry, same model as InfoTip).
+ * Leaving the row+card cluster closes after a short grace; Esc, outside
+ * pointer-down and result/filter resets clear immediately.
+ */
+function usePickerPeekHover() {
+  const [hover, setHover] = useState<PickerHoverPeek | null>(null);
+  const hoverRef = useRef<PickerHoverPeek | null>(null);
+  hoverRef.current = hover;
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<TipPoint | null>(null);
+  const pointerLeftDocRef = useRef(false);
+
+  const cancelClose = useCallback(() => {
+    if (timerRef.current == null) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
+
+  const clearHover = useCallback(() => {
+    cancelClose();
+    hoverRef.current = null;
+    setHover(null);
+  }, [cancelClose]);
+
+  const hoverRow = useCallback((index: number, el: HTMLElement) => {
+    cancelClose();
+    pointerLeftDocRef.current = false;
+    hoverRef.current = { index, el };
+    setHover((prev) => (prev && prev.index === index && prev.el === el ? prev : { index, el }));
+  }, [cancelClose]);
+
+  const isPointOverHover = useCallback((point: TipPoint | null, target: PickerHoverPeek): boolean => {
+    if (!point || typeof document === 'undefined') return false;
+    const pop = popRef.current;
+    const inRect = (el: HTMLElement | null) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0
+        && point.x >= r.left - 1 && point.x <= r.right + 1
+        && point.y >= r.top - 1 && point.y <= r.bottom + 1;
+    };
+    if (inRect(target.el) || inRect(pop)) return true;
+    if (typeof document.elementFromPoint === 'function') {
+      const hit = document.elementFromPoint(point.x, point.y);
+      // Nested glossary tips portal into the peek popup, so DOM containment
+      // catches popup content that extends beyond the parent card box.
+      if (hit && (target.el.contains(hit) || pop?.contains(hit))) return true;
+    }
+    return false;
+  }, []);
+
+  const scheduleClose = useCallback((target?: PickerHoverPeek | null) => {
+    cancelClose();
+    const expected = target ?? hoverRef.current;
+    if (!expected) return;
+    const check = () => {
+      timerRef.current = null;
+      const cur = hoverRef.current;
+      if (!cur || cur.index !== expected.index || cur.el !== expected.el) return;
+      if (!pointerLeftDocRef.current && isPointOverHover(lastPointerRef.current, cur)) return;
+      const anchorBounds = cur.el.getBoundingClientRect();
+      const popupBounds = popRef.current?.getBoundingClientRect() ?? null;
+      if (!pointerLeftDocRef.current && lastPointerRef.current
+        && isPointNearTipCluster(lastPointerRef.current, anchorBounds, popupBounds)) {
+        timerRef.current = window.setTimeout(check, HOVER_BRIDGE_RETRY_MS);
+        return;
+      }
+      hoverRef.current = null;
+      setHover((prev) => (prev && prev.index === cur.index && prev.el === cur.el ? null : prev));
+    };
+    timerRef.current = window.setTimeout(check, HOVER_LEAVE_GRACE_MS);
+  }, [cancelClose, isPointOverHover]);
+
+  const onPeekPointerEnter = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') return;
+    pointerLeftDocRef.current = false;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    cancelClose();
+  }, [cancelClose]);
+
+  const onPeekPointerLeave = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') return;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    scheduleClose();
+  }, [scheduleClose]);
+
+  useEffect(() => {
+    if (!hover || typeof document === 'undefined') return undefined;
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      pointerLeftDocRef.current = false;
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+      const cur = hoverRef.current;
+      if (!cur) return;
+      const target = event.target as Node | null;
+      const pop = popRef.current;
+      if (target && (cur.el.contains(target) || (pop ? pop.contains(target) : false))) {
+        cancelClose();
+        return;
+      }
+      if (timerRef.current == null) scheduleClose(cur);
+    };
+    const onOut = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      if (event.relatedTarget != null) return;
+      pointerLeftDocRef.current = true;
+      const cur = hoverRef.current;
+      if (cur) scheduleClose(cur);
+    };
+    const onBlur = () => {
+      pointerLeftDocRef.current = true;
+      const cur = hoverRef.current;
+      if (cur) scheduleClose(cur);
+    };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerout', onOut, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerout', onOut, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [hover, cancelClose, scheduleClose]);
+
+  // Clicking inside the peek (glossary trigger/link) keeps it open; clicking
+  // anywhere else dismisses it immediately.
+  useEffect(() => {
+    if (!hover) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && popRef.current?.contains(target)) return;
+      clearHover();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [hover, clearHover]);
+
+  useEffect(() => () => cancelClose(), [cancelClose]);
+
+  return {
+    hover,
+    hoverRow,
+    scheduleClose,
+    clearHover,
+    peekPopRef: popRef,
+    onPeekPointerEnter,
+    onPeekPointerLeave,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -611,7 +772,9 @@ function CreaturePickerBody({
   const [recents, setRecents] = useState<string[]>(() => readPickerRecents(view.recentKey));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
-  const [hover, setHover] = useState<{ index: number; el: HTMLElement } | null>(null);
+  const {
+    hover, hoverRow, scheduleClose, clearHover, peekPopRef, onPeekPointerEnter, onPeekPointerLeave,
+  } = usePickerPeekHover();
   const [limit, setLimit] = useState(QUERY_PAGE);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -657,14 +820,14 @@ function CreaturePickerBody({
       if (sel >= 0) next = sel;
     }
     setCursor(next);
-    setHover(null);
+    clearHover();
     setLimit(QUERY_PAGE);
     // Only reset when the result set changes (filters/search/sort), not on preview selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results]);
 
   useEffect(() => {
-    setHover(null);
+    clearHover();
   }, [filtersOpen]);
 
   useEffect(() => {
@@ -693,11 +856,11 @@ function CreaturePickerBody({
 
   const onHover = useCallback((idx: number | null, el: HTMLElement | null) => {
     if (idx == null || !el) {
-      setHover((prev) => (prev ? null : prev));
+      scheduleClose();
       return;
     }
-    setHover((prev) => (prev && prev.index === idx && prev.el === el ? prev : { index: idx, el }));
-  }, []);
+    hoverRow(idx, el);
+  }, [hoverRow, scheduleClose]);
 
   const clearFilters = () => {
     setFilters((prev) => ({ ...DEFAULT_CREATURE_FILTERS, query: prev.query }));
@@ -769,7 +932,7 @@ function CreaturePickerBody({
       if (found >= 0) idx = found;
     }
     setCursor(idx);
-    setHover(null);
+    clearHover();
     if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('dp-row')) {
       inputRef.current?.focus({ preventScroll: true });
     }
@@ -778,8 +941,8 @@ function CreaturePickerBody({
 
   const selectRow = useCallback((rowIndex: number) => {
     setCursor(rowIndex);
-    setHover(null);
-  }, []);
+    clearHover();
+  }, [clearHover]);
 
   // Keep the cursor row visible inside the picker panel (never scrolls the page behind).
   // Only cursor changes scroll: lazy-loaded batches appended below must not snap the view back.
@@ -809,7 +972,12 @@ function CreaturePickerBody({
         ev.preventDefault();
         moveCursor(results.length - 1);
       } else if (ev.key === 'Escape') {
-        if (filtersOpen) {
+        if (hover) {
+          // Hover peek closes first; keep the picker open for the next Esc.
+          ev.preventDefault();
+          ev.stopPropagation();
+          clearHover();
+        } else if (filtersOpen) {
           ev.preventDefault();
           setFiltersOpen(false);
         } else if (query) {
@@ -991,7 +1159,7 @@ function CreaturePickerBody({
             ) : null}
           </FilterPanel>
         ) : (
-          <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label="Creature candidates" aria-activedescendant={activeEntry ? rowDomId(activeIndex) : undefined} onPointerLeave={() => setHover(null)}>
+          <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label="Creature candidates" aria-activedescendant={activeEntry ? rowDomId(activeIndex) : undefined} onPointerLeave={() => scheduleClose()}>
             {results.length === 0 ? (
               <div className="dp-empty">
                 <strong>No creatures match these filters.</strong>
@@ -1053,6 +1221,9 @@ function CreaturePickerBody({
           entry={hoveredEntry}
           index={index}
           label={kind === 'fusion' ? 'Fusion candidate' : 'Creature'}
+          popRef={peekPopRef}
+          onPointerEnter={onPeekPointerEnter}
+          onPointerLeave={onPeekPointerLeave}
         />
       ) : null}
     </>
@@ -1177,7 +1348,9 @@ function GenericPickerBody({
   const [showHidden, setShowHidden] = useState(false);
   const [recents, setRecents] = useState<string[]>(() => readPickerRecents(view.recentKey));
   const [cursor, setCursor] = useState(0);
-  const [hover, setHover] = useState<{ index: number; el: HTMLElement } | null>(null);
+  const {
+    hover, hoverRow, scheduleClose, clearHover, peekPopRef, onPeekPointerEnter, onPeekPointerLeave,
+  } = usePickerPeekHover();
   const [limit, setLimit] = useState(QUERY_PAGE);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -1321,14 +1494,14 @@ function GenericPickerBody({
       if (sel >= 0) next = sel;
     }
     setCursor(next);
-    setHover(null);
+    clearHover();
     setLimit(QUERY_PAGE);
     // Only reset when the visible result set changes (filters/search/sort).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigable]);
 
   useEffect(() => {
-    setHover(null);
+    clearHover();
   }, [filtersOpen]);
 
   useEffect(() => {
@@ -1346,11 +1519,11 @@ function GenericPickerBody({
 
   const onHover = useCallback((idx: number | null, el: HTMLElement | null) => {
     if (idx == null || !el) {
-      setHover((prev) => (prev ? null : prev));
+      scheduleClose();
       return;
     }
-    setHover((prev) => (prev && prev.index === idx && prev.el === el ? prev : { index: idx, el }));
-  }, []);
+    hoverRow(idx, el);
+  }, [hoverRow, scheduleClose]);
 
   const activeIndex = navigable.length > 0 ? Math.max(0, Math.min(cursor, navigable.length - 1)) : -1;
   const activeItem = activeIndex >= 0 ? navigable[activeIndex] : null;
@@ -1363,8 +1536,8 @@ function GenericPickerBody({
 
   const selectRow = useCallback((rowIndex: number) => {
     setCursor(rowIndex);
-    setHover(null);
-  }, []);
+    clearHover();
+  }, [clearHover]);
 
   const choose = useCallback((item: PickerItem) => {
     if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, item.id));
@@ -1401,7 +1574,7 @@ function GenericPickerBody({
     if (navigable.length === 0) return;
     const idx = Math.max(0, Math.min(navigable.length - 1, next));
     setCursor(idx);
-    setHover(null);
+    clearHover();
     if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('dp-row')) {
       inputRef.current?.focus({ preventScroll: true });
     }
@@ -1436,7 +1609,12 @@ function GenericPickerBody({
         ev.preventDefault();
         moveCursor(navigable.length - 1);
       } else if (ev.key === 'Escape') {
-        if (filtersOpen) {
+        if (hover) {
+          // Hover peek closes first; keep the picker open for the next Esc.
+          ev.preventDefault();
+          ev.stopPropagation();
+          clearHover();
+        } else if (filtersOpen) {
           ev.preventDefault();
           setFiltersOpen(false);
         } else if (query) {
@@ -1641,7 +1819,7 @@ function GenericPickerBody({
             ) : null}
           </FilterPanel>
         ) : (
-          <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label={view.title || 'Choices'} aria-activedescendant={activeItem ? rowDomId(activeIndex) : undefined} onPointerLeave={() => setHover(null)}>
+          <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label={view.title || 'Choices'} aria-activedescendant={activeItem ? rowDomId(activeIndex) : undefined} onPointerLeave={() => scheduleClose()}>
             {pinnedRows.length > 0 ? (
               <div className="dp-pinned">
                 <div className="dp-pinned-head">
@@ -1723,7 +1901,15 @@ function GenericPickerBody({
       />
 
       {hoveredItem && hover ? (
-        <PickerPeek kind="item" anchor={hover.el} item={hoveredItem} label={kicker} />
+        <PickerPeek
+          kind="item"
+          anchor={hover.el}
+          item={hoveredItem}
+          label={kicker}
+          popRef={peekPopRef}
+          onPointerEnter={onPeekPointerEnter}
+          onPointerLeave={onPeekPointerLeave}
+        />
       ) : null}
     </>
   );

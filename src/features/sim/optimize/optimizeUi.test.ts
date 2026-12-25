@@ -10,6 +10,7 @@ import {
   formatJobElapsed,
   fusionPolicyLabel,
   gearCapsSummary,
+  gearPolicyNote,
   parseChangeRows,
   pctDelta,
   replayBenchmarkSpec,
@@ -75,6 +76,14 @@ describe('optimizeUi formatting', () => {
     expect(text).toContain('no Ascension');
     expect(text).toContain('creature RD ≤80');
     expect(text).toContain('no exotics');
+  });
+
+  it('describes the loadout policy without the generic Gear label', () => {
+    expect(gearPolicyNote('free')).toMatch(/Artifacts, Nether, gems/);
+    expect(gearPolicyNote('upgrade')).toMatch(/Keeps existing Artifact, Nether, Spell Gem/);
+    expect(gearPolicyNote('keep')).toMatch(/Never adds/);
+    expect(gearPolicyNote('unknown')).toBe(gearPolicyNote('free'));
+    expect(gearPolicyNote('free').toLowerCase()).not.toContain('gear');
   });
 });
 

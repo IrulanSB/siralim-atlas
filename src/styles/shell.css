@@ -39,9 +39,10 @@
   background: var(--bg);
   overflow-x: clip;
 }
-/* Any inner scroll pane owns its scroll: the moment it reaches an edge the
-   page behind it must not start scrolling ("only the touched panel scrolls"). */
-.app-shell * { overscroll-behavior: contain; }
+/* Do NOT set overscroll-behavior: contain on `.app-shell *`: any overflow:hidden
+   child (clamped lines, cards, horizontal strips) becomes an overscroll trap and
+   touch drags started on it never reach the page scroller. Containment belongs
+   only on real vertical scrollers (see .scroll-pane and each panel below). */
 
 /* --- Top bar --------------------------------------------------------------- */
 .topbar {
@@ -476,8 +477,16 @@
    Tokens: --app-vh (live dvh, fixed-height app workspaces) and
    --app-vh-stable (smallest svh, body-scrolling pages) — never raw 100vh. */
 .fill-viewport { min-height: calc(var(--app-vh-stable) - var(--header-h)); }
-.scroll-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.scroll-row { min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+/* Native per-panel scrollers: iOS momentum, vertical pan gestures, owned edges.
+   overscroll-behavior: contain keeps a panel's edge from dragging the page. */
+.scroll-pane {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+.scroll-row { min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 
 @supports (height: 100svh) {
   /* Stable page floors: feature CSS still writes `calc(100vh - var(--header-h))`,

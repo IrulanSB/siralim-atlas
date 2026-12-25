@@ -3953,6 +3953,7 @@ body .codex-trait-preview.obs-panel {
   padding: 13px 14px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid rgba(246, 215, 146, 0.44);
   border-radius: 14px;
   background:
@@ -5755,6 +5756,7 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
   margin: 5px 0 0;
   max-height: 260px;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 6px 8px;
   border: 1px solid #3a3d2c;
   border-radius: var(--radius-sm);
@@ -5981,6 +5983,8 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
   align-items: center;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -6046,7 +6050,11 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
   z-index: 70;
   width: min(580px, calc(100vw - 24px));
   max-height: min(72vh, 600px);
+  max-height: min(72dvh, 600px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -6179,6 +6187,8 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
   background: var(--panel);
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .codex-page.codex-root.is-compact .codex-creature-grid .codex-grid-head,
@@ -6607,7 +6617,9 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
   flex-direction: column;
   width: min(560px, 100%);
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
+  max-height: 100dvh;
   margin: 0;
   border: 0;
   border-left: 1px solid var(--border-strong);
@@ -6669,6 +6681,8 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 12px 14px 16px;
   background: var(--panel);
 }
@@ -6932,6 +6946,11 @@ body .codex-trait-preview .codex-preview-actions { display: none !important; }
     padding: 0 2px;
   }
 }
+
+/* ===== v4.2.2 mobile scroll: horizontal strips own x-drags only; vertical pans chain to the page ===== */
+.codex-page.codex-root .codex-tabs,
+.codex-page.codex-root .codex-quickchips,
+.codex-page.codex-root .codex-creature-grid { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 
 /* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
 @media (pointer: coarse), (max-width: 720px) {

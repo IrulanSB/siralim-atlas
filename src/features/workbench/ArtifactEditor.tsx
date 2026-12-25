@@ -73,8 +73,6 @@ interface ArtSlotRowProps {
   chooseLabel: string;
   onChoose?: () => void;
   onClear?: () => void;
-  /** Extra action rendered beside Change/Clear (e.g. Change on Sheet). */
-  extraAction?: ReactNode;
   warningText?: string;
   /** Optional DOM anchor for Checks "Go to …" jumps (e.g. artifactTrait). */
   anchor?: string;
@@ -83,7 +81,7 @@ interface ArtSlotRowProps {
   children: ReactNode;
 }
 
-function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, extraAction, warningText, anchor, unseal = false, children }: ArtSlotRowProps) {
+function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, warningText, anchor, unseal = false, children }: ArtSlotRowProps) {
   return (
     <div
       className={`wb-artslot ${locked ? 'is-locked' : 'is-open'}${hasValue ? ' has-value' : ''}${locked && hasValue ? ' is-warn' : ''}`}
@@ -103,15 +101,12 @@ function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, ex
           <p className="wb-hint is-warn"><AlertTriangle size={12} aria-hidden="true" /> {warningText}</p>
         ) : null}
       </div>
-      {onChoose || extraAction ? (
+      {onChoose ? (
         <div className="wb-artslot-actions">
-          {extraAction}
-          {onChoose ? (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onChoose}>
-              {hasValue ? 'Change' : chooseLabel}
-            </button>
-          ) : null}
-          {onChoose && hasValue && onClear ? (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onChoose}>
+            {hasValue ? 'Change' : chooseLabel}
+          </button>
+          {hasValue && onClear ? (
             <button
               type="button"
               className="icon-btn wb-clear-btn"
@@ -144,15 +139,13 @@ export interface ArtifactEditorProps {
   onOpenChecks?: () => void;
   /** Route maximize actions through the WorkbenchPage (single snapshot, Undo toast/confirm). */
   onRequestMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
-  /** Switch the gear panel to its Nether tab. */
+  /** Switch the categories panel to its Nether category. */
   onOpenNetherTab?: () => void;
-  /** Switch to the Sheet with this slot selected and open the artifact-trait picker. */
-  onOpenTraitOnSheet?: () => void;
   /** One-shot pulse after a bulk maximize action so the affected sections play sweep feedback. */
   maxPulse?: MaxPulse | null;
 }
 
-export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse, onOpenNetherTab, onOpenTraitOnSheet }: ArtifactEditorProps) {
+export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse, onOpenNetherTab }: ArtifactEditorProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [artifactSlotsOpen, setArtifactSlotsOpen] = useState(true);
   const [unlockFlash, setUnlockFlash] = useState<Set<string>>(() => new Set());
@@ -207,11 +200,33 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
   const chosenSpellName = art.spellSlotId ? index.spellById.get(art.spellSlotId)?.name ?? 'Unknown spell' : null;
   const filledStatCount = art.statSlots.filter(Boolean).length;
   const filledTrickCount = art.trickSlots.filter(Boolean).length;
+  // Canonical Artifact field order everywhere: Stat Slots 1..n -> Trick Slots -> Trait Slot -> Spell Slot -> Nether Slot.
   const slotSummaryChips = [
+    ...art.statSlots.map((id, i) => (id ? `Stat ${i + 1}: ${index.artModById.get(id)?.name ?? 'Unknown'}` : null)),
+    ...art.trickSlots.map((id, i) => (id ? `Trick ${i + 1}: ${index.artModById.get(id)?.name ?? 'Unknown'}` : null)),
     chosenTraitName ? `Trait: ${chosenTraitName}` : null,
     chosenSpellName ? `Spell: ${chosenSpellName}` : null,
-    filledStatCount > 0 ? `${filledStatCount} stat${filledStatCount === 1 ? '' : 's'}` : null,
-    filledTrickCount > 0 ? `${filledTrickCount} trick${filledTrickCount === 1 ? '' : 's'}` : null,
+  ].filter((bit): bit is string => !!bit);
+  const summaryStatBits = art.statSlots
+    .map((id, i) => (id ? `Stat ${i + 1}: ${index.artModById.get(id)?.name ?? 'Unknown'}` : null))
+    .filter(Boolean) as string[];
+  const summaryTrickBits = art.trickSlots
+    .map((id, i) => (id ? `Trick ${i + 1}: ${index.artModById.get(id)?.name ?? 'Unknown'}` : null))
+    .filter(Boolean) as string[];
+  const orderedSlotRules = [
+    ...rules.artifactSlots.filter((r) => r.type === 'stat'),
+    ...rules.artifactSlots.filter((r) => r.type === 'trick'),
+    ...rules.artifactSlots.filter((r) => r.type === 'trait'),
+    ...rules.artifactSlots.filter((r) => r.type === 'spell'),
+    ...rules.artifactSlots.filter((r) => r.type === 'nether'),
+  ];
+  const summaryParts = [
+    ...summaryStatBits.slice(0, 1),
+    summaryStatBits.length > 1 ? `+${summaryStatBits.length - 1} stat${summaryStatBits.length - 1 === 1 ? '' : 's'}` : null,
+    ...summaryTrickBits.slice(0, 1),
+    summaryTrickBits.length > 1 ? `+${summaryTrickBits.length - 1} trick${summaryTrickBits.length - 1 === 1 ? '' : 's'}` : null,
+    chosenTraitName ? `Trait: ${chosenTraitName}` : null,
+    chosenSpellName ? `Spell: ${chosenSpellName}` : null,
   ].filter((bit): bit is string => !!bit);
   const openSlotCount = rules.artifactSlots.filter((r) => artifactSlotUnlocked(r, tier, art.extraUpgrade)).length;
 
@@ -268,7 +283,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
   // --- slot rows ---
   let statCursor = 0;
   let trickCursor = 0;
-  const slotRows: ReactNode[] = rules.artifactSlots.map((rule) => {
+  const slotRows: ReactNode[] = orderedSlotRules.map((rule) => {
     const locked = !artifactSlotUnlocked(rule, tier, art.extraUpgrade);
 
     if (rule.type === 'stat') {
@@ -358,15 +373,6 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           chooseLabel="Choose"
           onChoose={choose}
           onClear={() => setArtifactTrait(null)}
-          extraAction={onOpenTraitOnSheet ? (
-            <button
-              type="button"
-              className="link-btn wb-artslot-sheet-link"
-              onClick={onOpenTraitOnSheet}
-            >
-              Change on Sheet
-            </button>
-          ) : undefined}
           anchor="artifactTrait"
           unseal={unlockFlash.has(rule.id)}
           warningText={locked && valueId ? `Planned while locked (opens at tier ${rule.tier}). Checks flags it.` : undefined}
@@ -456,12 +462,12 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           </>
         ) : (
           <div className="wb-picked-empty">
-            {locked ? 'No Nether Stone planned — planning is allowed before the slot unlocks.' : 'No Nether Stone planned — use the Nether Stone block below.'}
+            {locked ? 'Nothing planned — planning is allowed before the slot unlocks.' : 'Nothing planned — open Nether.'}
           </div>
         )}
         <div className="wb-artslot-jump">
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenNetherTab?.()}>
-            {nether.enabled ? 'Edit blueprint' : 'Nether blueprint'} <ChevronDown size={13} aria-hidden="true" />
+            {nether.enabled ? 'Edit blueprint' : 'Open Nether'} <ChevronDown size={13} aria-hidden="true" />
           </button>
         </div>
       </ArtSlotRow>
@@ -492,8 +498,8 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
             {art.extraUpgrade ? <span className="wb-art-tag is-post">post-{netherTier}</span> : null}
           </div>
           <div className="wb-art-sub">
-            {slot.artifactTraitId || art.spellSlotId
-              ? <>Artifact trait · <b>{chosenTraitName ?? '—'}</b> · Spell · <b>{chosenSpellName ?? '—'}</b></>
+            {summaryParts.length > 0
+              ? summaryParts.join(' · ')
               : 'No slots chosen yet — open Artifact slots to plan.'}
           </div>
         </div>

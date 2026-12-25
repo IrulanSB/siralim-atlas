@@ -13,6 +13,7 @@ import {
   artifactCost, artifactTierRules, createEmptySlot, defaultGemSlots, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
   relicCostTotal, validateBuild,
 } from './build';
+import { GEM_CAPACITY_PERK_IDS } from './gems';
 import { NETHER_RARITY_SPELL_COST, NETHER_RARITY_TRAIT_COST } from './maximize';
 import { normalizePerkOrder } from './perkOrder';
 import { buildsShareLoadout, loadoutFingerprint } from './stagePresets';
@@ -446,6 +447,46 @@ export function buildUpgradePlan(
   const enableNetherActionIds: (string | null)[] = new Array(6).fill(null);
   const gemSlotProviderIds: string[][] = Array.from({ length: 6 }, () => []);
 
+  // Actions that can change Spell Gem capacity beyond base/trick/Nether providers:
+  // spec/perk/anointment changes (capacity perks) and team/trait changes (party composition,
+  // fusion, Artifact/Nether traits, enabling Nether). Slot-level actions are planned up front
+  // because gem actions are built inside the per-slot loop below, before those actions are added.
+  const capacityProviderActions: string[] = [];
+  const addCapacityProvider = (id: string | null | undefined) => {
+    if (id && !capacityProviderActions.includes(id)) capacityProviderActions.push(id);
+  };
+  const targetCapacityPerk = (pid: string): { active: boolean; ranked: boolean } => {
+    const perk = index.perkById.get(pid) ?? data.perks.find((p) => p.id === pid);
+    if (!perk) return { active: false, ranked: false };
+    const ownSpec = target.specializationId === perk.specId;
+    const rank = ownSpec ? Math.max(0, Math.min(perk.ranks, Math.round(Number(target.perkRanks?.[pid]) || 0))) : 0;
+    const anointed = Array.isArray(target.anointments) && target.anointments.includes(pid);
+    return { active: rank > 0 || anointed, ranked: rank > 0 };
+  };
+  const targetCapacityPerks = GEM_CAPACITY_PERK_IDS
+    .map((pid) => ({ pid, ...targetCapacityPerk(pid) }))
+    .filter((entry) => entry.active);
+  if (targetCapacityPerks.length > 0) {
+    if (targetCapacityPerks.some((entry) => entry.ranked)) addCapacityProvider(specActionId);
+    for (const pid of GEM_CAPACITY_PERK_IDS) addCapacityProvider(perkRankActionIds.get(pid));
+    for (const pid of target.anointments ?? []) {
+      if ((GEM_CAPACITY_PERK_IDS as readonly string[]).includes(pid) && !curAnointSet.has(pid)) {
+        addCapacityProvider(`anointment-add:${pid}`);
+      }
+    }
+  }
+  for (let i = 0; i < 6; i += 1) {
+    if (curParty[i].creatureId !== tgtParty[i].creatureId) addCapacityProvider(`slot-${i}-creature`);
+    if (curParty[i].fusionId !== tgtParty[i].fusionId) addCapacityProvider(`slot-${i}-fusion`);
+    if (curParty[i].artifactTraitId !== tgtParty[i].artifactTraitId) addCapacityProvider(`slot-${i}-artifact-trait`);
+    if (curParty[i].nether.enabled !== tgtParty[i].nether.enabled) addCapacityProvider(`slot-${i}-nether-enabled`);
+    for (let k = 0; k < 3; k += 1) {
+      if ((curParty[i].nether.traitIds[k] ?? null) !== (tgtParty[i].nether.traitIds[k] ?? null)) {
+        addCapacityProvider(`slot-${i}-nether-trait-${k}`);
+      }
+    }
+  }
+
   for (let i = 0; i < 6; i += 1) {
     const curSlot = curParty[i];
     const tgtSlot = tgtParty[i];
@@ -842,7 +883,7 @@ export function buildUpgradePlan(
       let gemSpellActionId: string | null = null;
       let gemTierActionId: string | null = null;
       const extraSlotReq = (): string[] =>
-        gi >= defaultGemSlotCount ? [...gemSlotProviderIds[i]] : [];
+        gi >= defaultGemSlotCount ? [...new Set([...gemSlotProviderIds[i], ...capacityProviderActions])] : [];
 
       if (curGem.spellId !== tgtGem.spellId) {
         const fromId = curGem.spellId;
@@ -941,7 +982,9 @@ export function buildUpgradePlan(
         path: `party.${i}.gems.length`,
         from: curGems.length,
         to: tgtGems.length,
-        requires: tgtGems.length > curGems.length ? [...creatureReq(), ...gemSlotProviderIds[i]] : [],
+        requires: tgtGems.length > curGems.length
+          ? [...new Set([...creatureReq(), ...gemSlotProviderIds[i], ...capacityProviderActions])]
+          : [],
         cost: {},
         destructive: removedContent,
         downgrade: removedContent,

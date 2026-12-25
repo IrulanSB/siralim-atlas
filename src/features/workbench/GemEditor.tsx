@@ -1,6 +1,7 @@
-import { AlertTriangle, BookOpen, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, X } from 'lucide-react';
-import type { AppData, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
-import { defaultGemSlots, extraGemSlots, gemSlotCount, propSlotsForTier } from '../../lib/build';
+import { AlertTriangle, BookOpen, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
+import { propSlotsForTier } from '../../lib/build';
+import { creatureGemCapacity } from '../../lib/gems';
 import { formatNumber } from '../../lib/format';
 import { Stepper } from '../../components/ui';
 import { BulkSweep, GemFacets } from '../../components/Motion';
@@ -31,12 +32,14 @@ interface GemCardProps {
   onProp: (gi: number, propIndex: number, propId: string | null) => void;
   onDuplicate?: (gi: number) => void;
   onReset?: (gi: number) => void;
+  onRemove?: (gi: number) => void;
+  overCapacity?: boolean;
   openPicker: OpenPicker;
   openSources: OpenSources;
 }
 
 function GemCard({
-  gem, gi, totalSlots, slotIndex, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, openPicker, openSources,
+  gem, gi, totalSlots, slotIndex, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, onRemove, overCapacity = false, openPicker, openSources,
 }: GemCardProps) {
   const maxTier = data.rules.spellGemRules.maxTier || 15;
   const tier = Math.max(1, Math.min(maxTier, Math.round(gem.tier || 1)));
@@ -44,6 +47,8 @@ function GemCard({
   const spell = gem.spellId ? index.spellById.get(gem.spellId) ?? null : null;
   const milestone = (i: number) => propertyTiers[i] ?? FALLBACK_PROPERTY_TIERS[i] ?? (i + 1) * 5;
   const hasValue = !!gem.spellId;
+  const gemHasContent = hasValue || tier > 1 || gem.propertyIds.some(Boolean);
+  const canRemove = !!onRemove && (gemHasContent || overCapacity);
   const chosenPropNames = gem.propertyIds
     .map((pid) => (pid ? index.gemPropById.get(pid)?.name ?? 'Unknown property' : null))
     .filter((name): name is string => !!name);
@@ -54,7 +59,7 @@ function GemCard({
     .sort((a, b) => a - b);
 
   return (
-    <article className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}`} data-gem-index={gi}>
+    <article className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}${overCapacity ? ' is-over-capacity' : ''}`} data-gem-index={gi}>
       <header className="wb-gem-head">
         <span className="wb-gem-facets-wrap">
           <GemFacets
@@ -76,6 +81,7 @@ function GemCard({
             </span>
             {spell?.klass ? <span className="wb-gem-klass">{spell.klass}</span> : null}
             {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
+            {overCapacity ? <span className="mini-tag mini-warning">Over capacity</span> : null}
           </div>
           <div className="wb-gem-meta">
             <GlossaryTerm term="spell-gem-tier">Tier {tier}</GlossaryTerm>
@@ -93,7 +99,7 @@ function GemCard({
               <Copy size={13} aria-hidden="true" /> Duplicate
             </button>
           ) : null}
-          {onReset ? (
+          {onReset && !overCapacity ? (
             <button
               type="button"
               className="icon-btn wb-iconbtn-sm wb-clear-btn"
@@ -101,6 +107,17 @@ function GemCard({
               aria-label={`Reset Gem ${gi + 1}`}
             >
               <RotateCcw size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+          {canRemove ? (
+            <button
+              type="button"
+              className={`icon-btn wb-iconbtn-sm wb-gem-remove${overCapacity ? ' has-label' : ''}`}
+              onClick={() => onRemove?.(gi)}
+              aria-label={overCapacity ? `Remove extra Gem ${gi + 1} — over capacity` : `Remove Gem ${gi + 1}`}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              {overCapacity ? <span>Remove</span> : null}
             </button>
           ) : null}
         </span>
@@ -309,6 +326,7 @@ function GemCard({
 }
 
 export interface GemEditorProps {
+  build: Build;
   slot: PartySlot;
   slotIndex: number;
   data: AppData;
@@ -323,6 +341,10 @@ export interface GemEditorProps {
   onDuplicateGem?: (gi: number) => void;
   /** Reset a single gem to an empty tier-1 gem. */
   onResetGem?: (gi: number) => void;
+  /** Remove a gem from this slot's list (quick delete; Undo restores it). */
+  onRemoveGem?: (gi: number) => void;
+  /** Remove every gem past the slot's gem capacity in one action (Undo restores them). */
+  onRemoveExtraGems?: () => void;
   /** Reset every gem in this slot to empty tier-1 gems. */
   onResetGems?: () => void;
   /** Raise every gem that has a chosen spell in this slot to the gem tier cap. */
@@ -332,8 +354,8 @@ export interface GemEditorProps {
 }
 
 export function GemEditor({
-  slot, slotIndex, data, index, patch, openPicker, openSources, issues,
-  onDuplicateGem, onResetGem, onResetGems, onMaxGems, maxPulseKey,
+  build, slot, slotIndex, data, index, patch, openPicker, openSources, issues,
+  onDuplicateGem, onResetGem, onRemoveGem, onRemoveExtraGems, onResetGems, onMaxGems, maxPulseKey,
 }: GemEditorProps) {
   const rules = data.rules.spellGemRules;
   const maxTier = rules.maxTier || 15;
@@ -341,18 +363,19 @@ export function GemEditor({
   const anyGemDirty = slot.gems.some((g) => !!g.spellId || (g.tier || 1) > 1 || g.propertyIds.some(Boolean));
   const anyGemBelowMax = slot.gems.some((g) => !!g.spellId && (g.tier || 1) < maxTier);
 
-  // Slot-count breakdown: base + "Spell Gem Slots" trick materials + Nether Stone.
-  const base = defaultGemSlots(data);
-  const trickExtra = extraGemSlots({ ...slot, nether: { ...slot.nether, enabled: false } }, index);
-  const netherExtra = slot.nether.enabled ? Math.max(0, Math.min(8, slot.nether.extraGemSlots || 0)) : 0;
-  const total = gemSlotCount(slot, data, index);
+  // Capacity comes from the central rule helper: base + Trick Slots + Nether + active perks/traits.
+  const capacity = creatureGemCapacity(build, slotIndex, data, index);
+  const base = capacity.base;
+  const total = capacity.max;
+  const bonusSources = capacity.sources.filter((s) => s.kind !== 'base' && s.active && s.value !== 0);
   const gems = slot.gems;
   const filled = gems.filter((g) => !!g.spellId).length;
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
 
   const parts: string[] = [`${base} base`];
-  if (trickExtra > 0) parts.push(`+ ${trickExtra} from Spell Gem Slots trick material${trickExtra === 1 ? '' : 's'}`);
-  if (netherExtra > 0) parts.push(`+ ${netherExtra} from the Nether Stone`);
+  for (const source of bonusSources) {
+    parts.push(`${source.value > 0 ? '+' : ''}${source.value} ${source.label}`);
+  }
   const gemIssueErrors = (issues ?? []).filter((i) => i.severity === 'error').length;
   const gemIssueWarnings = (issues ?? []).filter((i) => i.severity === 'warning').length;
 
@@ -379,7 +402,7 @@ export function GemEditor({
       title="Spell Gems"
       meta={(
         <span className="wb-sec-head-meta">
-          <span className="wb-sec-meta">{filled}/{gems.length} socketed</span>
+          <span className="wb-sec-meta">{filled}/{total} socketed{gems.length !== total ? ` · ${gems.length} listed` : ''}</span>
           <SectionIssues errors={gemIssueErrors} warnings={gemIssueWarnings} label="the Spell Gems section" />
         </span>
       )}
@@ -418,10 +441,20 @@ export function GemEditor({
       </p>
 
       {gems.length > total ? (
-        <p className="wb-hint is-warn" role="status">
+        <div className="wb-hint is-warn wb-gem-overflow" role="status">
           <AlertTriangle size={13} aria-hidden="true" />
-          This slot lists {gems.length} gems, but only {total} Spell Gem slots are open. Checks reports the overflow.
-        </p>
+          <span>This slot lists {gems.length} gems, but only {total} Spell Gem slots are open. Checks reports the overflow.</span>
+          {onRemoveExtraGems ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm wb-gem-remove-extra"
+              onClick={onRemoveExtraGems}
+              aria-label={`Remove extra — keep the first ${total} Spell Gem${total === 1 ? '' : 's'} in this slot`}
+            >
+              <Trash2 size={12} aria-hidden="true" /> Remove extra
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {gems.length < total ? (
         <p className="wb-hint" role="status">
@@ -448,6 +481,8 @@ export function GemEditor({
               onProp={setProp}
               onDuplicate={onDuplicateGem}
               onReset={onResetGem}
+              onRemove={onRemoveGem}
+              overCapacity={gi >= total}
               openPicker={openPicker}
               openSources={openSources}
             />
@@ -457,7 +492,7 @@ export function GemEditor({
 
       <p className="wb-footnote">
         <Info size={13} aria-hidden="true" />
-        <span>{rules.duplicateRule} {rules.classRule} Warnings, not errors.</span>
+        <span>Duplicate and off-class gems are warnings only.</span>
       </p>
     </Card>
   );

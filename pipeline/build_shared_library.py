@@ -42,6 +42,7 @@ if str(_PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_DIR))
 
 from shared_fields import (
+    allowed_gem_slots,
     clean_evidence,
     clean_reactions,
     clean_revision_history,
@@ -334,16 +335,21 @@ class Context:
     def __init__(self, *, meta, specs, perks, relics, cards, reference, rules):  # noqa: PLR0913
         self.meta = meta
         self.rules = rules
+        self.specs = specs
+        self.perks = perks
         self.specs_by_id = {s["id"]: s for s in specs}
         self.perks_by_id = {p["id"]: p for p in perks}
         self.relics_by_id = {r["id"]: r for r in relics}
         self.cards_by_id = {c["id"]: c for c in cards}
         self.guild_ids = {g["id"] for g in reference.get("guilds", [])}
-        self.creature_ids = {c["id"] for c in load("creatures")}
-        self.trait_ids = {t["id"] for t in load("traits")}
+        self.creatures = load("creatures")
+        self.traits = load("traits")
+        self.artifact_mods = load("artifactMods")
+        self.creature_ids = {c["id"] for c in self.creatures}
+        self.trait_ids = {t["id"] for t in self.traits}
         self.spell_ids = {s["id"] for s in load("spells")}
         self.gem_prop_ids = {g["id"] for g in load("gemProps")}
-        self.art_mods_by_id = {m["id"]: m for m in load("artifactMods")}
+        self.art_mods_by_id = {m["id"]: m for m in self.artifact_mods}
         self.artifact_types = {t["id"] for t in rules.get("artifactTypes", [])}
         self.max_tier = rules.get("artifactRules", {}).get("maxTier", 50)
         slot_rules = rules.get("artifactSlots", [])
@@ -877,9 +883,15 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         fail(f"build.party must have exactly 6 slots (got {len(party_raw)})")
         return None
     party: list[dict] = []
+    capacity_build = {
+        "specializationId": raw.get("specializationId"),
+        "party": party_raw,
+        "perkRanks": raw.get("perkRanks") if isinstance(raw.get("perkRanks"), dict) else {},
+        "anointments": raw.get("anointments") if isinstance(raw.get("anointments"), list) else [],
+    }
     for i, slot_raw in enumerate(party_raw):
         slot_label = f"build.party[{i + 1}]"
-        slot = normalize_slot(slot_raw, slug, i, slot_label, ctx, fail)
+        slot = normalize_slot(slot_raw, slug, i, slot_label, ctx, fail, capacity_build=capacity_build)
         if slot is None:
             return None
         party.append(slot)
@@ -1053,7 +1065,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
     return spec_id, spec_name, build, extras
 
 
-def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail):
+def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail, capacity_build=None):
     if not isinstance(raw, dict):
         fail(f"{label} must be an object")
         return None
@@ -1243,12 +1255,19 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail):
                 return None
 
     # --- Spell gems ---
-    allowed_gems = ctx.default_gem_slots
-    for mod_id in trick_slots:
-        if mod_id and ctx.art_mods_by_id.get(mod_id, {}).get("key") == "SPELLGEMSLOTS":
-            allowed_gems += 1
-    if nether["enabled"]:
-        allowed_gems += extra_gem_slots
+    if capacity_build is not None:
+        allowed_gems = allowed_gem_slots(
+            capacity_build, raw, index,
+            rules=ctx.rules, artifact_mods=ctx.artifact_mods,
+            specs=ctx.specs, perks=ctx.perks, traits=ctx.traits, creatures=ctx.creatures,
+        )
+    else:
+        allowed_gems = ctx.default_gem_slots
+        for mod_id in trick_slots:
+            if mod_id and ctx.art_mods_by_id.get(mod_id, {}).get("key") == "SPELLGEMSLOTS":
+                allowed_gems += 1
+        if nether["enabled"]:
+            allowed_gems += extra_gem_slots
     gems_raw = raw.get("gems", [])
     if not isinstance(gems_raw, list):
         fail(f"{label}.gems must be a list")

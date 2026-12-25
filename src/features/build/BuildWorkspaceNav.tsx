@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, PencilRuler, Users,
+  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, PencilRuler,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -27,13 +27,12 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Sheet · Team · Numbers · Optimize · Upgrade · Playbook.
- * Sheet (`/build/:id`) and Team (`/build/:id?mode=team`) are the Workbench's two modes; Team is
- * active only with `mode=team`, Sheet only without it, and subroutes (Numbers/…) highlight their
- * own tab. Compare lives in the primary top bar (build-scoped on build routes), not here. Submit
- * build lives in the build dot menu (and the /build/:id/submit route stays directly reachable).
- * The active tab's brass underline is a measured sliding glider (reduced-motion safe). ≤720px the
- * tabs collapse into a dropdown.
+ * Shared build workspace bar: build name, Sheet · Numbers · Optimize · Upgrade · Playbook.
+ * Sheet (`/build/:id`) is the Workbench (roster + categories panel + Inspector); subroutes
+ * (Numbers/…) highlight their own tab. Compare lives in the primary top bar (build-scoped on
+ * build routes), not here. Submit build lives in the build dot menu (and the /build/:id/submit
+ * route stays directly reachable). The active tab's brass underline is a measured sliding glider
+ * (reduced-motion safe). ≤720px the tabs collapse into a dropdown.
  */
 export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const base = `/build/${build.id}`;
@@ -43,12 +42,10 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const [glider, setGlider] = useState<GliderVars>(EMPTY_GLIDER);
 
   const onBase = location.pathname === base || location.pathname === `${base}/`;
-  const teamMode = new URLSearchParams(location.search).get('mode') === 'team';
   const onSubroute = (to: string): boolean => location.pathname === to || location.pathname.startsWith(`${to}/`);
 
   const tabs: { to: string; label: string; icon: ReactNode; active: boolean }[] = [
-    { to: base, label: 'Sheet', icon: <PencilRuler size={13} aria-hidden="true" />, active: onBase && !teamMode },
-    { to: `${base}?mode=team`, label: 'Team', icon: <Users size={13} aria-hidden="true" />, active: onBase && teamMode },
+    { to: base, label: 'Sheet', icon: <PencilRuler size={13} aria-hidden="true" />, active: onBase },
     { to: `${base}/numbers`, label: 'Numbers', icon: <BarChart3 size={13} aria-hidden="true" />, active: onSubroute(`${base}/numbers`) },
     { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" />, active: onSubroute(`${base}/optimize`) },
     { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" />, active: onSubroute(`${base}/upgrade`) },
@@ -64,7 +61,7 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
     if (mobileMenuRef.current) mobileMenuRef.current.open = false;
   };
 
-  // Close the mobile tabs dropdown after navigating (including Sheet ↔ Team query changes).
+  // Close the mobile tabs dropdown after navigating (including query changes).
   useEffect(() => {
     if (mobileMenuRef.current) mobileMenuRef.current.open = false;
   }, [location.pathname, location.search, build.id]);

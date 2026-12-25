@@ -5,6 +5,8 @@ import type { SourceClaim } from '../../lib/types';
 
 export const TRAIT_PREVIEW_DELAY_MS = 120;
 export const TRAIT_PREVIEW_CLOSE_DELAY_MS = 150;
+/** Extra tolerance around the row+card cluster while the pointer crosses the gap. */
+export const TRAIT_PREVIEW_HOVER_MARGIN = 8;
 export const TRAIT_PREVIEW_CARD_WIDTH = 388;
 export const TRAIT_PREVIEW_GAP = 8;
 export const TRAIT_PREVIEW_MARGIN = 12;
@@ -39,6 +41,33 @@ export interface TraitPreviewAnchor {
   top: number;
   right: number;
   bottom: number;
+}
+
+export interface TraitPreviewPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * True when the pointer is over the hovered row/card or inside the bridge
+ * corridor covering both. Keeps the passive Codex trait preview open while the
+ * pointer travels slowly off the row and rests on the card; once the pointer
+ * leaves that cluster the delayed close can fire.
+ */
+export function isPointNearTraitPreviewCluster(
+  point: TraitPreviewPoint | null | undefined,
+  row: TraitPreviewAnchor | null | undefined,
+  card: TraitPreviewAnchor | null | undefined,
+  margin = TRAIT_PREVIEW_HOVER_MARGIN,
+): boolean {
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
+  const rects = [row, card].filter((rect): rect is TraitPreviewAnchor => rect != null);
+  if (rects.length === 0) return false;
+  const left = Math.min(...rects.map((rect) => rect.left)) - margin;
+  const right = Math.max(...rects.map((rect) => rect.right)) + margin;
+  const top = Math.min(...rects.map((rect) => rect.top)) - margin;
+  const bottom = Math.max(...rects.map((rect) => rect.bottom)) + margin;
+  return point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
 }
 
 export interface TraitPreviewPosition {

@@ -1,16 +1,29 @@
 import type { PartySlot, SourceClaim } from '../../lib/types';
 
-/** Which editor the main workspace shows: the Sheet (roster + docked panel) or Team. */
-export type ActiveSlot = number | 'team';
+/** Selected party slot index (0..5). */
+export type ActiveSlot = number;
 
 /** Tabs inside the docked Inspector panel. */
 export type AsideTab = 'inspector' | 'advisor' | 'checks' | 'sources';
 
-/** Tabs inside the tabbed gear panel (Team → Gear). */
+/** Gear pane ids (rendered by SlotMore as flattened top-level Sheet categories). */
 export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
 
-/** Tabs inside Team. */
-export type TeamTab = 'gear' | 'spec' | 'relics' | 'cards' | 'guilds' | 'notes';
+/**
+ * Top-level categories in the Sheet's bottom panel, for the selected creature / build:
+ * Spec & Perks · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes · Acquisition.
+ */
+export type TeamTab =
+  | 'spec'
+  | 'artifact'
+  | 'nether'
+  | 'gems'
+  | 'slotNotes'
+  | 'relics'
+  | 'cards'
+  | 'guilds'
+  | 'notes'
+  | 'acquisition';
 
 /** Trait slot kinds shown side-by-side on every roster row. */
 export type TraitSlotKind = 'innate' | 'fused' | 'artifact';
@@ -34,7 +47,7 @@ export type PickerRequest = (
   | { kind: 'gemProp'; slotIndex: number; gemIndex: number; propIndex: number }
   | { kind: 'netherTrait'; slotIndex: number; index: number }
   | { kind: 'netherSpell'; slotIndex: number; index: number }
-  /** Team planning pickers use the docked picker too; slotIndex is unused (0). */
+  /** Build planning pickers use the docked picker too; slotIndex is unused (0). */
   | { kind: 'teamRelic'; slotIndex: 0; planId?: string | null }
   | { kind: 'teamCard'; slotIndex: 0; cardSetId?: string | null }
 ) & {

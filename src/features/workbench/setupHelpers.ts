@@ -192,7 +192,7 @@ export function applySetupDraft(build: Build, draft: SetupDraft, data: AppData, 
 }
 
 export function setupConfirmLabel(): string {
-  return 'Choose & add creatures';
+  return 'Save & add creatures';
 }
 
 // ---------------------------------------------------------------------------

@@ -144,7 +144,7 @@
 
 /* Coverage table (scrolls inside its own wrapper on narrow screens) */
 .data-table-scroll {
-  width: 100%; max-width: 100%; overflow-x: auto; border-radius: 12px;
+  width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; border-radius: 12px;
   border: 1px solid var(--obs-line); background: linear-gradient(180deg, rgba(23, 29, 43, 0.9), rgba(15, 20, 31, 0.95));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 26px -20px rgba(0, 0, 0, 0.9);
 }
@@ -437,7 +437,7 @@
 .data-drawer-title-text h2 { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 800; line-height: 1.18; color: var(--ink); overflow-wrap: anywhere; }
 .data-drawer-sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
 .data-drawer-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
-.data-drawer-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 26px; display: flex; flex-direction: column; gap: 14px; }
+.data-drawer-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 14px 16px 26px; display: flex; flex-direction: column; gap: 14px; }
 .data-drawer-body .obs-trait { margin: 0; }
 .data-drawer-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .data-drawer-section-title {
@@ -463,7 +463,7 @@
 .data-drawer-raw summary:hover { color: var(--ink); }
 .data-drawer-raw-actions { margin-top: 7px; }
 .data-json-pre {
-  margin: 7px 0 0; max-height: 280px; overflow: auto; padding: 9px 10px;
+  margin: 7px 0 0; max-height: 280px; overflow: auto; -webkit-overflow-scrolling: touch; padding: 9px 10px;
   border: 1px solid var(--obs-line); border-radius: 9px; background: var(--obs-grad-inset);
   color: var(--ink-soft); font-family: var(--font-mono); font-size: 11px; line-height: 1.45; white-space: pre;
 }

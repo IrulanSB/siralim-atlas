@@ -662,7 +662,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           { kind: 'atomic', id: `slot-${i}`, units, breakBefore: fi > 0 },
           () => (
             <div className="plan-slots">
-              <PartySlotCard slot={slot} slotIndex={i} data={data} index={index} />
+              <PartySlotCard slot={slot} slotIndex={i} build={build} data={data} index={index} />
             </div>
           ),
         );

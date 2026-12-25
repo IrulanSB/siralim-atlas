@@ -59,8 +59,8 @@ export const CUTS = {
       },
       {
         id: 'workbench',
-        title: 'Workbench: Sheet, Team Gear & Spec',
-        summary: 'Sheet trait slots and Artifact picker, Team Gear party strip with the fixed Artifact / Nether / Spell Gems / Notes editor, and Spec & Perks.',
+        title: 'Workbench: Sheet, Categories & Spec',
+        summary: 'Sheet trait slots and Artifact picker, then the selected creature\'s categories below the roster: Spec & Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition.',
         route: '/',
         linkLabel: 'Open Builds',
         shots: [{ id: 'w-workbench', target: 13.4 }],
@@ -91,8 +91,8 @@ export const CUTS = {
       },
       {
         id: 'optimize',
-        title: 'Optimize: live theatre',
-        summary: 'Full-width live theatre with Pause / Prev / Next / Replay stage controls, background jobs, and before/after results.',
+        title: 'Optimize: live stage',
+        summary: 'Left config rail and live-only stage with real progress, top-bar Jobs, and before/after results.',
         route: '/',
         linkLabel: 'Open a build',
         shots: [{ id: 'w-optimize', target: 14.2 }],

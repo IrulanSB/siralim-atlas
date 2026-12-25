@@ -5,6 +5,7 @@ import {
   anointmentCap, artifactCost, artifactTierRules, effectiveCreatureClass, isBuildLegal, partyHasCreature,
   propSlotsForTier, relicCostTotal, signatureCreatureIds, specPerks,
 } from '../build';
+import { gemClassPermission, gemSlotLimit } from '../gems';
 import { STAGE_ENVELOPES, STAGE_META, isStagePresetId } from '../stagePresets';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
 import {
@@ -2833,18 +2834,11 @@ function sanitizeSlotArtifact(slot: PartySlot, ctx: Ctx): void {
   }
 }
 
-function allowedGemSlotsForSlot(slot: PartySlot, ctx: Ctx): number {
-  let allowed = ctx.data.rules.spellGemRules.defaultSlots;
-  for (const modId of slot.artifact.trickSlots || []) {
-    if (modId && ctx.index.artModById.get(modId)?.key === 'SPELLGEMSLOTS') allowed += 1;
-  }
-  if (slot.nether?.enabled) {
-    allowed += Math.max(0, Math.min(8, slot.nether.extraGemSlots || 0));
-  }
-  return allowed;
+function allowedGemSlotsForSlot(build: Build, slotIndex: number, ctx: Ctx): number {
+  return gemSlotLimit(build, slotIndex, ctx.data, ctx.index);
 }
 
-function sanitizeSlotGems(slot: PartySlot, ctx: Ctx): void {
+function sanitizeSlotGems(slot: PartySlot, ctx: Ctx, build: Build, slotIndex: number): void {
   ensureSlotShape(slot);
   const maxTier = gemTierCap(ctx);
   slot.gems = slot.gems.map((g) => {
@@ -2866,7 +2860,7 @@ function sanitizeSlotGems(slot: PartySlot, ctx: Ctx): void {
     }
     return gem;
   });
-  const allowed = allowedGemSlotsForSlot(slot, ctx);
+  const allowed = allowedGemSlotsForSlot(build, slotIndex, ctx);
   if (slot.gems.length > allowed) slot.gems = slot.gems.slice(0, allowed);
 }
 
@@ -2942,13 +2936,19 @@ function sanitizeBuildLegality(build: Build, ctx: Ctx, options: SanitizeLegality
   }
   if (trimSignatureDuplicates) trimDuplicateSignatureCreatures(build, ctx);
   if (autoInsertSignature) ensureSignatureCreature(build, ctx);
-  for (const slot of build.party) {
-    sanitizeSlotArtifact(slot, ctx);
-    sanitizeSlotGems(slot, ctx);
-  }
+  // Perks/party/traits affect gem capacity, so sanitize perks and every slot's
+  // Artifact/Nether content before trimming any slot's gems. A locked Artifact
+  // trait or Nether trait on one slot can otherwise be cleared after another
+  // slot's gems were already validated against the old capacity.
   sanitizePerks(build, ctx);
   sanitizeCardsGuilds(build, ctx);
   sanitizeRelics(build, ctx);
+  for (const slot of build.party) {
+    sanitizeSlotArtifact(slot, ctx);
+  }
+  for (let i = 0; i < build.party.length; i += 1) {
+    sanitizeSlotGems(build.party[i]!, ctx, build, i);
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3134,13 +3134,13 @@ function fillGemSlot(slot: PartySlot, ctx: Ctx): void {
   });
 }
 
-function repairGemSlotFree(slot: PartySlot, ctx: Ctx): void {
+function repairGemSlotFree(slot: PartySlot, ctx: Ctx, build: Build, slotIndex: number): void {
   if (!slotFilled(slot)) return;
   if (!Array.isArray(slot.gems) || slot.gems.length === 0 || slot.gems.every((g) => !g.spellId)) {
     fillGemSlot(slot, ctx);
     return;
   }
-  sanitizeSlotGems(slot, ctx);
+  sanitizeSlotGems(slot, ctx, build, slotIndex);
   const klass = effectiveClass(slot, ctx.index);
   const classSpells = classSpellsFor(ctx, klass);
   const usedSpells = new Set<string>();
@@ -3157,8 +3157,7 @@ function repairGemSlotFree(slot: PartySlot, ctx: Ctx): void {
     if (!gem.spellId) continue;
     const spell = ctx.index.spellById.get(gem.spellId);
     if (!spell) { gem.spellId = null; continue; }
-    const gemClass = gemSpellClass(gem, ctx) ?? spell.klass;
-    const mismatch = klass && gemClass !== klass;
+    const mismatch = !gemClassPermission(build, slotIndex, spell, ctx.data, ctx.index, gem).allowed;
     const duplicate = usedSpells.has(gem.spellId);
     if (mismatch || duplicate) {
       const replacement = classSpells.find((sp) => !usedSpells.has(sp.id));
@@ -3170,10 +3169,10 @@ function repairGemSlotFree(slot: PartySlot, ctx: Ctx): void {
   if (slot.gems.every((g) => !g.spellId)) fillGemSlot(slot, ctx);
 }
 
-function upgradeGemSlot(slot: PartySlot, ctx: Ctx): void {
+function upgradeGemSlot(slot: PartySlot, ctx: Ctx, build: Build, slotIndex: number): void {
   if (!slotFilled(slot)) return;
   if (!Array.isArray(slot.gems) || slot.gems.length === 0) return;
-  sanitizeSlotGems(slot, ctx);
+  sanitizeSlotGems(slot, ctx, build, slotIndex);
   const targetTier = Math.min(gemTierCap(ctx), Math.max(1, ctx.gear.gemTier));
   for (const gem of slot.gems) {
     if (!gem.spellId) continue;
@@ -3186,13 +3185,13 @@ function upgradeGemSlot(slot: PartySlot, ctx: Ctx): void {
   }
 }
 
-function repairGemSlot(slot: PartySlot, ctx: Ctx): void {
+function repairGemSlot(slot: PartySlot, ctx: Ctx, build: Build, slotIndex: number): void {
   if (!slotFilled(slot)) return;
   ensureSlotShape(slot);
   if (ctx.req.gearPolicy === 'upgrade') {
-    upgradeGemSlot(slot, ctx);
+    upgradeGemSlot(slot, ctx, build, slotIndex);
   } else if (ctx.req.gearPolicy === 'free') {
-    repairGemSlotFree(slot, ctx);
+    repairGemSlotFree(slot, ctx, build, slotIndex);
   }
 }
 
@@ -3202,7 +3201,7 @@ function fillGemsInitial(build: Build, ctx: Ctx): void {
     if (!slotFilled(slot)) continue;
     if (!canEditGear(ctx, i, 'gems', 'gems')) continue;
     if (ctx.req.gearPolicy === 'free') fillGemSlot(slot, ctx);
-    else if (ctx.req.gearPolicy === 'upgrade') upgradeGemSlot(slot, ctx);
+    else if (ctx.req.gearPolicy === 'upgrade') upgradeGemSlot(slot, ctx, build, i);
   }
 }
 
@@ -3211,7 +3210,7 @@ function repairGems(build: Build, ctx: Ctx): void {
     const slot = build.party[i];
     if (!slotFilled(slot)) continue;
     if (!canEditGear(ctx, i, 'gems', 'gems')) continue;
-    repairGemSlot(slot, ctx);
+    repairGemSlot(slot, ctx, build, i);
   }
 }
 
@@ -4893,7 +4892,7 @@ function searchGemSpells(ctx: Ctx, state: SearchState): boolean {
         if (!cand.party[i].gems[gi]) cand.party[i].gems[gi] = { spellId: null, tier: 1, propertyIds: [null, null, null] };
         if (cand.party[i].gems.some((g, gj) => gj !== gi && g.spellId === sp.id)) continue;
         cand.party[i].gems[gi].spellId = sp.id;
-        repairGemSlotFree(cand.party[i], ctx);
+        repairGemSlotFree(cand.party[i], ctx, cand, i);
         if (violatesConstraints(cand, ctx)) continue;
         const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestSpell = sp.id; }
@@ -4933,7 +4932,7 @@ function searchGemTiers(ctx: Ctx, state: SearchState): boolean {
         const gem = cand.party[i].gems[gi];
         if (!gem) continue;
         gem.tier = t;
-        sanitizeSlotGems(cand.party[i], ctx);
+        sanitizeSlotGems(cand.party[i], ctx, cand, i);
         // Fill newly unlocked property slots with modeled defaults so tier up is evaluated honestly.
         if (gem.spellId) {
           const allowed = propSlotsForTier(t);
@@ -4990,7 +4989,7 @@ function searchGemProperties(ctx: Ctx, state: SearchState): boolean {
           if (state.working.party[i].gems[gi].propertyIds.some((p, idx) => idx !== pi && p === prop.id)) continue;
           const cand = deepClone(state.working);
           cand.party[i].gems[gi].propertyIds[pi] = prop.id;
-          sanitizeSlotGems(cand.party[i], ctx);
+          sanitizeSlotGems(cand.party[i], ctx, cand, i);
           if (violatesConstraints(cand, ctx)) continue;
           const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
           if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestProp = prop.id; }
@@ -5718,7 +5717,7 @@ function fusionPolicyNote(): string {
 
 function gearPolicyNote(ctx: Ctx): string {
   const policyDef = GEAR_POLICIES.find((g) => g.id === ctx.req.gearPolicy);
-  return `Gear policy: ${policyDef?.label ?? ctx.req.gearPolicy}. ${policyDef?.hint ?? ''}`;
+  return `Artifact, Nether & gems policy: ${policyDef?.label ?? ctx.req.gearPolicy}. ${policyDef?.hint ?? ''}`;
 }
 
 function formatInteger(n: number): string {

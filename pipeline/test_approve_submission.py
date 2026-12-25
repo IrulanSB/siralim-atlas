@@ -651,6 +651,25 @@ class TestPacketValidation(ApprovalTestBase):
         self.assertEqual(errors, [])
         self.assertTrue(any("equipped in both Gem 1 and Gem 2" in w for w in warnings))
 
+    def test_evoker_mastery_suppresses_off_class_gem_warning(self) -> None:
+        aegis = next(c["id"] for c in self.atlas.creatures if c["name"] == "Aegis Angel")
+        chaos_bolt = next(s["id"] for s in self.atlas.spells if s["name"] == "Chaos Bolt")
+        packet = self.make_packet()
+        build = packet["content"]["build"]
+        build["specializationId"] = "spec:evoker"
+        build["perkRanks"] = {"perk:evoker:chaos-mastery": 1}
+        build["party"][0]["creatureId"] = aegis
+        build["party"][0]["gems"][0]["spellId"] = chaos_bolt
+        errors, warnings = self.validate(packet)
+        self.assertEqual(errors, [])
+        self.assertFalse(any("is Chaos" in w or "own class's gems" in w for w in warnings), warnings)
+
+        # Without the mastery the off-class gem still warns.
+        packet["content"]["build"]["perkRanks"] = {}
+        errors, warnings = self.validate(packet)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("is Chaos" in w for w in warnings), warnings)
+
     def test_team_perks_anointments_relics_cards_guilds(self) -> None:
         spec = self.atlas.specs_by_id[self.spec_id]
         perk_id = spec["perkIds"][0]

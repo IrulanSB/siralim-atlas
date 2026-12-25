@@ -1,5 +1,22 @@
-/* Team planning workspace: read-only spec summary + Relics | Cards | Guilds | Notes tabs. */
+/* Sheet categories panel: flat Spec & Perks | Artifact | Nether | Spell Gems | Slot Notes | Relics | Cards | Guilds | Build Notes | Acquisition. */
 .teamw { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
+.wb-team-panel .teamw > .teamw-tabs-shell { border-bottom: 1px solid var(--obs-line, #2b3026); }
+.wb-team-panel .teamw > .teamw-panel { border: 0; background: transparent; padding: 8px 9px 10px; }
+.wb-team-panel .teamw > .teamw-summary { margin: 8px 9px 0; }
+.wb-team-panel .teamw-gear .wb-gear-panel { height: auto; }
+/* Build-level Acquisition category: filled panel body, no extra summary bar. */
+.teamw-panel.teamw-acq {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+  overflow: hidden;
+}
+.wb-team-panel .teamw > .teamw-panel.teamw-acq { padding: 0; border: 0; background: transparent; overflow: hidden; }
+.teamw-acq .acq-panel { flex: 1 1 auto; min-height: 0; height: 100%; }
 .teamw-summary {
   display: flex;
   flex-wrap: wrap;
@@ -60,28 +77,82 @@
 .teamw-chip.is-muted { color: var(--faint, #7a8172); border-style: dashed; }
 .teamw-anoint-line { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: #c8b6f0; font: 600 11px/1.2 var(--font-mono, monospace); white-space: nowrap; }
 
+.teamw-tabs-shell {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid var(--obs-line, #2b3026);
+  background: #101410;
+}
+.teamw-tabs-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+.teamw-tabs-wrap::before,
+.teamw-tabs-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 20px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.teamw-tabs-wrap::before { left: 0; background: linear-gradient(to right, #101410 30%, rgba(16, 20, 16, 0)); }
+.teamw-tabs-wrap::after { right: 0; background: linear-gradient(to left, #101410 30%, rgba(16, 20, 16, 0)); }
+.teamw-tabs-wrap.has-left::before,
+.teamw-tabs-wrap.has-right::after { opacity: 1; }
 .teamw-tabs {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 0;
-  border-bottom: 1px solid var(--obs-line, #2b3026);
+  flex: 1 1 auto;
+  min-width: 0;
   background: #101410;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
 .teamw-tabs::-webkit-scrollbar { display: none; }
+.teamw-tabscroll {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--obs-line, #2b3026);
+  background: #101410;
+  color: var(--gold-bright, #e0c88f);
+  cursor: pointer;
+}
+.teamw-tabscroll.is-right { border-right: 0; border-left: 1px solid var(--obs-line, #2b3026); }
+.teamw-tabscroll[hidden] { display: none; }
+.teamw-tabscroll:hover:not(:disabled) { background: rgba(192, 162, 92, 0.1); }
+.teamw-tabscroll:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: -2px; }
+.teamw-tabscroll:disabled { opacity: 0.3; cursor: default; color: var(--faint, #7a8172); }
 .teamw-tab {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 32px;
-  padding: 0 12px;
+  flex: none;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--muted, #9aa08e);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -317,6 +388,13 @@
 .teamw-gear .wb-gear-body { padding: 8px 9px 10px; }
 .teamw-spec { padding: 0; border: 0; background: transparent; }
 
+@media (max-width: 1023px) {
+  .teamw-panel.teamw-acq {
+    height: min(68vh, 600px);
+    min-height: 340px;
+  }
+}
+
 @media (max-width: 900px) {
   .teamw-slot-sub { display: none; }
   .teamw-slot { min-height: 48px; gap: 4px; padding: 4px 4px; }
@@ -344,8 +422,15 @@
 
 /* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
 @media (pointer: coarse), (max-width: 720px) {
-  .teamw-tab { height: 44px; min-height: 44px; padding: 0 11px; font-size: 11.5px; }
+  .teamw-tab { height: 40px; min-height: 40px; padding: 0 12px; font-size: 11.5px; font-weight: 600; }
+  .teamw-tab.is-active { font-weight: 600; }
+  .teamw-tabscroll { width: 40px; min-width: 40px; min-height: 40px; }
   .teamw-row-actions .btn { height: auto; min-height: 40px; padding: 0 9px; font-size: 11.5px; }
   .teamw-row-actions .icon-btn { width: 40px; height: 40px; }
   .teamw-bearer .select { height: 40px; min-height: 40px; }
+  .teamw-details > summary { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+  .teamw-seg-btn { height: 36px; min-height: 36px; min-width: 40px; }
+  .teamw-chip { min-height: 28px; }
+  .teamw-notes { font-size: 12px; }
+  .teamw-guild-control .link-btn { min-height: 36px; display: inline-flex; align-items: center; padding: 0 6px; }
 }

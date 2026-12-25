@@ -95,6 +95,18 @@ export function paretoSet(rows: OptimizerCandidateResultV2[]): Set<OptimizerCand
   return out;
 }
 
+export function gearPolicyNote(policy: string | null | undefined): string {
+  switch (policy) {
+    case 'upgrade':
+      return 'Keeps existing Artifact, Nether, Spell Gem, Relic, card and Guild choices; only upgrades tiers/ranks and fills missing sub-slots.';
+    case 'keep':
+      return 'Never adds, replaces or upgrades items; only legality and hard-RD repairs run. Disabled moves always keep existing values.';
+    case 'free':
+    default:
+      return 'Fills legal Artifacts, Nether, gems, Relics, cards and Guilds to the benchmark or max target, then searches enabled moves.';
+  }
+}
+
 export function gearCapsSummary(caps: ResolvedOptimizerGearCaps): string {
   const parts = [
     `artifacts T${caps.maxArtifactTier}${caps.allowExtraUpgrade ? '+' : ''}`,

@@ -22,7 +22,7 @@ export interface IssueQuickAction {
 
 function issueTag(issue: ValidationIssue): string {
   if (issue.scope === 'slot' && issue.slotIndex != null) return `Slot ${String(issue.slotIndex + 1).padStart(2, '0')}`;
-  if (issue.scope === 'team') return 'Team & rules';
+  if (issue.scope === 'team') return 'Build & rules';
   return 'Build';
 }
 
@@ -115,7 +115,7 @@ export function ChecksBody({
           This slot <span className="chip-count">{scopeCounts.thisSlot}</span>
         </button>
         <button type="button" className={`chip dp-chip-sm${scope === 'team' ? ' is-active' : ''}`} aria-pressed={scope === 'team'} onClick={() => setScope('team')}>
-          Team <span className="chip-count">{scopeCounts.team}</span>
+          Build <span className="chip-count">{scopeCounts.team}</span>
         </button>
       </div>
 
@@ -152,7 +152,7 @@ export function ChecksBody({
               ? issueGoLabel(issue)
               : issue.scope === 'slot' && si != null
                 ? `Go to Slot ${String(si + 1).padStart(2, '0')}`
-                : issue.scope === 'team' ? 'Go to Team' : 'Go to build';
+                : 'Go to build';
             return (
               <li key={issue.id} data-issue-id={issue.id} className={`wb-issuecard is-${issue.severity}`}>
                 <span className="wb-issuecard-icon" aria-hidden="true">
@@ -252,8 +252,8 @@ export function SourcesBody({
     return (
       <div className="wb-aside-hint">
         <span className="wb-aside-hint-icon" aria-hidden="true"><BookOpen size={18} /></span>
-        <h3>Team sources live next to each choice</h3>
-        <p>Specializations, perks, Anointments, Relics, cards and guild targets show source cards inside Team &amp; rules.</p>
+        <h3>Build sources live next to each choice</h3>
+        <p>Specializations, perks, Anointments, Relics, cards and guild targets show source cards inside Build &amp; rules.</p>
       </div>
     );
   }

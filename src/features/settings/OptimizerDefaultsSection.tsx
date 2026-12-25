@@ -160,14 +160,14 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
         </label>
         <label className="settings-field">
           <span className="settings-field-label">
-            Gear policy
-            <InfoTip label="Gear policy">Gear replacement policy used by Optimize.</InfoTip>
+            Artifact, Nether &amp; gems
+            <InfoTip label="Artifact, Nether & gems">Artifact, Nether & gem replacement policy used by Optimize.</InfoTip>
           </span>
           <select
             className="select settings-select"
             value={config.gearPolicy}
             onChange={(e) => commit({ ...config, gearPolicy: e.target.value as GearPolicy })}
-            aria-label="Optimizer gear policy"
+            aria-label="Optimizer Artifact, Nether & gems policy"
           >
             {OPTIMIZER_GEAR_POLICIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
@@ -203,7 +203,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
         <label className="settings-field">
           <span className="settings-field-label">
             Stage caps
-            <InfoTip label="Stage caps">Advisory stage planning caps for gear.</InfoTip>
+            <InfoTip label="Stage caps">Advisory stage planning caps for Artifact, Nether &amp; gems.</InfoTip>
           </span>
           <select
             className="select settings-select"

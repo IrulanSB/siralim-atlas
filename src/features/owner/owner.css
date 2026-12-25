@@ -415,8 +415,11 @@
   flex-direction: column;
   gap: 6px;
   max-height: calc(100vh - 320px);
+  max-height: calc(100dvh - 320px);
   min-height: 120px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding-right: 2px;
 }
 
@@ -906,6 +909,7 @@
   padding: 8px;
   max-height: 300px;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--bg-deep);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

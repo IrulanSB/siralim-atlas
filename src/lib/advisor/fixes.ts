@@ -13,22 +13,17 @@
  * option) are never applied here — rules surface picker/navigation requests.
  * The input build is never mutated; no-ops return the same build reference.
  */
-import type { AppData, Build } from '../types';
+import type { AppData, Build, DataIndexes } from '../types';
 import { artifactTierRules, defaultGemSlots, makeEmptyGem, propSlotsForTier } from '../build';
+import { gemSlotLimit } from '../gems';
+import { buildIndexes } from '../sim/dataCore';
 import {
   maxCardTargets, maxGemTiers, maxGuildTargets, maxNonAscensionPerks, maxRelicRanks, trimAnointments,
 } from '../maximize';
 import type { AdviceFixAction, AdviceFixResult } from './types';
 
-function allowedGemSlots(slot: Build['party'][number], data: AppData): number {
-  let extra = 0;
-  const mods = new Map(data.artifactMods.map((m) => [m.id, m]));
-  for (const modId of slot.artifact.trickSlots ?? []) {
-    if (!modId) continue;
-    if (mods.get(modId)?.key === 'SPELLGEMSLOTS') extra += 1;
-  }
-  if (slot.nether?.enabled) extra += Math.max(0, Math.min(8, slot.nether.extraGemSlots || 0));
-  return defaultGemSlots(data) + extra;
+function allowedGemSlots(build: Build, slotIndex: number, data: AppData, index: DataIndexes): number {
+  return gemSlotLimit(build, slotIndex, data, index);
 }
 
 function clampInt(value: number, lo: number, hi: number): number {
@@ -58,7 +53,7 @@ function gemTierForPropCount(count: number, data: AppData): number {
 }
 
 /** Apply a safe Advisor fix; pure (never mutates `build`). */
-export function applyAdviceFix(build: Build, data: AppData, action: AdviceFixAction): AdviceFixResult {
+export function applyAdviceFix(build: Build, data: AppData, action: AdviceFixAction, index?: DataIndexes): AdviceFixResult {
   switch (action.type) {
     case 'max-perks': {
       const res = maxNonAscensionPerks(build, data);
@@ -168,7 +163,7 @@ export function applyAdviceFix(build: Build, data: AppData, action: AdviceFixAct
     case 'trim-overflow-gems': {
       const slot = build.party[action.slotIndex];
       if (!slot) return noop(build, 'No matching Spell Gem slot.');
-      const allowed = allowedGemSlots(slot, data);
+      const allowed = allowedGemSlots(build, action.slotIndex, data, index ?? buildIndexes(data));
       if (slot.gems.length <= allowed) {
         return noop(build, `Slot ${action.slotIndex + 1} already lists ${slot.gems.length} gem${slot.gems.length === 1 ? '' : 's'} for ${allowed} slot${allowed === 1 ? '' : 's'}.`);
       }

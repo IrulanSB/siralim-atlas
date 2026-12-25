@@ -160,6 +160,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding: 8px 9px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -431,6 +433,7 @@
     width: 100%;
     max-width: none;
     max-height: 84vh;
+    max-height: 84dvh;
     border-left: 0;
     border-right: 0;
     border-bottom: 0;

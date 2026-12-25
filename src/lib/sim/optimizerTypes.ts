@@ -19,17 +19,17 @@ export const GEAR_POLICIES: { id: GearPolicy; label: string; hint: string }[] = 
   {
     id: 'free',
     label: 'Optimize freely',
-    hint: 'Default: auto-fill legal gear to the selected Gear assumed target (Benchmark = T50 artifact stat/trick slots + max T15 gems, no relics/cards/guilds/Nether; Max = adds extra upgrade/Nether, rank-100 relics, cards/guilds), then locally search the enabled move groups.',
+    hint: 'Default: auto-fill legal Artifacts, Nether, Spell Gems, Relics, cards and Guilds to the selected simulation target (Benchmark = T50 artifact stat/trick slots + max T15 gems, no relics/cards/guilds/Nether; Max = adds extra upgrade/Nether, rank-100 relics, cards/guilds), then locally search the enabled move groups.',
   },
   {
     id: 'upgrade',
     label: 'Upgrade existing',
-    hint: 'Keep existing gear identities and only upgrade their tiers/ranks and fill missing sub-slots; never replaces chosen artifact types, gem spells, relics, card sets or guilds.',
+    hint: 'Keep existing Artifact, Nether, Spell Gem, Relic, card and Guild choices and only upgrade their tiers/ranks and fill missing sub-slots; never replaces chosen artifact types, gem spells, relics, card sets or guilds.',
   },
   {
     id: 'keep',
     label: 'Keep existing',
-    hint: 'Never add, replace or upgrade gear; only legality and hard-RD repairs run. Disabled gear moves always preserve their existing values under every policy.',
+    hint: 'Never add, replace or upgrade items; only legality and hard-RD repairs run. Disabled move groups always preserve their existing values under every policy.',
   },
 ];
 

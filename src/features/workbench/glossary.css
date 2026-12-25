@@ -26,8 +26,9 @@
 }
 .wb-gloss-link:hover { color: var(--ink, #e6e4d8); }
 
-/* Hover-only cards are pointer-events:none; keep keyword colors but no hover chrome. */
-.info-tip-pop.wb-pick-peek .gloss-term-root .info-tip-trigger.gloss-term { text-decoration: none; pointer-events: none; }
+/* Inside the interactive picker peek card keep keyword colors without heavy underline chrome;
+   glossary triggers stay clickable/hoverable (no pointer-events:none). */
+.info-tip-pop.wb-pick-peek .gloss-term-root .info-tip-trigger.gloss-term { text-decoration: none; }
 
 /* Real source badge pill for workbench slot rows (Game / Wiki / Game + Wiki / Unknown). */
 .wb-source {

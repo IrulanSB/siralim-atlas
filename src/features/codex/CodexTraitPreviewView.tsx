@@ -10,19 +10,42 @@ import { CreatureSprite } from '../../components/ui';
 import { CodexClassBadge, CodexGameIcon, renderCodexStatusText } from './CodexBits';
 import {
   TRAIT_PREVIEW_CARD_WIDTH, TRAIT_PREVIEW_CLOSE_DELAY_MS,
-  computeTraitPreviewPosition, previewTriggerKindForFocus, previewTriggerKindForPointer,
-  traitPreviewOpenDelay,
-  type TraitPreviewAnchor, type TraitPreviewPosition, type TraitPreviewSourceInfo,
-  type TraitPreviewTriggerKind,
+  computeTraitPreviewPosition, isPointNearTraitPreviewCluster, previewTriggerKindForFocus,
+  previewTriggerKindForPointer, traitPreviewOpenDelay,
+  type TraitPreviewAnchor, type TraitPreviewPoint, type TraitPreviewPosition,
+  type TraitPreviewSourceInfo, type TraitPreviewTriggerKind,
 } from './codexTraitPreview';
 
 /** Module-level guard: only one row preview may be open at a time. */
-let activePreview: { token: object; close: () => void } | null = null;
+let activePreview: {
+  token: object;
+  close: () => void;
+  anchor: () => TraitPreviewAnchor | null;
+} | null = null;
+/** Last known pointer position/document-exit flag (card is pointer-events:none). */
+let lastPreviewPointer: TraitPreviewPoint | null = null;
+let previewPointerLeftDoc = false;
+
+function rectOf(el: HTMLElement | null): TraitPreviewAnchor | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 && r.height <= 0) return null;
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+}
+
+function activePreviewCardRect(): TraitPreviewAnchor | null {
+  return rectOf(document.querySelector<HTMLElement>('.codex-trait-preview'));
+}
+
+function pointerOverActivePreviewCluster(point: TraitPreviewPoint | null): boolean {
+  if (!point || !activePreview) return false;
+  return isPointNearTraitPreviewCluster(point, activePreview.anchor(), activePreviewCardRect());
+}
 
 export interface TraitPreviewTriggerHandlers {
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => void;
-  onPointerLeave: () => void;
+  onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => void;
   onFocus: (event: ReactFocusEvent<HTMLElement>) => void;
   onBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
@@ -53,6 +76,7 @@ export function useTraitPreview(): TraitPreviewController {
   const anchorElRef = useRef<HTMLElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const tokenRef = useRef<object>({});
   const lastPointerRef = useRef<'mouse' | 'touch' | 'pen'>('mouse');
 
@@ -63,13 +87,43 @@ export function useTraitPreview(): TraitPreviewController {
     }
   }, []);
 
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current != null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
   const close = useCallback(() => {
     clearOpenTimer();
+    clearCloseTimer();
     if (activePreview?.token === tokenRef.current) activePreview = null;
     anchorElRef.current = null;
     anchorRef.current = null;
     setAnchor((prev) => (prev == null ? prev : null));
-  }, [clearOpenTimer]);
+  }, [clearOpenTimer, clearCloseTimer]);
+
+  /* Delay closing on pointer leave so the pointer can cross the gap from the
+     hovered row onto the preview card; keep open indefinitely while over the
+     row, card or the corridor between them. */
+  const scheduleHoverClose = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    clearCloseTimer();
+    const check = () => {
+      closeTimerRef.current = null;
+      if (!anchorRef.current) return;
+      if (!previewPointerLeftDoc && isPointNearTraitPreviewCluster(
+        lastPreviewPointer,
+        anchorRef.current,
+        activePreviewCardRect(),
+      )) {
+        closeTimerRef.current = window.setTimeout(check, TRAIT_PREVIEW_CLOSE_DELAY_MS);
+        return;
+      }
+      close();
+    };
+    closeTimerRef.current = window.setTimeout(check, TRAIT_PREVIEW_CLOSE_DELAY_MS);
+  }, [clearCloseTimer, close]);
 
   const commitAnchor = useCallback(() => {
     const el = anchorElRef.current;
@@ -85,7 +139,7 @@ export function useTraitPreview(): TraitPreviewController {
       right: rect.right,
       bottom: rect.bottom,
     };
-    activePreview = { token: tokenRef.current, close };
+    activePreview = { token: tokenRef.current, close, anchor: () => anchorRef.current };
     if (anchorRef.current) {
       const same = Math.abs(anchorRef.current.left - next.left) < 0.5
         && Math.abs(anchorRef.current.top - next.top) < 0.5
@@ -108,12 +162,20 @@ export function useTraitPreview(): TraitPreviewController {
       return;
     }
     if (!el) return;
+    /* The card is passive/pointer-events:none, so crossing the gap onto it may
+       hit another row's trigger underneath. Keep the already-open preview for
+       the row the pointer came from instead of replacing it mid-travel/on-card. */
+    if (activePreview && activePreview.token !== tokenRef.current && pointerOverActivePreviewCluster(lastPreviewPointer)) {
+      return;
+    }
     if (activePreview && activePreview.token !== tokenRef.current) activePreview.close();
     if (anchorRef.current && anchorElRef.current === el) {
       clearOpenTimer();
+      clearCloseTimer();
       return;
     }
     clearOpenTimer();
+    clearCloseTimer();
     anchorElRef.current = el;
     if (delay === 0) {
       commitAnchor();
@@ -123,7 +185,7 @@ export function useTraitPreview(): TraitPreviewController {
       openTimerRef.current = null;
       commitAnchor();
     }, delay);
-  }, [clearOpenTimer, close, commitAnchor]);
+  }, [clearOpenTimer, clearCloseTimer, close, commitAnchor]);
 
   /* Escape closes the preview without reaching other handlers; scrolling/resizing closes it. */
   useEffect(() => {
@@ -148,8 +210,33 @@ export function useTraitPreview(): TraitPreviewController {
 
   useEffect(() => () => {
     if (openTimerRef.current != null) window.clearTimeout(openTimerRef.current);
+    if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
     if (activePreview?.token === tokenRef.current) activePreview = null;
   }, []);
+
+  /* Track pointer position/document exit while a preview is open so hover can
+     bridge from the row to the passive card across the gap. */
+  useEffect(() => {
+    if (!anchor || typeof document === 'undefined') return undefined;
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      previewPointerLeftDoc = false;
+      lastPreviewPointer = { x: event.clientX, y: event.clientY };
+    };
+    const onOut = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      if (event.relatedTarget == null) previewPointerLeftDoc = true;
+    };
+    const onBlur = () => { previewPointerLeftDoc = true; };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerout', onOut, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerout', onOut, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [anchor]);
 
   const triggerHandlers = useCallback((getAnchor?: (current: HTMLElement) => HTMLElement | null): TraitPreviewTriggerHandlers => ({
     onPointerDown: (event) => {
@@ -157,13 +244,19 @@ export function useTraitPreview(): TraitPreviewController {
       lastPointerRef.current = type;
     },
     onPointerEnter: (event) => {
+      if (event.pointerType !== 'touch') {
+        previewPointerLeftDoc = false;
+        lastPreviewPointer = { x: event.clientX, y: event.clientY };
+      }
       const kind = previewTriggerKindForPointer(event.pointerType);
       const trigger = event.currentTarget;
       const target = getAnchor ? getAnchor(trigger) : trigger;
       openFrom(target, kind, trigger);
     },
-    onPointerLeave: () => {
-      close();
+    onPointerLeave: (event) => {
+      if (event.pointerType === 'touch') return;
+      lastPreviewPointer = { x: event.clientX, y: event.clientY };
+      if (anchorRef.current) scheduleHoverClose();
     },
     onFocus: (event) => {
       const trigger = event.currentTarget;
@@ -182,7 +275,7 @@ export function useTraitPreview(): TraitPreviewController {
         close();
       }
     },
-  }), [openFrom, close]);
+  }), [openFrom, close, scheduleHoverClose]);
 
   return { anchor, cardId, cardRef, openFrom, close, triggerHandlers };
 }

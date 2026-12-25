@@ -5,11 +5,11 @@
 | Chapter | Start |
 | --- | --- |
 | Home & command center | 0:00 |
-| Workbench: Sheet, Team Gear & Spec | 0:09 |
+| Workbench: Sheet, Categories & Spec | 0:09 |
 | Numbers & benchmark ladder | 0:22 |
 | Replay: outcome & annotated truth | 0:29 |
 | Compare builds | 0:34 |
-| Optimize: live theatre | 0:40 |
+| Optimize: live stage | 0:40 |
 | Upgrade: target reached | 0:54 |
 | Playbook | 1:04 |
 | Codex & Data trust | 1:09 |
@@ -22,11 +22,11 @@
 - `0:02` Builds home lists saved parties, with Shared and Import beside the table.
 - `0:04` Ctrl+K opens the command center: pages, builds, Codex entries and actions.
 
-## Workbench: Sheet, Team Gear & Spec (0:09)
+## Workbench: Sheet, Categories & Spec (0:09)
 
 - `0:09` The Sheet shows six slots with innate, fused and artifact trait slots.
 - `0:11` Artifact traits open the docked picker right on the Sheet.
-- `0:16` Gear lives in Team: choose a slot on the party strip, then edit in one fixed panel.
+- `0:16` Click a creature to update its Sheet categories below: Spec & Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition.
 - `0:20` Spec & Perks edits specialization, perk ranks and Anointments on one screen.
 
 ## Numbers & benchmark ladder (0:22)
@@ -44,10 +44,10 @@
 - `0:34` Compare lives in the top bar and scores saved builds across auto-picked scenarios.
 - `0:36` Details explains the verdict, tradeoffs and coverage behind it.
 
-## Optimize: live theatre (0:40)
+## Optimize: live stage (0:40)
 
 - `0:40` Optimize: pick a goal, a candidate pool and what may change.
-- `0:45` Run it: the full-width theatre stages every phase while the job runs in the background.
+- `0:45` Run it: the live-only stage shows real progress and phases while the job runs in the background.
 - `0:53` Results show before/after metrics and the resulting party.
 
 ## Upgrade: target reached (0:54)

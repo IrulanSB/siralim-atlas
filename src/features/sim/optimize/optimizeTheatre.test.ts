@@ -268,6 +268,6 @@ describe('Optimize duplicate action cleanup', () => {
     expect(header).toContain('Hard RD');
     expect(header).toContain('Cost cap');
     expect(header).toContain('Stage ·');
-    expect(header).toContain('Gear caps active');
+    expect(header).toContain('Item caps active');
   });
 });

@@ -25,6 +25,7 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { EmptyState, Modal } from '../../components/ui';
 import { InkSaveSigil } from '../../components/Motion';
 import { GameIcon } from '../../components/GameIcon';
+import { AcquisitionButton } from '../acquisition';
 import { downloadBuildJson } from '../plan/export';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
 import { describePicker } from './pickerConfig';
@@ -32,7 +33,6 @@ import { Roster } from './Roster';
 import type { RosterFlash } from './Roster';
 import type { SlotTools } from './SlotMore';
 import { InspectorPanel } from './InspectorPanel';
-import { PartyOverview } from './PartyOverview';
 import { DockPicker } from './DockPicker';
 import { saveSetupDraft } from './SetupWorkspace';
 import { applySignatureCreature, setupDraftChanged, signatureCreatureNotice } from './setupHelpers';
@@ -45,6 +45,7 @@ import {
 import type { TraitSlotRef } from './workbenchHelpers';
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import type { AsideTab, GearTab, MaxPulse, PickerRequest, SourceFocus, TeamTab, TraitSlotKind } from './types';
+import { readTeamTab, writeTeamTab } from './teamTabMemory';
 import type { IssueQuickAction } from './SourcesAside';
 import { traitFocus } from './sources';
 import './workbench.css';
@@ -53,7 +54,6 @@ import './dockPicker.css';
 const NO_ITEMS: PickerItem[] = [];
 const SLOT_CLIPBOARD_KEY = 'siralim.atlas.wb.slotClipboard';
 const DOCK_COLLAPSED_KEY = 'siralim.atlas.wb.dockCollapsed';
-const GEAR_TAB_DEFAULT: GearTab = 'artifact';
 const SPEC_SKIP_KEY_PREFIX = 'siralim.atlas.wb.specSkipped.';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const TEAM_SECTION_TABS: Record<string, TeamTab> = {
@@ -66,7 +66,13 @@ const TEAM_SECTION_TABS: Record<string, TeamTab> = {
   anointments: 'spec',
   specialization: 'spec',
   spec: 'spec',
-  gear: 'gear',
+  gear: 'artifact',
+  artifact: 'artifact',
+  artifactTrait: 'artifact',
+  traits: 'artifact',
+  nether: 'nether',
+  gems: 'gems',
+  slotNotes: 'slotNotes',
 };
 const GEAR_FIELD_TABS: Record<string, GearTab> = {
   artifact: 'artifact',
@@ -75,6 +81,12 @@ const GEAR_FIELD_TABS: Record<string, GearTab> = {
   nether: 'nether',
   gems: 'gems',
   notes: 'notes',
+};
+const GEAR_TO_TEAM_TAB: Record<GearTab, TeamTab> = {
+  artifact: 'artifact',
+  nether: 'nether',
+  gems: 'gems',
+  notes: 'slotNotes',
 };
 
 // ---------------------------------------------------------------------------
@@ -492,7 +504,7 @@ function issueGoLabel(issue: ValidationIssue): string {
       case 'cards': return 'Go to card targets';
       case 'guilds': return 'Go to Guilds';
       case 'party': return 'Go to Slot 01';
-      default: return 'Go to Team';
+      default: return 'Go to build';
     }
   }
   switch (key) {
@@ -507,8 +519,6 @@ function issueGoLabel(issue: ValidationIssue): string {
     default: return `Go to Slot ${pad2((issue.slotIndex ?? 0) + 1)}`;
   }
 }
-
-type EditMode = 'sheet' | 'team';
 
 interface Notice {
   text: string;
@@ -558,31 +568,26 @@ export function WorkbenchPage() {
   const saveStatus = useBuildSaveStatus(buildId);
 
   // --- Layout state ---
-  // Sheet | Team is controlled by the URL (`?mode=team`), matching the workspace rail tabs.
-  const mode: EditMode = useMemo(
-    () => (new URLSearchParams(location.search).get('mode') === 'team' ? 'team' : 'sheet'),
-    [location.search],
-  );
-  const locationRef = useRef(location);
-  locationRef.current = location;
-  const autoSpecNavRef = useRef<string | null>(null);
-  const setMode = useCallback((next: EditMode, opts?: { replace?: boolean }) => {
-    const loc = locationRef.current;
-    const params = new URLSearchParams(loc.search);
-    const isTeam = params.get('mode') === 'team';
-    if ((next === 'team') === isTeam) return;
-    if (next === 'team') params.set('mode', 'team');
-    else params.delete('mode');
+  // Legacy `?mode=team` deep links canonicalize to the single Sheet (roster + categories panel).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('mode') !== 'team') return;
+    params.delete('mode');
     const qs = params.toString();
-    navigate(`${loc.pathname}${qs ? `?${qs}` : ''}${loc.hash}`, { replace: opts?.replace ?? false, state: null });
-  }, [navigate]);
+    navigate(`${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`, { replace: true, state: location.state ?? null });
+  }, [location.search, location.pathname, location.hash, location.state, navigate]);
   const [activeSlot, setActiveSlot] = useState(0);
   const [activeTrait, setActiveTrait] = useState<TraitSlotKind>('innate');
   const [hoverTrait, setHoverTrait] = useState<{ slotIndex: number; kind: TraitSlotKind } | null>(null);
-  const [gearTabs, setGearTabs] = useState<Record<string, GearTab>>({});
-  const [teamTab, setTeamTab] = useState<TeamTab>('spec');
+  // Last category is remembered across creature selection, reloads and builds (localStorage).
+  const [teamTab, setTeamTabState] = useState<TeamTab>(() => readTeamTab());
+  const setTeamTab = useCallback((next: TeamTab) => {
+    setTeamTabState(next);
+    writeTeamTab(next);
+  }, []);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() => readDockCollapsed());
   const [mobileDockOpen, setMobileDockOpen] = useState(false);
+  const [narrowViewport, setNarrowViewport] = useState<boolean>(() => isNarrowDock());
   const [flash, setFlash] = useState<RosterFlash | null>(null);
   const [asideTab, setAsideTab] = useState<AsideTab>('inspector');
   const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
@@ -602,6 +607,11 @@ export function WorkbenchPage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLElement>(null);
+  const sheetReturnFocusRef = useRef<HTMLElement | null>(null);
+  const sheetOpenPrevRef = useRef(false);
+  const sheetContentPrevRef = useRef('');
+  const dockModalRef = useRef(false);
   const noticeSeqRef = useRef(0);
   const toolSeqRef = useRef(0);
   const bulkSeqRef = useRef(0);
@@ -634,6 +644,23 @@ export function WorkbenchPage() {
     () => (picker && build ? describePicker(picker, build, data, index, pickerSets) : null),
     [picker, build, data, index, pickerSets],
   );
+  const pickerActive = !!(picker && pickerView);
+  const dockModal = mobileDockOpen && narrowViewport;
+  dockModalRef.current = dockModal;
+
+  // Track the ≤1023px sheet breakpoint so dialog semantics apply only while the bottom sheet is modal.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setNarrowViewport(mq.matches);
+    sync();
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', sync);
+    else if (typeof mq.addListener === 'function') mq.addListener(sync);
+    return () => {
+      if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', sync);
+      else if (typeof mq.removeListener === 'function') mq.removeListener(sync);
+    };
+  }, []);
   const slotParam = useMemo(() => parseSlotParam(location.search, build?.party.length ?? 6), [location.search, build?.party.length]);
   const traitSwapLookup = useMemo(() => createTraitSwapLookup(data, index), [data, index]);
 
@@ -677,26 +704,6 @@ export function WorkbenchPage() {
 
   useEffect(() => { writeDockCollapsed(dockCollapsed); }, [dockCollapsed]);
 
-  // Mode transitions (workspace rail Sheet/Team tabs, Back/Forward, or internal navigation) drop
-  // transient UI from the other mode unless this same render intentionally opened a new picker/sheet.
-  const prevModeRef = useRef<EditMode>(mode);
-  const prevPickerForModeRef = useRef<PickerRequest | null>(picker);
-  const prevMobileDockForModeRef = useRef(mobileDockOpen);
-  useEffect(() => {
-    const prevMode = prevModeRef.current;
-    const prevPicker = prevPickerForModeRef.current;
-    const prevMobile = prevMobileDockForModeRef.current;
-    prevModeRef.current = mode;
-    prevPickerForModeRef.current = picker;
-    prevMobileDockForModeRef.current = mobileDockOpen;
-    if (prevMode === mode) return;
-    setSourceFocus(null);
-    setHoverTrait(null);
-    const pickerJustOpened = picker != null && picker !== prevPicker;
-    if (!pickerJustOpened) setPicker(null);
-    if (mobileDockOpen === prevMobile) setMobileDockOpen(false);
-  }, [mode, picker, mobileDockOpen]);
-
   // Lock the page behind the mobile bottom sheet (inspector / picker) while it is open.
   useEffect(() => {
     if (!mobileDockOpen || typeof document === 'undefined') return;
@@ -710,8 +717,8 @@ export function WorkbenchPage() {
 
   // Wheel anywhere over the build workspace scrolls the active content:
   // native scrolling handles any scrollable panel under the pointer; wheel over headers,
-  // gaps or non-scrolling panels forwards to the sheet/Team/picker scroller instead of
-  // doing nothing (the desktop workspace fills the viewport, so the page itself never scrolls).
+  // gaps or non-scrolling panels forwards to the roster / categories panel / picker scroller
+  // instead of doing nothing.
   useEffect(() => {
     const root = rootRef.current;
     if (!root || typeof window === 'undefined') return;
@@ -726,10 +733,9 @@ export function WorkbenchPage() {
     const findNativeScroller = (target: EventTarget | null, dy: number): HTMLElement | null => {
       let el: HTMLElement | null = target instanceof HTMLElement ? target : null;
       while (el && el !== root) {
-        if (isScrollableY(el)) {
-          if (canScroll(el, dy)) return el;
-          return null;
-        }
+        // Keep walking past panels that are already at their limit so a scrollable ancestor
+        // (e.g. a nested list inside the categories panel) can still take the wheel.
+        if (isScrollableY(el) && canScroll(el, dy)) return el;
         el = el.parentElement;
       }
       return null;
@@ -737,18 +743,20 @@ export function WorkbenchPage() {
     const forwardScroller = (target: HTMLElement | null, dy: number): HTMLElement | null => {
       const inDock = !!target?.closest('.wb-dock');
       if (inDock) {
-        const picker = root.querySelector<HTMLElement>('.wb-dock .wb-dock-picker.dp');
+        const picker = root.querySelector<HTMLElement>('.wb-dock > .wb-dock-picker.dp');
         if (picker && isScrollableY(picker) && canScroll(picker, dy)) return picker;
-        const inspector = root.querySelector<HTMLElement>('.wb-dock .wb-dock-body');
+        const inspector = root.querySelector<HTMLElement>('.wb-dock > .wb-dock-panel .wb-dock-body');
         if (inspector && isScrollableY(inspector) && canScroll(inspector, dy)) return inspector;
+        // Never fall through from the dock (inspector/picker) to roster/team panels.
+        return null;
       }
-      const sheetScroller = root.querySelector<HTMLElement>('.wb-sheet:not(.wb-team-view) > .wb-roster-col');
-      if (sheetScroller && isScrollableY(sheetScroller)) return sheetScroller;
-      const teamCandidates = root.querySelectorAll<HTMLElement>(
-        '.wb-team-view .teamw .wb-gear-body, .wb-team-view .teamw .setup-perk-list, .wb-team-view .teamw .setup-detail, .wb-team-view .teamw .setup-list, .wb-team-view .teamw > .teamw-panel',
+      const rosterScroller = root.querySelector<HTMLElement>('.wb-sheet > .wb-roster-col > .wb-roster');
+      if (rosterScroller && isScrollableY(rosterScroller) && canScroll(rosterScroller, dy)) return rosterScroller;
+      const panelCandidates = root.querySelectorAll<HTMLElement>(
+        '.wb-team-panel .teamw > .teamw-panel, .wb-team-panel .teamw .setup-perk-list, .wb-team-panel .teamw .setup-detail, .wb-team-panel .teamw .setup-list',
       );
-      for (const el of teamCandidates) {
-        if (el.offsetParent !== null && isScrollableY(el)) return el;
+      for (const el of panelCandidates) {
+        if (el.offsetParent !== null && isScrollableY(el) && canScroll(el, dy)) return el;
       }
       return null;
     };
@@ -769,15 +777,12 @@ export function WorkbenchPage() {
     return () => root.removeEventListener('wheel', onWheel);
   }, [buildId]);
 
-  // Opening a different build starts fresh at Slot 01 (mode follows the URL: Sheet, or Team with ?mode=team).
+  // Opening a different build starts fresh at Slot 01; the remembered category stays as selected.
   useEffect(() => {
     lastSlotRef.current = 0;
-    autoSpecNavRef.current = null;
     setActiveSlot(0);
     setActiveTrait('innate');
     setHoverTrait(null);
-    setGearTabs({});
-    setTeamTab('spec');
     setMobileDockOpen(false);
     setFlash(null);
     setAsideTab('inspector');
@@ -793,23 +798,18 @@ export function WorkbenchPage() {
     setSpecSealKey(0);
   }, [id]);
 
-  // Specialization-first flow: a completely blank build opens Spec & Perks on Team once per build
-  // (unless the user already skipped the chooser for this build in this tab).
+  // Specialization-first flow: a completely blank build marks setup as active so Spec & Perks
+  // opens in the categories panel (the remembered category is not overwritten on revisit).
   useEffect(() => {
     if (!build) return;
     if (routeState?.chooseSpec || routeState?.openAdvisor) return;
     if (blankBuild && !hasSpecSkipMarker(build.id)) {
       setSetupFirstRun(true);
-      setTeamTab('spec');
-      if (mode !== 'team' && autoSpecNavRef.current !== build.id) {
-        autoSpecNavRef.current = build.id;
-        setMode('team', { replace: true });
-      }
       setPicker((prev) => (prev ? null : prev));
     }
-  }, [build?.id, blankBuild, routeState?.chooseSpec, routeState?.openAdvisor, mode, setMode]);
+  }, [build?.id, blankBuild, routeState?.chooseSpec, routeState?.openAdvisor]);
 
-  // Apply route navigation intents (New build → Team Spec & Perks, Numbers/Optimize → openAdvisor), then clear state.
+  // Apply route navigation intents (New build → Spec & Perks, Numbers/Optimize → openAdvisor), then clear state.
   useEffect(() => {
     if (!build || !routeState) return;
     const wantsChoose = routeState.chooseSpec === true;
@@ -825,12 +825,8 @@ export function WorkbenchPage() {
       setPicker(null);
       setAsideTab('advisor');
     }
-    const params = new URLSearchParams(location.search);
-    if (wantsChoose) params.set('mode', 'team');
-    else if (wantsAdvisor) params.delete('mode');
-    const qs = params.toString();
-    navigate(`${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`, { replace: true, state: null });
-  }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash]);
+    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+  }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash, setTeamTab]);
 
   // Legacy deep links: `/build/:id/fusion?slot=N` redirects here; `?slot=N` selects that slot on the Sheet.
   useEffect(() => {
@@ -857,10 +853,9 @@ export function WorkbenchPage() {
     setPicker(null);
     setSourceFocus(null);
     setAsideTab((prev) => (prev === 'sources' ? 'inspector' : prev));
-    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
-  /** Team → Gear party-strip selection: stays in Team and never opens the mobile Inspector sheet. */
+  /** Select a slot without opening the mobile Inspector sheet (keyboard slot cycling, category jumps). */
   const selectGearSlot = useCallback((slotIndex: number) => {
     lastSlotRef.current = slotIndex;
     setActiveSlot(slotIndex);
@@ -901,23 +896,29 @@ export function WorkbenchPage() {
     }, 900);
   }, []);
 
-  // --- Mode + tabs (mode is URL-driven: `?mode=team` → Team, otherwise Sheet) ---
-  const openTeam = useCallback(() => {
-    setMode('team');
+  // --- Categories panel navigation (single Sheet; no separate mode) ---
+  const focusCategories = useCallback(() => {
     setPicker(null);
     setHoverTrait(null);
     setSourceFocus(null);
     setMobileDockOpen(false);
   }, []);
 
+  const scrollToCategories = useCallback(() => {
+    const panel = rootRef.current?.querySelector<HTMLElement>('.wb-team-panel');
+    if (panel && typeof panel.scrollIntoView === 'function') {
+      panel.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    }
+  }, []);
+
   const openTeamSpec = useCallback(() => {
     setSetupFirstRun(false);
     setTeamTab('spec');
-    openTeam();
-  }, [openTeam]);
+    focusCategories();
+    if (isNarrowDock()) scrollToCategories();
+  }, [focusCategories, scrollToCategories, setTeamTab]);
 
   const openChecks = useCallback(() => {
-    setMode('sheet');
     setPicker(null);
     setAsideTab('checks');
     setDockCollapsed(false);
@@ -925,14 +926,19 @@ export function WorkbenchPage() {
   }, []);
 
   const openAdvisor = useCallback(() => {
-    setMode('sheet');
     setPicker(null);
     setAsideTab('advisor');
     if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
+  const openInspector = useCallback(() => {
+    setPicker(null);
+    setAsideTab('inspector');
+    setDockCollapsed(false);
+    setMobileDockOpen(true);
+  }, []);
+
   const openSources = useCallback((focus: SourceFocus) => {
-    setMode('sheet');
     setPicker(null);
     setAsideTab('sources');
     setSourceFocus(focus);
@@ -941,20 +947,6 @@ export function WorkbenchPage() {
   }, []);
 
   const clearFocus = useCallback(() => setSourceFocus(null), []);
-
-  /** Switch to the Sheet with the slot selected and open its artifact-trait picker. */
-  const openTraitPickerOnSheet = useCallback((slotIndex: number) => {
-    lastSlotRef.current = slotIndex;
-    noteDockBeforePicker();
-    setActiveSlot(slotIndex);
-    setActiveTrait('artifact');
-    setMode('sheet');
-    setHoverTrait(null);
-    setSourceFocus(null);
-    setDockCollapsed(false);
-    setPicker({ kind: 'artifactTrait', slotIndex });
-    setMobileDockOpen(isNarrowDock());
-  }, [noteDockBeforePicker]);
 
   // --- Spec & Perks workspace flow ---
   /** Save valid setup picks; a spec switch to a signature spec auto-inserts its unique creature in the same build update. */
@@ -989,7 +981,6 @@ export function WorkbenchPage() {
       ? `${specName} saved — choose the Slot 01 creature to get started.`
       : `${specName} saved — Slot 01 selected on the Sheet.`);
     showNotice(message, { undo: saved.changed });
-    setMode('sheet');
     setSourceFocus(null);
     setHoverTrait(null);
     const targetSlot = signatureSlot ?? 0;
@@ -1012,7 +1003,6 @@ export function WorkbenchPage() {
     if (!buildId || !build) return;
     if (!draft.specId && !build.specializationId) setSpecSkipMarker(buildId);
     const saved = saveSetup(draft);
-    setMode('sheet');
     setPicker(null);
     setSourceFocus(null);
     setMobileDockOpen(false);
@@ -1026,13 +1016,12 @@ export function WorkbenchPage() {
     const hadSpec = !!build?.specializationId;
     if ((setupFirstRun || !hadSpec) && buildId) setSpecSkipMarker(buildId);
     setSetupFirstRun(false);
-    setMode('sheet');
     setPicker(null);
     setSourceFocus(null);
     setMobileDockOpen(false);
     clearRouteState();
     showNotice(hadSpec
-      ? 'Closed Spec & Perks — no changes saved.'
+      ? 'Discarded changes — saved build left unchanged.'
       : 'Skipped specialization — choose a creature for Slot 01; any specialization is legal later.');
   };
 
@@ -1042,7 +1031,7 @@ export function WorkbenchPage() {
     updateBuild(buildId, (b) => ({
       ...b,
       // preserveOverflow: never silently discard planned gems when a slot bonus is lowered; Checks flags the overflow.
-      party: b.party.map((s, i) => (i === slotIndex ? syncGemSlots(updater(s), data, index, true) : s)),
+      party: b.party.map((s, i) => (i === slotIndex ? syncGemSlots(updater(s), data, index, true, b, i) : s)),
     }));
   }, [buildId, updateBuild, data, index]);
 
@@ -1147,7 +1136,8 @@ export function WorkbenchPage() {
       default:
         return { slot, message: null };
     }
-    const synced = nextSlot === slot ? slot : syncGemSlots(nextSlot, data, index, true);
+    const nextBuildForCap: Build = { ...build, party: build.party.map((s, i) => (i === req.slotIndex ? nextSlot : s)) };
+    const synced = nextSlot === slot ? slot : syncGemSlots(nextSlot, data, index, true, nextBuildForCap, req.slotIndex);
     if (synced === slot) return { slot, message: null };
     toolSeqRef.current += 1;
     updateBuild(buildId, (b) => ({
@@ -1273,6 +1263,95 @@ export function WorkbenchPage() {
   useEffect(() => {
     if (!picker) dockRestoreRef.current = null;
   }, [picker]);
+
+  // Mobile bottom sheet focus contract: dialog semantics only while open on a narrow viewport,
+  // initial focus inside, restore to the opener when it closes, and Esc closes the sheet.
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const dock = dockRef.current;
+    const wasOpen = sheetOpenPrevRef.current;
+    const prevContent = sheetContentPrevRef.current;
+    const contentKey = pickerActive ? 'picker' : 'inspector';
+    sheetOpenPrevRef.current = dockModal;
+    sheetContentPrevRef.current = dockModal ? contentKey : '';
+    const focusables = (): HTMLElement[] => (dock
+      ? Array.from(dock.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((el) => el.getClientRects().length > 0 && !el.closest('[hidden]'))
+      : []);
+    if (dockModal && !wasOpen) {
+      const active = document.activeElement;
+      sheetReturnFocusRef.current = active instanceof HTMLElement && !dock?.contains(active) ? active : null;
+    }
+    if (dockModal && (!wasOpen || prevContent !== contentKey)) {
+      const timer = window.setTimeout(() => {
+        if (!dock || !dockModalRef.current) return;
+        if (dock.contains(document.activeElement)) return;
+        const items = focusables();
+        const preferred = dock.querySelector<HTMLElement>(
+          '[aria-selected="true"].wb-dock-tab, .wb-dock-picker .dp-head .dp-back',
+        );
+        (preferred ?? items[0] ?? dock).focus({ preventScroll: true });
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (!dockModal && wasOpen) {
+      const target = sheetReturnFocusRef.current;
+      sheetReturnFocusRef.current = null;
+      const timer = window.setTimeout(() => {
+        if (target && target.isConnected && target.getClientRects().length > 0) {
+          target.focus({ preventScroll: true });
+          return;
+        }
+        document.querySelector<HTMLElement>('.wb-insp-open')?.focus({ preventScroll: true });
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [dockModal, pickerActive]);
+
+  useEffect(() => {
+    if (!dockModal || typeof document === 'undefined') return undefined;
+    const dock = dockRef.current;
+    if (!dock) return undefined;
+    const focusables = (): HTMLElement[] => Array.from(dock.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((el) => el.getClientRects().length > 0 && !el.closest('[hidden]'));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        const otherModal = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'))
+          .some((el) => el !== dock && !dock.contains(el) && el.getClientRects().length > 0);
+        if (otherModal) return;
+        e.preventDefault();
+        if (pickerActive) closePicker();
+        else setMobileDockOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) {
+        e.preventDefault();
+        dock.focus({ preventScroll: true });
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && dock.contains(active);
+      if (e.shiftKey) {
+        if (!inside || active === first || active === dock) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        }
+      } else if (!inside || active === last) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [dockModal, pickerActive, closePicker]);
 
   // --- Slot/gear operations (Undo/Redo covers all of them) ---
   const runToolUpdate = (updater: (b: Build) => Build, message?: string) => {
@@ -1400,7 +1479,7 @@ export function WorkbenchPage() {
           nether: cloneJson(gear.nether),
           gems: cloneJson(gear.gems),
         };
-        return syncGemSlots(next, data, index, true);
+        return syncGemSlots(next, data, index, true, b, k);
       }),
     }), `Pasted gear from ${fromName} into Slot ${pad2(i + 1)}${from === i ? '' : ''}.`);
   };
@@ -1411,20 +1490,21 @@ export function WorkbenchPage() {
     const from = slotClipboard.fromSlot;
     const fromName = slotClipboard.fromLabel;
     runToolUpdate((b) => {
-      const party = b.party.map((s, k) => {
-        if (k !== i) return s;
-        const next: PartySlot = {
-          ...s,
-          creatureId: src.creatureId,
-          fusionId: src.fusionId,
-          notes: src.notes,
-          artifact: cloneJson(src.artifact),
-          artifactTraitId: src.artifactTraitId,
-          nether: cloneJson(src.nether),
-          gems: cloneJson(src.gems),
-        };
-        return syncGemSlots(next, data, index, false);
-      });
+      const prev = b.party[i];
+      if (!prev) return b;
+      const next: PartySlot = {
+        ...prev,
+        creatureId: src.creatureId,
+        fusionId: src.fusionId,
+        notes: src.notes,
+        artifact: cloneJson(src.artifact),
+        artifactTraitId: src.artifactTraitId,
+        nether: cloneJson(src.nether),
+        gems: cloneJson(src.gems),
+      };
+      const preParty = b.party.map((s, k) => (k === i ? next : s));
+      const synced = syncGemSlots(next, data, index, false, { ...b, party: preParty }, i);
+      const party = preParty.map((s, k) => (k === i ? synced : s));
       const relics = i === from ? b.relics : remapRelicBearers(b.relics, (bearer) => (bearer === i ? null : bearer));
       return { ...b, party, relics };
     }, `Pasted ${fromName} into Slot ${pad2(i + 1)}.`);
@@ -1451,7 +1531,8 @@ export function WorkbenchPage() {
       const dest = b.party[to];
       if (!src || !dest) return b;
       const copy: PartySlot = { ...cloneJson(src), id: dest.id };
-      const party = b.party.map((s, k) => (k === to ? syncGemSlots(copy, data, index, false) : s));
+      const party = b.party.map((s, k) => (k === to ? copy : s));
+      party[to] = syncGemSlots(copy, data, index, false, { ...b, party }, to);
       return { ...b, party };
     }, `Duplicated Slot ${pad2(from + 1)} into Slot ${pad2(to + 1)}.`);
   };
@@ -1519,7 +1600,7 @@ export function WorkbenchPage() {
           nether: cloneJson(gear.nether),
           gems: cloneJson(gear.gems),
         };
-        return syncGemSlots(next, data, index, true);
+        return syncGemSlots(next, data, index, true, b, k);
       }),
     }), `Copied Artifact, Nether blueprint and Spell Gems from Slot ${pad2(from + 1)} to Slot ${pad2(to + 1)}.`);
   };
@@ -1552,7 +1633,7 @@ export function WorkbenchPage() {
           nether: makeEmptyNether(),
           gems: [],
         };
-        return syncGemSlots(next, data, index, false);
+        return syncGemSlots(next, data, index, false, b, k);
       }),
     }), `Cleared Artifact, Nether blueprint and Spell Gems in Slot ${pad2(i + 1)}.`);
   };
@@ -1575,7 +1656,7 @@ export function WorkbenchPage() {
       ...b,
       party: b.party.map((s, k) => {
         if (!targets.includes(k)) return s;
-        return syncGemSlots({ ...s, artifact: cloneJson(artifact), artifactTraitId }, data, index, true);
+        return syncGemSlots({ ...s, artifact: cloneJson(artifact), artifactTraitId }, data, index, true, b, k);
       }),
     }), `Applied the Artifact from Slot ${pad2(from + 1)} to ${targets.length} empty slot${targets.length === 1 ? '' : 's'}.`);
   };
@@ -1586,7 +1667,7 @@ export function WorkbenchPage() {
       ...b,
       party: b.party.map((s, k) => {
         if (k !== i) return s;
-        const count = gemSlotCount(s, data, index);
+        const count = gemSlotCount(s, data, index, b, k);
         return { ...s, gems: Array.from({ length: count }, makeEmptyGem) };
       }),
     }), `Reset Spell Gems in Slot ${pad2(i + 1)}.`);
@@ -1597,7 +1678,7 @@ export function WorkbenchPage() {
     const slot = build.party[slotIndex];
     const gem = slot?.gems[gi];
     if (!slot || !gem) return;
-    const allowed = gemSlotCount(slot, data, index);
+    const allowed = gemSlotCount(slot, data, index, build, slotIndex);
     const copy = cloneJson(gem);
     const nextCount = slot.gems.length + 1;
     runToolUpdate((b) => ({
@@ -1616,6 +1697,45 @@ export function WorkbenchPage() {
         ? { ...s, gems: s.gems.map((g, j) => (j === gi ? makeEmptyGem() : g)) }
         : s)),
     }), `Reset Gem ${gi + 1} in Slot ${pad2(slotIndex + 1)}.`);
+  };
+
+  /** Quick-delete one Spell Gem from a slot (works on overflow duplicates too); Undo restores it. */
+  const removeGem = (slotIndex: number, gi: number) => {
+    if (!build) return;
+    const slot = build.party[slotIndex];
+    if (!slot || gi < 0 || gi >= slot.gems.length) return;
+    toolSeqRef.current += 1;
+    updateBuild(buildId!, (b) => ({
+      ...b,
+      party: b.party.map((s, k) => {
+        if (k !== slotIndex) return s;
+        const nextGems = s.gems.filter((_, j) => j !== gi);
+        // Pad back to the legal capacity with empty slots; keep overflow entries so Checks still flags them.
+        const cap = gemSlotCount(s, data, index, b, k);
+        while (nextGems.length < cap) nextGems.push(makeEmptyGem());
+        return { ...s, gems: nextGems };
+      }),
+    }), { coalesceKey: `wb-tool-${toolSeqRef.current}` });
+    showNotice(`Removed Gem ${gi + 1} from Slot ${pad2(slotIndex + 1)}.`, { undo: true });
+  };
+
+  /** Quick-remove every Spell Gem past the slot's capacity; Undo restores the full list. */
+  const removeExtraGems = (slotIndex: number) => {
+    if (!build) return;
+    const slot = build.party[slotIndex];
+    if (!slot) return;
+    const allowed = gemSlotCount(slot, data, index, build, slotIndex);
+    const extra = slot.gems.length - allowed;
+    if (extra <= 0) return;
+    toolSeqRef.current += 1;
+    updateBuild(buildId!, (b) => ({
+      ...b,
+      party: b.party.map((s, k) => {
+        if (k !== slotIndex) return s;
+        return { ...s, gems: s.gems.slice(0, allowed) };
+      }),
+    }), { coalesceKey: `wb-tool-${toolSeqRef.current}` });
+    showNotice(`Removed ${extra} extra Spell Gem${extra === 1 ? '' : 's'} from Slot ${pad2(slotIndex + 1)}.`, { undo: true });
   };
 
   // --- Checks: jump to the exact field (Team → Gear or the Sheet picker) + quick fixes ---
@@ -1656,25 +1776,21 @@ export function WorkbenchPage() {
       jumpTimerRef.current = null;
       const root = rootRef.current;
       const target = root?.querySelector<HTMLElement>(`[data-wb-anchor="${anchor}"]`);
-      const fallback = root?.querySelector<HTMLElement>('[data-team-panel="gear"]');
+      const fallback = root?.querySelector<HTMLElement>('.wb-team-panel');
       flashAndScroll(target ?? null, fallback ?? null);
     }, 150);
   };
 
-  /** Open Team → Gear for a slot on a specific gear tab (and optionally flash an anchor). */
+  /** Select a slot and show one of the flattened gear categories (optionally flash an anchor). */
   const openGearAt = (slotIndex: number, tab: GearTab, anchor?: string) => {
     const slot = build?.party[slotIndex];
     if (!slot) return;
     lastSlotRef.current = slotIndex;
     setActiveSlot(slotIndex);
-    setGearTabs((prev) => (prev[slot.id] === tab ? prev : { ...prev, [slot.id]: tab }));
-    setTeamTab('gear');
-    setMode('team');
-    setPicker(null);
-    setHoverTrait(null);
-    setSourceFocus(null);
-    setMobileDockOpen(false);
+    setTeamTab(GEAR_TO_TEAM_TAB[tab]);
+    focusCategories();
     if (anchor) scheduleGearFlash(anchor);
+    if (isNarrowDock() && !anchor) scrollToCategories();
   };
 
   const teamTabForIssueKey = (key: string): TeamTab | null => TEAM_SECTION_TABS[key] ?? null;
@@ -1687,7 +1803,6 @@ export function WorkbenchPage() {
     const key = issueSectionKey(issue);
     const isTeam = issue.scope === 'team' || issue.scope === 'build';
     if (isTeam && key === 'party') {
-      setMode('sheet');
       selectSlot(0);
       scheduleRowFlash(0, '.wb-row-creature');
       return;
@@ -1695,17 +1810,15 @@ export function WorkbenchPage() {
     if (isTeam) {
       const targetTab = teamTabForIssueKey(key);
       if (targetTab === 'spec') openTeamSpec();
-      else if (targetTab) {
-        setTeamTab(targetTab);
-        openTeam();
-      } else {
-        openTeam();
+      else {
+        if (targetTab) setTeamTab(targetTab);
+        focusCategories();
+        if (isNarrowDock()) scrollToCategories();
       }
       return;
     }
     const si = issue.slotIndex ?? activeSlot;
     if (key === 'fusion') {
-      setMode('sheet');
       setActiveTrait('fused');
       handleOpenPicker({ kind: 'fusion', slotIndex: si });
       return;
@@ -1715,14 +1828,12 @@ export function WorkbenchPage() {
       openGearAt(si, gearTab, key === 'traits' ? 'artifact' : key);
       return;
     }
-    setMode('sheet');
     selectSlot(si, key === 'creature' ? 'innate' : activeTrait);
     scheduleRowFlash(si, key === 'creature' ? '.wb-row-creature' : undefined);
   };
 
   const goToSlotAnchor = (slotIndex: number, anchor?: string) => {
     if (anchor === 'fusion') {
-      setMode('sheet');
       setActiveTrait('fused');
       handleOpenPicker({ kind: 'fusion', slotIndex });
       return;
@@ -1732,7 +1843,6 @@ export function WorkbenchPage() {
       openGearAt(slotIndex, gearTab, anchor === 'traits' ? 'artifact' : anchor);
       return;
     }
-    setMode('sheet');
     selectSlot(slotIndex);
     scheduleRowFlash(slotIndex);
   };
@@ -1741,11 +1851,10 @@ export function WorkbenchPage() {
     const key = section === 'relics' ? 'relic' : section;
     const targetTab = key ? teamTabForIssueKey(key) : null;
     if (targetTab === 'spec') openTeamSpec();
-    else if (targetTab) {
-      setTeamTab(targetTab);
-      openTeam();
-    } else {
-      openTeam();
+    else {
+      if (targetTab) setTeamTab(targetTab);
+      focusCategories();
+      if (isNarrowDock()) scrollToCategories();
     }
   };
 
@@ -1827,7 +1936,7 @@ export function WorkbenchPage() {
     } else if (suffix === 'artifact-spell-bad') {
       actions.push({ id: 'artifact-spell-clear', label: 'Clear Artifact spell', primary: true });
     } else if (suffix === 'gems-overflow') {
-      const allowed = gemSlotCount(slot, data, index);
+      const allowed = gemSlotCount(slot, data, index, build, issue.slotIndex ?? 0);
       actions.push({ id: 'gems-trim', label: `Trim to ${allowed} gem${allowed === 1 ? '' : 's'}`, primary: true });
     } else if (suffix === 'nether-traits-cap') {
       actions.push({ id: 'nether-traits-trim', label: `Keep first ${data.rules.netherStoneRules.maxTraits} traits`, primary: true });
@@ -1890,13 +1999,11 @@ export function WorkbenchPage() {
     if (!slot) return;
     const slotName = `Slot ${pad2(si + 1)}`;
     if (actionId === 'creature-choose') {
-      setMode('sheet');
       setActiveTrait('innate');
       handleOpenPicker({ kind: 'creature', slotIndex: si });
       return;
     }
     if (actionId === 'fusion-choose') {
-      setMode('sheet');
       setActiveTrait('fused');
       handleOpenPicker({ kind: 'fusion', slotIndex: si });
       return;
@@ -1973,7 +2080,7 @@ export function WorkbenchPage() {
         patchWith(`Cleared the creature in ${slotName}.`, (s) => ({ ...s, creatureId: null, fusionId: null }));
         return;
       case 'gems-trim': {
-        const allowed = gemSlotCount(slot, data, index);
+        const allowed = gemSlotCount(slot, data, index, build, si);
         patchWith(`Trimmed ${slotName} to ${allowed} Spell Gem${allowed === 1 ? '' : 's'}.`, (s) => ({ ...s, gems: s.gems.slice(0, allowed) }));
         return;
       }
@@ -2093,11 +2200,7 @@ export function WorkbenchPage() {
         ev.preventDefault();
         const dir = shortcut === 'prev-slot' ? -1 : 1;
         const next = (current + dir + len) % len;
-        if (mode === 'team') selectGearSlot(next);
-        else {
-          setMode('sheet');
-          selectSlot(next);
-        }
+        selectGearSlot(next);
       } else if (shortcut === 'copy-gear') {
         ev.preventDefault();
         copyGear(current);
@@ -2118,7 +2221,7 @@ export function WorkbenchPage() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [
-    buildId, mode, picker, shareOpen, maxConfirm, deleteOpen, build, slotClipboard,
+    buildId, picker, shareOpen, maxConfirm, deleteOpen, build, slotClipboard,
     undoAvailable, redoAvailable, undoBuild, redoBuild, selectSlot, selectGearSlot, copyGear, pasteGear, showNotice,
   ]);
 
@@ -2198,13 +2301,8 @@ export function WorkbenchPage() {
     resetGems,
     duplicateGem,
     resetGem,
-  };
-
-  const activeSlotObj = build.party[safeSlotIndex] ?? null;
-  const activeGearTab: GearTab = activeSlotObj ? gearTabs[activeSlotObj.id] ?? GEAR_TAB_DEFAULT : GEAR_TAB_DEFAULT;
-  const setActiveGearTab = (tab: GearTab) => {
-    if (!activeSlotObj) return;
-    setGearTabs((prev) => (prev[activeSlotObj.id] === tab ? prev : { ...prev, [activeSlotObj.id]: tab }));
+    removeGem,
+    removeExtraGems,
   };
 
   const pickerBanner = pickerView
@@ -2270,6 +2368,13 @@ export function WorkbenchPage() {
 
             {tabs}
 
+            <AcquisitionButton
+              build={build}
+              data={data}
+              index={index}
+              className="wb-acq-btn"
+            />
+
             <div
               className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
               data-save-pulse={savedPulsing ? 'on' : 'off'}
@@ -2292,11 +2397,15 @@ export function WorkbenchPage() {
                 aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
               >
                 {sum.error > 0 ? <XCircle size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
-                <span>
+                <span className="wb-warn-full">
                   {sum.error > 0 ? <><strong>{sum.error}</strong> error{sum.error === 1 ? '' : 's'}</> : null}
                   {sum.error > 0 && sum.warning > 0 ? ' · ' : ''}
                   {sum.warning > 0 ? <><strong>{sum.warning}</strong> warning{sum.warning === 1 ? '' : 's'}</> : null}
                 </span>
+                <span className="wb-warn-compact" aria-hidden="true">
+                  {sum.error > 0 ? `${sum.error}E` : ''}{sum.error > 0 && sum.warning > 0 ? ' · ' : ''}{sum.warning > 0 ? `${sum.warning}W` : ''}
+                </span>
+                <span className="wb-warn-count" aria-hidden="true">{sum.error + sum.warning}</span>
               </button>
             ) : null}
 
@@ -2368,9 +2477,28 @@ export function WorkbenchPage() {
       ) : null}
 
       <div className="wb-shell" ref={workspaceRef}>
-        {mode === 'team' ? (
-          <div className={`wb-team-view${picker && pickerView ? ' wb-sheet wb-team-sheet' : ''}${mobileDockOpen ? ' is-mobile-dock-open' : ''}`}>
-            <div className="wb-roster-col">
+        <div className={`wb-sheet${dockCollapsed ? ' is-dock-collapsed' : ''}${mobileDockOpen ? ' is-mobile-dock-open' : ''}`}>
+          <div className="wb-roster-col">
+            <Roster
+              build={build}
+              data={data}
+              index={index}
+              issues={issues}
+              activeSlot={safeSlotIndex}
+              activeTrait={activeTrait}
+              flash={flash}
+              hoverTrait={hoverTrait}
+              onSelectSlot={selectSlot}
+              onHoverTrait={(slotIndex, kind) => setHoverTrait(kind ? { slotIndex, kind } : null)}
+              onOpenPicker={handleOpenPicker}
+              onReorderSlot={reorderSlot}
+              onSwapTrait={swapTraits}
+              canSwapTrait={canSwapTraits}
+              onChooseSpec={openTeamSpec}
+              hasSpec={!!spec}
+              onOpenInspector={openInspector}
+            />
+            <div className="wb-team-panel" aria-label="Selected creature categories">
               <TeamWorkspace
                 build={build}
                 data={data}
@@ -2383,185 +2511,118 @@ export function WorkbenchPage() {
                 patchSlot={patchSlot}
                 tools={tools}
                 activeSlot={safeSlotIndex}
-                onSelectSlot={selectGearSlot}
                 activeTab={teamTab}
                 onTabChange={setTeamTab}
-                gearTab={activeGearTab}
-                onGearTabChange={setActiveGearTab}
                 onRunMax={(actionId, slotIndex) => runMaxAction(actionId, slotIndex)}
                 maxPulse={bulkPulse}
-                onChangeArtifactTraitOnSheet={openTraitPickerOnSheet}
                 setupFirstRun={setupFirstRun}
                 onSetupConfirm={handleSetupConfirm}
                 onSetupSaveExit={handleSetupSaveExit}
                 onSetupSkip={handleSetupSkip}
               />
             </div>
-            {picker && pickerView ? (
-              <>
-                {mobileDockOpen ? (
-                  <button type="button" className="wb-dock-backdrop" aria-label="Close picker" onClick={() => { setMobileDockOpen(false); setPicker(null); }} />
-                ) : null}
-                <aside className={`wb-dock is-picking${mobileDockOpen ? ' is-mobile-open' : ''}`} aria-label="Docked picker">
-                  <div className="wb-dock-mobile-bar">
-                    <span>Picker</span>
-                    <button type="button" className="icon-btn" onClick={() => { setMobileDockOpen(false); setPicker(null); }} aria-label="Close picker">
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <DockPicker
-                    request={picker}
-                    view={pickerView}
-                    build={build}
-                    data={data}
-                    index={index}
-                    creatureIndex={creatureIndex}
-                    banner={pickerBanner}
-                    onSelect={handlePickerSelect}
-                    onClear={handlePickerClear}
-                    onClose={closePicker}
-                    onUseNext={undefined}
-                  />
-                </aside>
-              </>
-            ) : null}
           </div>
-        ) : (
-          <div className={`wb-sheet${dockCollapsed ? ' is-dock-collapsed' : ''}${mobileDockOpen ? ' is-mobile-dock-open' : ''}`}>
-            <div className="wb-roster-col">
-              <Roster
+          {mobileDockOpen ? (
+            <button
+              type="button"
+              className="wb-dock-backdrop"
+              aria-label={picker && pickerView ? 'Close picker' : 'Close inspector'}
+              onClick={() => {
+                if (picker && pickerView) closePicker();
+                else setMobileDockOpen(false);
+              }}
+            />
+          ) : null}
+          <aside
+            ref={dockRef}
+            className={`wb-dock${picker && pickerView ? ' is-picking' : ''}${mobileDockOpen ? ' is-mobile-open' : ''}`}
+            aria-label={picker && pickerView ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Docked picker') : 'Inspector'}
+            role={dockModal ? 'dialog' : undefined}
+            aria-modal={dockModal ? true : undefined}
+            tabIndex={dockModal ? -1 : undefined}
+          >
+            {!(picker && pickerView) ? (
+              <button
+                type="button"
+                className="wb-dock-handle"
+                onClick={() => {
+                  if (isNarrowDock()) setMobileDockOpen(true);
+                  else setDockCollapsed((v) => !v);
+                }}
+                aria-label={dockCollapsed ? 'Show inspector panel' : 'Hide inspector panel'}
+                aria-expanded={!dockCollapsed}
+                data-tooltip={dockCollapsed ? 'Show inspector' : 'Hide inspector'}
+              >
+                {dockCollapsed
+                  ? <PanelRightOpen size={14} aria-hidden="true" />
+                  : <PanelRightClose size={14} aria-hidden="true" />}
+              </button>
+            ) : null}
+            <div className="wb-dock-mobile-bar">
+              <span>{picker && pickerView ? 'Picker' : 'Inspector'}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => { setMobileDockOpen(false); if (picker) setPicker(null); }}
+                aria-label="Close panel"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            {picker && pickerView ? (
+              <DockPicker
+                request={picker}
+                view={pickerView}
                 build={build}
                 data={data}
                 index={index}
-                issues={issues}
+                creatureIndex={creatureIndex}
+                banner={pickerBanner}
+                onSelect={handlePickerSelect}
+                onClear={handlePickerClear}
+                onClose={closePicker}
+                onUseNext={pickerIsCreature && pickerView.useNext ? handlePickerUseNext : undefined}
+              />
+            ) : (
+              <InspectorPanel
+                build={build}
+                data={data}
+                index={index}
                 activeSlot={safeSlotIndex}
                 activeTrait={activeTrait}
-                flash={flash}
-                hoverTrait={hoverTrait}
-                onSelectSlot={selectSlot}
-                onHoverTrait={(slotIndex, kind) => setHoverTrait(kind ? { slotIndex, kind } : null)}
+                hoverTrait={picker ? null : hoverTrait}
+                tab={asideTab}
+                onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
+                onSelectTrait={selectTrait}
                 onOpenPicker={handleOpenPicker}
-                onReorderSlot={reorderSlot}
                 onSwapTrait={swapTraits}
-                canSwapTrait={canSwapTraits}
-                onChooseSpec={openTeamSpec}
-                hasSpec={!!spec}
-              />
-              <PartyOverview
-                build={build}
-                index={index}
+                swapDestinations={traitSwapDestinations}
+                onOpenGear={(slotIndex) => openGearAt(slotIndex, 'artifact')}
                 issues={issues}
-                onOpenPicker={handleOpenPicker}
-                onOpenChecks={openChecks}
+                slotIssues={slotIssues}
+                onGoToIssue={jumpToIssue}
+                issueQuickActions={quickActionsForIssue}
+                onIssueQuickAction={runIssueQuickAction}
+                issueGoLabel={issueGoLabel}
+                sourceFocus={sourceFocus}
+                onClearFocus={clearFocus}
+                onOpenSources={openSources}
+                advisorCount={advisorCount}
+                advisorHook={advisorHook}
+                onAdvisorApplyBuild={handleAdvisorApplyBuild}
+                onGoToSlot={goToSlotAnchor}
+                onGoToTeam={goToTeamSection}
+                onOpenAdvisorPicker={handleAdvisorPicker}
+                onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab.')}
+                onOpenOptimizer={() => navigateBuildTab('optimize')}
+                onOpenNumbers={() => navigateBuildTab('numbers')}
+                onUndo={() => undoBuild(build.id)}
                 onChooseSpec={openTeamSpec}
-                onOpenGear={(slotIndex) => {
-                  const slot = build.party[slotIndex];
-                  openGearAt(slotIndex, slot ? gearTabs[slot.id] ?? GEAR_TAB_DEFAULT : GEAR_TAB_DEFAULT);
-                }}
                 hasSpec={!!spec}
               />
-            </div>
-            {mobileDockOpen ? (
-              <button
-                type="button"
-                className="wb-dock-backdrop"
-                aria-label={picker && pickerView ? 'Close picker' : 'Close inspector'}
-                onClick={() => {
-                  if (picker && pickerView) closePicker();
-                  else setMobileDockOpen(false);
-                }}
-              />
-            ) : null}
-            <aside
-              className={`wb-dock${picker && pickerView ? ' is-picking' : ''}${mobileDockOpen ? ' is-mobile-open' : ''}`}
-              aria-label={picker && pickerView ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Docked picker') : 'Inspector'}
-            >
-              {!(picker && pickerView) ? (
-                <button
-                  type="button"
-                  className="wb-dock-handle"
-                  onClick={() => {
-                    if (isNarrowDock()) setMobileDockOpen(true);
-                    else setDockCollapsed((v) => !v);
-                  }}
-                  aria-label={dockCollapsed ? 'Show inspector panel' : 'Hide inspector panel'}
-                  aria-expanded={!dockCollapsed}
-                  data-tooltip={dockCollapsed ? 'Show inspector' : 'Hide inspector'}
-                >
-                  {dockCollapsed
-                    ? <PanelRightOpen size={14} aria-hidden="true" />
-                    : <PanelRightClose size={14} aria-hidden="true" />}
-                </button>
-              ) : null}
-              <div className="wb-dock-mobile-bar">
-                <span>{picker && pickerView ? 'Picker' : 'Inspector'}</span>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => { setMobileDockOpen(false); if (picker) setPicker(null); }}
-                  aria-label="Close panel"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-              {picker && pickerView ? (
-                <DockPicker
-                  request={picker}
-                  view={pickerView}
-                  build={build}
-                  data={data}
-                  index={index}
-                  creatureIndex={creatureIndex}
-                  banner={pickerBanner}
-                  onSelect={handlePickerSelect}
-                  onClear={handlePickerClear}
-                  onClose={closePicker}
-                  onUseNext={pickerIsCreature && pickerView.useNext ? handlePickerUseNext : undefined}
-                />
-              ) : (
-                <InspectorPanel
-                  build={build}
-                  data={data}
-                  index={index}
-                  activeSlot={safeSlotIndex}
-                  activeTrait={activeTrait}
-                  hoverTrait={picker ? null : hoverTrait}
-                  tab={asideTab}
-                  onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
-                  onSelectTrait={selectTrait}
-                  onOpenPicker={handleOpenPicker}
-                  onSwapTrait={swapTraits}
-                  swapDestinations={traitSwapDestinations}
-                  onOpenGear={(slotIndex) => {
-                    const slot = build.party[slotIndex];
-                    openGearAt(slotIndex, slot ? gearTabs[slot.id] ?? GEAR_TAB_DEFAULT : GEAR_TAB_DEFAULT);
-                  }}
-                  issues={issues}
-                  slotIssues={slotIssues}
-                  onGoToIssue={jumpToIssue}
-                  issueQuickActions={quickActionsForIssue}
-                  onIssueQuickAction={runIssueQuickAction}
-                  issueGoLabel={issueGoLabel}
-                  sourceFocus={sourceFocus}
-                  onClearFocus={clearFocus}
-                  onOpenSources={openSources}
-                  advisorCount={advisorCount}
-                  advisorHook={advisorHook}
-                  onAdvisorApplyBuild={handleAdvisorApplyBuild}
-                  onGoToSlot={goToSlotAnchor}
-                  onGoToTeam={goToTeamSection}
-                  onOpenAdvisorPicker={handleAdvisorPicker}
-                  onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab below.')}
-                  onOpenOptimizer={() => navigateBuildTab('optimize')}
-                  onOpenNumbers={() => navigateBuildTab('numbers')}
-                  onUndo={() => undoBuild(build.id)}
-                  onChooseSpec={openTeamSpec}
-                  hasSpec={!!spec}
-                />
-              )}
-            </aside>
-          </div>
-        )}
+            )}
+          </aside>
+        </div>
       </div>
 
       <Modal

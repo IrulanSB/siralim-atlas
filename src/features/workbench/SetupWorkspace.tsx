@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowLeft, Check, Minus, Plus, Search, X } from 'lucide-react';
+import { Check, Minus, Plus, Search, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, Perk, Spec } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
 import { InfoTip } from '../../components/InfoTip';
@@ -68,6 +68,7 @@ export function SetupWorkspace({
   const [filter, setFilter] = useState<SpecFilterId>(DEFAULT_SPEC_FILTER);
   const [draft, setDraft] = useState<SetupDraft>(() => createSetupDraft(build));
   const [pending, setPending] = useState<PendingCapChange | null>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [stampNonce, setStampNonce] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -77,6 +78,7 @@ export function SetupWorkspace({
     const next = createSetupDraft(build);
     setDraft(next);
     setPending(null);
+    setDiscardOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build.id]);
 
@@ -91,6 +93,7 @@ export function SetupWorkspace({
   const pointsSpent = setupPerkPoints(build, draft, data);
   const changed = setupDraftChanged(build, draft);
   const canConfirm = !!draft.specId && changed;
+  const isFirstRun = firstRun || !build.specializationId;
   const rankOf = (perk: Perk) => draftPerkRank(draft, perk);
   const titleId = `setup-title-${uid}`;
 
@@ -150,6 +153,22 @@ export function SetupWorkspace({
     onConfirm(draft);
   }, [canConfirm, draft, onConfirm, pending]);
 
+  const discardDraft = useCallback(() => {
+    setDraft(createSetupDraft(build));
+    setPending(null);
+    setDiscardOpen(false);
+    setStampNonce((n) => n + 1);
+    onSkip();
+  }, [build, onSkip]);
+
+  const requestDiscard = useCallback(() => {
+    if (changed) {
+      setDiscardOpen(true);
+      return;
+    }
+    discardDraft();
+  }, [changed, discardDraft]);
+
   // Esc saves valid picks and exits to the sheet; Ctrl/Cmd+Enter confirms.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -168,23 +187,30 @@ export function SetupWorkspace({
     return () => document.removeEventListener('keydown', onKey);
   }, [handleConfirm, handleSaveExit, pending]);
 
+  // Focus the search field on desktop only. On narrow viewports (embedded in the Sheet) mobile
+  // browsers scroll the whole page to reveal a focused field; a fresh load must stay at scrollY 0.
   useEffect(() => {
-    const timer = window.setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 20);
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    if (window.matchMedia('(max-width: 1023px)').matches) return;
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement) return;
+      searchRef.current?.focus({ preventScroll: true });
+    }, 20);
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Keep the selected row visible in the list when navigating with the keyboard.
+  // Keep the selected row visible in the list when navigating with the keyboard. Scroll only the
+  // list container itself — scrollIntoView() would also drag the page to the Spec & Perks pane.
   useEffect(() => {
     if (!selectedInList) return;
     const sheet = listRef.current;
     const row = sheet?.querySelector<HTMLElement>(`[data-spec-id="${CSS.escape(selectedInList)}"]`);
-    if (row && sheet && typeof row.scrollIntoView === 'function') {
-      const rowRect = row.getBoundingClientRect();
-      const sheetRect = sheet.getBoundingClientRect();
-      if (rowRect.top < sheetRect.top || rowRect.bottom > sheetRect.bottom) {
-        row.scrollIntoView({ block: 'nearest' });
-      }
-    }
+    if (!row || !sheet) return;
+    const rowRect = row.getBoundingClientRect();
+    const sheetRect = sheet.getBoundingClientRect();
+    if (rowRect.top < sheetRect.top) sheet.scrollTop -= sheetRect.top - rowRect.top;
+    else if (rowRect.bottom > sheetRect.bottom) sheet.scrollTop += rowRect.bottom - sheetRect.bottom;
   }, [selectedInList]);
 
   const moveSelection = (dir: 1 | -1 | 'first' | 'last') => {
@@ -225,9 +251,6 @@ export function SetupWorkspace({
   return (
     <div className="setup" role="region" aria-labelledby={titleId}>
       <header className="setup-head">
-        <button type="button" className="btn btn-ghost btn-sm setup-back" onClick={handleSaveExit} aria-label="Back to sheet (saves valid picks)">
-          <ArrowLeft size={14} aria-hidden="true" /> Back
-        </button>
         <div className="setup-head-title">
           <h2 id={titleId}>Spec &amp; Perks</h2>
           <span className="setup-head-sub">
@@ -235,13 +258,19 @@ export function SetupWorkspace({
           </span>
         </div>
         <div className="setup-head-actions">
-          {firstRun || !build.specializationId ? (
-            <button type="button" className="btn btn-ghost btn-sm setup-skip" onClick={onSkip} aria-label="Skip for now — any specialization is legal, choose later">
+          {isFirstRun ? (
+            <button type="button" className="btn btn-ghost btn-sm setup-skip" onClick={discardDraft} aria-label="Skip for now — any specialization is legal, choose later">
               Skip for now
             </button>
           ) : (
-            <button type="button" className="btn btn-ghost btn-sm setup-skip setup-discard" onClick={onSkip} aria-label="Skip for now — leave the current specialization and return to the sheet without saving changes">
-              Skip for now
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm setup-skip setup-discard"
+              onClick={requestDiscard}
+              disabled={!changed}
+              aria-label="Discard changes — leave the saved specialization and perks as they were"
+            >
+              Discard changes
             </button>
           )}
           <button
@@ -250,13 +279,10 @@ export function SetupWorkspace({
             onClick={handleConfirm}
             disabled={!canConfirm}
             aria-label={canConfirm
-              ? 'Choose & add creatures — save specialization and perks, then choose a creature for Slot 01 (Ctrl/⌘+Enter)'
-              : 'Choose & add creatures — select a specialization or edit a perk to continue'}
+              ? 'Save & add creatures — save specialization and perks, then choose a creature for Slot 01 (Ctrl/⌘+Enter)'
+              : 'Save & add creatures — select a specialization or edit a perk to continue'}
           >
-            Choose &amp; add creatures
-          </button>
-          <button type="button" className="icon-btn setup-close" onClick={handleSaveExit} aria-label="Close Spec & Perks and save valid picks (Esc)">
-            <X size={15} aria-hidden="true" />
+            Save &amp; add creatures
           </button>
         </div>
       </header>
@@ -398,7 +424,9 @@ export function SetupWorkspace({
               <Seal spec={data.specs[0]} size={44} />
               <h3>Select a specialization</h3>
               <p>Pick from the list to read its roles and edit its perks.</p>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onSkip}>Skip for now</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={isFirstRun ? discardDraft : requestDiscard}>
+                {isFirstRun ? 'Skip for now' : 'Discard changes'}
+              </button>
             </div>
           )}
         </section>
@@ -552,7 +580,7 @@ export function SetupWorkspace({
                 </ul>
               )}
               <div className="setup-perks-foot">
-                <span>↑↓ Home End select · Enter confirm · Ctrl/⌘+Enter add creatures · Esc saves &amp; exits</span>
+                <span>↑↓ Home End select · Enter save &amp; add creatures · Esc saves &amp; closes</span>
                 <span className="setup-perks-foot-meta">{perks.filter((p) => rankOf(p) > 0).length}/{perks.length} ranked</span>
               </div>
             </>
@@ -563,6 +591,24 @@ export function SetupWorkspace({
           )}
         </section>
       </div>
+
+      <Modal
+        open={discardOpen}
+        onClose={() => setDiscardOpen(false)}
+        title="Discard changes?"
+        size="sm"
+        footer={(
+          <div className="setup-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setDiscardOpen(false)}>Cancel</button>
+            <button type="button" className="btn btn-danger" onClick={discardDraft}>Discard changes</button>
+          </div>
+        )}
+      >
+        <div className="setup-confirm-body">
+          <p>Your specialization and perk edits since opening Spec &amp; Perks will be discarded.</p>
+          <p className="setup-confirm-note">The saved build stays unchanged.</p>
+        </div>
+      </Modal>
 
       <Modal
         open={!!pending}

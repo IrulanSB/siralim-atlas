@@ -276,7 +276,7 @@ export function advancedSummary(config: {
   const parts = [
     `Lv ${config.sim.level}`,
     `RD ${config.sim.realmDepth}`,
-    `Gear: ${config.gearPolicy}`,
+    `Artifact, Nether & gems: ${config.gearPolicy}`,
     `Partner: ${config.partnerLabel ?? config.partnerPoolScope ?? 'same'}`,
     `Fusion: ${config.fuseLabel ?? config.fusePolicy ?? 'prefer'}`,
     config.stageId ? (STAGE_META[config.stageId as keyof typeof STAGE_META]?.label ?? config.stageId) : null,

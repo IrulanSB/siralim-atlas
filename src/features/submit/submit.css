@@ -683,7 +683,7 @@
 @media (max-width: 980px) {
   .submit-layout { grid-template-columns: minmax(0, 1fr); }
   .submit-rail { order: -1; }
-  .submit-live-preview .submit-preview-card { max-height: 320px; overflow: auto; }
+  .submit-live-preview .submit-preview-card { max-height: 320px; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
   .submit-more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {

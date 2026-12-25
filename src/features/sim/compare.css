@@ -196,6 +196,7 @@
   border: 0; border-bottom: 1px solid var(--obs-line-strong);
   background: transparent;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 .compare-scenario-tabs::-webkit-scrollbar { height: 6px; }
@@ -743,7 +744,7 @@
 /* --------------------------------------------------------------------------
    Tables — dense 22–26px rows
    -------------------------------------------------------------------------- */
-.compare-table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; border-radius: var(--radius-sm); border: 1px solid var(--border); background: #101410; }
+.compare-table-wrap { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; max-width: 100%; min-width: 0; border-radius: var(--radius-sm); border: 1px solid var(--border); background: #101410; }
 .compare-table-wrap:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 .compare-table { width: 100%; border-collapse: collapse; font-size: 11px; color: var(--ink-soft); }
 .compare-table th, .compare-table td { padding: 3px 5px; border-bottom: 1px solid var(--border); vertical-align: top; text-align: left; line-height: 1.3; }
@@ -1019,7 +1020,7 @@
 .compare-lib-filters .search-field { flex: 1 1 200px; min-width: 0; min-height: 24px; }
 .compare-lib-filters .select { min-width: 140px; max-width: 220px; height: 24px; }
 .compare-picker-count { color: var(--muted); font-family: var(--font-mono); font-size: 11px; line-height: 1.3; }
-.compare-picker-list { display: flex; flex-direction: column; gap: 4px; max-height: 54vh; overflow-y: auto; padding-right: 2px; min-width: 0; }
+.compare-picker-list { display: flex; flex-direction: column; gap: 4px; max-height: 54vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 2px; min-width: 0; }
 .compare-picker-row {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 6px;
   padding: 5px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -1064,7 +1065,7 @@
 .compare-scenario-builtin-desc { color: var(--muted); font-size: 11px; line-height: 1.38; overflow-wrap: anywhere; }
 .compare-scenario-cat-row { display: flex; flex-wrap: wrap; gap: 3px; margin: 1px 0; }
 .compare-scenario-cat-row .chip { height: 22px; min-height: 22px; font-size: 11px; }
-.compare-scenario-lib-list { display: flex; flex-direction: column; gap: 3px; max-height: 44vh; overflow-y: auto; padding-right: 2px; min-width: 0; }
+.compare-scenario-lib-list { display: flex; flex-direction: column; gap: 3px; max-height: 44vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 2px; min-width: 0; }
 .compare-scenario-lib-row {
   display: flex; align-items: center; gap: 5px; width: 100%; text-align: left; min-width: 0;
   padding: 4px 5px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -1524,7 +1525,7 @@ details.compare-print-expand > summary::-webkit-details-marker { display: none; 
 .compare-viz .cc-tb-scroll { overscroll-behavior-x: contain; }
 
 /* Scenario × build heatmap */
-.cv-heat-scroll { max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent; }
+.cv-heat-scroll { max-width: 100%; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent; }
 .cv-heat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cv-heat-row {
   display: grid; grid-template-columns: minmax(84px, 0.9fr) repeat(var(--heat-cols, 3), minmax(0, 1fr));
@@ -1637,7 +1638,7 @@ details.compare-print-expand > summary::-webkit-details-marker { display: none; 
 .compare-drawer .modal-body,
 .compare-details-drawer .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .compare-drawer-body { min-height: 0; overscroll-behavior: contain; }
-.compare-scenario-lib-list { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.compare-scenario-lib-list { -webkit-overflow-scrolling: touch; }
 .compare-scenario-modal-inner { min-height: 0; }
 
 @media (max-width: 860px) {

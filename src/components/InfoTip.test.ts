@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   HOVER_BRIDGE_MARGIN_PX, HOVER_LEAVE_GRACE_MS, InfoTip, INITIAL_INFO_TIP_STATE, findNestedTipHost,
-  infoTipReducer, isPointNearTipCluster, resolveTipPosition, type InfoTipAction, type InfoTipState, type TipRect,
+  infoTipAllowsHover, infoTipReducer, isPointNearTipCluster, resolveTipPosition,
+  type InfoTipAction, type InfoTipState, type TipRect,
 } from './InfoTip';
 import { InfoTip as ObsidianInfoTip } from './obsidian';
 import { InfoTip as UiInfoTip } from './ui';
@@ -310,6 +312,23 @@ describe('resolveTipPosition edge flipping and clamping', () => {
     expect(findNestedTipHost({ closest: (selector) => (selector === '.info-tip-pop' ? parentPopup : null) })).toBe(parentPopup);
     expect(findNestedTipHost({ closest: () => null })).toBeNull();
     expect(findNestedTipHost(null)).toBeNull();
+  });
+
+  it('enables hover for plain tooltip variants by default and gate-breaks dialogs only when opted in', () => {
+    expect(infoTipAllowsHover('tooltip')).toBe(true);
+    expect(infoTipAllowsHover('tooltip', true)).toBe(true);
+    expect(infoTipAllowsHover('tooltip', false)).toBe(false);
+    expect(infoTipAllowsHover('dialog')).toBe(false);
+    expect(infoTipAllowsHover('dialog', true)).toBe(true);
+  });
+
+  it('keeps every popup pointer-interactive so hover-open tooltips can stay up on the popup', () => {
+    const css = fs.readFileSync(new URL('../styles/obsidian.css', import.meta.url), 'utf8');
+    // Regression guard: tooltip-variant popups used to be pointer-events: none, so moving
+    // from an icon trigger onto its popup lost hover and closed the tooltip.
+    expect(css).not.toMatch(/\.info-tip-pop\[data-variant="tooltip"\][^{]*\{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/\.info-tip-pop\[data-variant="tooltip"\][^{]*\{[^}]*pointer-events:\s*auto/);
+    expect(css).toMatch(/\.info-tip-pop\[data-variant="dialog"\][^{]*\{[^}]*pointer-events:\s*auto/);
   });
 
   it('pins on click after hover and survives pointer leave (action sequence for clickable links)', () => {

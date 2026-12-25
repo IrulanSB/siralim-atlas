@@ -2,8 +2,12 @@ import type {
   AppData, ArtifactCostSummary, ArtifactPlan, ArtifactSlotRule, Build, DataIndexes, GemPlan, IssueSeverity, NetherPlan,
   PartySlot, Perk, RelicCostSummary, ValidationIssue,
 } from './types';
+import {
+  BASE_GEM_COUNT_FALLBACK, creatureGemCapacity, defaultGemSlotCount, gemClassPermission, gemSlotLimit, gemSlotLimitForSlot,
+} from './gems';
 
-export const BASE_GEM_COUNT_FALLBACK = 3;
+export { BASE_GEM_COUNT_FALLBACK } from './gems';
+export { fusionAdviceForSlot, isUnfusedRecommended, type FusionAdvice } from './fusionAdvice';
 /** Maximum guild target rank (single source for validation, maximize helpers and UI). */
 export const MAX_GUILD_RANK = 50;
 const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
@@ -61,7 +65,7 @@ export function propSlotsForTier(tier: number): number {
 }
 
 export function defaultGemSlots(data: AppData | null | undefined): number {
-  return data?.rules?.spellGemRules?.defaultSlots ?? BASE_GEM_COUNT_FALLBACK;
+  return defaultGemSlotCount(data);
 }
 
 /** Extra creature gem slots granted by artifact Trick Slots ("Spell Gem Slots") and the Nether blueprint. */
@@ -78,8 +82,35 @@ export function extraGemSlots(slot: PartySlot, index?: DataIndexes): number {
   return extra;
 }
 
-export function gemSlotCount(slot: PartySlot, data: AppData, index: DataIndexes): number {
-  return defaultGemSlots(data) + extraGemSlots(slot, index);
+/**
+ * Legal Spell Gem count for a slot. When `build` is supplied the full
+ * data-backed capacity (perks, Anointments, party-dependent traits) is used;
+ * without a build only slot-local gear/traits are available.
+ */
+export function gemSlotCount(
+  slot: PartySlot,
+  data: AppData,
+  index: DataIndexes,
+  build?: Build,
+  slotIndex?: number,
+): number {
+  if (build) {
+    let idx = typeof slotIndex === 'number' ? slotIndex : -1;
+    if (idx < 0) idx = build.party.findIndex((s) => s === slot || (!!s && s.id === slot.id));
+    if (idx >= 0 && idx < build.party.length) {
+      if (build.party[idx] === slot) return gemSlotLimit(build, idx, data, index);
+      // Use the supplied (possibly edited) slot while keeping the build's perks/party context.
+      const party = build.party.slice();
+      party[idx] = slot;
+      return gemSlotLimit({ ...build, party }, idx, data, index);
+    }
+  }
+  return gemSlotLimitForSlot(slot, data, index);
+}
+
+/** Full capacity breakdown for validation, advisor and workbench UI. */
+export function slotGemCapacity(build: Build, slotIndex: number, data: AppData, index: DataIndexes) {
+  return creatureGemCapacity(build, slotIndex, data, index);
 }
 
 /**
@@ -88,8 +119,15 @@ export function gemSlotCount(slot: PartySlot, data: AppData, index: DataIndexes)
  * editing so lowering a slot bonus keeps the planned gems and lets validation report the overflow instead of
  * silently discarding plans.
  */
-export function syncGemSlots(slot: PartySlot, data: AppData, index: DataIndexes, preserveOverflow = false): PartySlot {
-  const target = gemSlotCount(slot, data, index);
+export function syncGemSlots(
+  slot: PartySlot,
+  data: AppData,
+  index: DataIndexes,
+  preserveOverflow = false,
+  build?: Build,
+  slotIndex?: number,
+): PartySlot {
+  const target = gemSlotCount(slot, data, index, build, slotIndex);
   if (slot.gems.length === target) return slot;
   if (slot.gems.length > target) {
     return preserveOverflow ? slot : { ...slot, gems: slot.gems.slice(0, target) };
@@ -101,8 +139,8 @@ export function syncGemSlots(slot: PartySlot, data: AppData, index: DataIndexes,
 
 export function normalizeBuildGems(build: Build, data: AppData, index: DataIndexes): Build {
   let changed = false;
-  const party = build.party.map((slot) => {
-    const next = syncGemSlots(slot, data, index);
+  const party = build.party.map((slot, slotIndex) => {
+    const next = syncGemSlots(slot, data, index, false, build, slotIndex);
     if (next !== slot) changed = true;
     return next;
   });
@@ -630,9 +668,14 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     }
 
     // Spell gems
-    const allowedGems = gemSlotCount(slot, data, index);
+    const capacity = creatureGemCapacity(build, slotIdx, data, index);
+    const allowedGems = capacity.max;
     if (slot.gems.length > allowedGems) {
-      issues.push(issue('error', 'slot', prefix(slotIdx, 'gems-overflow'), `${label}: ${slot.gems.length} Spell Gems listed, but only ${allowedGems} slots are available.`, { slotIndex: slotIdx, field: 'gems' }));
+      const breakdown = capacity.sources
+        .filter((s) => s.kind !== 'base' && s.active && s.value !== 0)
+        .map((s) => `${s.label} ${s.value > 0 ? '+' : ''}${s.value}`);
+      const detail = breakdown.length > 0 ? ` (base ${capacity.base}; ${breakdown.join(', ')})` : '';
+      issues.push(issue('error', 'slot', prefix(slotIdx, 'gems-overflow'), `${label}: ${slot.gems.length} Spell Gems listed, but only ${allowedGems} slots are available${detail}.`, { slotIndex: slotIdx, field: 'gems' }));
     }
     const seenSpells = new Map<string, number>();
     slot.gems.forEach((gem, gi) => {
@@ -646,7 +689,6 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
         issues.push(issue('error', 'slot', prefix(slotIdx, `gem-props-${gi}`), `${gemLabel}: tier ${gem.tier} allows ${allowedProps} propert${allowedProps === 1 ? 'y' : 'ies'}, but ${props.length} are selected.`, { slotIndex: slotIdx, field: 'gems' }));
       }
       const propSet = new Set<string>();
-      let swappedClass: string | null = null;
       for (const propId of props) {
         const prop = index.gemPropById.get(propId);
         if (!prop) {
@@ -657,8 +699,6 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
           issues.push(issue('error', 'slot', prefix(slotIdx, `gem-prop-dup-${gi}`), `${gemLabel}: ${prop.name} is selected more than once.`, { slotIndex: slotIdx, field: 'gems' }));
         }
         propSet.add(propId);
-        const sc = swapClassFromProp(prop.key);
-        if (sc) swappedClass = sc;
       }
       if (!gem.spellId) {
         if (props.length > 0) {
@@ -678,14 +718,13 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
         seenSpells.set(spell.id, gi);
       }
       if (creature) {
-        const gemClass = swappedClass ?? spell.klass;
-        const creatureClass = effectiveCreatureClass(slot, index);
-        const fusionName = slot.fusionId ? index.creatureById.get(slot.fusionId)?.name : null;
-        if (gemClass && creatureClass && gemClass !== creatureClass) {
+        const perm = gemClassPermission(build, slotIdx, spell, data, index, gem);
+        if (!perm.allowed && perm.gemClass && perm.creatureClass) {
+          const fusionName = slot.fusionId ? index.creatureById.get(slot.fusionId)?.name : null;
           const classNote = fusionName
-            ? `${creature.name} fused with ${fusionName} takes ${fusionName}'s class (${creatureClass})`
-            : `${creature.name} is ${creatureClass}`;
-          issues.push(issue('warning', 'slot', prefix(slotIdx, `gem-class-${gi}`), `${label}: ${spell.name} is ${gemClass}, but ${classNote}. By default a creature can only equip its class's gems — use a Class Swap property, relic, or trait if this is intentional.`, { slotIndex: slotIdx, field: 'gems' }));
+            ? `${creature.name} fused with ${fusionName} takes ${fusionName}'s class (${perm.creatureClass})`
+            : `${creature.name} is ${perm.creatureClass}`;
+          issues.push(issue('warning', 'slot', prefix(slotIdx, `gem-class-${gi}`), `${label}: ${spell.name} is ${perm.gemClass}, but ${classNote}. By default a creature can only equip its class's gems — use a Class Swap property, relic, or trait if this is intentional.`, { slotIndex: slotIdx, field: 'gems' }));
         }
       }
     });

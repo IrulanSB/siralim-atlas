@@ -61,6 +61,17 @@ const KNOWN_GOAL_SHORT: Record<string, string> = {
   acquisition: 'Cost',
 };
 
+/**
+ * Compact Optimize-card copy overrides (UI-only; shared preset data remains the source
+ * for ids/weights/objectives and Settings wording). Keeps every card line inside two
+ * rows in the desktop rail and avoids repeating objective badges (Never die / No-loss).
+ */
+const CARD_COPY_OVERRIDES: Readonly<Record<string, string>> = {
+  'never-die': 'Near-full team HP even in the worst-case enemy attack.',
+  'boss-killer': 'Single-target burst and boss-safe consistency for Nether, Gate and False God.',
+  'dodge-control': 'Dodge/immunity plus hard control: Freeze, Sleep, Silence, Snare, Confusion, Fear.',
+};
+
 function record(value: unknown): AnyRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as AnyRecord : null;
 }
@@ -249,7 +260,11 @@ export function listPresetUiDefs(): PresetUiDef[] {
     if (!id) continue;
     const label = firstString(raw.label, raw.name, raw.title, raw.shortLabel, raw.short, id);
     const weights = readWeights(raw);
-    const copy = deriveCopy(raw, weights);
+    const rawCopy = deriveCopy(raw, weights);
+    const copy = {
+      optimizes: CARD_COPY_OVERRIDES[id] ?? rawCopy.optimizes,
+      sacrifices: rawCopy.sacrifices,
+    };
     const { objective, survivalTurns } = readObjective(raw);
     const entries = weightEntriesFor(weights).filter((e) => e.value > 0 || e.id === 'acquisition');
     const hardRd = raw.hardRd === true || raw.hardRdEnabled === true || typeof raw.hardRd === 'number';

@@ -12,6 +12,7 @@ import {
   propSlotsForTier, specPerks, validateBuild,
 } from '../build';
 import { gemSwappedClass } from '../pickerUtils';
+import { gemClassPermission } from '../gems';
 import { analyzeGenericText, analyzePerk, analyzeRelic, analyzeSpell, analyzeTrait, analyzeArtifactMod, analyzeGemProp, modelAssumptionIds } from '../sim/effects';
 import type { CoverageTier } from '../sim/ir';
 import { ARCHETYPE_IDS, type ArchetypeId } from '../sim/optimizerArchetypes';
@@ -565,7 +566,8 @@ function computeTeamProfile(build: Build, data: AppData, index: DataIndexes, fin
       const propNames = props.map((pid) => index.gemPropById.get(pid)?.name ?? pid);
       const swapped = gemSwappedClass(gem, index.gemPropById);
       const gemClass = swapped ?? spell?.klass ?? null;
-      const offClass = !!(effectiveClass && gemClass && gemClass !== effectiveClass);
+      const perm = gemClassPermission(build, i, spell, data, index, gem);
+      const offClass = !!(perm.creatureClass && perm.gemClass && !perm.allowed);
       const duplicate = !!spell && seenSpells.has(spell.id);
       if (spell) seenSpells.add(spell.id);
       const gemPicks = picks.filter((p) => p.id.startsWith(`slot:${i}:gem:${gi}:`));

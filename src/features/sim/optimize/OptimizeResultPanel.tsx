@@ -20,7 +20,7 @@ import type { AdviceAction } from '../../../lib/advisor/types';
 import { CreatureSprite } from '../../../components/ui';
 import { Chip, Panel } from '../../../components/obsidian';
 import {
-  conciseChangeLine, fmtInt, fmtPct, fmtScore, fusionPolicyLabel, gearCapsSummary, paretoSet,
+  conciseChangeLine, fmtInt, fmtPct, fmtScore, fusionPolicyLabel, gearCapsSummary, gearPolicyNote, paretoSet,
   parseChangeRows, replayBenchmarkSpec, type ChangeArea, type ChangeRow, type ReplayBenchmark,
   type ResultSnapshot,
 } from './optimizeUi';
@@ -95,7 +95,7 @@ function ResultHeader({
     result.gearCaps
       ? (
         <Chip key="caps" tone="violet">
-          Gear caps active<span className="sr-only"> — {gearCapsSummary(result.gearCaps)}</span>
+          Item caps active<span className="sr-only"> — {gearCapsSummary(result.gearCaps)}</span>
         </Chip>
       )
       : null,
@@ -1019,7 +1019,7 @@ export function OptimizeResultPanel({
           <p>{result.infeasibleReason ?? 'No candidate satisfies the required/banned constraints, slot locks, specialization scope and cost cap together.'}</p>
           <p className="sim-panel-note">
             Relax a required/banned rule, unlock a slot, widen the specialization scope, raise/disable the cost cap or
-            switch the gear policy to Optimize freely, then run again.
+            switch Artifact, Nether &amp; gems to Optimize freely, then run again.
           </p>
           <ul className="sim-cov-list">
             {result.notes.filter((n) => /Infeasible|Required|could not|constraint|locked/i.test(n)).slice(0, 8).map((n, i) => <li key={i}>{n}</li>)}
@@ -1321,11 +1321,11 @@ export function OptimizeResultPanel({
               </li>
               <li><strong>Searched:</strong> {result.searchedFields.length > 0 ? result.searchedFields.join(', ') : 'none'}</li>
               <li><strong>Not searched / preserved:</strong> {result.notSearchedFields.join('; ')}</li>
-              <li><strong>Gear policy:</strong> {gearLabel} — {GEAR_POLICIES.find((p) => p.id === result.gearPolicy)?.hint}</li>
+              <li><strong>Artifact, Nether &amp; gems policy:</strong> {gearLabel} — {gearPolicyNote(result.gearPolicy ?? request.gearPolicy)}</li>
               {(result.stageId || result.gearCaps) && (
                 <li>
-                  <strong>Stage / gear caps:</strong>{' '}
-                  {result.stageId ? `${STAGE_META[result.stageId]?.stageLabel ?? result.stageId} preset` : 'Explicit gear caps'}
+                  <strong>Stage / item caps:</strong>{' '}
+                  {result.stageId ? `${STAGE_META[result.stageId]?.stageLabel ?? result.stageId} preset` : 'Explicit item caps'}
                   {result.gearCaps ? ` — ${gearCapsSummary(result.gearCaps)}` : ''} (planning envelope, not a game restriction).
                 </li>
               )}

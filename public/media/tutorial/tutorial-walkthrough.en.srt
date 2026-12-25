@@ -16,7 +16,7 @@ Artifact traits open the docked picker right on the Sheet.
 
 5
 00:00:16,626 --> 00:00:20,075
-Gear lives in Team: choose a slot on the party strip, then edit in one fixed panel.
+Click a creature to update its Sheet categories below: Spec & Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition.
 
 6
 00:00:20,075 --> 00:00:22,290
@@ -52,7 +52,7 @@ Optimize: pick a goal, a candidate pool and what may change.
 
 14
 00:00:45,401 --> 00:00:53,029
-Run it: the full-width theatre stages every phase while the job runs in the background.
+Run it: the live-only stage shows real progress and phases while the job runs in the background.
 
 15
 00:00:53,029 --> 00:00:54,747

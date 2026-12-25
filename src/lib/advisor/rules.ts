@@ -9,10 +9,11 @@
  */
 import type { AppData, Build, DataIndexes, Trait } from '../types';
 import {
-  artifactCost, artifactTierRules, effectiveCreatureClass, gemSlotCount, propSlotsForTier, relicCostTotal,
+  artifactCost, artifactTierRules, effectiveCreatureClass, propSlotsForTier, relicCostTotal,
   swapClassFromProp, traitRefsForSlot,
 } from '../build';
 import { gemSwappedClass } from '../pickerUtils';
+import { creatureGemCapacity, gemClassPermission, gemSlotLimit } from '../gems';
 import { ARCHETYPE_BY_ID, archetypeReadinessFor } from '../sim/optimizerArchetypes';
 import { resolveInstabilityMetadata } from '../sim/instability';
 import type { SimOptions } from '../sim/types';
@@ -318,9 +319,13 @@ export function buildStaticAdvice(
     }
 
     // Gem overflow / tier / property repairs + class / duplicate suggestions.
-    const allowedGems = gemSlotCount(slot, data, index);
+    const capacity = creatureGemCapacity(build, i, data, index);
+    const allowedGems = gemSlotLimit(build, i, data, index);
     if ((slot.gems ?? []).length > allowedGems) {
       const removed = slot.gems.length - allowedGems;
+      const extraParts = capacity.sources
+        .filter((s) => s.kind !== 'base' && s.active && s.value !== 0)
+        .map((s) => `${s.label} +${s.value}`);
       push({
         id: `fix:gem-overflow:${i}`,
         category: 'fix',
@@ -328,10 +333,10 @@ export function buildStaticAdvice(
         scope: 'slot',
         slotIndex: i,
         title: `${slotLabel(i)} lists ${slot.gems.length} Spell Gems for ${allowedGems} slots`,
-        reason: `Trim ${removed} overflowing gem${removed === 1 ? '' : 's'} (default ${data.rules.spellGemRules.defaultSlots} + slot bonuses) to restore legality.`,
+        reason: `Trim ${removed} overflowing gem${removed === 1 ? '' : 's'} (base ${capacity.base}${extraParts.length ? ` + ${extraParts.join(' + ')}` : ' + slot bonuses'}) to restore legality.`,
         confidence: 'rules',
         evidence: {
-          facts: [`gems=${slot.gems.length}`, `allowed=${allowedGems}`, `defaultSlots=${data.rules.spellGemRules.defaultSlots}`],
+          facts: [`gems=${slot.gems.length}`, `allowed=${allowedGems}`, `defaultSlots=${capacity.base}`],
           rules: [data.rules.spellGemRules.notes],
         },
         actions: [
@@ -416,11 +421,11 @@ export function buildStaticAdvice(
       } else {
         seenSpellIds.add(spell.id);
       }
-      // Off-class gem suggestion.
-      const swapped = gemSwappedClass(gem, index.gemPropById);
-      const gemClass = swapped ?? spell.klass;
-      const creatureClass = effectiveCreatureClass(slot, index);
-      if (creatureClass && gemClass && gemClass !== creatureClass) {
+      // Off-class gem suggestion (perk/trait/fusion/swap aware).
+      const perm = gemClassPermission(build, i, spell, data, index, gem);
+      const gemClass = perm.gemClass;
+      const creatureClass = perm.creatureClass;
+      if (!perm.allowed && creatureClass && gemClass) {
         const primary = index.creatureById.get(slot.creatureId ?? '') ?? null;
         const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
         const classNote = fusion?.name && primary
@@ -429,6 +434,7 @@ export function buildStaticAdvice(
         const swapProp = data.gemProps.find((p) => swapClassFromProp(p.key) === creatureClass) ?? null;
         const freeIndex = (gem.propertyIds ?? []).findIndex((p) => !p);
         const propIndex = freeIndex >= 0 ? freeIndex : 0;
+        const swapped = gemSwappedClass(gem, index.gemPropById);
         push({
           id: `fix:gem-class:${i}:${gi}`,
           category: 'fix',
@@ -524,6 +530,10 @@ export function buildStaticAdvice(
   }
   for (const [tid, entry] of traitUsage) {
     if (!entry.trait.doesNotStack) continue;
+    // "This creature ..." traits (e.g. Spell Tap, Prismagic) are individual creature
+    // upgrades: two different creatures each carrying it is not a stacking conflict.
+    // Team-wide traits ("Your creatures ...", "If all the creatures ...") become redundant across slots.
+    const partyWide = !/^this creature\b/i.test(entry.trait.text ?? '');
     const bySlot = new Map<number, string[]>();
     for (const r of entry.refs) {
       const arr = bySlot.get(r.slotIndex) ?? [];
@@ -531,7 +541,7 @@ export function buildStaticAdvice(
       bySlot.set(r.slotIndex, arr);
     }
     const slotIndexes = [...bySlot.keys()].sort((a, b) => a - b);
-    if (slotIndexes.length >= 2) {
+    if (partyWide && slotIndexes.length >= 2) {
       const parts = slotIndexes.map((si) => `${slotLabel(si)} (${[...new Set(bySlot.get(si) ?? [])].join(', ')})`);
       push({
         id: `fix:nostack:${tid}`,
@@ -555,6 +565,7 @@ export function buildStaticAdvice(
     for (const si of slotIndexes) {
       const sources = bySlot.get(si) ?? [];
       if (sources.length >= 2) {
+        // Same-slot duplicate sources do not stack for either holder-only or party-wide traits.
         push({
           id: `fix:nostack-slot:${tid}:${si}`,
           category: 'fix',

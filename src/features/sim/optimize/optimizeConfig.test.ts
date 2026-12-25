@@ -151,7 +151,7 @@ describe('optimizeConfig defaults', () => {
     });
     expect(meta).toContain('Lv 100');
     expect(meta).toContain('RD 3');
-    expect(meta).toContain('Gear: Optimize freely');
+    expect(meta).toContain('Artifact, Nether & gems: Optimize freely');
     expect(meta).toContain('Partner: Same as pool');
     expect(meta).toContain('Fusion: Prefer fusions');
     expect(meta).toContain('Hard RD ≤ 240');

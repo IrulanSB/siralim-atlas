@@ -55,7 +55,7 @@ import {
   applyPresetSimOverrides, normalizePresetId, presetDisplayLabel, presetUiDef, presetUiDefs,
 } from './optimize/optimizePresetUi';
 import {
-  fmtInt, fusionPolicyLabel, gearCapsSummary, replayBenchmarkSpec, replayCacheKey,
+  fmtInt, fusionPolicyLabel, gearCapsSummary, gearPolicyNote, replayBenchmarkSpec, replayCacheKey,
   replayOptionsFor, type ReplayBenchmark, type ResultSnapshot,
 } from './optimize/optimizeUi';
 import { shouldShowEmptyPlaceholder } from './optimize/optimizeResultModel';
@@ -321,8 +321,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setGearPolicy(preselect.policy);
     const label = GEAR_POLICIES.find((p) => p.id === preselect.policy)?.label ?? preselect.policy;
     setNotice(preselect.fromCompare
-      ? `Starting with ${label} gear policy from Compare.`
-      : `Starting with ${label} gear policy.`);
+      ? `Starting with Artifact, Nether & gems policy from Compare: ${label}.`
+      : `Starting with Artifact, Nether & gems policy: ${label}.`);
     navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
   }, [location.key, location.pathname, location.search, location.hash, location.state, navigate]);
 
@@ -933,7 +933,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
         : 'Runs continue while you navigate.';
   const presetLabel = preset === 'custom' ? 'Custom weights' : (activePreset?.label ?? presetDisplayLabel(preset));
   const weightEntries = goalWeightEntries(goals);
-  const gearPolicyDef = GEAR_POLICIES.find((p) => p.id === gearPolicy);
   const partnerPoolDef = PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope);
 
   const placeholderSprites = useMemo(() => build.party.map((slot) => {
@@ -1019,10 +1018,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 </div>
                 <p className="opt-goal-note">
                   {activePreset
-                    ? [
-                        activePreset.objectiveLabel && activePreset.objective !== 'clear' ? activePreset.objectiveLabel : '',
-                        activePreset.sacrifices ? `Trade-off: ${activePreset.sacrifices}` : activePreset.optimizes,
-                      ].filter(Boolean).join(' · ')
+                    ? (activePreset.sacrifices ? `Trade-off: ${activePreset.sacrifices}` : activePreset.optimizes)
                     : 'Custom scoring weights for this build.'}
                 </p>
               </section>
@@ -1037,7 +1033,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   className={`opt-pool-card${livePool.creatures.length === 0 ? ' is-warn' : ''}`}
                   onClick={() => openPoolModal('pool')}
                   aria-haspopup="dialog"
-                  aria-label={`Creature pool, locks and rules: ${livePool.poolLabel}, ${fmtInt(livePool.eligibleCount)} eligible${extraRequired > 0 ? ` plus ${extraRequired} required` : ''}, gear policy ${gearPolicyLabel}. Open creature pool, locks and rules`}
+                  aria-label={`Creature pool, locks and rules: ${livePool.poolLabel}, ${fmtInt(livePool.eligibleCount)} eligible${extraRequired > 0 ? ` plus ${extraRequired} required` : ''}, Artifact, Nether & gems policy ${gearPolicyLabel}. Open creature pool, locks and rules`}
                 >
                   <span className="opt-pool-line">
                     <span className="opt-pool-name">{livePool.poolLabel}</span>
@@ -1054,7 +1050,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                       </span>
                     ) : null}
                   </span>
-                  <span className="opt-pool-gear">Gear · {gearPolicyLabel}</span>
+                  <span className="opt-pool-gear">Artifact, Nether &amp; gems · {gearPolicyLabel}</span>
                 </button>
                 <div className="opt-pool-quick" aria-label="Pool categories and filters">
                   <div className="opt-pool-quick-head">
@@ -1361,10 +1357,10 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
                   <div className="opt-advanced-block">
                     <label className="opt-field">
-                      <span>Gear replacement policy</span>
+                      <span>Artifact, Nether &amp; gems policy</span>
                       <select
                         className="obs-field obs-field-sm"
-                        aria-label="Gear replacement policy"
+                        aria-label="Artifact, Nether & gems policy"
                         value={gearPolicy}
                         onChange={(e) => setGearPolicy(e.target.value as GearPolicy)}
                       >
@@ -1373,7 +1369,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                         ))}
                       </select>
                     </label>
-                    <p className="sim-panel-note">{gearPolicyDef?.hint}</p>
+                    <p className="sim-panel-note">{gearPolicyNote(gearPolicy)}</p>
 
                     <label className="opt-field">
                       <span>Partner fusion pool</span>
@@ -1393,7 +1389,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
                   <div className="opt-advanced-block">
                     <div className="opt-advanced-head">
-                      <span>Stage preset &amp; gear caps</span>
+                      <span>Stage preset &amp; caps</span>
                     </div>
                     <label className="opt-field">
                       <span>Stage preset</span>
@@ -1412,25 +1408,25 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     {resolvedGearCaps ? (
                       <p className="sim-panel-note opt-caps-line">
                         Active caps: {gearCapsSummary(resolvedGearCaps)}
-                        {gearCaps ? ' · explicit gearCaps applied' : ''}
+                        {gearCaps ? ' · explicit caps applied' : ''}
                         <span className="sr-only"> — stage caps are advisory planning envelopes, not game restrictions.</span>
                       </p>
                     ) : (
-                      <p className="sim-panel-note">No stage/gear caps.</p>
+                      <p className="sim-panel-note">No stage caps.</p>
                     )}
                     {gearCaps && (
                       <div className="opt-advanced-actions">
-                        <button type="button" className="link-btn" onClick={() => setGearCaps(null)}>Clear explicit gear caps</button>
+                        <button type="button" className="link-btn" onClick={() => setGearCaps(null)}>Clear explicit caps</button>
                       </div>
                     )}
-                    <p className="sim-panel-note">Presets add generic caps; explicit gear caps override.</p>
+                    <p className="sim-panel-note">Presets add generic caps; explicit caps override.</p>
                   </div>
 
                   <div className="opt-advanced-block">
                     <div className="opt-advanced-head"><span>Acquisition</span></div>
                     <label className="sim-check">
                       <input type="checkbox" checked={hardRdEnabled} onChange={(e) => onHardRdEnabledChange(e.target.checked)} />
-                      Hard filter: only creatures/gear available by RD
+                      Hard filter: only creatures/items available by RD
                     </label>
                     {hardRdEnabled && (
                       <label className="opt-field opt-field-inline">

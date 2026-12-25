@@ -3,6 +3,7 @@ import {
   AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Dna, Gem, Info, Search, Sparkles, X, XCircle,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
+import { gemSlotLimit } from '../../lib/gems';
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import { effectiveBaseStats, effectiveCreatureClass, traitRefsForSlot } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
@@ -197,10 +198,11 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
 }
 
 const InspectorBody = React.memo(function InspectorBody({
-  slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, issues, slotIssues,
+  build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, issues, slotIssues,
   onSelectTrait, onOpenPicker, onOpenGear, onOpenSources, onTabChange, onChooseSpec, hasSpec,
-  onSwapTrait, party, swapTargets,
+  onSwapTrait, party, swapTargets, issueQuickActions, onIssueQuickAction,
 }: {
+  build: Build;
   slot: PartySlot;
   slotIndex: number;
   activeTrait: TraitSlotKind;
@@ -220,6 +222,8 @@ const InspectorBody = React.memo(function InspectorBody({
   onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
   party: PartySlot[];
   swapTargets: TraitSlotRef[];
+  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
+  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
 }) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -284,7 +288,12 @@ const InspectorBody = React.memo(function InspectorBody({
           <div><span className="wb-tslot-kicker">Artifact</span><span>Artifact Trait Slot trait</span></div>
         </div>
         {slotIssues.length > 0 ? (
-          <SlotIssueList issues={slotIssues} onTabChange={onTabChange} />
+          <SlotIssueList
+            issues={slotIssues}
+            onTabChange={onTabChange}
+            issueQuickActions={issueQuickActions}
+            onIssueQuickAction={onIssueQuickAction}
+          />
         ) : null}
       </div>
     );
@@ -461,10 +470,10 @@ const InspectorBody = React.memo(function InspectorBody({
           </div>
         </div>
         <div className="wb-insp-gear-line">
-          <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length}/{slot.gems.length} gems socketed</span>
+          <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length}/{gemSlotLimit(build, slotIndex, data, index)} gems socketed</span>
           {slot.nether.enabled ? <span><Sparkles size={12} aria-hidden="true" /> Nether blueprint on</span> : null}
           <span><BookOpen size={12} aria-hidden="true" /> {buildSlotSourceEntries(slot, data, index).length} sources</span>
-          <button type="button" className="link-btn" onClick={() => onOpenGear(slotIndex)}>Edit gear →</button>
+          <button type="button" className="link-btn wb-insp-gear-edit" onClick={() => onOpenGear(slotIndex)}>Edit artifact →</button>
         </div>
       </section>
 
@@ -486,7 +495,13 @@ const InspectorBody = React.memo(function InspectorBody({
               {warnings > 0 ? <span className="is-warn"><AlertTriangle size={12} aria-hidden="true" /> {warnings} warning{warnings === 1 ? '' : 's'}</span> : null}
               {infos > 0 ? <span className="is-info"><Info size={12} aria-hidden="true" /> {infos} info</span> : null}
             </p>
-            <SlotIssueList issues={slotIssues} onTabChange={onTabChange} limit={4} />
+            <SlotIssueList
+              issues={slotIssues}
+              onTabChange={onTabChange}
+              limit={4}
+              issueQuickActions={issueQuickActions}
+              onIssueQuickAction={onIssueQuickAction}
+            />
           </>
         )}
       </section>
@@ -498,17 +513,40 @@ function buildSlotIndexValid(idx: number): boolean {
   return Number.isInteger(idx) && idx >= 0 && idx < 6;
 }
 
-function SlotIssueList({ issues, onTabChange, limit }: { issues: ValidationIssue[]; onTabChange: (tab: AsideTab) => void; limit?: number }) {
+function SlotIssueList({
+  issues, onTabChange, limit, issueQuickActions, onIssueQuickAction,
+}: {
+  issues: ValidationIssue[];
+  onTabChange: (tab: AsideTab) => void;
+  limit?: number;
+  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
+  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
+}) {
   const shown = limit != null ? issues.slice(0, limit) : issues;
   return (
     <>
       <ul className="wb-insp-issues">
-        {shown.map((issue) => (
-          <li key={issue.id} className={`wb-insp-issue is-${issue.severity}`}>
-            {issue.severity === 'error' ? <XCircle size={12} aria-hidden="true" /> : issue.severity === 'warning' ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
-            <span>{issue.message}</span>
-          </li>
-        ))}
+        {shown.map((issue) => {
+          const trim = onIssueQuickAction
+            ? (issueQuickActions?.(issue) ?? []).find((action) => action.id === 'gems-trim')
+            : undefined;
+          return (
+            <li key={issue.id} className={`wb-insp-issue is-${issue.severity}`}>
+              {issue.severity === 'error' ? <XCircle size={12} aria-hidden="true" /> : issue.severity === 'warning' ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
+              <span className="wb-insp-issue-text">{issue.message}</span>
+              {trim ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm wb-insp-issue-act"
+                  onClick={() => onIssueQuickAction?.(issue, trim.id)}
+                  aria-label={`Remove extra Spell Gems — ${trim.label}`}
+                >
+                  Remove extra
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       {limit != null && issues.length > limit ? (
         <button type="button" className="link-btn wb-insp-more-issues" onClick={() => onTabChange('checks')}>
@@ -591,6 +629,7 @@ export function InspectorPanel({
       <div className="wb-dock-body" id="wb-tabpanel" role="tabpanel" aria-labelledby={`wb-tab-${activeTab}`}>
         {activeTab === 'inspector' && slot ? (
           <InspectorBody
+            build={build}
             slot={slot}
             slotIndex={safeSlotIndex}
             activeTrait={activeTrait}
@@ -610,6 +649,8 @@ export function InspectorPanel({
             onSwapTrait={onSwapTrait}
             party={build.party}
             swapTargets={swapTargets}
+            issueQuickActions={issueQuickActions}
+            onIssueQuickAction={onIssueQuickAction}
           />
         ) : null}
         {activeTab === 'advisor' ? (

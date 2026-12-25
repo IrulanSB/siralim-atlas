@@ -1,10 +1,10 @@
-// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+﻿// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import type { AppData, Build, PartySlot } from '../../lib/types';
+import type { AppData, Build, PartySlot, ValidationIssue } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import { createEmptyBuild, createEmptySlot } from '../../lib/build';
 import { Roster } from './Roster';
@@ -17,7 +17,6 @@ import { describePicker, buildCreatureUsageContext } from './pickerConfig';
 import { buildPickerItemSets } from './pickerItems';
 import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
 import { DockPicker } from './DockPicker';
-import { PartyOverview } from './PartyOverview';
 import { InspectorPanel } from './InspectorPanel';
 import type { InspectorPanelProps } from './InspectorPanel';
 import { ArtifactEditor } from './ArtifactEditor';
@@ -77,6 +76,7 @@ function emptyTools(): SlotTools {
     resetGems: noop,
     duplicateGem: noop,
     resetGem: noop,
+    removeGem: noop,
   };
 }
 
@@ -101,8 +101,7 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
     patchSlot: () => {},
     tools: emptyTools(),
     activeSlot: 0,
-    onSelectSlot: () => {},
-    activeTab: 'gear',
+    activeTab: 'artifact',
     onSetupConfirm: () => {},
     onSetupSaveExit: () => {},
     onSetupSkip: () => {},
@@ -231,7 +230,7 @@ describe('Roster (SSR markup)', () => {
     expect(html).toContain('NEXT');
   });
 
-  it('marks state markers for Nether, gems and notes', () => {
+  it('marks state markers for Nether and notes but no longer shows a gem marker on roster rows', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Markers');
     build.party[0] = slotWith(AEGIS.id, null, {
       notes: 'remember this',
@@ -245,7 +244,8 @@ describe('Roster (SSR markup)', () => {
       onReorderSlot: () => {}, hasSpec: true,
     })));
     expect(html).toContain('wb-marker is-nether');
-    expect(html).toContain('wb-marker is-gems');
+    expect(html).not.toContain('wb-marker is-gems');
+    expect(html).not.toContain('Spell Gem slots. Open');
     expect(html).toContain('wb-marker is-notes');
   });
 });
@@ -289,15 +289,12 @@ describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
     };
   }
 
-  it('renders the fixed-height tabbed gear panel Artifact | Nether | Spell Gems | Notes with slot menu and copy/paste', () => {
+  it('renders one flattened gear pane with slot menu and copy/paste and no inner tab bar', () => {
     const html = renderToStaticMarkup(createElement(SlotMore, moreProps('artifact')));
     expect(html).toContain('wb-gear-panel');
-    expect(html).toContain('role="tablist"');
+    expect(html).not.toContain('role="tablist"');
     expect(html).toContain('Artifact');
-    expect(html).toContain('Nether');
-    expect(html).toContain('Spell Gems');
-    expect(html).toContain('Notes');
-    expect((html.match(/data-gear-tab="/g) ?? []).length).toBe(4);
+    expect(html).not.toContain('data-gear-tab=');
     expect(html).toContain('Copy gear');
     expect(html).toContain('Paste gear');
     expect(html).toContain('Slot');
@@ -336,6 +333,8 @@ describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
     expect(notes).toContain('data-gear-panel="notes"');
     expect(notes).toContain('wb-notes');
     expect(notes).toContain('Slot notes');
+    expect(notes).toContain('No notes');
+    expect(notes).not.toContain('>Empty<');
   });
 
   it('NetherEditor shows the disabled blueprint hint and ArtifactEditor links to the Nether tab', () => {
@@ -346,8 +345,9 @@ describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
     }));
     expect(html).not.toContain('Match rarity to estimate');
     expect(html).not.toContain('Extra gem slots → 8');
-    expect(html).toContain('Nether blueprint');
-    expect(html).toContain('No Nether Stone planned');
+    expect(html).toContain('Open Nether');
+    expect(html).toContain('Nothing planned');
+    expect(html).not.toContain('No Nether Stone planned');
     expect(html).not.toContain('motion-unseal');
     expect(html).not.toContain('clamp-2');
 
@@ -360,10 +360,12 @@ describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
   });
 
   it('GemEditor renders 3 gem cards, the All gems → T15 action and collapsed property accordions with full text', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Gem Editor');
     const slot = slotWith(AEGIS.id);
     slot.gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] };
+    build.party[0] = slot;
     const html = renderToStaticMarkup(createElement(GemEditor, {
-      slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onMaxGems: () => {},
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onMaxGems: () => {},
     }));
     expect((html.match(/class="motion-glyph motion-gem"/g) ?? []).length).toBe(3);
     expect(html).toContain('All gems → T15');
@@ -377,14 +379,33 @@ describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
 
     slot.gems = slot.gems.map((g) => ({ ...g, tier: 15 }));
     const htmlMax = renderToStaticMarkup(createElement(GemEditor, {
-      slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onMaxGems: () => {},
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onMaxGems: () => {},
     }));
     expect(htmlMax).toMatch(/wb-gem-maxall[^>]*disabled/);
+  });
+
+  it('GemEditor overflow banner offers Remove extra, labels the overflow gem Remove, and shortens the footnote', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Gem Overflow');
+    const slot = slotWith(AEGIS.id);
+    slot.gems = Array.from({ length: 6 }, () => ({ spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] }));
+    build.party[0] = slot;
+    const html = renderToStaticMarkup(createElement(GemEditor, {
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+      onRemoveGem: () => {}, onRemoveExtraGems: () => {},
+    }));
+    expect((html.match(/is-over-capacity/g) ?? []).length).toBeGreaterThan(0);
+    expect(html).toContain('wb-gem-remove-extra');
+    expect(html).toContain('Remove extra');
+    expect(html).toContain('wb-gem-remove has-label');
+    expect(html).toMatch(/Remove extra Gem \d+ — over capacity/);
+    expect(html).toContain('Duplicate and off-class gems are warnings only.');
+    expect(html).not.toContain('By default a creature cannot equip duplicate copies');
+    expect(html).not.toContain('Warnings, not errors');
   });
 });
 
 describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
-  it('Roster omits the old More gear expander and points gear to Team → Gear', () => {
+  it('Roster omits the old More gear expander and points to the categories panel below', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Roster v4');
     build.party[0] = slotWith(AEGIS.id, SMOKE.id);
     const html = renderToStaticMarkup(inRouter(createElement(Roster, {
@@ -397,12 +418,13 @@ describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
     expect(html).not.toContain('Show Artifact, Nether, Spell Gems and Notes');
     expect(html).not.toContain('wb-row-more');
     expect(html).toContain('wb-row-fusion-sprite');
-    expect(html).toContain('gear lives in Team → Gear');
+    expect(html).toContain('Click a creature for details below');
+    expect(html).not.toContain('Team → Gear');
     expect(html).not.toContain('wb-roster-legend');
     expect(html).not.toContain('Trait slots: Innate');
   });
 
-  it('TeamWorkspace renders Gear · Spec & Perks · Relics · Cards · Guilds · Notes with summary under planning tabs', () => {
+  it('TeamWorkspace renders flat categories with summary under planning tabs', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Team v4');
     build.specializationId = SPEC.id;
     const perks = data.perks.filter((p) => p.specId === SPEC.id);
@@ -415,13 +437,17 @@ describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
     expect(html).not.toContain('>Setup<');
     expect(html).toContain('pts');
     expect(html).toContain('Anointments');
-    expect(html).toContain('Gear');
+    expect(html).toContain('Artifact');
+    expect(html).toContain('Nether');
+    expect(html).toContain('Spell Gems');
+    expect(html).toContain('Slot Notes');
     expect(html).toContain('Spec &amp; Perks');
     expect(html).toContain('Relics');
     expect(html).toContain('Cards');
     expect(html).toContain('Guilds');
-    expect(html).toContain('Notes');
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(6);
+    expect(html).toContain('Build Notes');
+    expect(html).toContain('Acquisition');
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(10);
     expect(html).toContain('Add Relic');
     expect(html).toContain('Max relic ranks');
     expect(html).toContain('data-team-panel="relics"');
@@ -526,7 +552,29 @@ describe('InspectorPanel (SSR markup)', () => {
     expect(artifact).toContain('Artifact trait not set');
     expect(artifact).toContain('＋ Choose artifact trait');
     expect(artifact).toContain('Artifact &amp; gear');
-    expect(artifact).toContain('Edit gear →');
+    expect(artifact).toContain('Edit artifact →');
+  });
+
+  it('shows a Remove extra quick action on the Inspector gems-overflow warning', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Inspector Overflow');
+    build.party[0] = slotWith(AEGIS.id, null);
+    const issue: ValidationIssue = {
+      id: 'slot-1-gems-overflow', severity: 'error', scope: 'slot', slotIndex: 0, field: 'gems',
+      message: 'Slot 1: 4 Spell Gems listed, but only 3 slots are available.',
+    };
+    const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      build,
+      activeTrait: 'innate',
+      issues: [issue],
+      slotIssues: [issue],
+      issueQuickActions: () => [{ id: 'gems-trim', label: 'Trim to 3 gems', primary: true }],
+      onIssueQuickAction: () => {},
+    }))));
+    expect(html).toContain('wb-insp-issue-act');
+    expect(html).toContain('Remove extra');
+    expect(html).toContain('Remove extra Spell Gems — Trim to 3 gems');
+    expect(html).toContain('Edit artifact →');
+    expect(html).not.toContain('Edit gear');
   });
 
   it('renders advisor tab content when selected', () => {
@@ -650,41 +698,7 @@ describe('DockPicker (select-to-preview, explicit Use, no pre-roll FX)', () => {
   });
 });
 
-describe('PartyOverview synergy matrix (Q2-B)', () => {
-  it('highlights shared keywords, lists coverage gaps + next steps, and leaves trait warnings to Checks/Advisor', () => {
-    const build = createEmptyBuild(data.meta.snapshot, 'Synergy');
-    build.party[0] = slotWith(AEGIS.id, null);
-    build.party[1] = slotWith(AEGIS.id, null);
-    build.party[2] = slotWith(SMOKE.id, null, { artifactTraitId: SMOKE.traitId });
-    build.party[3] = slotWith(SMOKE.id, null);
-    const html = renderToStaticMarkup(createElement(PartyOverview, {
-      build,
-      index,
-      issues: [],
-      onOpenPicker: () => {},
-      onOpenChecks: () => {},
-      onChooseSpec: () => {},
-      onOpenGear: () => {},
-      hasSpec: true,
-    }));
-    expect(html).toContain('wb-synergy');
-    // Shelled appears on both Aegis Angel slots -> shared matrix row with 2/6 slots.
-    expect(html).toContain('Shelled');
-    expect(html).toContain('is-shared');
-    expect(html).toContain('2/6');
-    // Trait warnings live in Inspector/Advisor/Checks, not the synergy matrix.
-    expect(html).not.toContain('wb-syn-flags');
-    expect(html).not.toContain('does not stack');
-    expect(html).not.toContain('Slot 03, 04');
-    // Coverage gaps are derived from real party text, not a stat chart.
-    expect(html).toContain('Cleanse / revive');
-    expect(html).toContain('is-gap');
-    expect(html).not.toContain('wb-overview-chart');
-    // Contextual next steps + checks pill remain.
-    expect(html).toContain('Choose creature · Slot 05');
-    expect(html).toContain('Checks clean');
-  });
-
+describe('Inspector trait notes (Q2-B)', () => {
   it('shows the no-stack peer note in the Inspector for duplicate non-stacking traits', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'No-stack peer');
     build.party[0] = slotWith(SMOKE.id, null);
@@ -700,3 +714,4 @@ describe('PartyOverview synergy matrix (Q2-B)', () => {
     expect(html).toContain('Slot 02 (Innate)');
   });
 });
+

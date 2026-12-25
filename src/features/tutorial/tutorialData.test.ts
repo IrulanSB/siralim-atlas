@@ -28,7 +28,7 @@ describe('tutorial helpers', () => {
   });
 
   it('looks up chapters by id and clamps seeks', () => {
-    expect(chapterById(CHAPTERS, 'workbench')?.title).toMatch(/Workbench/);
+    expect(chapterById(CHAPTERS, 'workbench')?.title).toBe('Workbench: Sheet, Categories & Spec');
     expect(chapterById(CHAPTERS, 'missing')).toBeNull();
     expect(chapterById(CHAPTERS, null)).toBeNull();
     expect(clampSeek(-10, 95)).toBe(0);
@@ -213,13 +213,23 @@ describe('visual tutorial content', () => {
     const guides = STEP_TUTORIALS.map((g) => `${g.title} ${g.summary} ${g.imageAlt} ${g.steps.map((s) => s.text).join(' ')}`).join('\n');
     const all = `${quick}\n${guides}`;
     // New UI vocabulary is covered across the cards and guides.
-    for (const needle of [/Sheet/, /Team → Gear|Team Gear/, /Spec & Perks/, /Artifact/, /hover/i, /Target reached/i, /theatre/i, /phone/i, /owner console/]) {
+    for (const needle of [/Sheet/, /Spec & Perks/, /Artifact/, /Acquisition/, /hover/i, /Target reached/i, /live-only/i, /phone/i, /Owner page/i, /4\.2\.2/]) {
       expect(all, `copy mentions ${needle}`).toMatch(needle);
     }
     // Retired v4.0.0 workflows/pages are gone from the copy.
     expect(all).not.toMatch(/Setup tab|inline gear|Recommended picks|Q44|sheet-by-sheet|open a row for gear/i);
+    // Retired v4.2.1 Team tab / theatre copy is gone from the v4.2.2 copy.
+    expect(all).not.toMatch(/Team →|mode=team|Sheet · Team|Synergy matrix|\btheatre\b/i);
     expect(all).not.toMatch(/\b(releases|official|verified|unverified|patch notes)\b/i);
     expect(all).not.toMatch(/\/releases\b/);
+    // Walkthrough chapter/transcript copy is also updated for v4.2.2 and leaks no internal ops.
+    const walkthroughCopy = [
+      ...SANITIZED_TIMELINE.chapters.map((c) => `${c.title} ${c.summary}`),
+      ...SANITIZED_TIMELINE.transcript.map((s) => `${s.title} ${s.lines.map((l) => l.text).join(' ')}`),
+    ].join('\n');
+    expect(walkthroughCopy).toContain('Workbench: Sheet, Categories & Spec');
+    expect(walkthroughCopy).toContain('Click a creature to update its Sheet categories below');
+    expect(`${all}\n${walkthroughCopy}`).not.toMatch(/Team Gear|Team tab|Gear lives in Team|Party synergy|Synergy matrix|\btheatre\b|\bWorkbook\b|ADMIN_TOKEN|owner console|local owner console/i);
   });
 
   it('exposes the expected external links', () => {

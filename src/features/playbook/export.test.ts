@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { buildToMarkdown, buildPlaybookJsonPayload, collectSourceItems, downloadBuildJson } from '../plan/export';
 import { specPerks, validateBuild } from '../../lib/build';
+import { PartySlotCard } from './PlaybookSheets';
 import { buildPlaybookAssumptions } from './playbookAssumptions';
 import { buildStandalonePlaybookHtml } from './playbookHtml';
 import { applyPlaybookPreset, defaultPlaybookConfig, normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
@@ -234,6 +237,36 @@ describe('config-aware Playbook Markdown export', () => {
     expect(payload.build.perkOrder).toEqual([perks[1].id, perks[0].id]);
   });
 
+  it('uses build-wide Spell Gem capacity in Markdown slot sheets', () => {
+    const makeAnimatorBuild = (grayMatterRank: number) => {
+      const build = makeTestBuild({ name: 'Animator Sheet', specializationId: 'spec:animator' });
+      build.perkRanks = grayMatterRank > 0 ? { 'perk:animator:gray-matter': grayMatterRank } : {};
+      build.party[0].creatureId = 'creature:aegis-angel';
+      build.party[1].creatureId = 'creature:animatus';
+      return build;
+    };
+    const config = configWith({
+      sections: ['slots'],
+      detail: { ...defaultPlaybookConfig().detail, slots: 'full' },
+    });
+    const mdFor = (build: ReturnType<typeof makeAnimatorBuild>) => {
+      const issues = validateBuild(build, testData, testIndex);
+      return buildToMarkdown(build, testData, testIndex, issues, { config, matchSelection: true });
+    };
+
+    const baseMd = mdFor(makeAnimatorBuild(0));
+    const baseSlot1 = baseMd.slice(baseMd.indexOf('### Slot 1'), baseMd.indexOf('### Slot 2'));
+    const baseSlot2 = baseMd.slice(baseMd.indexOf('### Slot 2'));
+    expect(baseSlot1).toContain('**Spell Gems** (3 slots available)');
+    expect(baseSlot2).toContain('**Spell Gems** (3 slots available)');
+
+    const perkMd = mdFor(makeAnimatorBuild(2));
+    const perkSlot1 = perkMd.slice(perkMd.indexOf('### Slot 1'), perkMd.indexOf('### Slot 2'));
+    const perkSlot2 = perkMd.slice(perkMd.indexOf('### Slot 2'));
+    expect(perkSlot1).toContain('**Spell Gems** (3 slots available)');
+    expect(perkSlot2).toContain('**Spell Gems** (5 slots available)');
+  });
+
   it('builds a JSON export envelope with optional Playbook config', () => {
     const build = makeTestBuild();
     const config = defaultPlaybookConfig();
@@ -243,6 +276,33 @@ describe('config-aware Playbook Markdown export', () => {
     expect(payload.build.id).toBe(build.id);
     expect(payload.snapshot).toEqual({ capturedAt: '2026-12-05T14:32:00.000Z' });
     expect(typeof downloadBuildJson).toBe('function');
+  });
+});
+
+describe('Playbook printed slot card capacity', () => {
+  it('renders build-wide Spell Gem capacity for Animatus with Gray Matter', () => {
+    const makeAnimatorBuild = (grayMatterRank: number) => {
+      const build = makeTestBuild({ name: 'Animator Card', specializationId: 'spec:animator' });
+      build.perkRanks = grayMatterRank > 0 ? { 'perk:animator:gray-matter': grayMatterRank } : {};
+      build.party[0].creatureId = 'creature:aegis-angel';
+      build.party[1].creatureId = 'creature:animatus';
+      return build;
+    };
+    const renderSlot = (build: ReturnType<typeof makeAnimatorBuild>, slotIndex: number) => renderToStaticMarkup(createElement(PartySlotCard, {
+      slot: build.party[slotIndex],
+      slotIndex,
+      build,
+      data: testData,
+      index: testIndex,
+    }));
+
+    const baseBuild = makeAnimatorBuild(0);
+    expect(renderSlot(baseBuild, 0)).toContain('3 slots available · 3 listed');
+    expect(renderSlot(baseBuild, 1)).toContain('3 slots available · 3 listed');
+
+    const perkBuild = makeAnimatorBuild(2);
+    expect(renderSlot(perkBuild, 0)).toContain('3 slots available · 3 listed');
+    expect(renderSlot(perkBuild, 1)).toContain('5 slots available · 3 listed');
   });
 });
 

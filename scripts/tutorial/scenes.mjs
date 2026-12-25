@@ -44,7 +44,7 @@ export const SCENES = {
     },
   },
 
-  /** Workbench: Sheet -> Artifact trait picker -> Team Gear party strip + fixed editor -> Spec & Perks. */
+  /** Workbench: Sheet -> Artifact trait picker -> Sheet categories for the selected creature -> Spec & Perks. */
   'w-workbench': {
     topic: 'Workbench',
     run: async (ctx) => {
@@ -71,11 +71,11 @@ export const SCENES = {
 
       await ctx.click(loc(ctx, '.wb-mode-btn', 'Team'), { pauseMs: 160, after: 460 });
       await waitSel(ctx, '.teamw-party');
-      await ctx.caption('<em>Gear</em> lives in Team: choose a slot on the party strip, then edit in one fixed panel.');
-      await ctx.callout('.teamw-party', 'Party strip');
+      await ctx.caption('Click a creature to update its <em>Sheet categories</em> below: Spec &amp; Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition.');
+      await ctx.callout('.teamw-party', 'Sheet categories panel');
       await sleep(1050);
       await ctx.clearCallout();
-      await ctx.callout('.wb-gear-panel', 'Fixed Artifact · Nether · Spell Gems · Notes editor');
+      await ctx.callout('.wb-gear-panel', 'Sheet categories: Artifact · Nether · Spell Gems · Slot Notes');
       await sleep(1400);
       await ctx.clearCallout();
 
@@ -164,7 +164,7 @@ export const SCENES = {
     },
   },
 
-  /** Optimize: config -> run -> full-width live theatre -> results. */
+  /** Optimize: config -> run -> live-only stage -> results. */
   'w-optimize': {
     topic: 'Optimize',
     run: async (ctx) => {
@@ -190,11 +190,11 @@ export const SCENES = {
         await ctx.page.locator('.opt-move').filter({ hasText: label }).locator('input').check();
         await sleep(60);
       }
-      await ctx.caption('Run it: the full-width <em>theatre</em> stages every phase while the job runs in the background.');
+      await ctx.caption('Run it: the <em>live-only stage</em> shows real progress and phases while the job runs in the background.');
       await ctx.page.locator('.opt-runbar-action button').filter({ hasText: /Run optimizer/i }).first().click();
       await waitSel(ctx, '.opt-live-panel', 10000);
       await sleep(320);
-      await ctx.callout('.opt-live-stage', 'Live optimizer theatre — Pause · Prev · Next · Replay');
+      await ctx.callout('.opt-live-stage', 'Live-only stage — real progress, no playback controls');
       await sleep(1250);
       await ctx.clearCallout();
       // Wait for the real run to finish (the results panel replaces the live stage).

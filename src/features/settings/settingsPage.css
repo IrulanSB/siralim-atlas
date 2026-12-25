@@ -119,8 +119,11 @@
   border-radius: var(--radius);
   background: var(--panel);
   max-height: calc(100vh - var(--header-h) - 24px);
+  max-height: calc(100dvh - var(--header-h) - 24px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* In-page sticky rail: allow wheel/touch to chain to the page when it fits. */
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 .settings-rail-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .settings-rail-label {

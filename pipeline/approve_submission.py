@@ -62,6 +62,8 @@ if str(_PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_DIR))
 
 from shared_fields import (
+    allowed_gem_slots,
+    gem_class_permission,
     clean_evidence,
     clean_reactions,
     clean_revision_history,
@@ -193,16 +195,6 @@ FORBIDDEN_PROVIDER_RE = re.compile(
 LEGACY_COMMUNITY_RE = re.compile(
     r"originCommunityId|communityBuilds|build_community_library|data/community|community:"
 )
-
-SWAP_CLASS_BY_PROP_KEY = {
-    "SWAPCHAOS": "Chaos",
-    "SWAPDEATH": "Death",
-    "SWAPLIFE": "Life",
-    "SWAPSWAPSORCERY": "Sorcery",
-    "SWAPSORCERY": "Sorcery",
-    "SWAPNATURE": "Nature",
-}
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -917,12 +909,17 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
                 warn(f"{label}: {trait.get('name', tid)} does not stack, but is selected in {count} slots.")
 
         # --- Spell gems ---
-        allowed_gems = atlas.default_gem_slots
-        for mod_id in trick_slots[: len(atlas.trick_tiers)]:
-            if isinstance(mod_id, str) and atlas.artifact_mods_by_id.get(mod_id, {}).get("key") == "SPELLGEMSLOTS":
-                allowed_gems += 1
-        if nether_enabled:
-            allowed_gems += extra_gem_slots
+        capacity_build = {
+            "specializationId": raw.get("specializationId"),
+            "party": party_raw,
+            "perkRanks": raw.get("perkRanks") if isinstance(raw.get("perkRanks"), dict) else {},
+            "anointments": raw.get("anointments") if isinstance(raw.get("anointments"), list) else [],
+        }
+        allowed_gems = allowed_gem_slots(
+            capacity_build, slot, i,
+            rules=atlas.rules, artifact_mods=atlas.artifact_mods,
+            specs=atlas.specs, perks=atlas.perks, traits=atlas.traits, creatures=atlas.creatures,
+        )
         gems_raw = slot.get("gems", [])
         if not isinstance(gems_raw, list):
             err(f"{label}.gems must be a list.")
@@ -958,7 +955,6 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
             props = list(props_in[:3]) + [None] * max(0, 3 - len(props_in))
             seen_props: set[str] = set()
             filled_props = 0
-            swapped_class: str | None = None
             for pi, prop_id in enumerate(props):
                 if prop_id is None:
                     continue
@@ -969,9 +965,6 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
                     err(f"{glabel}.propertyIds lists {prop_id} more than once.")
                 seen_props.add(prop_id)
                 filled_props += 1
-                swapped = SWAP_CLASS_BY_PROP_KEY.get(atlas.gem_props_by_id[prop_id].get("key", ""))
-                if swapped:
-                    swapped_class = swapped
             if gem_tier_valid and filled_props > prop_slots_for_tier(gem_tier):
                 err(f"{glabel}: tier {gem_tier} allows {prop_slots_for_tier(gem_tier)} property slot(s), got {filled_props}.")
             if not spell_id:
@@ -984,22 +977,21 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
                     warn(f"{label}: {spell['name']} is equipped in both Gem {prev + 1} and Gem {gi + 1}. By default a creature cannot equip two copies of the same spell.")
                 else:
                     seen_spells[spell["id"]] = gi
-                effective_class = None
-                if fusion and fusion.get("klass"):
-                    effective_class = fusion["klass"]
-                elif creature and creature.get("klass"):
-                    effective_class = creature["klass"]
-                gem_class = swapped_class or spell.get("klass")
-                if gem_class and effective_class and gem_class != effective_class:
+                perm = gem_class_permission(
+                    capacity_build, i, spell, props,
+                    specs=atlas.specs, perks=atlas.perks, traits=atlas.traits,
+                    creatures=atlas.creatures, gem_props=atlas.gem_props,
+                )
+                if not perm["allowed"] and perm["creature_class"] and perm["gem_class"]:
                     if fusion:
                         class_note = (
                             f"{creature['name'] if creature else 'This creature'} fused with {fusion['name']} "
-                            f"takes {fusion['name']}'s class ({effective_class})"
+                            f"takes {fusion['name']}'s class ({perm['creature_class']})"
                         )
                     else:
-                        class_note = f"{creature['name'] if creature else 'This creature'} is {effective_class}"
+                        class_note = f"{creature['name'] if creature else 'This creature'} is {perm['creature_class']}"
                     warn(
-                        f"{label}: {spell['name']} is {gem_class}, but {class_note}. By default a creature can only equip "
+                        f"{label}: {spell['name']} is {perm['gem_class']}, but {class_note}. By default a creature can only equip "
                         "its own class's gems — use a Class Swap property, relic, or trait if this is intentional."
                     )
 

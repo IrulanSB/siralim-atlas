@@ -782,7 +782,9 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
   animation: info-tip-in var(--motion-micro) var(--obs-ease-out) both;
 }
-.info-tip-pop[data-variant="tooltip"] { pointer-events: none; }
+/* Every open popup receives the pointer so hover-open tooltips stay up while
+   the pointer rests on them (and never close before the pointer can reach them). */
+.info-tip-pop[data-variant="tooltip"] { pointer-events: auto; }
 .info-tip-pop[data-variant="dialog"] { pointer-events: auto; max-width: min(340px, var(--tip-max-w, calc(100vw - 16px))); }
 /* Rich anchored card (Workbench roster peek) shares the measured tooltip shell. */
 .info-tip-pop.is-rich {

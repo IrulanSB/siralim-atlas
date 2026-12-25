@@ -16,6 +16,7 @@ if str(_PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_DIR))
 
 from shared_fields import (
+    allowed_gem_slots,
     validate_evidence,
     validate_issue_number,
     validate_reactions,
@@ -899,13 +900,11 @@ def validate_shared_build(owner: str, slug: str, build, record_extras):
                 err(f"sharedBuilds:{slot_owner}: Nether Stone requires artifact tier {shared_nether_tier} plus extra upgrade")
 
         gems = slot.get("gems")
-        allowed_gems = shared_default_gem_slots
-        if isinstance(trick_slots, list):
-            for mod_id in trick_slots:
-                if mod_id and shared_art_mod_by_id.get(mod_id, {}).get("key") == "SPELLGEMSLOTS":
-                    allowed_gems += 1
-        if nether_enabled:
-            allowed_gems += nether_extra_slots
+        allowed_gems = allowed_gem_slots(
+            build, slot, i,
+            rules=rules, artifact_mods=artifact_mods,
+            specs=specs, perks=perks, traits=traits, creatures=creatures,
+        )
         if not isinstance(gems, list):
             err(f"sharedBuilds:{slot_owner}: gems must be a list")
         else:

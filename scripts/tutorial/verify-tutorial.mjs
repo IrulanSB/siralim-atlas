@@ -106,7 +106,7 @@ for (const ch of timeline.chapters) {
 }
 
 // Captions / transcript / banned wording.
-const BANNED_COPY = /\b(verified|verify|unverified|official|patch notes)\b|Atlas[ -](?:guides?|curated)|12:50|4:30|Two cuts|Feature Tour|Complete Tutorial/i;
+const BANNED_COPY = /\b(verified|verify|unverified|official|patch notes)\b|Atlas[ -](?:guides?|curated)|12:50|4:30|Two cuts|Feature Tour|Complete Tutorial|Team Gear|Team tab|Gear lives in Team|Party synergy|Synergy matrix|ADMIN_TOKEN|owner console|\btheatre\b|\bWorkbook\b/i;
 const captionLines = timeline.transcript.reduce((n, s) => n + s.lines.length, 0);
 check('transcript sections cover all 12 chapters', timeline.transcript.length === 12 && timeline.transcript.every((s, i) => s.chapterId === timeline.chapters[i].id));
 check('transcript populated', captionLines >= 24, `${captionLines} lines`);
@@ -412,15 +412,18 @@ if (!assetsOnly) {
       const txt = (await page.locator('.tutorial-page').innerText()).toLowerCase();
       check('tutorial page copy avoids banned wording / retired cuts', !/\b(official|verified|unverified|patch notes)\b|two cuts|complete tutorial|feature tour/.test(txt));
       const hasNew = [
-        'spec & perks first', 'use & next', 'synergy matrix', 'cross-slot',
-        'sheet · team · numbers · optimize · upgrade · playbook', 'submit lives in the build',
-        'real auto-picked scenario', 'benchmark ladder', 'lead share',
-        'ten strategy presets', 'all move groups start off', 'live-only stage', 'no playback controls', 'top-bar jobs', 'score anatomy',
+        'spec & perks', 'use & next', 'cross-slot', 'swap with',
+        'sheet · numbers · optimize · upgrade · playbook', 'submit lives in the build',
+        'live-only stage', 'no playback controls', 'top-bar jobs', 'score anatomy',
         'all, approved, in review, needs changes and declined', 'owner page at #/owner',
-        'horizon 20', 'version 4.2.1', 'swap with',
+        'horizon 20', 'version 4.2.2', 'five-tab workspace',
+        'sheet categories panel', 'remembered category',
+        'in-app acquisition checklist', 'artifact field order',
+        'does-not-stack warnings', 'codex deep links', 'nested glossary tips',
+        'video and step visuals show the v4.1 ui; text reflects v4.2.2.',
       ].every((needle) => txt.includes(needle));
-      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab|edit · numbers|pause, prev, next and replay|sheet \| team/.test(txt);
-      check('tutorial copy reflects the v4.2.1 release (Sheet/Team workspace rail, cross-slot swaps, live-only Optimize/topbar Jobs, trimmed Owner copy, 4.2.1)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
+      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab|edit · numbers|pause, prev, next and replay|sheet \| team|sheet · team|synergy matrix|sheet → team|team gear|team tab|gear lives in team|party synergy|admin_token|owner console|local owner console|\bworkbook\b|\btheatre\b|version 4\.2\.1/.test(txt);
+      check('tutorial copy reflects the v4.2.2 release (5-tab Sheet/Numbers/Optimize/Upgrade/Playbook rail, Sheet categories/remembered category/Acquisition, Artifact order, hover tooltips, v4.1-media caveat, no token/Team Gear copy)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
     }
     check('tutorial page does not overflow horizontally at 1440px', await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 0));
 
@@ -558,16 +561,17 @@ if (!assetsOnly) {
     check('/data redirects to /codex?tab=data', page.url().includes('#/codex?tab=data'), page.url().split('#')[1]);
     await goto('/guides/hell-knight-infernal-vanguard/endgame', '.hl-saved-row');
     check('/guides* redirects to Home', page.url().endsWith('#/'), page.url().split('#')[1]);
-    await goto('/build/demo_hk_end', '.wb-head');
+    await goto('/build/demo_hk_end?mode=team', '.wb-head');
+    await page.waitForTimeout(350);
     const railTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-    const railTeamHref = await page.locator('.build-nav-tab', { hasText: /^Team$/ }).getAttribute('href').catch(() => '');
-    check('v4.2.1 workspace rail: Sheet · Team · Numbers · Optimize · Upgrade · Playbook (Team at ?mode=team, no in-page mode bar)',
-      railTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && railTeamHref === '#/build/demo_hk_end?mode=team' && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map((t) => t.trim()).join('|') === 'Sheet' && (await page.locator('.wb-mode-btn, .wb-mode-switch').count()) === 0 && !/\bEdit\b/.test(await page.locator('.build-nav').innerText()),
-      `tabs=${railTabs.join(' | ')} teamHref=${railTeamHref}`);
+    const railTeamCount = await page.locator('.build-nav-tab', { hasText: /^Team$/ }).count();
+    check('v4.2.2 workspace rail: Sheet · Numbers · Optimize · Upgrade · Playbook (no Team tab, ?mode=team canonicalizes to Sheet, no in-page mode bar)',
+      page.url().endsWith('#/build/demo_hk_end') && railTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && railTeamCount === 0 && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map((t) => t.trim()).join('|') === 'Sheet' && (await page.locator('.wb-mode-btn, .wb-mode-switch').count()) === 0 && !/\bEdit\b/.test(await page.locator('.build-nav').innerText()),
+      `tabs=${railTabs.join(' | ')} teamCount=${railTeamCount} url=${page.url().split('#')[1]}`);
     await goto('/owner', '.owner-unlock-form');
     const ownerCopy = (await page.locator('.owner-page').innerText()).replace(/\s+/g, ' ');
     const ownerRemember = await page.locator('#owner-remember-input').isChecked();
-    check('v4.2.1 Owner trimmed copy: no path/bundle/public-site hints, remember unchecked default, no token help',
+    check('v4.2.2 Owner trimmed copy: no path/bundle/public-site hints, remember unchecked default, no token help',
       /Review and publish community builds/i.test(ownerCopy) && /Remember on this browser/i.test(ownerCopy) && !/Where is the token|owner PC|C:\\|site bundle|public site|local file/i.test(ownerCopy) && ownerRemember === false && (await page.locator('.owner-token-help').count()) === 0,
       `remember=${ownerRemember} copy=${ownerCopy.slice(0, 140)}`);
 
@@ -629,7 +633,7 @@ if (!assetsOnly) {
           visibleCompareEntries,
         };
       });
-      check(`mobile 390px ${hash}: no horizontal overflow, workspace rail (6 tabs Sheet/Team) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && o.mobileTabs.join('|') === 'Sheet|Team|Numbers|Optimize|Upgrade|Playbook' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
+      check(`mobile 390px ${hash}: no horizontal overflow, workspace rail (5 tabs Sheet/Numbers/Optimize/Upgrade/Playbook) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && o.mobileTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
     }
     await mp.goto(BASE + '#/', { waitUntil: 'domcontentloaded' });
     await mp.waitForTimeout(900);
@@ -645,6 +649,27 @@ if (!assetsOnly) {
     });
     check('mobile tutorial: 16:9 video fits viewport, 3 nav items fit, no overflow', mob.videoW <= 390 && mob.videoW >= 320 && Math.abs(mob.videoH / mob.videoW - 9 / 16) < 0.03 && mob.navW.every((w) => w >= 80) && mob.over <= 0, JSON.stringify(mob));
     check('mobile tutorial: quick-start cards fit width, 9 guides present', mob.stepW > 300 && mob.stepW <= 390 && mob.guides === 9, `stepW=${mob.stepW}, guides=${mob.guides}`);
+    {
+      const ctx360 = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' });
+      const p360 = await ctx360.newPage();
+      const errors360 = [];
+      p360.on('console', (m) => { if (m.type() === 'error') errors360.push(m.text()); });
+      p360.on('pageerror', (e) => errors360.push('PAGEERROR ' + e.message));
+      await p360.route('**/v1/atlas/pending*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, pending: [], generatedAt: '2026-12-22T00:00:00.000Z', cached: false, stale: false, repo: 'IrulanSB/siralim-atlas' }) }));
+      await p360.route('**/v1/atlas/submissions*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, submissions: [] }) }));
+      await p360.route('**/v1/atlas/votes*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, votes: {} }) }));
+      await p360.route('**/health', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, service: 'iru-api', turnstileRequired: false, turnstileSiteKey: '' }) }));
+      await p360.addInitScript(([k, v]) => { window.localStorage.setItem(k, JSON.stringify(v)); }, [STORE_KEY, seeds]);
+      await p360.goto(BASE + '#/tutorial', { waitUntil: 'domcontentloaded' });
+      await p360.waitForSelector('.tutorial-page', { timeout: 20000 });
+      await p360.waitForTimeout(1000);
+      const m360 = await p360.evaluate(() => {
+        const v = document.querySelector('video')?.getBoundingClientRect();
+        return { over: document.documentElement.scrollWidth - window.innerWidth, videoW: Math.round(v?.width ?? 0), videoH: Math.round(v?.height ?? 0), guides: document.querySelectorAll('.tut-guide').length };
+      });
+      check('mobile 360px tutorial: no horizontal overflow + 16:9 video fits + 9 guides', m360.over <= 0 && m360.videoW > 0 && m360.videoW <= 360 && Math.abs(m360.videoH / m360.videoW - 9 / 16) < 0.03 && m360.guides === 9 && errors360.length === 0, JSON.stringify(m360));
+      await ctx360.close();
+    }
     check('zero console/page errors on mobile', mErrors.length === 0, mErrors.slice(0, 2).join(' | '));
     await mctx.close();
   } catch (e) {

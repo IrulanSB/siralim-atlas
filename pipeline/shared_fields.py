@@ -14,6 +14,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Simulated evidence summary
@@ -445,3 +446,384 @@ def clean_revision_history(raw: list) -> list[dict]:
             item["title"] = entry["title"].strip()
         out.append(item)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Spell Gem capacity rules (mirrors src/lib/gems.ts)
+# ---------------------------------------------------------------------------
+# base defaultSlots
+# + artifact Trick Slot materials with key SPELLGEMSLOTS (+1 each)
+# + enabled Nether blueprint extraGemSlots, clamped to 0..estimatedMaxSpellSlots
+# + active perks:
+#     perk:evoker:expanded-mind       +1 per rank (all creatures)
+#     perk:animator:gray-matter       +1 per rank (Animatus only)
+#     perk:druid:sovereignty          +1 per missing party member
+#     perk:unassigned:taste-for-treasure  +5 (Guardian only)
+# + active traits:
+#     trait:adept-wizarding           +1 all creatures (does not stack)
+#     trait:spell-tap                 +3 holder
+#     trait:prismagic                 +3 holder
+#     trait:conduit-strike            +1 holder per unique party class
+#     trait:master-of-shapeshifters   +1 per Shapeshifter, Shapeshifters only
+#     trait:proof-is-in-the-pudding   +1 per Dumpling, Dumplings only
+#
+# Anointments apply their perk without requiring its home specialization, at
+# rank 1 (matching Atlas TS behavior).
+def _clamp_rank(perk: dict[str, Any] | None, raw: Any) -> int:
+    if not isinstance(perk, dict):
+        return 0
+    try:
+        max_rank = max(0, int(round(float(perk.get("ranks") or 0))))
+    except (TypeError, ValueError):
+        max_rank = 0
+    try:
+        n = int(round(float(raw)))
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(max_rank, n))
+
+
+def active_perk_rank(
+    build: dict[str, Any],
+    perk: dict[str, Any] | None,
+    specs_by_id: dict[str, dict[str, Any]],
+) -> int:
+    if not isinstance(perk, dict):
+        return 0
+    perk_id = perk.get("id")
+    spec_id = build.get("specializationId")
+    own_spec = bool(spec_id) and spec_id == perk.get("specId")
+    spec = specs_by_id.get(spec_id) if own_spec and spec_id else None
+    belongs = own_spec and (spec is None or perk_id in (spec.get("perkIds") or []))
+    ranks = build.get("perkRanks") if isinstance(build.get("perkRanks"), dict) else {}
+    spec_rank = _clamp_rank(perk, ranks.get(perk_id, 0)) if belongs else 0
+    anointments = build.get("anointments") if isinstance(build.get("anointments"), list) else []
+    anointed = perk_id in anointments
+    if anointed:
+        max_rank = max(0, int(round(float(perk.get("ranks") or 0))))
+        return max(spec_rank, min(1, max_rank))
+    return spec_rank
+
+
+def _matches_species(creature: dict[str, Any] | None, token: str) -> bool:
+    if not isinstance(creature, dict):
+        return False
+    needle = token.strip().casefold()
+    if not needle:
+        return False
+    return any(
+        isinstance(creature.get(k), str) and creature[k].strip().casefold() == needle
+        for k in ("name", "race", "family")
+    )
+
+
+def _primary(slot: Any, creatures_by_id: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    if not isinstance(slot, dict):
+        return None
+    cid = slot.get("creatureId")
+    return creatures_by_id.get(cid) if isinstance(cid, str) else None
+
+
+def _effective_class(slot: Any, creatures_by_id: dict[str, dict[str, Any]]) -> str | None:
+    if not isinstance(slot, dict) or not slot.get("creatureId"):
+        return None
+    fid = slot.get("fusionId")
+    if isinstance(fid, str):
+        fusion = creatures_by_id.get(fid)
+        if isinstance(fusion, dict) and fusion.get("klass"):
+            return fusion["klass"]
+    primary = _primary(slot, creatures_by_id)
+    return primary.get("klass") if isinstance(primary, dict) else None
+
+
+def _trait_refs(slot: Any, creatures_by_id: dict[str, dict[str, Any]], traits_by_id: dict[str, dict[str, Any]]) -> list[tuple[str, int, str]]:
+    """Return (traitId, slotIndex, source) refs for a slot; empty when no creature."""
+    if not isinstance(slot, dict) or not slot.get("creatureId"):
+        return []
+    refs: list[tuple[str, int, str]] = []
+    primary = _primary(slot, creatures_by_id)
+    tid = primary.get("traitId") if isinstance(primary, dict) else None
+    if isinstance(tid, str) and tid in traits_by_id:
+        refs.append((tid, 0, "Innate"))
+    fid = slot.get("fusionId")
+    if isinstance(fid, str):
+        fusion = creatures_by_id.get(fid)
+        ftid = fusion.get("traitId") if isinstance(fusion, dict) else None
+        if isinstance(ftid, str) and ftid in traits_by_id:
+            refs.append((ftid, 0, "Fused"))
+    atid = slot.get("artifactTraitId")
+    if isinstance(atid, str) and atid in traits_by_id:
+        refs.append((atid, 0, "Artifact Trait"))
+    nether = slot.get("nether") if isinstance(slot.get("nether"), dict) else {}
+    if nether.get("enabled"):
+        for nid in nether.get("traitIds") or []:
+            if isinstance(nid, str) and nid in traits_by_id:
+                refs.append((nid, 0, "Nether Stone"))
+    return refs
+
+
+def _party_trait_refs(
+    build: dict[str, Any],
+    creatures_by_id: dict[str, dict[str, Any]],
+    traits_by_id: dict[str, dict[str, Any]],
+) -> list[tuple[str, int, str]]:
+    out: list[tuple[str, int, str]] = []
+    party = build.get("party") if isinstance(build.get("party"), list) else []
+    for i, slot in enumerate(party):
+        for tid, _, source in _trait_refs(slot, creatures_by_id, traits_by_id):
+            out.append((tid, i, source))
+    return out
+
+
+def allowed_gem_slots(
+    build: dict[str, Any],
+    slot: Any,
+    slot_index: int,
+    *,
+    rules: dict[str, Any],
+    artifact_mods: list[dict[str, Any]],
+    specs: list[dict[str, Any]],
+    perks: list[dict[str, Any]],
+    traits: list[dict[str, Any]],
+    creatures: list[dict[str, Any]],
+) -> int:
+    """Legal Spell Gem count for one party slot, matching src/lib/gems.ts."""
+    rules = rules if isinstance(rules, dict) else {}
+    gem_rules = rules.get("spellGemRules") if isinstance(rules.get("spellGemRules"), dict) else {}
+    try:
+        base = max(0, int(round(float(gem_rules.get("defaultSlots", 3)))))
+    except (TypeError, ValueError):
+        base = 3
+    nether_rules = rules.get("netherStoneRules") if isinstance(rules.get("netherStoneRules"), dict) else {}
+    try:
+        nether_cap = max(0, int(round(float(nether_rules.get("estimatedMaxSpellSlots", 8)))))
+    except (TypeError, ValueError):
+        nether_cap = 8
+    try:
+        party_size = max(1, int(round(float((rules.get("teamRules") or {}).get("partySize", 6)))))
+    except (TypeError, ValueError):
+        party_size = 6
+
+    art_mods_by_id = {m.get("id"): m for m in artifact_mods if isinstance(m, dict)}
+    specs_by_id = {s.get("id"): s for s in specs if isinstance(s, dict)}
+    perks_by_id = {p.get("id"): p for p in perks if isinstance(p, dict)}
+    traits_by_id = {t.get("id"): t for t in traits if isinstance(t, dict)}
+    creatures_by_id = {c.get("id"): c for c in creatures if isinstance(c, dict)}
+    party = build.get("party") if isinstance(build.get("party"), list) else []
+    slot = slot if isinstance(slot, dict) else {}
+
+    total = base
+
+    artifact = slot.get("artifact") if isinstance(slot.get("artifact"), dict) else {}
+    trick_slots = artifact.get("trickSlots") if isinstance(artifact.get("trickSlots"), list) else []
+    for mod_id in trick_slots:
+        if isinstance(mod_id, str) and (art_mods_by_id.get(mod_id) or {}).get("key") == "SPELLGEMSLOTS":
+            total += 1
+
+    nether = slot.get("nether") if isinstance(slot.get("nether"), dict) else {}
+    if nether.get("enabled"):
+        try:
+            extra = int(round(float(nether.get("extraGemSlots") or 0)))
+        except (TypeError, ValueError):
+            extra = 0
+        total += max(0, min(nether_cap, extra))
+
+    target = _primary(slot, creatures_by_id)
+
+    def perk_rank(perk_id: str) -> int:
+        return active_perk_rank(build, perks_by_id.get(perk_id), specs_by_id)
+
+    # Perks
+    rank = perk_rank("perk:evoker:expanded-mind")
+    if rank > 0:
+        total += rank
+    rank = perk_rank("perk:animator:gray-matter")
+    if rank > 0 and _matches_species(target, "Animatus"):
+        total += rank
+    rank = perk_rank("perk:druid:sovereignty")
+    if rank > 0:
+        filled = sum(1 for s in party[:party_size] if isinstance(s, dict) and s.get("creatureId"))
+        total += max(0, party_size - filled)
+    rank = perk_rank("perk:unassigned:taste-for-treasure")
+    if rank > 0 and _matches_species(target, "Guardian"):
+        total += 5
+
+    # Traits
+    party_refs = _party_trait_refs(build, creatures_by_id, traits_by_id)
+    own_refs = [r for r in party_refs if r[1] == slot_index]
+    party_trait_ids = {r[0] for r in party_refs}
+
+    if "trait:adept-wizarding" in party_trait_ids:
+        total += 1
+    for tid, amount in (("trait:spell-tap", 3), ("trait:prismagic", 3)):
+        if any(r[0] == tid for r in own_refs):
+            total += amount
+    conduit_count = sum(1 for r in own_refs if r[0] == "trait:conduit-strike")
+    if conduit_count > 0:
+        classes = {
+            k
+            for s in party
+            if (k := _effective_class(s, creatures_by_id))
+        }
+        total += len(classes) * conduit_count
+    if "trait:master-of-shapeshifters" in party_trait_ids and _matches_species(target, "Shapeshifter"):
+        count = sum(
+            1 for s in party
+            if isinstance(s, dict) and s.get("creatureId")
+            and _matches_species(_primary(s, creatures_by_id), "Shapeshifter")
+        )
+        total += max(0, count)
+    if "trait:proof-is-in-the-pudding" in party_trait_ids and _matches_species(target, "Dumpling"):
+        count = sum(
+            1 for s in party
+            if isinstance(s, dict) and s.get("creatureId")
+            and _matches_species(_primary(s, creatures_by_id), "Dumpling")
+        )
+        total += max(0, count)
+
+    return total
+
+
+# ---------------------------------------------------------------------------
+# Spell Gem class permissions (mirrors src/lib/gems.ts gemClassPermission)
+# ---------------------------------------------------------------------------
+_GEM_SWAP_CLASS_BY_KEY = {
+    "SWAPCHAOS": "Chaos",
+    "SWAPDEATH": "Death",
+    "SWAPLIFE": "Life",
+    "SWAPSWAPSORCERY": "Sorcery",
+    "SWAPSORCERY": "Sorcery",
+    "SWAPNATURE": "Nature",
+}
+_EVOKER_MASTERY_BY_CLASS = {
+    "Chaos": "perk:evoker:chaos-mastery",
+    "Death": "perk:evoker:death-mastery",
+    "Life": "perk:evoker:life-mastery",
+    "Nature": "perk:evoker:nature-mastery",
+    "Sorcery": "perk:evoker:sorcery-mastery",
+}
+_HOLDER_ANY_CLASS_TRAITS = (
+    ("trait:prismagic", "Prismagic"),
+    ("trait:yowl", "Yowl!"),
+    ("trait:maow", "Maow!"),
+    ("trait:hisss", "Hisss!"),
+    ("trait:chattering-chant", "Chattering Chant"),
+    ("trait:thrillful-trills", "Thrillful Trills"),
+    ("trait:purrr", "Purrr"),
+)
+
+
+def _all_filled_are_species(party: list[Any], creatures_by_id: dict[str, dict[str, Any]], token: str) -> bool:
+    filled = [s for s in party if isinstance(s, dict) and s.get("creatureId")]
+    if not filled:
+        return False
+    return all(_matches_species(_primary(s, creatures_by_id), token) for s in filled)
+
+
+def gem_class_permission(
+    build: Any,
+    slot_index: int,
+    spell: Any,
+    gem_property_ids: Any = None,
+    *,
+    specs: list[dict[str, Any]],
+    perks: list[dict[str, Any]],
+    traits: list[dict[str, Any]],
+    creatures: list[dict[str, Any]],
+    gem_props: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Class-legality check for one Spell Gem, matching src/lib/gems.ts gemClassPermission."""
+    build = build if isinstance(build, dict) else {}
+    party = build.get("party") if isinstance(build.get("party"), list) else []
+    slot = party[slot_index] if isinstance(slot_index, int) and 0 <= slot_index < len(party) and isinstance(party[slot_index], dict) else {}
+    specs_by_id = {s.get("id"): s for s in specs if isinstance(s, dict)}
+    perks_by_id = {p.get("id"): p for p in perks if isinstance(p, dict)}
+    traits_by_id = {t.get("id"): t for t in traits if isinstance(t, dict)}
+    creatures_by_id = {c.get("id"): c for c in creatures if isinstance(c, dict)}
+    gem_props_by_id = {g.get("id"): g for g in gem_props if isinstance(g, dict)}
+
+    creature_class = _effective_class(slot, creatures_by_id)
+    gem_class: str | None = None
+    if isinstance(gem_property_ids, list):
+        for pid in gem_property_ids:
+            if not isinstance(pid, str) or not pid:
+                continue
+            prop = gem_props_by_id.get(pid)
+            if not prop:
+                continue
+            swapped = _GEM_SWAP_CLASS_BY_KEY.get(str(prop.get("key") or "").upper())
+            if swapped:
+                gem_class = swapped
+    if gem_class is None and isinstance(spell, dict) and isinstance(spell.get("klass"), str):
+        gem_class = spell.get("klass")
+    if not creature_class or not gem_class:
+        return {
+            "allowed": True,
+            "gem_class": gem_class,
+            "creature_class": creature_class,
+            "sources": [],
+            "reason": "No class conflict.",
+        }
+    if gem_class == creature_class:
+        return {
+            "allowed": True,
+            "gem_class": gem_class,
+            "creature_class": creature_class,
+            "sources": [],
+            "reason": f"Matches the creature's class ({creature_class}).",
+        }
+
+    refs = _party_trait_refs(build, creatures_by_id, traits_by_id)
+    own_refs = [r for r in refs if r[1] == slot_index]
+    party_trait_ids = {r[0] for r in refs}
+    own_trait_ids = {r[0] for r in own_refs}
+    target = _primary(slot, creatures_by_id)
+    sources: list[str] = []
+    if "trait:pandora" in party_trait_ids:
+        sources.append("Pandora (all creatures can equip any class)")
+    if "trait:master-of-gemlings" in party_trait_ids and _all_filled_are_species(party, creatures_by_id, "Gemling"):
+        sources.append("Master of Gemlings (all party creatures are Gemlings)")
+    if "trait:spectrometry" in party_trait_ids and _matches_species(target, "Spelljuggler"):
+        sources.append("Spectrometry (your Spelljugglers can equip any class)")
+    for tid, label in _HOLDER_ANY_CLASS_TRAITS:
+        if tid in own_trait_ids:
+            sources.append(f"{label} (this creature can equip any class)")
+    spell_name = spell.get("name") if isinstance(spell, dict) and isinstance(spell.get("name"), str) else ""
+    if "trait:powerful-draw" in own_trait_ids and re.search(r"arrow", spell_name, re.I):
+        sources.append("Powerful Draw (this creature can equip Arrow spells from any class)")
+
+    mastery_id = _EVOKER_MASTERY_BY_CLASS.get(gem_class)
+    if mastery_id:
+        perk = perks_by_id.get(mastery_id)
+        if perk is not None and active_perk_rank(build, perk, specs_by_id) > 0:
+            sources.append(f"{perk.get('name', mastery_id)} (Evoker) — {perk.get('text', '')}")
+    if not sources:
+        try:
+            pattern = re.compile(
+                rf"can equip {re.escape(gem_class)} Spell Gems,? regardless of their class",
+                re.I,
+            )
+        except re.error:
+            pattern = None
+        if pattern is not None:
+            for perk in perks:
+                if (
+                    isinstance(perk, dict)
+                    and active_perk_rank(build, perk, specs_by_id) > 0
+                    and pattern.search(str(perk.get("text") or ""))
+                ):
+                    sources.append(f"{perk.get('name', perk.get('id', 'perk'))} — {perk.get('text', '')}")
+
+    allowed = bool(sources)
+    reason = (
+        f"{gem_class} gem allowed by {'; '.join(sources)}."
+        if allowed
+        else f"{gem_class} gem is off-class for a {creature_class} creature."
+    )
+    return {
+        "allowed": allowed,
+        "gem_class": gem_class,
+        "creature_class": creature_class,
+        "sources": sources,
+        "reason": reason,
+    }

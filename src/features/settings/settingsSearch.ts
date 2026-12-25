@@ -29,7 +29,7 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
   ],
   optimize: [
     { id: 'goal-preset', label: 'Goal preset', keywords: ['goals', 'balanced', 'never die', 'turn-0', 'speed farm', 'boss killer', 'dot', 'stat stack', 'multi-cast', 'dodge', 'minions'] },
-    { id: 'gear-policy', label: 'Gear policy', keywords: ['gear'] },
+    { id: 'gear-policy', label: 'Artifact, Nether & gems', keywords: ['gear', 'artifact', 'nether', 'gem', 'gems', 'policy'] },
     { id: 'fusion-policy', label: 'Fusion policy', keywords: ['fusion'] },
     { id: 'partner-pool', label: 'Partner pool', keywords: ['partner', 'pool', 'scope'] },
     { id: 'stage-caps', label: 'Stage caps', keywords: ['stage', 'caps', 'gear caps'] },

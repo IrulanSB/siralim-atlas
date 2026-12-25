@@ -43,11 +43,11 @@ import './glossary.css';
      <button> or <a> — trigger is a real button).
    - triggerClassName: extra class on the trigger button.
    - hoverOpen: open on pointer hover (default true for tooltip, false for dialog).
-     Dialog popups opened by hover bridge the gap to the popup: the pointer can
-     travel slowly from trigger to popup, hover over the popup indefinitely and
-     click its links; moving away from both closes after a short grace. Nested
-     InfoTips inside a dialog portal into that popup so nested tooltips/links
-     never dismiss their parent.
+     Every hover-open popup (tooltip and dialog) bridges the gap to the popup:
+     the pointer can travel slowly from trigger to popup, hover over the popup
+     indefinitely and click its links; moving away from both closes after a
+     short grace. Nested InfoTips inside a popup portal into that popup so
+     nested tooltips/links never dismiss their parent.
    - focusOpen: open on keyboard focus (default true; keep true for tooltips).
    - open / defaultOpen / onOpenChange: optional controlled or initial state.
    - maxWidth: preferred popup width in px (still clamped to the viewport).
@@ -76,6 +76,11 @@ import './glossary.css';
 
 export type InfoTipPlacement = 'top' | 'bottom' | 'left' | 'right';
 export type InfoTipVariant = 'tooltip' | 'dialog';
+
+/** Hover opens by default for plain tooltips and only when opted-in for dialogs. */
+export function infoTipAllowsHover(variant: InfoTipVariant, hoverOpen?: boolean): boolean {
+  return hoverOpen ?? variant === 'tooltip';
+}
 
 export interface TipRect {
   top: number;
@@ -565,7 +570,7 @@ export function InfoTip({
   const tipId = safeId;
   const triggerId = `${safeId}-trigger`;
   const titleId = `${safeId}-title`;
-  const allowHover = hoverOpen ?? variant === 'tooltip';
+  const allowHover = infoTipAllowsHover(variant, hoverOpen);
 
   const controlled = controlledOpen !== undefined;
   const [state, setState] = useState<InfoTipState>(() => ({
@@ -582,8 +587,7 @@ export function InfoTip({
   const popRef = useRef<HTMLDivElement>(null);
   const leaveTimerRef = useRef<number | null>(null);
   const lastPointerRef = useRef<TipPoint | null>(null);
-  const pointerMoveSeqRef = useRef(0);
-  const leaveSeqRef = useRef(0);
+  const pointerLeftDocRef = useRef(false);
   const clearLeaveTimer = useCallback(() => {
     if (leaveTimerRef.current == null) return;
     if (typeof window !== 'undefined') window.clearTimeout(leaveTimerRef.current);
@@ -620,16 +624,103 @@ export function InfoTip({
     }
   }, []);
 
-  /* Track pointer coordinates while open for the hover bridge's near-cluster check. */
+  /* True when the pointer is actually over our trigger or popup (including a
+     nested popup portaled into the parent popup). Rect checks cover environments
+     without elementFromPoint; containment catches nested popups that extend
+     beyond the parent popup's box. */
+  const isPointOverOwnTip = useCallback((point: TipPoint | null): boolean => {
+    if (!point || typeof document === 'undefined') return false;
+    const trigger = triggerRef.current;
+    const pop = popRef.current;
+    const inRect = (el: HTMLElement | null) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0
+        && point.x >= r.left - 1 && point.x <= r.right + 1
+        && point.y >= r.top - 1 && point.y <= r.bottom + 1;
+    };
+    if (inRect(trigger) || inRect(pop)) return true;
+    if (typeof document.elementFromPoint === 'function') {
+      const hit = document.elementFromPoint(point.x, point.y);
+      if (hit && (rootRef.current?.contains(hit) || pop?.contains(hit))) return true;
+    }
+    return false;
+  }, []);
+
+  /* Close only after the pointer is no longer over the trigger or popup (and not
+     crossing the visual gap between them). The retry loop keeps a hover-open tip
+     alive while the pointer lingers in the trigger->popup corridor. */
+  const scheduleHoverClose = useCallback(() => {
+    if (!allowHover || typeof window === 'undefined') return;
+    clearLeaveTimer();
+    const check = () => {
+      leaveTimerRef.current = null;
+      const current = stateRef.current;
+      if (!current.open) return;
+      if (current.pinned || current.focused) {
+        if (current.hovered) apply({ type: 'pointerLeave' });
+        return;
+      }
+      if (!pointerLeftDocRef.current && isPointOverOwnTip(lastPointerRef.current)) {
+        if (!current.hovered) apply({ type: 'pointerEnter' });
+        return;
+      }
+      if (!pointerLeftDocRef.current && lastPointerRef.current) {
+        const triggerBounds = triggerRef.current?.getBoundingClientRect() ?? null;
+        const popupBounds = popRef.current?.getBoundingClientRect() ?? null;
+        if (isPointNearTipCluster(lastPointerRef.current, triggerBounds, popupBounds)) {
+          leaveTimerRef.current = window.setTimeout(check, HOVER_BRIDGE_RETRY_MS);
+          return;
+        }
+      }
+      apply({ type: 'pointerLeave' });
+    };
+    leaveTimerRef.current = window.setTimeout(check, HOVER_LEAVE_GRACE_MS);
+  }, [allowHover, apply, clearLeaveTimer, isPointOverOwnTip]);
+
+  /* Track pointer coordinates/document exit while open. Pointer events on the
+     portaled popup bubble through the React tree (not the DOM trigger), so a
+     document-level move listener is the reliable way to cancel pending close
+     timers when the pointer enters the popup—including nested popups and
+     tooltip-variant popups that used to be pointer-events: none. */
   useEffect(() => {
     if (!isOpen || !allowHover || typeof document === 'undefined') return undefined;
     const onMove = (event: PointerEvent) => {
-      pointerMoveSeqRef.current += 1;
+      if (event.pointerType === 'touch') return;
+      pointerLeftDocRef.current = false;
       lastPointerRef.current = { x: event.clientX, y: event.clientY };
+      if (!stateRef.current.open) return;
+      const target = event.target as Node | null;
+      const overOwn = !!target && (rootRef.current?.contains(target) || popRef.current?.contains(target));
+      if (overOwn) {
+        clearLeaveTimer();
+        if (!stateRef.current.hovered) apply({ type: 'pointerEnter' });
+        return;
+      }
+      if (stateRef.current.open && stateRef.current.hovered && leaveTimerRef.current == null) {
+        scheduleHoverClose();
+      }
+    };
+    const onOut = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      if (event.relatedTarget == null) {
+        pointerLeftDocRef.current = true;
+        if (stateRef.current.open && stateRef.current.hovered) scheduleHoverClose();
+      }
+    };
+    const onWindowBlur = () => {
+      pointerLeftDocRef.current = true;
+      if (stateRef.current.open && stateRef.current.hovered) scheduleHoverClose();
     };
     document.addEventListener('pointermove', onMove, { passive: true });
-    return () => document.removeEventListener('pointermove', onMove);
-  }, [isOpen, allowHover]);
+    document.addEventListener('pointerout', onOut, true);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerout', onOut, true);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [isOpen, allowHover, apply, clearLeaveTimer, scheduleHoverClose]);
 
   const layout = useTipPosition({
     open: isOpen,
@@ -676,29 +767,15 @@ export function InfoTip({
   const onPointerEnter = (event: React.PointerEvent) => {
     clearLeaveTimer();
     if (!allowHover || event.pointerType === 'touch') return;
+    pointerLeftDocRef.current = false;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
     apply({ type: 'pointerEnter' });
   };
   const onPointerLeave = (event: React.PointerEvent) => {
     if (event.pointerType === 'touch') return;
     lastPointerRef.current = { x: event.clientX, y: event.clientY };
-    leaveSeqRef.current = pointerMoveSeqRef.current;
-    if (variant === 'dialog' && allowHover && typeof window !== 'undefined') {
-      clearLeaveTimer();
-      const tryClose = () => {
-        leaveTimerRef.current = null;
-        if (!stateRef.current.open) return;
-        const triggerBounds = triggerRef.current?.getBoundingClientRect() ?? null;
-        const popupBounds = popRef.current?.getBoundingClientRect() ?? null;
-        const movedSinceLeave = pointerMoveSeqRef.current > leaveSeqRef.current;
-        if (movedSinceLeave && isPointNearTipCluster(lastPointerRef.current, triggerBounds, popupBounds)) {
-          /* Still in the trigger↔popup corridor: keep hovering until the pointer
-             reaches the popup (its enter cancels this timer) or leaves the cluster. */
-          leaveTimerRef.current = window.setTimeout(tryClose, HOVER_BRIDGE_RETRY_MS);
-          return;
-        }
-        apply({ type: 'pointerLeave' });
-      };
-      leaveTimerRef.current = window.setTimeout(tryClose, HOVER_LEAVE_GRACE_MS);
+    if (allowHover) {
+      scheduleHoverClose();
       return;
     }
     apply({ type: 'pointerLeave' });

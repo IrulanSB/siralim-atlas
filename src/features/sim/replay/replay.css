@@ -571,6 +571,7 @@
   padding: 2px 0 3px; border-radius: var(--radius-sm); background: #101410;
   border: 1px solid var(--border);
   scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 .replay-tl-inner { position: relative; min-width: 100%; padding: 0 5px; box-sizing: border-box; }
@@ -648,7 +649,7 @@
 .replay-cov-chip.is-approx { color: var(--gold-bright); border-color: var(--obs-gold-line-strong); }
 .replay-cov-chip.is-unmodeled { color: #c2b8e6; border-color: rgba(159, 146, 207, 0.4); }
 .replay-cov-note { font-size: 11px; color: var(--faint); line-height: 1.3; }
-.replay-assumptions-list { margin: 0; padding-left: 15px; display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--muted); line-height: 1.38; max-height: 180px; overflow-y: auto; overflow-wrap: anywhere; }
+.replay-assumptions-list { margin: 0; padding-left: 15px; display: flex; flex-direction: column; gap: 1px; font-size: 11px; color: var(--muted); line-height: 1.38; max-height: 180px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; overflow-wrap: anywhere; }
 .replay-assumptions-empty { margin: 0; font-size: 11px; color: var(--muted); }
 
 /* Modal host tweaks */
@@ -669,6 +670,7 @@
   background: #101410;
   padding: 3px 0 4px;
   scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 .numbers-tl-inner { display: flex; flex-direction: column; gap: 1px; min-width: 100%; width: max-content; padding: 0 5px; box-sizing: border-box; }

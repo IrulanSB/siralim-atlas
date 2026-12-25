@@ -9,6 +9,7 @@ import { Modal } from '../../components/ui';
 import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
 import { NetherEditor } from './NetherEditor';
+import { gemSlotLimit } from '../../lib/gems';
 import type { GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
 
 // ---------------------------------------------------------------------------
@@ -33,6 +34,9 @@ export interface SlotTools {
   resetGems: (slotIndex: number) => void;
   duplicateGem: (slotIndex: number, gemIndex: number) => void;
   resetGem: (slotIndex: number, gemIndex: number) => void;
+  removeGem: (slotIndex: number, gemIndex: number) => void;
+  /** Remove every Spell Gem past the slot capacity (keeps the first N); Undo restores them. */
+  removeExtraGems?: (slotIndex: number) => void;
 }
 
 type TargetOp = 'duplicate' | 'move' | 'swap' | 'copyGear' | 'swapGear';
@@ -69,7 +73,7 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function slotOpsSummary(tab: GearTab, slot: PartySlot, index: DataIndexes): string | null {
+function slotOpsSummary(tab: GearTab, slot: PartySlot, index: DataIndexes, build: Build, slotIndex: number, data: AppData): string | null {
   if (tab === 'artifact') {
     const art = slot.artifact;
     const type = art.typeId ? index.artifactTypeById.get(art.typeId)?.name ?? 'Artifact' : 'No artifact';
@@ -80,15 +84,17 @@ function slotOpsSummary(tab: GearTab, slot: PartySlot, index: DataIndexes): stri
   }
   if (tab === 'gems') {
     const filled = slot.gems.filter((g) => !!g.spellId).length;
-    return `${filled}/${slot.gems.length} socketed`;
+    return `${filled}/${gemSlotLimit(build, slotIndex, data, index)} socketed`;
   }
-  return slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'Empty';
+  return slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'No notes';
 }
 
 export interface SlotMoreProps {
   slot: PartySlot;
   slotIndex: number;
   slotCount: number;
+  /** Compact context label shown at the left of the gear actions row (e.g. "Slot 02 · Animatus"). */
+  slotLabel?: string;
   build: Build;
   data: AppData;
   index: DataIndexes;
@@ -100,18 +106,11 @@ export interface SlotMoreProps {
   tools: SlotTools;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   maxPulse?: MaxPulse | null;
+  /** Which flattened gear pane to render (owned by the Sheet's top-level category tabs). */
   activeTab?: GearTab;
-  onTabChange?: (tab: GearTab) => void;
-  /** Switch to the Sheet with this slot selected and open the artifact-trait picker. */
-  onChangeArtifactTraitOnSheet?: (slotIndex: number) => void;
+  /** Jump to another top-level category (e.g. Artifact -> Nether). */
+  onOpenCategory?: (tab: GearTab) => void;
 }
-
-const GEAR_TABS: { id: GearTab; label: string }[] = [
-  { id: 'artifact', label: 'Artifact' },
-  { id: 'nether', label: 'Nether' },
-  { id: 'gems', label: 'Spell Gems' },
-  { id: 'notes', label: 'Notes' },
-];
 
 function SlotMenu({
   slotIndex, slotCount, tools,
@@ -275,17 +274,16 @@ function MoreCard({
   );
 }
 
-/** Tabbed gear panel for one slot (Team → Gear): fixed Artifact | Nether | Spell Gems | Notes. */
+/**
+ * Gear pane renderer for one slot. The old inner Artifact | Nether | Spell Gems | Notes tab bar is
+ * gone: those sections are top-level Sheet categories, so this renders only the active pane plus
+ * the compact gear action row (copy/paste/duplicate/clear/slot menu).
+ */
 export function SlotMore({
-  slot, slotIndex, slotCount, build, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, tools,
-  onRunMax, maxPulse, activeTab, onTabChange, onChangeArtifactTraitOnSheet,
+  slot, slotIndex, slotCount, slotLabel, build, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, tools,
+  onRunMax, maxPulse, activeTab, onOpenCategory,
 }: SlotMoreProps) {
-  const [localTab, setLocalTab] = useState<GearTab>(activeTab ?? 'artifact');
-  const tab: GearTab = activeTab ?? localTab;
-  const setTab = (next: GearTab) => {
-    setLocalTab(next);
-    onTabChange?.(next);
-  };
+  const tab: GearTab = activeTab ?? 'artifact';
   const padPatch = (updater: (s: PartySlot) => PartySlot) => patchSlot(slotIndex, updater);
   const artIssues = issues.filter((i) => ['artifact', 'artifactTrait', 'nether'].includes(i.field ?? ''));
   const gemIssues = issues.filter((i) => i.field === 'gems');
@@ -302,35 +300,15 @@ export function SlotMore({
     ? `${maxPulse.actionId}:${maxPulse.seq}`
     : null;
 
-  const tabLabel = (id: GearTab, base: string) => {
-    const summary = slotOpsSummary(id, slot, index);
-    return (
-      <>
-        <span>{base}</span>
-        {id === 'nether' ? <span className={`wb-gear-dot${slot.nether.enabled ? ' is-on' : ''}`} aria-hidden="true" /> : null}
-        {summary ? <span className="wb-gear-tab-sum">{summary}</span> : null}
-      </>
-    );
-  };
+  const summary = slotOpsSummary(tab, slot, index, build, slotIndex, data);
 
   return (
     <div className="wb-more-inner wb-gear-panel">
       <div className="wb-gear-bar">
-        <div className="wb-gear-tabs" role="tablist" aria-label={`Slot ${number} gear`}>
-          {GEAR_TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              className={`wb-gear-tab is-${t.id}${tab === t.id ? ' is-active' : ''}`}
-              data-gear-tab={t.id}
-              onClick={() => setTab(t.id)}
-            >
-              {tabLabel(t.id, t.label)}
-            </button>
-          ))}
-        </div>
+        <span className="wb-gear-ctx">
+          <strong>{slotLabel ?? `Slot ${number}`}</strong>
+          {summary ? <span className="wb-gear-ctx-sum">{summary}</span> : null}
+        </span>
         <div className="wb-gear-actions">
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => tools.copyGear(slotIndex)} aria-label="Copy gear — copy Artifact, Artifact trait, Nether blueprint and Spell Gems (Alt+C)">
             <Copy size={12} aria-hidden="true" /> Copy gear
@@ -365,8 +343,7 @@ export function SlotMore({
               onOpenChecks={onOpenChecks}
               onRequestMax={onRunMax}
               maxPulse={artifactPulseKey || maxPulse ? maxPulse : null}
-              onOpenNetherTab={() => setTab('nether')}
-              onOpenTraitOnSheet={onChangeArtifactTraitOnSheet ? () => onChangeArtifactTraitOnSheet(slotIndex) : undefined}
+              onOpenNetherTab={onOpenCategory ? () => onOpenCategory('nether') : undefined}
             />
           </div>
         ) : null}
@@ -397,6 +374,7 @@ export function SlotMore({
         {tab === 'gems' ? (
           <div className="wb-gear-pane is-gems" data-wb-anchor="gems">
             <GemEditor
+              build={build}
               slot={slot}
               slotIndex={slotIndex}
               data={data}
@@ -408,6 +386,8 @@ export function SlotMore({
               onOpenChecks={onOpenChecks}
               onDuplicateGem={(gi) => tools.duplicateGem(slotIndex, gi)}
               onResetGem={(gi) => tools.resetGem(slotIndex, gi)}
+              onRemoveGem={(gi) => tools.removeGem(slotIndex, gi)}
+              onRemoveExtraGems={tools.removeExtraGems ? () => tools.removeExtraGems?.(slotIndex) : undefined}
               onResetGems={() => tools.resetGems(slotIndex)}
               onMaxGems={onRunMax ? () => onRunMax('max-gem-tiers', slotIndex) : undefined}
               maxPulseKey={gemPulseKey}
@@ -420,7 +400,7 @@ export function SlotMore({
             <MoreCard
               title="Slot notes"
               anchor="notes"
-              meta={slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'Empty'}
+              meta={slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'No notes'}
               actions={slot.notes ? (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => padPatch((s) => ({ ...s, notes: '' }))} aria-label="Clear slot notes">
                   Clear
@@ -437,7 +417,7 @@ export function SlotMore({
                 onChange={(e) => padPatch((s) => ({ ...s, notes: e.target.value }))}
                 spellCheck={false}
               />
-              <p className="wb-gear-note-hint"><CheckCircle2 size={12} aria-hidden="true" /> Slot notes print in the Playbook. Build strategy lives in Team → Notes.</p>
+              <p className="wb-gear-note-hint"><CheckCircle2 size={12} aria-hidden="true" /> Slot notes print in the Playbook. Build strategy lives in Build Notes.</p>
             </MoreCard>
           </div>
         ) : null}

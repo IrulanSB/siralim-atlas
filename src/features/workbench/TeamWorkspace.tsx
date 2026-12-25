@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, Plus, Sparkles, Trash2,
+  AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
@@ -11,7 +11,7 @@ import {
 import { formatNumber } from '../../lib/format';
 import { GameIcon } from '../../components/GameIcon';
 import { InfoTip } from '../../components/InfoTip';
-import { CreatureSprite, Stepper } from '../../components/ui';
+import { Stepper } from '../../components/ui';
 import { GlossaryText } from './glossary';
 import { specMeta } from './specChooserHelpers';
 import { SetupWorkspace } from './SetupWorkspace';
@@ -21,6 +21,8 @@ import type { SlotTools } from './SlotMore';
 import type {
   GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot, TeamTab,
 } from './types';
+import { DEFAULT_TEAM_TAB, normalizeTeamTab } from './teamTabMemory';
+import { AcquisitionPanel } from '../acquisition';
 import './teamWorkspace.css';
 
 export interface TeamWorkspaceProps {
@@ -34,17 +36,12 @@ export interface TeamWorkspaceProps {
   onOpenChecks: () => void;
   patchSlot: PatchSlot;
   tools: SlotTools;
-  /** Selected Team → Gear slot (shared with the Sheet selection). */
+  /** Currently selected roster slot; its gear fields render in the flat gear categories. */
   activeSlot: number;
-  onSelectSlot: (slotIndex: number) => void;
   activeTab?: TeamTab;
   onTabChange?: (tab: TeamTab) => void;
-  gearTab?: GearTab;
-  onGearTabChange?: (tab: GearTab) => void;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   maxPulse?: MaxPulse | null;
-  /** Switch to the Sheet with this slot selected and open the artifact-trait picker. */
-  onChangeArtifactTraitOnSheet?: (slotIndex: number) => void;
   setupFirstRun?: boolean;
   onSetupConfirm: (draft: SetupDraft) => void;
   onSetupSaveExit: (draft: SetupDraft) => void;
@@ -53,27 +50,32 @@ export interface TeamWorkspaceProps {
 
 const TEAM_TABS: { id: TeamTab; label: string }[] = [
   { id: 'spec', label: 'Spec & Perks' },
-  { id: 'gear', label: 'Gear' },
+  { id: 'artifact', label: 'Artifact' },
+  { id: 'nether', label: 'Nether' },
+  { id: 'gems', label: 'Spell Gems' },
+  { id: 'slotNotes', label: 'Slot Notes' },
   { id: 'relics', label: 'Relics' },
   { id: 'cards', label: 'Cards' },
   { id: 'guilds', label: 'Guilds' },
-  { id: 'notes', label: 'Notes' },
+  { id: 'notes', label: 'Build Notes' },
+  { id: 'acquisition', label: 'Acquisition' },
 ];
+
+const GEAR_PANE_BY_TAB: Partial<Record<TeamTab, GearTab>> = {
+  artifact: 'artifact',
+  nether: 'nether',
+  gems: 'gems',
+  slotNotes: 'notes',
+};
+
+function gearPaneToTab(pane: GearTab): TeamTab {
+  return pane === 'notes' ? 'slotNotes' : pane;
+}
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
-}
-
-function slotGearBits(slot: PartySlot): string[] {
-  const bits: string[] = [];
-  if (slot.artifact.typeId) bits.push(`T${slot.artifact.tier}`);
-  if (slot.nether.enabled) bits.push('Nether');
-  const gems = slot.gems.filter((g) => !!g.spellId).length;
-  if (gems > 0) bits.push(`${gems} gem${gems === 1 ? '' : 's'}`);
-  if (slot.notes.trim()) bits.push('Notes');
-  return bits;
 }
 
 interface TeamSummaryProps {
@@ -94,7 +96,7 @@ function TeamSummary({ build, data, index, onOpenSpec }: TeamSummaryProps) {
     .filter((entry) => entry.rank > 0);
 
   return (
-    <section className="teamw-summary" aria-label="Team summary">
+    <section className="teamw-summary" aria-label="Build summary">
       <div className="teamw-summary-main">
         {spec ? (
           <>
@@ -160,14 +162,96 @@ function TeamSummary({ build, data, index, onOpenSpec }: TeamSummaryProps) {
 
 export function TeamWorkspace({
   build, data, index, issues, onUpdate, onOpenPicker, openSources, onOpenChecks, patchSlot, tools,
-  activeSlot, onSelectSlot, activeTab, onTabChange, gearTab, onGearTabChange, onRunMax, maxPulse,
-  onChangeArtifactTraitOnSheet, setupFirstRun = false, onSetupConfirm, onSetupSaveExit, onSetupSkip,
+  activeSlot, activeTab, onTabChange, onRunMax, maxPulse,
+  setupFirstRun = false, onSetupConfirm, onSetupSaveExit, onSetupSkip,
 }: TeamWorkspaceProps) {
-  const [localTab, setLocalTab] = useState<TeamTab>(activeTab ?? 'spec');
-  const tab = activeTab ?? localTab;
+  const initialTab = normalizeTeamTab(activeTab ?? DEFAULT_TEAM_TAB);
+  const [localTab, setLocalTab] = useState<TeamTab>(initialTab);
+  const tab = activeTab !== undefined ? normalizeTeamTab(activeTab) : localTab;
   const setTab = (next: TeamTab) => {
     setLocalTab(next);
     if (next !== tab) onTabChange?.(next);
+  };
+
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [tabOverflow, setTabOverflow] = useState({ overflow: false, left: false, right: false });
+
+  const measureTabs = useCallback(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const overflow = el.scrollWidth > el.clientWidth + 1;
+    const left = overflow && el.scrollLeft > 1;
+    const right = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setTabOverflow((prev) => (prev.overflow === overflow && prev.left === left && prev.right === right
+      ? prev
+      : { overflow, left, right }));
+  }, []);
+
+  const scrollTabIntoView = useCallback((id: TeamTab) => {
+    const scroller = tabsRef.current;
+    const el = tabRefs.current[id];
+    if (!scroller || !el) return;
+    const sRect = scroller.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const pad = 8;
+    let next = scroller.scrollLeft;
+    if (eRect.left < sRect.left + pad) next -= sRect.left + pad - eRect.left;
+    else if (eRect.right > sRect.right - pad) next += eRect.right - (sRect.right - pad);
+    if (next !== scroller.scrollLeft) scroller.scrollLeft = Math.max(0, next);
+    measureTabs();
+  }, [measureTabs]);
+
+  useEffect(() => {
+    measureTabs();
+    const scroller = tabsRef.current;
+    if (!scroller) return;
+    const sync = () => {
+      measureTabs();
+      scrollTabIntoView(tab);
+    };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    ro?.observe(scroller);
+    window.addEventListener('resize', sync);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, [measureTabs, scrollTabIntoView, tab]);
+
+  // Remembered/active category should always be visible on mount and on every change (including
+  // the reflow when the overflow chevrons first appear and narrow the scroller).
+  useEffect(() => {
+    scrollTabIntoView(tab);
+  }, [tab, scrollTabIntoView, tabOverflow.overflow]);
+
+  const scrollTabsBy = (dir: -1 | 1) => {
+    const el = tabsRef.current;
+    if (!el) return;
+    el.scrollLeft += dir * Math.max(120, Math.round(el.clientWidth * 0.7));
+    measureTabs();
+  };
+
+  const moveTabFocus = (from: TeamTab, step: 1 | -1 | 'first' | 'last') => {
+    const idx = TEAM_TABS.findIndex((t) => t.id === from);
+    if (idx < 0) return;
+    const nextIdx = step === 'first'
+      ? 0
+      : step === 'last'
+        ? TEAM_TABS.length - 1
+        : (idx + step + TEAM_TABS.length) % TEAM_TABS.length;
+    const next = TEAM_TABS[nextIdx].id;
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
+
+  const onTabListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const id = (e.target as HTMLElement | null)?.dataset?.teamTab as TeamTab | undefined;
+    if (!id) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); moveTabFocus(id, 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); moveTabFocus(id, -1); }
+    else if (e.key === 'Home') { e.preventDefault(); moveTabFocus(id, 'first'); }
+    else if (e.key === 'End') { e.preventDefault(); moveTabFocus(id, 'last'); }
   };
 
   const relicTotal = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
@@ -175,6 +259,7 @@ export function TeamWorkspace({
   const guildEntries = Object.entries(build.guildTargets).filter(([, rank]) => (rank ?? 0) > 0);
   const selectedSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
   const selectedSlot = build.party[selectedSlotIndex] ?? null;
+  const selectedCreature = selectedSlot?.creatureId ? index.creatureById.get(selectedSlot.creatureId) ?? null : null;
   const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === selectedSlotIndex);
 
   const updateRelic = (planId: string, patch: Partial<RelicPlan>) => {
@@ -212,100 +297,71 @@ export function TeamWorkspace({
     if (id === 'cards') return cardEntries.length;
     if (id === 'guilds') return guildEntries.length;
     if (id === 'notes') return build.notes.trim() ? 1 : 0;
+    if (id === 'slotNotes') return selectedSlot?.notes.trim() ? 1 : 0;
     return 0;
   };
 
-  return (
-    <div className="teamw">
-      <div className="teamw-tabs" role="tablist" aria-label="Team workspace">
-        {TEAM_TABS.map((t) => {
-          const count = tabCount(t.id);
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              id={`team-tab-${t.id}`}
-              aria-controls={`team-panel-${t.id}`}
-              className={`teamw-tab${tab === t.id ? ' is-active' : ''}`}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}
-              {count > 0 ? <span className="teamw-tab-count">{count}</span> : null}
-            </button>
-          );
-        })}
-      </div>
+  const gearPane = GEAR_PANE_BY_TAB[tab];
 
-      {tab === 'gear' ? (
-        <section className="teamw-panel teamw-gear" id="team-panel-gear" role="tabpanel" aria-labelledby="team-tab-gear" data-team-panel="gear">
-          <div className="teamw-panel-head">
-            <div className="teamw-panel-title">
-              <h3>Gear</h3>
-              <span className="teamw-panel-meta">Slot {pad2(selectedSlotIndex + 1)} · choose a slot, edit its Artifact, Nether, Spell Gems &amp; Notes below</span>
-            </div>
-          </div>
-          <div className="teamw-party" role="group" aria-label="Party slots">
-            {build.party.map((slot, i) => {
-              const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-              const name = creature?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty slot');
-              const gearBits = slotGearBits(slot);
-              const sub = creature
-                ? (gearBits.length ? gearBits.join(' · ') : 'No gear planned')
-                : (slot.creatureId ? 'Not in this snapshot' : 'No creature');
-              const selected = i === selectedSlotIndex;
+  return (
+    <div className="teamw" data-team-tab={tab}>
+      <div className="teamw-tabs-shell">
+        <button
+          type="button"
+          className="teamw-tabscroll is-left"
+          hidden={!tabOverflow.overflow}
+          disabled={!tabOverflow.left}
+          onClick={() => scrollTabsBy(-1)}
+          aria-label="Scroll categories left"
+          tabIndex={tabOverflow.overflow && tabOverflow.left ? 0 : -1}
+        >
+          <ChevronLeft size={14} aria-hidden="true" />
+        </button>
+        <div className={`teamw-tabs-wrap${tabOverflow.left ? ' has-left' : ''}${tabOverflow.right ? ' has-right' : ''}`}>
+          <div
+            className="teamw-tabs"
+            role="tablist"
+            aria-label="Sheet categories"
+            aria-orientation="horizontal"
+            ref={tabsRef}
+            onScroll={measureTabs}
+            onKeyDown={onTabListKeyDown}
+          >
+            {TEAM_TABS.map((t) => {
+              const count = tabCount(t.id);
               return (
                 <button
-                  key={slot.id}
+                  key={t.id}
+                  ref={(el) => { tabRefs.current[t.id] = el; }}
                   type="button"
-                  data-team-slot={i}
-                  className={`teamw-slot${selected ? ' is-selected' : ''}${creature ? '' : ' is-empty'}`}
-                  aria-pressed={selected}
-                  aria-label={`Slot ${pad2(i + 1)}: ${name}`}
-                  onClick={() => onSelectSlot(i)}
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  tabIndex={tab === t.id ? 0 : -1}
+                  id={`team-tab-${t.id}`}
+                  aria-controls={`team-panel-${t.id}`}
+                  className={`teamw-tab${tab === t.id ? ' is-active' : ''}`}
+                  data-team-tab={t.id}
+                  onClick={() => setTab(t.id)}
                 >
-                  <span className="teamw-slot-idx" aria-hidden="true">{pad2(i + 1)}</span>
-                  <span className={`teamw-slot-sprite${creature ? '' : ' is-empty'}`} aria-hidden="true">
-                    {creature ? (
-                      <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
-                    ) : (
-                      <Plus size={14} />
-                    )}
-                  </span>
-                  <span className="teamw-slot-text">
-                    <span className="teamw-slot-name">{name}</span>
-                    <span className="teamw-slot-sub">{sub}</span>
-                  </span>
+                  {t.label}
+                  {count > 0 ? <span className="teamw-tab-count">{count}</span> : null}
                 </button>
               );
             })}
           </div>
-          {selectedSlot ? (
-            <div className="teamw-gear-editor">
-              <SlotMore
-                slot={selectedSlot}
-                slotIndex={selectedSlotIndex}
-                slotCount={build.party.length}
-                build={build}
-                data={data}
-                index={index}
-                issues={slotIssues}
-                patchSlot={patchSlot}
-                openPicker={onOpenPicker}
-                openSources={openSources}
-                onOpenChecks={onOpenChecks}
-                tools={tools}
-                onRunMax={onRunMax}
-                maxPulse={maxPulse}
-                activeTab={gearTab ?? 'artifact'}
-                onTabChange={(next) => onGearTabChange?.(next)}
-                onChangeArtifactTraitOnSheet={onChangeArtifactTraitOnSheet}
-              />
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+        </div>
+        <button
+          type="button"
+          className="teamw-tabscroll is-right"
+          hidden={!tabOverflow.overflow}
+          disabled={!tabOverflow.right}
+          onClick={() => scrollTabsBy(1)}
+          aria-label="Scroll categories right"
+          tabIndex={tabOverflow.overflow && tabOverflow.right ? 0 : -1}
+        >
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </div>
 
       {tab === 'spec' ? (
         <section className="teamw-panel teamw-spec" id="team-panel-spec" role="tabpanel" aria-labelledby="team-tab-spec" data-team-panel="spec">
@@ -318,6 +374,36 @@ export function TeamWorkspace({
             onConfirm={onSetupConfirm}
             onSaveExit={onSetupSaveExit}
             onSkip={onSetupSkip}
+          />
+        </section>
+      ) : null}
+
+      {gearPane && selectedSlot ? (
+        <section
+          className={`teamw-panel teamw-gear is-${tab}`}
+          id={`team-panel-${tab}`}
+          role="tabpanel"
+          aria-labelledby={`team-tab-${tab}`}
+          data-team-panel={tab}
+        >
+          <SlotMore
+            slot={selectedSlot}
+            slotIndex={selectedSlotIndex}
+            slotCount={build.party.length}
+            slotLabel={`Slot ${pad2(selectedSlotIndex + 1)}${selectedCreature ? ` · ${selectedCreature.name}` : selectedSlot.creatureId ? ' · Unknown creature' : ' · Empty slot'}`}
+            build={build}
+            data={data}
+            index={index}
+            issues={slotIssues}
+            patchSlot={patchSlot}
+            openPicker={onOpenPicker}
+            openSources={openSources}
+            onOpenChecks={onOpenChecks}
+            tools={tools}
+            onRunMax={onRunMax}
+            maxPulse={maxPulse}
+            activeTab={gearPane}
+            onOpenCategory={(next) => setTab(gearPaneToTab(next))}
           />
         </section>
       ) : null}
@@ -359,13 +445,7 @@ export function TeamWorkspace({
                 const effects = relic ? [...relic.ranks].sort((a, b) => a.rank - b.rank) : [];
                 const unlocked = effects.filter((e) => e.rank <= rank);
                 const locked = effects.filter((e) => e.rank > rank);
-                const bearerSlot = rp.bearer != null && rp.bearer >= 0 && rp.bearer < build.party.length ? build.party[rp.bearer] : null;
-                const bearerCreature = bearerSlot?.creatureId ? index.creatureById.get(bearerSlot.creatureId) ?? null : null;
-                const bearerLabel = rp.bearer == null
-                  ? 'No bearer'
-                  : rp.bearer < 0 || rp.bearer >= build.party.length
-                    ? `Invalid slot (${rp.bearer})`
-                    : `Slot ${pad2(rp.bearer + 1)}${bearerCreature ? ` · ${bearerCreature.name}` : ' · empty'}`;
+                const bearerInvalid = rp.bearer != null && (rp.bearer < 0 || rp.bearer >= build.party.length);
                 return (
                   <article key={rp.id} className="teamw-relic">
                     <div className="teamw-relic-head">
@@ -422,7 +502,9 @@ export function TeamWorkspace({
                                 );
                               })}
                             </select>
-                            <span className="teamw-bearer-line">{bearerLabel}</span>
+                            {bearerInvalid ? (
+                              <span className="teamw-bearer-line is-warn">Invalid slot ({rp.bearer})</span>
+                            ) : null}
                           </label>
                         </div>
                         <details className="teamw-details">
@@ -638,6 +720,18 @@ export function TeamWorkspace({
             placeholder="Turn order, swap reminders, why a pick bends a rule…"
             spellCheck
           />
+        </section>
+      ) : null}
+
+      {tab === 'acquisition' ? (
+        <section
+          className="teamw-panel teamw-acq"
+          id="team-panel-acquisition"
+          role="tabpanel"
+          aria-labelledby="team-tab-acquisition"
+          data-team-panel="acquisition"
+        >
+          <AcquisitionPanel build={build} data={data} index={index} fill />
         </section>
       ) : null}
     </div>

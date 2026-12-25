@@ -74,7 +74,7 @@ function TraitRow({
   );
 }
 
-export function PartySlotCard({ slot, slotIndex, data, index }: { slot: PartySlot; slotIndex: number; data: AppData; index: DataIndexes }) {
+export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: PartySlot; slotIndex: number; build: Build; data: AppData; index: DataIndexes }) {
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
   const effectiveClass = effectiveCreatureClass(slot, index) || '';
@@ -101,7 +101,7 @@ export function PartySlotCard({ slot, slotIndex, data, index }: { slot: PartySlo
   const netherReady = netherSlotUnlocked(art.tier, art.extraUpgrade, data);
 
   const hasGemContent = hasGemPlan(slot);
-  const gemSlots = gemSlotCount(slot, data, index);
+  const gemSlots = gemSlotCount(slot, data, index, build, slotIndex);
 
   const primaryStats = creature?.baseStats ?? null;
   const partnerStats = partner?.baseStats ?? null;

@@ -25,7 +25,9 @@
   max-width: 760px;
   /* Stable height: results scroll inside the panel instead of resizing it on every keystroke. */
   height: min(620px, 78vh);
+  height: min(620px, 78dvh);
   max-height: 78vh;
+  max-height: 78dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -219,6 +221,8 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   padding: 4px 4px 6px;
   background: var(--panel, #161a16);
   scrollbar-width: thin;

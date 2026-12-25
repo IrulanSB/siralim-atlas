@@ -487,7 +487,7 @@ function compactSlotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppD
   return out;
 }
 
-function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, index: DataIndexes, mode: 'compact' | 'full' = 'full'): string[] {
+function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, index: DataIndexes, build: Build, mode: 'compact' | 'full' = 'full'): string[] {
   if (mode === 'compact') return compactSlotMarkdownLines(slot, slotIndex, data, index);
   const out: string[] = [];
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -611,7 +611,8 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
   }
 
   const hasGemContent = slot.gems.some((g) => g.spellId != null || g.tier !== 1 || g.propertyIds.some(Boolean));
-  out.push('', `**Spell Gems** (${gemSlotCount(slot, data, index)} slot${gemSlotCount(slot, data, index) === 1 ? '' : 's'} available)`, '');
+  const gemSlots = gemSlotCount(slot, data, index, build, slotIndex);
+  out.push('', `**Spell Gems** (${gemSlots} slot${gemSlots === 1 ? '' : 's'} available)`, '');
   if (!hasGemContent) {
     out.push('- No Spell Gems planned.');
   } else {
@@ -871,7 +872,7 @@ export function buildToMarkdown(
       const emptySlots = build.party.map((slot, i) => ({ slot, i })).filter(({ slot }) => slotIsEmpty(slot)).map(({ i }) => i + 1);
       if (filledSlots.length === 0) lines.push('No creatures or gear planned in any of the 6 party slots yet.', '');
       for (const { slot, i } of filledSlots) {
-        lines.push(...slotMarkdownLines(slot, i, data, index, config.detail.slots));
+        lines.push(...slotMarkdownLines(slot, i, data, index, build, config.detail.slots));
       }
       if (filledSlots.length > 0 && emptySlots.length > 0) {
         lines.push(`_Empty slots (${emptySlots.length} of 6): ${emptySlots.map((n) => `Slot ${n}`).join(', ')}._`, '');

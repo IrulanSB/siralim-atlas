@@ -163,7 +163,7 @@ const CONFIDENCE_LABEL: Record<AdviceItem['confidence'], string> = {
 
 function scopeLabel(item: AdviceItem): string {
   if (item.scope === 'slot' && item.slotIndex != null) return `Slot ${String(item.slotIndex + 1).padStart(2, '0')}`;
-  if (item.scope === 'team') return 'Team';
+  if (item.scope === 'team') return 'Build';
   return 'Build';
 }
 
@@ -464,7 +464,7 @@ export function AdvisorPanelView({
           This slot <span className="chip-count">{scopeCounts.slot}</span>
         </button>
         <button type="button" className={`chip${scope === 'team' ? ' is-active' : ''}`} aria-pressed={scope === 'team'} onClick={() => setScope('team')}>
-          Team <span className="chip-count">{scopeCounts.team}</span>
+          Build <span className="chip-count">{scopeCounts.team}</span>
         </button>
         <button
           type="button"

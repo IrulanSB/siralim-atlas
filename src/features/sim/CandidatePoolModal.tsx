@@ -45,6 +45,7 @@ import {
   type SpellSortId,
 } from '../../lib/spellFilters';
 import { SpellFilterBar } from '../../components/SpellFilterBar';
+import { gearPolicyNote } from './optimize/optimizeUi';
 import './optimize.css';
 
 export type OptimizerConstraints = OptimizerConstraintsExtended;
@@ -568,7 +569,7 @@ function CandidatePoolModalInner({
       open
       onClose={onClose}
       title="Creature pool, locks & rules"
-      subtitle="Choose which creatures the optimizer may use, require or ban items, and lock slots or gear. Changes apply immediately."
+      subtitle="Choose which creatures the optimizer may use, require or ban items, and lock slots or items. Changes apply immediately."
       size="xl"
       className="cnp-modal"
       bodyClassName="cnp-body"
@@ -972,7 +973,7 @@ function CandidatePoolModalInner({
                 );
               })}
               {constraintTotal === 0 && (
-                <p className="cnp-empty-inline">No required or banned items yet — search below and click Require or Ban on any creature, trait, spell, gear item, perk or archetype.</p>
+                <p className="cnp-empty-inline">No required or banned items yet — search below and click Require or Ban on any creature, trait, spell, item, perk or archetype.</p>
               )}
             </div>
 
@@ -983,7 +984,7 @@ function CandidatePoolModalInner({
                   type="search"
                   value={constraintQuery}
                   onChange={(e) => setConstraintQuery(e.target.value)}
-                  placeholder="Search creatures, traits, spells, gear or archetypes…"
+                  placeholder="Search creatures, traits, spells, items or archetypes…"
                   aria-label="Search creatures or traits"
                   autoComplete="off"
                   spellCheck={false}
@@ -1081,8 +1082,8 @@ function CandidatePoolModalInner({
         {tab === 'locks' && (
           <>
             <section className="cnp-locks-intro">
-              <h3 className="cnp-group-title">Gear replacement policy</h3>
-              <div className="cnp-policy-grid" role="radiogroup" aria-label="Gear replacement policy">
+              <h3 className="cnp-group-title">Artifact, Nether &amp; gems policy</h3>
+              <div className="cnp-policy-grid" role="radiogroup" aria-label="Artifact, Nether & gems policy">
                 {GEAR_POLICIES.map((p) => (
                   <label key={p.id} className={`cnp-policy${gearPolicy === p.id ? ' is-selected' : ''}`}>
                     <input
@@ -1093,7 +1094,7 @@ function CandidatePoolModalInner({
                     />
                     <span>
                       <strong>{p.label}</strong>
-                      <em>{p.hint}</em>
+                      <em>{gearPolicyNote(p.id)}</em>
                     </span>
                   </label>
                 ))}
@@ -1102,8 +1103,9 @@ function CandidatePoolModalInner({
 
             <p className="cnp-note">
               Per-slot locks pin a slot during search. <strong>Creature</strong> locks the primary, <strong>Fusion</strong> the partner,
-              <strong> Position</strong> prevents order swaps involving the slot, and <strong>Keep gear</strong> preserves artifact, gems, traits and relic on the slot.
-              Finer Artifact / Gems / Traits locks only lock that category. Disabled move toggles always preserve their gear regardless of policy.
+              <strong> Position</strong> prevents order swaps involving the slot, and <strong>Keep gear</strong> preserves Artifact, Nether,
+              Spell Gems, traits and Relic on the slot. Finer Artifact / Spell Gems / Traits locks only lock that category.
+              Disabled move toggles always preserve existing items regardless of policy.
             </p>
 
             <div className="cnp-locks-wrap">

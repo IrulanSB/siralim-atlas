@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { DataIndexes, PickerItem } from '../../lib/types';
 import type { CreatureSearchEntry } from '../../lib/pickerUtils';
@@ -8,7 +8,7 @@ import { formatNumber } from '../../lib/format';
 import { useTipPosition } from '../../components/InfoTip';
 import { GlossaryText } from './glossary';
 
-export type PickerPeekProps =
+type PickerPeekData =
   | {
     kind: 'creature' | 'fusion';
     anchor: HTMLElement;
@@ -22,6 +22,15 @@ export type PickerPeekProps =
     item: PickerItem;
     label: string;
   };
+
+export type PickerPeekProps = PickerPeekData & {
+  /** Pointer entered the interactive card: keep the row peek mounted. */
+  onPointerEnter?: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  /** Pointer left the card: let the owner run its cluster/grace close check. */
+  onPointerLeave?: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  /** Shared ref so the owner can measure the card while bridging row → card. */
+  popRef?: RefObject<HTMLDivElement | null>;
+};
 
 function CreaturePeek({ kind, entry, index, label }: { kind: 'creature' | 'fusion'; entry: CreatureSearchEntry; index: DataIndexes; label: string }) {
   const creature = index.creatureById.get(entry.id) ?? null;
@@ -100,14 +109,16 @@ function ItemPeek({ item, label }: { item: PickerItem; label: string }) {
 
 /**
  * Rich hover card for a picker row (Option A): anchored beside the hovered row,
- * pointer-events: none so it never blocks the list, flips/clamps inside the
- * viewport, and never sits on top of the hovered row (side placement + gap).
- * The selected creature/spell stays pinned in the preview band above the list.
+ * flips/clamps inside the viewport, and never sits on top of the hovered row
+ * (side placement + gap). The card is pointer-interactive so glossary terms and
+ * deep links inside it work while the owner bridges the row → card gap. The
+ * selected creature/spell stays pinned in the preview band above the list.
  */
 export function PickerPeek(props: PickerPeekProps) {
   const anchorRef = useRef<HTMLElement | null>(null);
   anchorRef.current = props.anchor;
-  const popRef = useRef<HTMLDivElement | null>(null);
+  const localPopRef = useRef<HTMLDivElement | null>(null);
+  const popRef = props.popRef ?? localPopRef;
   const {
     anchor, label,
   } = props;
@@ -138,6 +149,8 @@ export function PickerPeek(props: PickerPeekProps) {
       data-placement={layout?.pos.placement ?? 'right'}
       data-peek-kind={props.kind}
       style={style}
+      onPointerEnter={props.onPointerEnter}
+      onPointerLeave={props.onPointerLeave}
     >
       {props.kind === 'item'
         ? <ItemPeek item={props.item} label={label} />

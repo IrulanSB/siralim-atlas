@@ -24,10 +24,10 @@
     },
     {
       "id": "workbench",
-      "title": "Workbench: Sheet, Team Gear & Spec",
+      "title": "Workbench: Sheet, Categories & Spec",
       "start": 9.2,
       "end": 22.6,
-      "summary": "Sheet trait slots and Artifact picker, Team Gear party strip with the fixed Artifact / Nether / Spell Gems / Notes editor, and Spec & Perks.",
+      "summary": "Sheet trait slots and Artifact picker, then the selected creature's categories below the roster: Spec & Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition.",
       "route": "/",
       "linkLabel": "Open Builds"
     },
@@ -60,10 +60,10 @@
     },
     {
       "id": "optimize",
-      "title": "Optimize: live theatre",
+      "title": "Optimize: live stage",
       "start": 40.6,
       "end": 54.8,
-      "summary": "Full-width live theatre with Pause / Prev / Next / Replay stage controls, background jobs, and before/after results.",
+      "summary": "Left config rail and live-only stage with real progress, top-bar Jobs, and before/after results.",
       "route": "/",
       "linkLabel": "Open a build"
     },
@@ -142,7 +142,7 @@
     },
     {
       "chapterId": "workbench",
-      "title": "Workbench: Sheet, Team Gear & Spec",
+      "title": "Workbench: Sheet, Categories & Spec",
       "start": 9.2,
       "lines": [
         {
@@ -158,7 +158,7 @@
         {
           "start": 16.626,
           "end": 20.075,
-          "text": "Gear lives in Team: choose a slot on the party strip, then edit in one fixed panel."
+          "text": "Click a creature to update its Sheet categories below: Spec & Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition."
         },
         {
           "start": 20.075,
@@ -220,7 +220,7 @@
     },
     {
       "chapterId": "optimize",
-      "title": "Optimize: live theatre",
+      "title": "Optimize: live stage",
       "start": 40.6,
       "lines": [
         {
@@ -231,7 +231,7 @@
         {
           "start": 45.401,
           "end": 53.029,
-          "text": "Run it: the full-width theatre stages every phase while the job runs in the background."
+          "text": "Run it: the live-only stage shows real progress and phases while the job runs in the background."
         },
         {
           "start": 53.029,
@@ -362,8 +362,8 @@
     "tutorial-walkthrough-1080p.mp4": 16448753,
     "tutorial-walkthrough-720p.mp4": 8252874,
     "poster-walkthrough.jpg": 106143,
-    "tutorial-walkthrough.en.vtt": 3174,
-    "tutorial-walkthrough.en.srt": 3166,
-    "transcript.md": 3411
+    "tutorial-walkthrough.en.vtt": 3262,
+    "tutorial-walkthrough.en.srt": 3254,
+    "transcript.md": 3497
   }
 }

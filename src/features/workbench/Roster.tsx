@@ -2,14 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  FileText, Gem, GripVertical, Plus, Sparkles,
+  FileText, GripVertical, PanelRightOpen, Plus, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import { effectiveCreatureClass } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
-import { InfoTip, useTipPosition, type TipLayout } from '../../components/InfoTip';
+import {
+  HOVER_BRIDGE_RETRY_MS, HOVER_LEAVE_GRACE_MS, InfoTip, isPointNearTipCluster, useTipPosition,
+  type TipLayout, type TipPoint,
+} from '../../components/InfoTip';
 import { prefersReducedMotionNow } from './animManifest';
 import type { PickerRequest, TraitSlotKind } from './types';
 import type { TraitSlotRef } from './workbenchHelpers';
@@ -40,6 +43,8 @@ export interface RosterProps {
   canSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => boolean;
   onChooseSpec?: () => void;
   hasSpec: boolean;
+  /** Narrow viewports: open the Inspector bottom sheet (desktop uses the dock handle). */
+  onOpenInspector?: () => void;
 }
 
 function pad2(n: number): string {
@@ -69,6 +74,8 @@ export function slotIssueCountsMap(party: PartySlot[], issues: ValidationIssue[]
 export const MAX_EQUIP_FLASHES = 2;
 /** Lifetime of a roster equip-flash element: shared 260ms frame highlight + margin. */
 export const EQUIP_FLASH_MS = 320;
+/** Hover-intent delay before a trait tile opens its peek / hover-compare preview. */
+export const TRAIT_HOVER_INTENT_MS = 110;
 
 /**
  * Cap concurrent one-shot equip highlights (default <=2) and stamp newly changed
@@ -112,8 +119,62 @@ export function nextStepCue(build: Build): { slotIndex: number; kind: 'creature'
 
 interface PeekState {
   slotIndex: number;
+  /** Trait slot for trait-tile peeks; null for the creature-button peek (card only, no hover-compare). */
+  kind: TraitSlotKind | null;
   /** Trigger element the portaled card is anchored to (re-measured on scroll/resize). */
   anchor: HTMLElement;
+}
+
+interface ClusterBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function pointInElementRect(el: HTMLElement | null | undefined, point: TipPoint): boolean {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0
+    && point.x >= r.left - 1 && point.x <= r.right + 1
+    && point.y >= r.top - 1 && point.y <= r.bottom + 1;
+}
+
+/** True when the point is over any element box or over a DOM descendant hit at that point. */
+function pointOverElements(point: TipPoint | null, elements: Array<HTMLElement | null | undefined>): boolean {
+  if (!point) return false;
+  const els = elements.filter((el): el is HTMLElement => !!el);
+  for (const el of els) if (pointInElementRect(el, point)) return true;
+  if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+    const hit = document.elementFromPoint(point.x, point.y);
+    if (hit) return els.some((el) => el === hit || el.contains(hit));
+  }
+  return false;
+}
+
+function clusterBounds(elements: Array<HTMLElement | null | undefined>): ClusterBounds | null {
+  const rects = elements
+    .filter((el): el is HTMLElement => !!el)
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0);
+  if (rects.length === 0) return null;
+  return {
+    left: Math.min(...rects.map((r) => r.left)),
+    top: Math.min(...rects.map((r) => r.top)),
+    right: Math.max(...rects.map((r) => r.right)),
+    bottom: Math.max(...rects.map((r) => r.bottom)),
+  };
+}
+
+/** Elements that keep the hover-compare preview alive: tile, peek card, Inspector trait preview and glossary popups. */
+function compareKeepElements(cmp: PeekState, peekPop: HTMLElement | null): HTMLElement[] {
+  const els: HTMLElement[] = [cmp.anchor];
+  if (peekPop) els.push(peekPop);
+  if (typeof document === 'undefined') return els;
+  const inspectorTrait = document.querySelector<HTMLElement>('.wb-insp-trait');
+  if (inspectorTrait) els.push(inspectorTrait);
+  document.querySelectorAll<HTMLElement>('.info-tip-pop.gloss-tip').forEach((el) => els.push(el));
+  return els;
 }
 
 function PeekCard({
@@ -125,8 +186,8 @@ function PeekCard({
   index: DataIndexes;
   layout: TipLayout | null;
   popRef: React.RefObject<HTMLDivElement | null>;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
+  onPointerEnter: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onPointerLeave: (event: React.PointerEvent<HTMLDivElement>) => void;
 }) {
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
@@ -135,8 +196,12 @@ function PeekCard({
   const fused = hasFusion && fusion ? index.traitById.get(fusion.traitId) ?? null : null;
   const artTrait = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
   const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
-  const statMods = slot.artifact.statSlots.filter(Boolean).map((id) => index.artModById.get(id!)?.name ?? id);
-  const trickMods = slot.artifact.trickSlots.filter(Boolean).map((id) => index.artModById.get(id!)?.name ?? id);
+  const statMods = slot.artifact.statSlots
+    .map((id, i) => (id ? `Stat ${i + 1}: ${index.artModById.get(id)?.name ?? id}` : null))
+    .filter(Boolean) as string[];
+  const trickMods = slot.artifact.trickSlots
+    .map((id, i) => (id ? `Trick ${i + 1}: ${index.artModById.get(id)?.name ?? id}` : null))
+    .filter(Boolean) as string[];
   const artSpell = slot.artifact.spellSlotId ? index.spellById.get(slot.artifact.spellSlotId) ?? null : null;
   const gemLines = slot.gems.map((g) => {
     const spell = g.spellId ? index.spellById.get(g.spellId) ?? null : null;
@@ -167,8 +232,8 @@ function PeekCard({
       role="tooltip"
       data-peek-slot={slotIndex}
       style={style}
-      onMouseEnter={onPointerEnter}
-      onMouseLeave={onPointerLeave}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
     >
       <div className="wb-peek-head">
         <span className="wb-peek-idx">Slot {pad2(slotIndex + 1)}</span>
@@ -207,19 +272,16 @@ function PeekCard({
       {showArtifact ? (
         <div className="wb-peek-row">
           <span className="wb-peek-k">Artifact</span>
-          <b>
-            {artType ? `${artType.name} · Tier ${slot.artifact.tier}${slot.artifact.extraUpgrade ? ' + post-50' : ''}` : 'Artifact'}
-            {artTrait ? ` · ${artTrait.name}` : ''}
-            {artTrait?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}
-          </b>
-          {artTrait ? <p><GlossaryText text={artTrait.text || 'Trait text is not documented in this snapshot.'}  iconSize={11} /></p> : null}
-          {statMods.length > 0 || trickMods.length > 0 || artSpell ? (
-            <p>
-              {statMods.length ? `Stat: ${statMods.join(', ')}` : ''}
-              {trickMods.length ? `${statMods.length ? ' · ' : ''}Trick: ${trickMods.join(', ')}` : ''}
-              {artSpell ? `${statMods.length || trickMods.length ? ' · ' : ''}Spell: ${artSpell.name}` : ''}
-            </p>
+          <b>{artType ? `${artType.name} · Tier ${slot.artifact.tier}${slot.artifact.extraUpgrade ? ' + post-50' : ''}` : 'Artifact'}</b>
+          {statMods.length > 0 ? <p>{statMods.join(' · ')}</p> : null}
+          {trickMods.length > 0 ? <p>{trickMods.join(' · ')}</p> : null}
+          {artTrait ? (
+            <>
+              <p><strong>Trait:</strong> {artTrait.name}{artTrait.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}</p>
+              <p><GlossaryText text={artTrait.text || 'Trait text is not documented in this snapshot.'} iconSize={11} /></p>
+            </>
           ) : null}
+          {artSpell ? <p>Spell: {artSpell.name}</p> : null}
         </div>
       ) : null}
       {showNether ? (
@@ -278,7 +340,6 @@ interface TraitSlotProps {
   dropState?: 'ok' | 'bad' | null;
   onActivate: () => void;
   onHover: () => void;
-  onLeave: () => void;
   onPeek: (el: HTMLElement | null) => void;
   onTraitDragStart?: (e: ReactDragEvent<HTMLButtonElement>) => void;
   onTraitDragOver?: (e: ReactDragEvent<HTMLButtonElement>) => void;
@@ -292,10 +353,40 @@ interface TraitSlotProps {
 function TraitSlot({
   kind, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, disabled = false,
   canDrag = false, dragging = false, dropState = null,
-  onActivate, onHover, onLeave, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
+  onActivate, onHover, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
 }: TraitSlotProps) {
   const kicker = kind === 'innate' ? 'Innate' : kind === 'fused' ? 'Fused' : 'Artifact';
   const draggable = canDrag && !!onTraitDragStart;
+  const enterTimerRef = useRef<number | null>(null);
+  const cancelHoverOpen = () => {
+    if (enterTimerRef.current != null) {
+      window.clearTimeout(enterTimerRef.current);
+      enterTimerRef.current = null;
+    }
+  };
+  useEffect(() => () => {
+    if (enterTimerRef.current != null) window.clearTimeout(enterTimerRef.current);
+  }, []);
+  const openHover = (el: HTMLElement) => {
+    cancelHoverOpen();
+    onHover();
+    onPeek(el);
+  };
+  // Short hover-intent: crossing a neighbouring tile/edge on the way to the peek
+  // card or Inspector must not hijack the open preview, while resting on a tile
+  // opens it promptly.
+  const scheduleHoverOpen = (el: HTMLElement) => {
+    cancelHoverOpen();
+    enterTimerRef.current = window.setTimeout(() => {
+      enterTimerRef.current = null;
+      onHover();
+      onPeek(el);
+    }, TRAIT_HOVER_INTENT_MS);
+  };
+  const closeHover = () => {
+    cancelHoverOpen();
+    onPeek(null);
+  };
   return (
     <button
       type="button"
@@ -305,12 +396,12 @@ function TraitSlot({
       aria-label={`${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto any valid trait slot, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
       disabled={disabled}
       draggable={draggable}
-      onClick={(e) => { e.stopPropagation(); onActivate(); }}
-      onMouseEnter={(e) => { onHover(); onPeek(e.currentTarget); }}
-      onMouseLeave={() => { onLeave(); onPeek(null); }}
-      onFocus={(e) => { onHover(); onPeek(e.currentTarget); }}
-      onBlur={() => { onLeave(); onPeek(null); }}
-      onDragStart={draggable ? onTraitDragStart : undefined}
+      onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onActivate(); }}
+      onMouseEnter={(e) => { scheduleHoverOpen(e.currentTarget); }}
+      onMouseLeave={closeHover}
+      onFocus={(e) => { openHover(e.currentTarget); }}
+      onBlur={closeHover}
+      onDragStart={draggable ? (e) => { cancelHoverOpen(); onTraitDragStart(e); } : undefined}
       onDragOver={onTraitDragOver}
       onDrop={onTraitDrop}
       onDragEnd={onTraitDragEnd}
@@ -354,7 +445,7 @@ interface RosterRowProps {
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
   onReorderSlot: (from: number, to: number) => void;
-  onPeek: (slotIndex: number, el: HTMLElement | null) => void;
+  onPeek: (slotIndex: number, kind: TraitSlotKind | null, el: HTMLElement | null) => void;
   onClosePeek: () => void;
   onDragStart: (slotIndex: number, e: ReactDragEvent<HTMLElement>) => void;
   onDragOver: (slotIndex: number, e: ReactDragEvent<HTMLDivElement>) => void;
@@ -391,7 +482,6 @@ const RosterRow = React.memo(function RosterRow({
   const rd = creature && typeof creature.realmDepth === 'number' && Number.isFinite(creature.realmDepth)
     ? `RD ${creature.realmDepth}`
     : '';
-  const gemCount = slot.gems.filter((g) => !!g.spellId).length;
   const netherOn = slot.nether.enabled;
   const netherEntries = slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || (slot.nether.extraGemSlots || 0) > 0;
   const hasNotes = slot.notes.trim().length > 0;
@@ -403,8 +493,7 @@ const RosterRow = React.memo(function RosterRow({
       : creature ? `Slot ${number}: no issues flagged` : `Slot ${number}: empty`;
 
   const hover = (kind: TraitSlotKind) => () => onHoverTrait(slotIndex, kind);
-  const leave = () => onHoverTrait(slotIndex, null);
-  const peek = (el: HTMLElement | null) => onPeek(slotIndex, el);
+  const peek = (kind: TraitSlotKind) => (el: HTMLElement | null) => onPeek(slotIndex, kind, el);
 
   const openCreature = () => { onClosePeek(); onOpenPicker({ kind: 'creature', slotIndex }); };
   const openFusion = () => {
@@ -504,10 +593,10 @@ const RosterRow = React.memo(function RosterRow({
           type="button"
           className="wb-row-creature"
           onClick={(e) => { e.stopPropagation(); openCreature(); }}
-          onMouseEnter={(e) => peek(e.currentTarget)}
-          onMouseLeave={() => peek(null)}
-          onFocus={(e) => peek(e.currentTarget)}
-          onBlur={() => peek(null)}
+          onMouseEnter={(e) => onPeek(slotIndex, null, e.currentTarget)}
+          onMouseLeave={() => onPeek(slotIndex, null, null)}
+          onFocus={(e) => onPeek(slotIndex, null, e.currentTarget)}
+          onBlur={() => onPeek(slotIndex, null, null)}
           aria-label={creature
             ? `Slot ${number} creature ${creature.name}${hasFusion && fusion ? ` fused with ${fusion.name}` : ''}. Replace creature`
             : `Slot ${number}: choose a creature`}
@@ -560,8 +649,7 @@ const RosterRow = React.memo(function RosterRow({
             active={selected && activeTrait === 'innate'}
             onActivate={() => { onSelectSlot(slotIndex, 'innate'); openCreature(); }}
             onHover={hover('innate')}
-            onLeave={leave}
-            onPeek={peek}
+            onPeek={peek('innate')}
             {...traitWiring('innate', !!slot.creatureId && !!creature)}
           />
           <TraitSlot
@@ -576,8 +664,7 @@ const RosterRow = React.memo(function RosterRow({
             active={selected && activeTrait === 'fused'}
             onActivate={() => { onSelectSlot(slotIndex, 'fused'); openFusion(); }}
             onHover={hover('fused')}
-            onLeave={leave}
-            onPeek={peek}
+            onPeek={peek('fused')}
             {...traitWiring('fused', hasFusion)}
           />
           <TraitSlot
@@ -590,8 +677,7 @@ const RosterRow = React.memo(function RosterRow({
             active={selected && activeTrait === 'artifact'}
             onActivate={() => { onSelectSlot(slotIndex, 'artifact'); openArtifactTrait(); }}
             onHover={hover('artifact')}
-            onLeave={leave}
-            onPeek={peek}
+            onPeek={peek('artifact')}
             {...traitWiring('artifact', !!slot.artifactTraitId)}
           />
         </div>
@@ -605,22 +691,11 @@ const RosterRow = React.memo(function RosterRow({
               label={netherOn ? `Nether blueprint on${netherEntries ? ' — entries planned' : ''}` : 'Nether blueprint off — entries kept'}
               content={netherOn
                 ? (netherEntries
-                  ? 'Nether rolls are random; planned entries are targets, not guarantees. Edit in Team → Gear → Nether.'
-                  : 'Blueprint on with no traits or spells planned yet. Edit in Team → Gear → Nether.')
-                : 'Planned Nether entries are kept while the blueprint is off. Turn it on in Team → Gear → Nether.'}
+                  ? 'Nether rolls are random; planned entries are targets, not guarantees. Open the Nether category below.'
+                  : 'Blueprint on with no traits or spells planned yet. Open the Nether category below.')
+                : 'Planned Nether entries are kept while the blueprint is off. Turn it on in the Nether category below.'}
             >
               <Sparkles size={12} aria-hidden="true" />
-            </InfoTip>
-          ) : null}
-          {gemCount > 0 ? (
-            <InfoTip
-              plain
-              placement="top"
-              triggerClassName="wb-marker is-gems"
-              label={`${gemCount} Spell Gem${gemCount === 1 ? '' : 's'} with a spell`}
-              content="Filled Spell Gem slots. Open Team → Gear → Spell Gems to change spells, tiers or properties."
-            >
-              <Gem size={12} aria-hidden="true" /><span>{gemCount}</span>
             </InfoTip>
           ) : null}
           {hasNotes ? (
@@ -629,7 +704,7 @@ const RosterRow = React.memo(function RosterRow({
               placement="top"
               triggerClassName="wb-marker is-notes"
               label="Slot note exists"
-              content="Open Team → Gear → Notes to read or edit this slot’s note."
+              content="Open the Slot Notes category below to read or edit this slot’s note."
             >
               <FileText size={12} aria-hidden="true" />
             </InfoTip>
@@ -646,6 +721,7 @@ const RosterRow = React.memo(function RosterRow({
 export function Roster({
   build, data, index, issues, activeSlot, activeTrait, flash, hoverTrait,
   onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, canSwapTrait, onChooseSpec, hasSpec,
+  onOpenInspector,
 }: RosterProps) {
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -655,6 +731,7 @@ export function Roster({
   const swapValidityRef = useRef<Map<string, boolean>>(new Map());
   const [traitOver, setTraitOver] = useState<(TraitSlotRef & { ok: boolean }) | null>(null);
   const [peek, setPeek] = useState<PeekState | null>(null);
+  const [compare, setCompare] = useState<PeekState | null>(null);
   const [equipFlashes, setEquipFlashes] = useState<Record<string, number>>({});
   const prevCreaturesRef = useRef<Record<string, string | null> | null>(null);
   const flashTimersRef = useRef<Record<string, number>>({});
@@ -667,6 +744,15 @@ export function Roster({
   const peekAnchorRef = useRef<HTMLElement | null>(null);
   const peekPopRef = useRef<HTMLDivElement | null>(null);
   const peekTimerRef = useRef<number | null>(null);
+  const compareTimerRef = useRef<number | null>(null);
+  const peekRef = useRef<PeekState | null>(null);
+  const compareRef = useRef<PeekState | null>(null);
+  const lastPointerRef = useRef<TipPoint | null>(null);
+  const pointerLeftDocRef = useRef(false);
+  const onHoverTraitRef = useRef(onHoverTrait);
+  onHoverTraitRef.current = onHoverTrait;
+  peekRef.current = peek;
+  compareRef.current = compare;
   peekAnchorRef.current = peek?.anchor ?? null;
 
   const cancelPeekClose = () => {
@@ -676,17 +762,73 @@ export function Roster({
     }
   };
 
-  const closePeekNow = () => {
-    cancelPeekClose();
-    setPeek(null);
+  const cancelCompareClose = () => {
+    if (compareTimerRef.current != null) {
+      window.clearTimeout(compareTimerRef.current);
+      compareTimerRef.current = null;
+    }
   };
 
-  const schedulePeekClose = (slotIndex: number) => {
+  const clearCompareFor = (target: PeekState) => {
+    const cur = compareRef.current;
+    if (!cur || cur.slotIndex !== target.slotIndex || cur.kind !== target.kind || cur.anchor !== target.anchor) return;
+    compareRef.current = null;
+    setCompare((prev) => (prev && prev.slotIndex === cur.slotIndex && prev.kind === cur.kind && prev.anchor === cur.anchor ? null : prev));
+    onHoverTraitRef.current(cur.slotIndex, null);
+  };
+
+  const closePeekNow = () => {
     cancelPeekClose();
-    peekTimerRef.current = window.setTimeout(() => {
+    cancelCompareClose();
+    peekRef.current = null;
+    setPeek(null);
+    const cur = compareRef.current;
+    compareRef.current = null;
+    setCompare((prev) => (prev ? null : prev));
+    if (cur) onHoverTraitRef.current(cur.slotIndex, null);
+  };
+
+  const schedulePeekClose = (target: PeekState) => {
+    cancelPeekClose();
+    const check = () => {
       peekTimerRef.current = null;
-      setPeek((cur) => (cur && cur.slotIndex === slotIndex ? null : cur));
-    }, 140);
+      const cur = peekRef.current;
+      if (!cur || cur.slotIndex !== target.slotIndex || cur.kind !== target.kind || cur.anchor !== target.anchor) return;
+      const point = lastPointerRef.current;
+      const els = [cur.anchor, peekPopRef.current];
+      if (!pointerLeftDocRef.current && point && pointOverElements(point, els)) return;
+      if (!pointerLeftDocRef.current && point) {
+        const bounds = clusterBounds(els);
+        if (isPointNearTipCluster(point, bounds, null)) {
+          peekTimerRef.current = window.setTimeout(check, HOVER_BRIDGE_RETRY_MS);
+          return;
+        }
+      }
+      peekRef.current = null;
+      setPeek((prev) => (prev && prev.slotIndex === cur.slotIndex && prev.kind === cur.kind && prev.anchor === cur.anchor ? null : prev));
+    };
+    peekTimerRef.current = window.setTimeout(check, HOVER_LEAVE_GRACE_MS);
+  };
+
+  const scheduleCompareClose = (target: PeekState) => {
+    cancelCompareClose();
+    const check = () => {
+      compareTimerRef.current = null;
+      const cur = compareRef.current;
+      if (!cur || cur.slotIndex !== target.slotIndex || cur.kind !== target.kind || cur.anchor !== target.anchor) return;
+      const point = lastPointerRef.current;
+      const els = compareKeepElements(cur, cur.kind != null ? peekPopRef.current : null);
+      if (!pointerLeftDocRef.current && point && pointOverElements(point, els)) return;
+      if (!pointerLeftDocRef.current && point) {
+        const bounds = clusterBounds(els);
+        if (isPointNearTipCluster(point, bounds, null)) {
+          compareTimerRef.current = window.setTimeout(check, HOVER_BRIDGE_RETRY_MS);
+          return;
+        }
+      }
+      clearCompareFor(target);
+    };
+    compareTimerRef.current = window.setTimeout(check, HOVER_LEAVE_GRACE_MS);
   };
 
   const peekLayout = useTipPosition({
@@ -694,7 +836,9 @@ export function Roster({
     anchorRef: peekAnchorRef,
     popRef: peekPopRef,
     placement: 'right',
-    gap: 8,
+    // Keep the card edge inside the 4px trait-grid gap so travelling from a tile
+    // into its peek never crosses over the neighbouring tile's hover target.
+    gap: 3,
     padding: 8,
     deps: [peek?.slotIndex, peek?.anchor],
   });
@@ -752,39 +896,148 @@ export function Roster({
   useEffect(() => () => {
     for (const timer of Object.values(flashTimersRef.current)) window.clearTimeout(timer);
     if (peekTimerRef.current != null) window.clearTimeout(peekTimerRef.current);
+    if (compareTimerRef.current != null) window.clearTimeout(compareTimerRef.current);
   }, []);
 
-  // Esc dismisses the hover peek without waiting for pointer leave.
+  // Track pointer coordinates while the peek / hover-compare preview is active so the
+  // pointer can travel from a trait tile into the peek card (or Inspector preview)
+  // across the gap without the card or preview closing.
   useEffect(() => {
-    if (!peek) return;
+    if (!peek && !compare) return undefined;
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      pointerLeftDocRef.current = false;
+      lastPointerRef.current = { x: event.clientX, y: event.clientY };
+      const target = event.target instanceof Element ? event.target : null;
+      const curPeek = peekRef.current;
+      if (curPeek) {
+        const overPeek = !!target && (curPeek.anchor.contains(target) || !!peekPopRef.current?.contains(target));
+        if (overPeek) cancelPeekClose();
+        else if (peekTimerRef.current == null) schedulePeekClose(curPeek);
+      }
+      const curCmp = compareRef.current;
+      if (curCmp) {
+        const traitPeekOpen = peekRef.current?.kind != null;
+        const overCmp = !!target && (
+          curCmp.anchor.contains(target)
+          || (traitPeekOpen && !!peekPopRef.current?.contains(target))
+          || !!target.closest('.wb-insp-trait')
+          || !!target.closest('.info-tip-pop.gloss-tip')
+        );
+        if (overCmp) cancelCompareClose();
+        else if (compareTimerRef.current == null) scheduleCompareClose(curCmp);
+      }
+    };
+    const onOut = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      if (event.relatedTarget != null) return;
+      pointerLeftDocRef.current = true;
+      const curPeek = peekRef.current;
+      if (curPeek) schedulePeekClose(curPeek);
+      const curCmp = compareRef.current;
+      if (curCmp) scheduleCompareClose(curCmp);
+    };
+    const onBlur = () => {
+      pointerLeftDocRef.current = true;
+      const curPeek = peekRef.current;
+      if (curPeek) schedulePeekClose(curPeek);
+      const curCmp = compareRef.current;
+      if (curCmp) scheduleCompareClose(curCmp);
+    };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerout', onOut, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerout', onOut, true);
+      window.removeEventListener('blur', onBlur);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peek, compare]);
+
+  // Esc dismisses the hover peek and hover-compare preview without waiting for pointer leave.
+  useEffect(() => {
+    if (!peek && !compare) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
-        cancelPeekClose();
-        setPeek(null);
+        closePeekNow();
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [peek]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peek, compare]);
 
-  // Any click dismisses the hover peek so it can never sit over the next target (e.g. the dock handle).
+  // Clicks outside the peek/Inspector preview dismiss the hover peek so it can never sit
+  // over the next target (e.g. the dock handle); clicks inside keep nested glossary links usable.
   useEffect(() => {
-    if (!peek) return;
-    const onPointerDown = () => {
-      cancelPeekClose();
-      setPeek(null);
+    if (!peek && !compare) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target) {
+        if (peekPopRef.current?.contains(target)) return;
+        if (target.closest('.info-tip-pop')) return;
+        if (target.closest('.wb-insp-trait') && compareRef.current) {
+          cancelPeekClose();
+          peekRef.current = null;
+          setPeek(null);
+          return;
+        }
+      }
+      closePeekNow();
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [peek]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peek, compare]);
 
-  const showPeek = (slotIndex: number, el: HTMLElement | null) => {
+  const showPeek = (slotIndex: number, kind: TraitSlotKind | null, el: HTMLElement | null) => {
     if (!el) {
-      if (peekTimerRef.current == null) schedulePeekClose(slotIndex);
+      const curPeek = peekRef.current;
+      if (curPeek && curPeek.slotIndex === slotIndex && curPeek.kind === kind) schedulePeekClose(curPeek);
+      if (kind != null) {
+        const curCmp = compareRef.current;
+        if (curCmp && curCmp.slotIndex === slotIndex && curCmp.kind === kind) scheduleCompareClose(curCmp);
+      }
       return;
     }
     cancelPeekClose();
-    setPeek((cur) => (cur && cur.slotIndex === slotIndex && cur.anchor === el ? cur : { slotIndex, anchor: el }));
+    pointerLeftDocRef.current = false;
+    const next: PeekState = { slotIndex, kind, anchor: el };
+    peekRef.current = next;
+    setPeek((cur) => (cur && cur.slotIndex === slotIndex && cur.kind === kind && cur.anchor === el ? cur : next));
+    if (kind != null) {
+      cancelCompareClose();
+      compareRef.current = next;
+      setCompare((cur) => (cur && cur.slotIndex === slotIndex && cur.kind === kind && cur.anchor === el ? cur : next));
+    }
+  };
+
+  const handlePeekPointerEnter = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') return;
+    pointerLeftDocRef.current = false;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    cancelPeekClose();
+    const cur = peekRef.current;
+    if (cur && cur.kind != null) {
+      cancelCompareClose();
+      if (!compareRef.current) {
+        compareRef.current = cur;
+        setCompare(cur);
+        onHoverTraitRef.current(cur.slotIndex, cur.kind);
+      }
+    }
+  };
+
+  const handlePeekPointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'touch') return;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
+    const curPeek = peekRef.current;
+    if (curPeek) schedulePeekClose(curPeek);
+    if (curPeek?.kind != null) {
+      const curCmp = compareRef.current;
+      if (curCmp) scheduleCompareClose(curCmp);
+    }
   };
 
   const handleDragStart = (idx: number, e: ReactDragEvent<HTMLElement>) => {
@@ -892,6 +1145,16 @@ export function Roster({
         <span className="wb-roster-count">
           {filled}/{build.party.length} creatures · {fusedCount}/{build.party.length} fused
         </span>
+        {onOpenInspector ? (
+          <button
+            type="button"
+            className="wb-insp-open"
+            onClick={onOpenInspector}
+            aria-label="Open Inspector panel"
+          >
+            <PanelRightOpen size={13} aria-hidden="true" /> Inspector
+          </button>
+        ) : null}
       </header>
 
       {!hasSpec && onChooseSpec ? (
@@ -950,7 +1213,7 @@ export function Roster({
 
       <footer className="wb-roster-foot">
         <span className="wb-roster-foot-note">
-          Click a trait to pick · drag any trait to a valid slot (Alt+↑↓ swaps) · drag the grip to reorder · gear lives in Team → Gear.
+          Click a creature for details below · drag traits to swap · Alt+↑↓ · grip reorders.
         </span>
       </footer>
 
@@ -963,8 +1226,8 @@ export function Roster({
             index={index}
             layout={peekLayout}
             popRef={peekPopRef}
-            onPointerEnter={cancelPeekClose}
-            onPointerLeave={() => schedulePeekClose(peek.slotIndex)}
+            onPointerEnter={handlePeekPointerEnter}
+            onPointerLeave={handlePeekPointerLeave}
           />,
           document.body,
         )

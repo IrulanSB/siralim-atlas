@@ -122,17 +122,7 @@ export function buildSlotSourceEntries(slot: PartySlot, data: AppData, index: Da
     });
   }
 
-  if (slot.artifactTraitId) {
-    const trait = index.traitById.get(slot.artifactTraitId);
-    out.push({
-      key: 'artifact-trait',
-      role: 'Artifact Trait Slot',
-      title: trait?.name ?? 'Unknown trait',
-      subtitle: trait ? `Material: ${materialNameOf(trait.materialName)}` : 'Not in this data snapshot',
-      claims: trait?.acquisition ?? [],
-    });
-  }
-
+  // Artifact fields follow the canonical order: Stat Slots 1..n -> Trick Slots -> Trait Slot -> Spell Slot -> Nether.
   const statLabels = data.rules.artifactSlots.filter((r) => r.type === 'stat').map((r) => r.label);
   slot.artifact.statSlots.forEach((modId, i) => {
     if (!modId) return;
@@ -160,6 +150,17 @@ export function buildSlotSourceEntries(slot: PartySlot, data: AppData, index: Da
       claims: mod?.acquisition ?? [],
     });
   });
+
+  if (slot.artifactTraitId) {
+    const trait = index.traitById.get(slot.artifactTraitId);
+    out.push({
+      key: 'artifact-trait',
+      role: 'Artifact Trait Slot',
+      title: trait?.name ?? 'Unknown trait',
+      subtitle: trait ? `Material: ${materialNameOf(trait.materialName)}` : 'Not in this data snapshot',
+      claims: trait?.acquisition ?? [],
+    });
+  }
 
   if (slot.artifact.spellSlotId) {
     const spell = index.spellById.get(slot.artifact.spellSlotId);

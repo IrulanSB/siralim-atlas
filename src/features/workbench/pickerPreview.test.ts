@@ -151,6 +151,20 @@ describe('docked picker preview accessibility / FX markup', () => {
     expect(css).toMatch(/\.dp-recents\s*\{[^}]*position:\s*absolute[^}]*top:\s*calc\(100% \+ 2px\)/s);
   });
 
+  it('keeps picker peeks pointer-interactive with clickable nested glossary terms and hover bridging', () => {
+    const peek = ruleBody(css, '.info-tip-pop.wb-pick-peek');
+    expect(peek).toMatch(/pointer-events:\s*auto/);
+    const workbenchCss = read('workbench.css');
+    expect(workbenchCss).toMatch(/\.info-tip-pop\.is-rich\.wb-peek\s*\{[^}]*pointer-events:\s*auto/);
+    const glossaryCss = read('glossary.css');
+    expect(glossaryCss).not.toMatch(/\.wb-pick-peek[^{]*\.gloss-term[^{]*\{[^}]*pointer-events:\s*none/);
+    const dock = read('DockPicker.tsx');
+    expect(dock).toMatch(/isPointNearTipCluster/);
+    expect(dock).toMatch(/onPointerEnter=\{onPeekPointerEnter\}/);
+    const peekSource = read('PickerPeek.tsx');
+    expect(peekSource).toMatch(/onPointerEnter=\{props\.onPointerEnter\}/);
+  });
+
   it('renders title-less decorative game icons for picker chips, badges and status text', () => {
     const icon = renderToStaticMarkup(createElement(PickerGameIcon, { kind: 'class', id: 'Chaos', size: 11 }));
     expect(icon).toContain('picker-inline-gi');

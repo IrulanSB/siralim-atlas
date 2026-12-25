@@ -13,6 +13,7 @@
  */
 import type { AppData, Build, DataIndexes, Perk, Relic, Trait } from '../types';
 import { effectiveBaseStats, effectiveCreatureClass, swapClassFromProp } from '../build';
+import { gemClassPermission } from '../gems';
 import { gemSwappedClass } from '../pickerUtils';
 import { spellFacts, type SpellFacts } from '../sim/effectTaxonomy';
 import { spellIsUnmodeled } from '../spellFilters';
@@ -319,9 +320,10 @@ export function recommendSpells(ctx: SpellRecommendationContext): SpellRecommend
     ? ctx.effectiveClass
     : slot ? effectiveCreatureClass(slot, index) : null;
   let swappedClass = ctx.swappedClass;
-  if (swappedClass === undefined && mode === 'gem' && slot && ctx.currentGemIndex != null) {
-    const gem = slot.gems?.[ctx.currentGemIndex];
-    if (gem) swappedClass = gemSwappedClass(gem, index.gemPropById);
+  let currentGem = null as (typeof slot extends null ? never : NonNullable<typeof slot>['gems'][number] | null);
+  if (mode === 'gem' && slot && ctx.currentGemIndex != null) {
+    currentGem = slot.gems?.[ctx.currentGemIndex] ?? null;
+    if (swappedClass === undefined && currentGem) swappedClass = gemSwappedClass(currentGem, index.gemPropById);
   }
   swappedClass = swappedClass ?? null;
 
@@ -442,10 +444,11 @@ export function recommendSpells(ctx: SpellRecommendationContext): SpellRecommend
       warnings.push('Approx: some clauses rely on assumptions');
     }
 
-    // Class legality (gem picker only).
+    // Class legality (gem picker only) — aware of Class Swap, class-unlocking traits and Evoker masteries.
     let classScore = 0;
     if (mode === 'gem' && effectiveClass) {
       const checkedClass = swappedClass ?? spell.klass;
+      const perm = gemClassPermission(build, slotIndex, spell, data, index, currentGem);
       if (checkedClass === effectiveClass) {
         if (swappedClass) {
           classScore += 2.8;
@@ -454,6 +457,9 @@ export function recommendSpells(ctx: SpellRecommendationContext): SpellRecommend
           classScore += 3.0;
           reasons.push(`Matches ${effectiveClass} class`);
         }
+      } else if (perm.allowed) {
+        classScore += 3.0;
+        reasons.push(`Class allowed: ${perm.sources[0] ?? perm.gemClass}`);
       } else {
         classScore -= 4.5;
         warnings.push(swappedClass
@@ -685,7 +691,10 @@ export function recommendGemProps(ctx: GemPropRecommendationContext): RoleRecomm
   const gemSpell = gem?.spellId ? ctx.index.spellById.get(gem.spellId) ?? null : null;
   const gemSwap = gem ? gemSwappedClass(gem, ctx.index.gemPropById) : null;
   const gemClass = gemSwap ?? gemSpell?.klass ?? null;
-  const offClass = !!(slot && effectiveClass && gemClass && gemClass !== effectiveClass);
+  const perm = slot && ctx.slotIndex != null
+    ? gemClassPermission(ctx.build, ctx.slotIndex, gemSpell, ctx.data, ctx.index, gem)
+    : null;
+  const offClass = !!(slot && effectiveClass && perm && perm.creatureClass && perm.gemClass && !perm.allowed);
   const items: RoleOptionRecommendation[] = [];
   for (const prop of ctx.data.gemProps) {
     const facts = roleTagsForGemProp(prop);

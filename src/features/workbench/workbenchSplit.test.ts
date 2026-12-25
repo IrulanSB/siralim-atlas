@@ -1,4 +1,4 @@
-// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+﻿// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -65,6 +65,7 @@ function emptyTools(): SlotTools {
     resetGems: noop,
     duplicateGem: noop,
     resetGem: noop,
+    removeGem: noop,
   };
 }
 
@@ -85,12 +86,10 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
     patchSlot: () => {},
     tools: emptyTools(),
     activeSlot: 0,
-    onSelectSlot: () => {},
-    activeTab: 'gear',
+    activeTab: 'artifact',
     onSetupConfirm: () => {},
     onSetupSaveExit: () => {},
     onSetupSkip: () => {},
-    onChangeArtifactTraitOnSheet: () => {},
     ...overrides,
   };
 }
@@ -99,24 +98,33 @@ function render(node: ReturnType<typeof createElement>): string {
   return renderToStaticMarkup(createElement(MemoryRouter, null, node));
 }
 
-describe('Edit workspace split (Sheet vs Team)', () => {
-  it('Team tabs are Spec & Perks (first) · Gear · Relics · Cards · Guilds · Notes with no Setup tab', () => {
+describe('Sheet categories panel (flat categories)', () => {
+  it('categories are Spec & Perks (first) · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes · Acquisition with no Setup or Team label', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Tabs');
     build.specializationId = SPEC.id;
     const html = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' })));
     const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]!.trim());
-    expect(tabs).toEqual(['Spec &amp; Perks', 'Gear', 'Relics', 'Cards', 'Guilds', 'Notes']);
+    expect(tabs).toEqual(['Spec &amp; Perks', 'Artifact', 'Nether', 'Spell Gems', 'Slot Notes', 'Relics', 'Cards', 'Guilds', 'Build Notes', 'Acquisition']);
     expect(html).not.toContain('>Setup<');
     expect(html).not.toContain('Edit → Setup');
     expect(html).toContain('Spec &amp; Perks');
     expect(html).toContain('data-team-panel="relics"');
+    expect(html).not.toMatch(/>\s*Team\s*</);
+    // Horizontal tablist semantics: roving tabIndex + overflow scroll affordances.
+    expect(html).toContain('aria-orientation="horizontal"');
+    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*tabindex="0"[^>]*id="team-tab-relics"/);
+    expect((html.match(/role="tab"[^>]*tabindex="-1"/g) ?? []).length).toBe(9);
+    expect(html).toContain('class="teamw-tabscroll is-left"');
+    expect(html).toContain('class="teamw-tabscroll is-right"');
+    expect(html).toContain('aria-label="Scroll categories left"');
+    expect(html).toContain('aria-label="Scroll categories right"');
 
-    // Default Team tab is Spec & Perks when no activeTab is supplied.
+    // Default category is Spec & Perks when no activeTab is supplied.
     const defaultHtml = render(createElement(TeamWorkspace, teamProps(build, { activeTab: undefined })));
     expect(defaultHtml).toContain('data-team-panel="spec"');
   });
 
-  it('Team Gear renders a 6-slot party strip and one fixed tabbed gear editor for the selected slot', () => {
+  it('gear categories render the selected slot editor directly with no party strip and no inner gear tab bar', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Gear Strip');
     build.party[0] = slotWith(AEGIS.id, SMOKE.id, {
       artifact: {
@@ -133,21 +141,16 @@ describe('Edit workspace split (Sheet vs Team)', () => {
     build.party[2] = slotWith(SMOKE.id, null, {
       gems: [{ spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] }, { spellId: null, tier: 1, propertyIds: [null, null, null] }, { spellId: null, tier: 1, propertyIds: [null, null, null] }],
     });
-    const html = render(createElement(TeamWorkspace, teamProps(build, { activeSlot: 2, gearTab: 'gems' })));
-    expect(html).toContain('data-team-panel="gear"');
-    expect(html).toContain('teamw-party');
-    expect((html.match(/data-team-slot="/g) ?? []).length).toBe(6);
-    expect((html.match(/class="teamw-slot[ "]/g) ?? []).length).toBe(6);
-    expect((html.match(/teamw-slot is-selected/g) ?? []).length).toBe(1);
-    expect(html).toContain('Slot 03: Smoke Devil');
-    expect(html).toContain('Slot 01: Aegis Angel');
-    expect(html).toContain('Slot 04: Empty slot');
-    // Real creature sprites render in the party strip.
-    expect(html).toContain('sprite-sm');
-    // One fixed editor below, reusing the tabbed gear panel with the active Gems tab.
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeSlot: 2, activeTab: 'gems' })));
+    expect(html).toContain('data-team-panel="gems"');
+    expect(html).not.toContain('teamw-party');
+    expect(html).not.toContain('data-team-slot=');
     expect((html.match(/wb-gear-panel/g) ?? []).length).toBe(1);
     expect(html).toContain('data-gear-panel="gems"');
-    expect(html).toContain('data-gear-tab="artifact"');
+    // Flattened: the top-level tab list is the only tablist; no inner Artifact/Nether/Gems/Notes tab bar.
+    expect((html.match(/role="tablist"/g) ?? []).length).toBe(1);
+    expect(html).not.toContain('data-gear-tab=');
+    expect(html).toContain('Slot 03 · Smoke Devil');
     expect(html).toContain('Spell Gems');
     expect(html).toContain('Copy gear');
     expect(html).toContain('Paste gear');
@@ -156,7 +159,7 @@ describe('Edit workspace split (Sheet vs Team)', () => {
     expect(html).not.toContain('wb-gear-close');
   });
 
-  it('Team Gear Artifact tab shows the chosen artifact trait with a Change on Sheet link', () => {
+  it('Artifact category shows the chosen artifact trait with its canonical slot summary', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Artifact Trait');
     const trait = data.traits[0]!;
     build.party[0] = slotWith(AEGIS.id, null, {
@@ -170,12 +173,12 @@ describe('Edit workspace split (Sheet vs Team)', () => {
       },
       artifactTraitId: trait.id,
     });
-    const html = render(createElement(TeamWorkspace, teamProps(build, { activeSlot: 0, gearTab: 'artifact' })));
-    expect(html).toContain('Change on Sheet');
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeSlot: 0, activeTab: 'artifact' })));
     expect(html).toContain(trait.name);
     expect(html).toContain('data-gear-panel="artifact"');
+    expect(html).not.toContain('Change on Sheet');
+    expect(html).toContain('Trait: ' + trait.name);
 
-    // Direct ArtifactEditor without the callback renders no Sheet link.
     const editor = renderToStaticMarkup(createElement(ArtifactEditor, {
       slot: build.party[0]!, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
     }));
@@ -219,10 +222,11 @@ describe('Edit workspace split (Sheet vs Team)', () => {
     expect(html).not.toContain('wb-row-more');
     expect(html).not.toContain('wb-gear-panel');
     expect(html).not.toContain('data-gear-panel');
-    expect(html).toContain('gear lives in Team → Gear');
+    expect(html).toContain('Click a creature for details below');
+    expect(html).not.toContain('Team → Gear');
   });
 
-  it('SlotMore renders the gear tabs and slot tools without an expander close button', () => {
+  it('SlotMore renders the active gear pane and slot tools with no inner tab bar or expander close button', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'SlotMore');
     build.party[0] = slotWith(AEGIS.id, null, { artifact: { typeId: ART_TYPE, tier: 10, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null } });
     const html = renderToStaticMarkup(createElement(SlotMore, {
@@ -241,11 +245,10 @@ describe('Edit workspace split (Sheet vs Team)', () => {
       onRunMax: () => {},
       activeTab: 'artifact',
     }));
-    expect((html.match(/data-gear-tab="/g) ?? []).length).toBe(4);
+    expect((html.match(/data-gear-tab="/g) ?? []).length).toBe(0);
+    expect(html).not.toContain('role="tablist"');
     expect(html).toContain('Artifact');
-    expect(html).toContain('Nether');
-    expect(html).toContain('Spell Gems');
-    expect(html).toContain('Notes');
+    expect(html).toContain('Copy gear');
     expect(html).toContain('data-gear-panel="artifact"');
     expect(html).not.toContain('wb-gear-close');
   });
@@ -274,6 +277,13 @@ describe('Edit workspace split (Sheet vs Team)', () => {
     expect(html).not.toContain(`${relic.god} · ${relic.god}`);
     expect(html).not.toContain(`${relic.title} · ${relic.god}`);
     expect(html).toContain(`+${data.rules.relicRules.statBonusPerRankPct}% ${relic.statBonus}/rank`);
+    // The bearer select already shows Slot NN — Name; no duplicate bearer line is rendered for valid bearers.
+    expect(html).not.toContain('teamw-bearer-line');
+
+    build.relics = [{ id: 'relic_plan_0', relicId: relic.id, bearer: 9, rank: 10 }];
+    const invalidHtml = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' })));
+    expect(invalidHtml).toContain('teamw-bearer-line');
+    expect(invalidHtml).toContain('Invalid slot (9)');
   });
 
   it('Mobile dock hides its generic bar while a picker renders its own header + close button', () => {
@@ -283,11 +293,14 @@ describe('Edit workspace split (Sheet vs Team)', () => {
     expect(css).toMatch(/\.wb-acc-wrap\s+\.obs-acc-head\s+\.obs-acc-meta\s*\{[^}]*flex:\s*1 1 0;/);
   });
 
-  it('Roster hover peek never intercepts clicks and the collapsed dock handle stays above it', () => {
+  it('Roster hover peek stays interactive/bridged and the collapsed dock handle stays above it', () => {
     const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8');
-    expect(css).toMatch(/\.info-tip-pop\.is-rich\.wb-peek\s*\{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/\.info-tip-pop\.is-rich\.wb-peek\s*\{[^}]*pointer-events:\s*auto/);
     expect(css).toMatch(/\.wb-dock-handle\s*\{[^}]*z-index:\s*200/);
     const roster = fs.readFileSync(new URL('./Roster.tsx', import.meta.url), 'utf8');
     expect(roster).toMatch(/document\.addEventListener\('pointerdown', onPointerDown, true\)/);
+    expect(roster).toMatch(/isPointNearTipCluster/);
+    expect(roster).toMatch(/onPointerEnter=\{handlePeekPointerEnter\}/);
   });
 });
+

@@ -23,6 +23,11 @@ describe('optimize preset UI adapter', () => {
     expect(neverDie?.sacrifices.toLowerCase()).toContain('damage');
     expect(neverDie?.weightSummary).toContain('Worst-case 10');
     expect(neverDie?.weightSummary.split('·').length).toBe(8);
+    // Never die carries the No-loss badge, so the compact card line avoids repeating zero deaths.
+    expect(neverDie?.optimizes.toLowerCase()).not.toContain('zero deaths');
+    expect(neverDie?.optimizes.toLowerCase()).not.toContain('no-loss');
+    expect(presetUiDef('boss-killer')?.optimizes).toContain('False God');
+    expect(presetUiDef('dodge-control')?.optimizes).toContain('Confusion');
   });
 
   it('normalizes stored preset ids to the config default when unknown', () => {

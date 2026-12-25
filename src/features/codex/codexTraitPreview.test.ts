@@ -2,7 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
-  TRAIT_PREVIEW_DELAY_MS, TRAIT_PREVIEW_GAP, computeTraitPreviewPosition, previewTriggerKindForFocus,
+  TRAIT_PREVIEW_CLOSE_DELAY_MS, TRAIT_PREVIEW_DELAY_MS, TRAIT_PREVIEW_GAP, TRAIT_PREVIEW_HOVER_MARGIN,
+  computeTraitPreviewPosition, isPointNearTraitPreviewCluster, previewTriggerKindForFocus,
   previewTriggerKindForPointer, traitPreviewHasName, traitPreviewOpenDelay,
   traitPreviewRectsOverlap, traitPreviewSource, traitPreviewText,
   type TraitPreviewAnchor,
@@ -119,6 +120,29 @@ describe('trait preview placement', () => {
     expect(tinyAbove.placement).toBe('top');
     expect(tinyAbove.maxHeight).toBe(680);
     expect(traitPreviewRectsOverlap(tinyRow, cardRect(tinyAbove, 900))).toBe(false);
+  });
+});
+
+describe('trait preview hover bridge', () => {
+  const row: TraitPreviewAnchor = { left: 200, top: 300, right: 1450, bottom: 356 };
+  const card: TraitPreviewAnchor = { left: 200, top: 364, right: 588, bottom: 520 };
+
+  it('keeps the preview alive over the row, on the card, and in the gap between them', () => {
+    expect(isPointNearTraitPreviewCluster({ x: 300, y: 320 }, row, card)).toBe(true);
+    expect(isPointNearTraitPreviewCluster({ x: 300, y: 360 }, row, card)).toBe(true);
+    expect(isPointNearTraitPreviewCluster({ x: 300, y: 400 }, row, card)).toBe(true);
+    // Wobble within the margin of the card's top-left edge stays in the cluster.
+    expect(isPointNearTraitPreviewCluster({ x: 200 - TRAIT_PREVIEW_HOVER_MARGIN + 1, y: 364 }, row, card)).toBe(true);
+  });
+
+  it('closes once the pointer leaves both the row and the card', () => {
+    expect(isPointNearTraitPreviewCluster({ x: 200 - TRAIT_PREVIEW_HOVER_MARGIN - 2, y: 400 }, row, card)).toBe(false);
+    expect(isPointNearTraitPreviewCluster({ x: 800, y: 560 }, row, card)).toBe(false);
+    expect(isPointNearTraitPreviewCluster({ x: 300, y: 560 }, row, card)).toBe(false);
+    expect(isPointNearTraitPreviewCluster(null, row, card)).toBe(false);
+    expect(isPointNearTraitPreviewCluster({ x: 300, y: 320 }, null, null)).toBe(false);
+    // Grace delay is long enough to travel the 8px gap slowly.
+    expect(TRAIT_PREVIEW_CLOSE_DELAY_MS).toBeGreaterThanOrEqual(120);
   });
 });
 

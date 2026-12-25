@@ -2,7 +2,7 @@
 
 Reproducible capture → music → encode → verification pipeline for the **one** short tutorial walkthrough on `/#/tutorial`, the visual step-by-step tutorials, `docs/screenshots/` and the Open Graph share images.
 
-> **v4.2.1 release caveat — media is still v4.1.** The Tutorial page copy (Quick start cards, 9 step-by-step guides, 4.2.1 version notes) is updated for **v4.2.1**, but the walkthrough video/captions/transcript/poster, the 12 `step-*.jpg` visuals, the 41 `docs/screenshots/*.png` captures and the capture scripts (`capture-tutorial.mjs`, `scenes.mjs`, `capture-docs-screenshots.mjs`, `capture-og.mjs`) are **v4.1.0 captures** recorded against the v4.1 feedback-update UI. They have not yet been re-recorded for v4.2/v4.2.1; `verify-tutorial.mjs` verifies the v4.2.1 page copy + the real v4.1 media/assets without faking either.
+> **v4.2.2 release caveat — media is still v4.1.** The Tutorial page copy (Quick start cards, 9 step-by-step guides, 4.2.2 version notes) is updated for **v4.2.2**, but the walkthrough video/captions/transcript/poster, the 12 `step-*.jpg` visuals, the 41 `docs/screenshots/*.png` captures and the capture scripts (`capture-tutorial.mjs`, `scenes.mjs`, `capture-docs-screenshots.mjs`, `capture-og.mjs`) are **v4.1.0 captures** recorded against the v4.1 feedback-update UI. They have not yet been re-recorded for v4.2.2; `verify-tutorial.mjs` verifies the v4.2.2 page copy + the real v4.1 media/assets without faking either.
 
 ## Walkthrough video (single cut)
 
@@ -14,7 +14,7 @@ Reproducible capture → music → encode → verification pipeline for the **on
 | `public/media/tutorial/poster-walkthrough.jpg` | 1280×720 poster frame (Sheet Artifact trait picker, 104 KB) |
 | `public/media/tutorial/transcript.md` | Timestamped transcript + chapter table |
 | `public/media/tutorial/step-*.jpg` | 12 step visuals (640×400 JPEG) derived from the fresh docs captures |
-| `src/features/tutorial/timeline.json` | Chapters, transcript, asset names and file sizes read by `TutorialPage` (timeline content is still the v4.1 video cut; page Quick start/guides copy is v4.2.1) |
+| `src/features/tutorial/timeline.json` | Chapters, transcript, asset names and file sizes read by `TutorialPage` (timeline content is still the v4.1 video cut; page Quick start/guides copy is v4.2.2) |
 
 There is **no second cut** (the old `tutorial-full-*` / `tutorial-highlight-*` sets, `preview.gif`,
 old posters and `shot-*.jpg` thumbnails were removed; `build-video.mjs` also cleans them if they
@@ -38,8 +38,8 @@ scratch with NumPy — no voice narration, no third-party media.
   `capture-og.mjs` auto-detect the uv-managed interpreter at
   `C:/Users/iru/AppData/Roaming/uv/python/cpython-3.13-windows-x86_64-none/python.exe`; override
   with `PYTHON` if yours lives elsewhere (`python` on PATH is often the Windows Store alias when
-  spawned from Node). The v4.1 capture scripts are **not yet updated for v4.2/v4.2.1 UI** (stale
-  selectors/pre-v4.2 flows) — recapture work is pending; do not run them blindly against v4.2.1
+  spawned from Node). The v4.1 capture scripts are **not yet updated for the v4.2.2 UI** (stale
+  selectors/pre-v4.2 flows) — recapture work is pending; do not run them blindly against v4.2.2
   expecting current output.
 - FFmpeg + FFprobe with libx264 and AAC. Scripts default to the portable build under
   `C:/Windows/Temp/opencode/video-prod/ffmpeg/ffmpeg-9.1-essentials_build/bin/`; override with
@@ -137,11 +137,11 @@ fixtures; Submit uses demo metadata without touching the backend; every other pa
 empty backend responses. `owner-console.png` is read from the local PC-only owner console when
 reachable (GET + selecting a row; no action triggered).
 
-> **v4.2.1 caveat:** the 41 PNGs and 12 step visuals currently in the repo are **v4.1.0 captures**;
-> `docs/screenshots/README.md` flags them as predating v4.2.0 and v4.2.1 (stale workspace/footer copy,
-> pre-v4.2 Optimize presets/charts, no v4.2 Compare/Playbook visuals, no Sheet · Team rail or live-only
-> Optimize/topbar Jobs). `capture-docs-screenshots.mjs` still contains v4.1 selectors (e.g.
-> `.opt-preset-row ... Safe`, old Upgrade selectors) and has not been updated for the v4.2.1 capture pass.
+> **v4.2.2 caveat:** the 41 PNGs and 12 step visuals currently in the repo are **v4.1.0 captures**;
+> `docs/screenshots/README.md` flags them as predating v4.2.0, v4.2.1 and v4.2.2 (stale workspace/footer copy,
+> pre-v4.2 Optimize presets/charts, no v4.2 Compare/Playbook visuals, no five-tab Sheet/Numbers/Optimize/Upgrade/Playbook rail,
+> Sheet categories panel, Acquisition checklist or live-only Optimize/topbar Jobs). `capture-docs-screenshots.mjs` still contains v4.1 selectors (e.g.
+> `.opt-preset-row ... Safe`, old Upgrade selectors) and has not been updated for the v4.2.2 capture pass.
 
 ```powershell
 # Preview base on 4195 (rebuild first so dist contains the current Tutorial page + step JPEGs)
@@ -164,7 +164,7 @@ asset mapping (`atlas-workbench.png`, `atlas-setup.png`, `atlas-codex.png`, `atl
 
 ## OG / social share images
 
-**v4.2.1 current assets** are generated by the root script `scripts/generate-social.mjs`
+**v4.2.2 current assets** are generated by the root script `scripts/generate-social.mjs`
 (`node scripts/generate-social.mjs`), which renders the Rune Compass icon set plus:
 `public/og-image.png` (1200×630) and `public/social-preview.png` (1280×640 — GitHub repository
 social preview, upload manually). `index.html` references `og-image.png` for `og:image` and
@@ -173,7 +173,7 @@ social preview, upload manually). `index.html` references `og-image.png` for `og
 
 `scripts/tutorial/capture-og.mjs` is the **legacy v4.1 capture script** (it renders both files at
 1200×630 from the v4.1 `workbench.png` / `optimize-live.png` screenshots). It has not been
-updated to the v4.2 layout and should not be run for the v4.2.1 release; use
+updated to the v4.2 layout and should not be run for the v4.2.2 release; use
 `scripts/generate-social.mjs` instead. `verify-tutorial.mjs` checks the actual current assets
 (OG 1200×630 ≤ 480 KB, social preview 1280×640 ≤ 600 KB).
 
@@ -191,8 +191,8 @@ updated to the v4.2 layout and should not be run for the v4.2.1 release; use
 | `generate-music.py` | NumPy synthesizer for the 96 s walkthrough music bed (48 kHz stereo WAV). |
 | `timeline-lib.mjs` | Caption cues, VTT/SRT, transcript, markdown, `timeline.json` writer. |
 | `build-video.mjs` | Segment trims → master → two-pass H.264/AAC 1080p + 720p → poster → VTT/SRT → transcript → `timeline.json`; removes stale assets. |
-| `verify-tutorial.mjs` | 208 checks: ffprobe assets/captions/transcript/frames, single video set, 41 docs PNGs (≤300 kB), step visuals, OG/social images (OG 1200×630, social preview 1280×640), and Playwright checks of `/#/tutorial` (v4.2.1 copy + v4.1 media), deep links, transcript seek, quick start + 9 visual guides, linked routes with mocked empty submissions/votes/health, keyboard palette, Shared/Submit fixtures, 6-tab **Sheet · Team** workspace rail/footer Owner/trimmed Owner dialog, desktop widths and 390px mobile. |
-| `capture-docs-screenshots.mjs` | **v4.1 capture script — needs v4.2.1 update.** Captures the 41 docs PNGs + derives tutorial step JPEGs + captures tutorial page screenshots (+ optional local owner console shot). |
+| `verify-tutorial.mjs` | 209 checks: ffprobe assets/captions/transcript/frames, single video set, 41 docs PNGs (≤300 kB), step visuals, OG/social images (OG 1200×630, social preview 1280×640), and Playwright checks of `/#/tutorial` (v4.2.2 copy + v4.1 media), deep links, transcript seek, quick start + 9 visual guides, linked routes with mocked empty submissions/votes/health, keyboard palette, Shared/Submit fixtures, 5-tab **Sheet · Numbers · Optimize · Upgrade · Playbook** workspace rail (no Team tab, `?mode=team` canonicalizes to Sheet), footer Owner/trimmed Owner dialog, desktop widths and 390px/360px mobile. |
+| `capture-docs-screenshots.mjs` | **v4.1 capture script — needs v4.2.2 update.** Captures the 41 docs PNGs + derives tutorial step JPEGs + captures tutorial page screenshots (+ optional local owner console shot). |
 | `capture-og.mjs` | **legacy v4.1 script — superseded** by `scripts/generate-social.mjs` for current OG/social/icon assets. |
 
 ## Notes / limitations
@@ -208,8 +208,8 @@ updated to the v4.2 layout and should not be run for the v4.2.1 release; use
   real Shared state is the honest empty state verified by `verify-tutorial.mjs`.
 - `owner-console.png` reflects the real local PC-only owner console at capture time (read-only
   queue/detail view); it is not part of the deployed site and contains no token.
-- `scripts/smoke.mjs` is outside this pipeline's scope and uses the v4.2.1 expectations (6-tab **Sheet · Team** workspace rail, footer Owner, live-only Optimize/topbar Jobs, Inspector/Checks warnings, trimmed Owner copy, v4.2.1) while still checking the single-walkthrough selectors/assets (`.tut-sub`, one `video`, `poster-walkthrough.jpg`, `tutorial-walkthrough-1080p.mp4`, no `.tut-cut-card`, 8 quick-start steps, 12 chapters).
-- **Remaining v4.1 media/scripts for the v4.2.1 release pass:**
-  - `public/media/tutorial/tutorial-walkthrough-{1080p,720p}.mp4`, poster, VTT/SRT, transcript and `timeline.json` content are v4.1 captures; the Tutorial page copy around them is v4.2.1.
+- `scripts/smoke.mjs` is outside this pipeline's scope and uses the v4.2.2 expectations (5-tab **Sheet · Numbers · Optimize · Upgrade · Playbook** workspace rail with no Team tab and `?mode=team` canonicalizing to Sheet, Sheet bottom categories + remembered category, Acquisition checklist, real gem capacity/quick remove, perk-aware advice, Artifact field order, Inspector handle rail, tooltip hover persistence, footer Owner, live-only Optimize/topbar Jobs, trimmed Owner copy, v4.2.2) while still checking the single-walkthrough selectors/assets (`.tut-sub`, one `video`, `poster-walkthrough.jpg`, `tutorial-walkthrough-1080p.mp4`, no `.tut-cut-card`, 8 quick-start steps, 12 chapters).
+- **Remaining v4.1 media/scripts for the v4.2.2 release pass:**
+  - `public/media/tutorial/tutorial-walkthrough-{1080p,720p}.mp4`, poster, VTT/SRT, transcript and `timeline.json` content are v4.1 captures; the Tutorial page copy around them is v4.2.2.
   - `public/media/tutorial/step-*.jpg` (12) and `docs/screenshots/*.png` (41) are v4.1 visuals (flagged in `docs/screenshots/README.md`).
-  - Capture scripts `capture-tutorial.mjs`, `scenes.mjs`, `capture-docs-screenshots.mjs`, `capture-og.mjs` and `fixtures.mjs` (mock health/submissions routes) are not yet updated for v4.2/v4.2.1; `scripts/generate-social.mjs` is the current share/icon generator.
+  - Capture scripts `capture-tutorial.mjs`, `scenes.mjs`, `capture-docs-screenshots.mjs`, `capture-og.mjs` and `fixtures.mjs` (mock health/submissions routes) are not yet updated for v4.2.2; `scripts/generate-social.mjs` is the current share/icon generator.

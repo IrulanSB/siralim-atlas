@@ -1,6 +1,6 @@
 import LZString from 'lz-string';
 import type { Build } from './types';
-import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, syncGemSlots } from './build';
+import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, normalizeBuildGems } from './build';
 import type { AppData, DataIndexes } from './types';
 import {
   migrateLegacyBuild,
@@ -114,10 +114,9 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
         };
       }),
     };
-    // Missing/empty gem lists fall back to the default empty gems when no data index is supplied.
-    // (With data + index, syncGemSlots below recomputes the exact count from rules and bonuses.)
+    // Missing/empty gem lists fall back to the default empty gems; exact sizing
+    // happens after the whole build is assembled so perk/trait capacity applies.
     if (slot.gems.length === 0) slot.gems = [makeEmptyGem(), makeEmptyGem(), makeEmptyGem()];
-    if (data && index) slot = syncGemSlots(slot, data, index);
     return slot;
   });
   const iso = new Date().toISOString();
@@ -150,7 +149,7 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
   };
   // drop sample flag on imported copies
   delete build.isSample;
-  return { build };
+  return { build: data && index ? normalizeBuildGems(build, data, index) : build };
 }
 
 export function buildShareUrl(build: Build): string {

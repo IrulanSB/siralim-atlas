@@ -15,7 +15,6 @@
   border-bottom: 1px solid var(--obs-line, #2b3026);
   background: #121612;
 }
-.setup-back { flex: none; }
 .setup-head-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; }
 .setup-head-title h2 {
   margin: 0;
@@ -34,8 +33,8 @@
   color: var(--muted, #9aa08e);
   font-size: 11px;
 }
-.setup-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-.setup-close { flex: none; }
+.setup-head-actions { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.setup-skip:disabled { opacity: 0.42; cursor: not-allowed; }
 
 .setup-body {
   display: grid;
@@ -84,7 +83,9 @@
   min-height: 0;
   max-height: 640px;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 .setup-row {
   display: flex;
@@ -304,7 +305,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 .setup-perk {
   border: 1px solid var(--obs-line, #2b3026);
@@ -395,7 +398,7 @@
 }
 @media (max-width: 720px) {
   .setup-head { flex-wrap: wrap; }
-  .setup-head-title { flex-basis: calc(100% - 70px); flex-wrap: wrap; row-gap: 2px; }
+  .setup-head-title { flex-basis: 100%; flex-wrap: wrap; row-gap: 2px; }
   /* Wrap the spec summary instead of clipping it mid-word on narrow phones. */
   .setup-head-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.3; }
   .setup-head-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
@@ -413,9 +416,11 @@
 /* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
 @media (pointer: coarse), (max-width: 720px) {
   .setup-filter { height: 36px; min-height: 36px; padding: 0 10px; font-size: 11.5px; }
-  .setup-rank-btn, .setup-mini-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+  .setup-rank-btn, .setup-mini-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+  .setup-rank-input { width: 44px; height: 40px; min-height: 40px; font-size: 12px; }
   .setup-perks-actions .btn { height: auto; min-height: 40px; padding: 0 10px; font-size: 11.5px; }
+  .setup-head-actions .btn { height: auto; min-height: 40px; padding: 0 10px; font-size: 11.5px; }
   .setup-search { min-height: 40px; }
-  .setup-back.btn, .setup-close.btn { min-height: 40px; }
-  .setup-anoint-btn { height: 36px; min-height: 36px; padding: 0 10px; }
+  .setup-anoint-btn { height: 40px; min-height: 40px; padding: 0 10px; }
+  .setup-asc-toggle { min-height: 40px; }
 }
