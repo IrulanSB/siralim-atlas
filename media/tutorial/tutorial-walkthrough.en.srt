@@ -1,0 +1,119 @@
+1
+00:00:02,201 --> 00:00:04,865
+Builds home lists saved parties, with Shared and Import beside the table.
+
+2
+00:00:04,865 --> 00:00:08,871
+Ctrl+K opens the command center: pages, builds, Codex entries and actions.
+
+3
+00:00:09,200 --> 00:00:11,462
+The Sheet shows six slots with innate, fused and artifact trait slots.
+
+4
+00:00:11,462 --> 00:00:16,626
+Artifact traits open the docked picker right on the Sheet.
+
+5
+00:00:16,626 --> 00:00:20,075
+Click a creature to update its Sheet categories below: Spec & Perks, Artifact, Nether, Spell Gems, Slot Notes, Relics, Cards, Guilds, Build Notes and Acquisition.
+
+6
+00:00:20,075 --> 00:00:22,290
+Spec & Perks edits specialization, perk ranks and Anointments on one screen.
+
+7
+00:00:22,600 --> 00:00:24,366
+Numbers: modeled damage, turns to clear, survivability and consistency.
+
+8
+00:00:24,366 --> 00:00:28,252
+Run overrides checks a suggested benchmark ladder from target pack to anchor depth.
+
+9
+00:00:29,100 --> 00:00:32,490
+Replay walks the run event by event — the banner reports the real outcome.
+
+10
+00:00:32,490 --> 00:00:34,724
+Expected, Best and Worst each get truthful turns, Defeated overlays and enemy-turn markers.
+
+11
+00:00:34,900 --> 00:00:36,414
+Compare lives in the top bar and scores saved builds across auto-picked scenarios.
+
+12
+00:00:36,414 --> 00:00:39,673
+Details explains the verdict, tradeoffs and coverage behind it.
+
+13
+00:00:40,600 --> 00:00:45,401
+Optimize: pick a goal, a candidate pool and what may change.
+
+14
+00:00:45,401 --> 00:00:53,029
+Run it: the live-only stage shows real progress and phases while the job runs in the background.
+
+15
+00:00:53,029 --> 00:00:54,747
+Results show before/after metrics and the resulting party.
+
+16
+00:00:54,800 --> 00:00:57,833
+Upgrade targets a saved or Shared build, or a pasted share code.
+
+17
+00:00:57,833 --> 00:01:02,614
+Before → after diffs group by slot, with presets, costs and selected counts.
+
+18
+00:01:02,614 --> 00:01:04,532
+Apply the full target: the Target reached panel confirms what changed.
+
+19
+00:01:04,700 --> 00:01:06,018
+Playbook prints the build as a Compact or Full sheet with check-offs.
+
+20
+00:01:06,018 --> 00:01:08,908
+On phones: compact toolbar, pager and Options sheet. Export HTML, Markdown, JSON or a bundle.
+
+21
+00:01:09,800 --> 00:01:11,414
+Codex: 1,362 creatures with stats, traits and source labels.
+
+22
+00:01:11,414 --> 00:01:13,911
+Hover a trait for the passive preview right below the row.
+
+23
+00:01:13,911 --> 00:01:15,890
+Open any row for the lean drawer: stats, trait, usage and sources.
+
+24
+00:01:15,890 --> 00:01:17,994
+The Data tab adds a trust dashboard: sources, coverage and gaps.
+
+25
+00:01:18,200 --> 00:01:19,355
+Settings hub: Sim & replay defaults, Optimize, Playbook, Advisor and Compare.
+
+26
+00:01:19,355 --> 00:01:21,675
+Storage & backup exports builds and preferences; no account needed.
+
+27
+00:01:22,400 --> 00:01:24,207
+Shared lists approved builds with reaction votes, tags and saved copies.
+
+28
+00:01:24,207 --> 00:01:27,180
+The In review queue shows pending submissions before approval.
+
+29
+00:01:27,700 --> 00:01:29,162
+Submit builds a public card, readiness checks and simulated evidence.
+
+30
+00:01:29,162 --> 00:01:30,722
+Send directly to review; status starts as In review.

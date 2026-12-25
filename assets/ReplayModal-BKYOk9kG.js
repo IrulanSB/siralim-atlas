@@ -1,0 +1,1 @@
+import{j as l,M as t}from"./index-D2NQ_rWs.js";import{R as m}from"./ReplayPanel-CRT4kqWh.js";function i({open:a,onClose:e,title:s="Battle replay",subtitle:o,...r}){return l.jsx(t,{open:a,onClose:e,title:s,subtitle:o,size:"xl",className:"replay-modal",bodyClassName:"replay-modal-body",children:a?l.jsx(m,{...r,title:null,compact:!0,className:"is-modal"}):null})}export{i as R};

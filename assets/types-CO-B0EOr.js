@@ -1,0 +1,1 @@
+const i=["fix","improve","verify"],o={fix:"Fix first",improve:"Improve",verify:"Verify"},I={high:0,medium:1,low:2},R={high:1,medium:2,low:3},e={high:"High",medium:"Medium",low:"Low"};export{i as A,o as a,e as b,I as c,R as d};
