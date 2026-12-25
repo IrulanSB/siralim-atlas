@@ -291,10 +291,15 @@ export interface SubmissionBlocker {
   field: SubmissionFieldKey;
   message: string;
   id?: string;
+  /** Build-side finding shown to the reviewer; never prevents submission. */
+  advisory?: boolean;
 }
 
 export interface SubmissionValidation {
+  /** No blockers at all (form requirements and build findings clear). */
   ok: boolean;
+  /** Form requirements met and a canonical build exists; advisory build blockers/warnings do not prevent submitting. */
+  submittable: boolean;
   fieldErrors: Partial<Record<SubmissionFieldKey, string>>;
   blockers: SubmissionBlocker[];
   buildIssues: ValidationIssue[];
@@ -898,8 +903,8 @@ export function validateSubmissionDraft(
 ): SubmissionValidation {
   const fieldErrors: Partial<Record<SubmissionFieldKey, string>> = {};
   const blockers: SubmissionBlocker[] = [];
-  const addBlocker = (field: SubmissionFieldKey, message: string, id?: string) => {
-    blockers.push(id ? { field, message, id } : { field, message });
+  const addBlocker = (field: SubmissionFieldKey, message: string, id?: string, advisory = false) => {
+    blockers.push(advisory ? { field, message, ...(id ? { id } : {}), advisory: true } : (id ? { field, message, id } : { field, message }));
     if (!fieldErrors[field]) fieldErrors[field] = message;
   };
 
@@ -930,12 +935,14 @@ export function validateSubmissionDraft(
     canonicalBuild = canonicalizeBuildForSubmission(buildForValidation);
 
     // Empty slots must be pristine (no gear, gems, notes, nether, fusion, or artifact trait).
+    // Build-side findings are advisory: shown to the reviewer, never a local submit gate.
     canonicalBuild.party.forEach((slot, i) => {
       if (!slot.creatureId && !isPristineEmptySlot(slot)) {
         addBlocker(
           'build',
-          `Slot ${i + 1} has gear, notes, or other content but no creature. Clear the slot or add a creature before submitting.`,
+          `Slot ${i + 1} has gear, notes, or other content but no creature. Shown to the reviewer.`,
           `slot-${i + 1}-empty-content`,
+          true,
         );
       }
     });
@@ -946,53 +953,57 @@ export function validateSubmissionDraft(
     warningCount = buildIssues.filter((i) => i.severity === 'warning').length;
     infoCount = buildIssues.filter((i) => i.severity === 'info').length;
     for (const issue of buildIssues) {
-      if (issue.severity === 'error') addBlocker('build', issue.message);
+      if (issue.severity === 'error') addBlocker('build', issue.message, undefined, true);
     }
     if (errorCount > 0) {
-      fieldErrors.build = `${errorCount} legality error${errorCount === 1 ? '' : 's'} in the selected build. Open the workbench to fix ${errorCount === 1 ? 'it' : 'them'}.`;
+      fieldErrors.build = `${errorCount} legality error${errorCount === 1 ? '' : 's'} in the selected build (shown to the reviewer; submission is still allowed).`;
     }
     if (creatures < SUBMISSION_LIMITS.minCreatures) {
       addBlocker(
         'build',
-        `Party has ${creatures} resolving creature${creatures === 1 ? '' : 's'}. Add at least ${SUBMISSION_LIMITS.minCreatures} creature before submitting; partial parties of ${SUBMISSION_LIMITS.minCreatures}–${SUBMISSION_LIMITS.maxCreatures} are allowed.`,
+        `Party has ${creatures} resolving creature${creatures === 1 ? '' : 's'}. At least ${SUBMISSION_LIMITS.minCreatures} creature is recommended; partial parties of ${SUBMISSION_LIMITS.minCreatures}–${SUBMISSION_LIMITS.maxCreatures} are allowed and the reviewer decides.`,
         'party-empty',
+        true,
       );
     } else if (creatures > SUBMISSION_LIMITS.maxCreatures) {
-      addBlocker('build', `Party has ${creatures} creatures; at most ${SUBMISSION_LIMITS.maxCreatures} are allowed.`, 'party-too-many');
+      addBlocker('build', `Party has ${creatures} creatures; at most ${SUBMISSION_LIMITS.maxCreatures} are expected. Shown to the reviewer.`, 'party-too-many', true);
     }
 
-    // Relic bearers must target a filled slot.
+    // Relic bearers should target a filled slot (advisory).
     for (const relic of canonicalBuild.relics) {
       if (relic.bearer != null && relic.bearer >= 0 && relic.bearer < 6) {
         const target = canonicalBuild.party[relic.bearer];
         if (!target || !target.creatureId) {
           addBlocker(
             'build',
-            `Relic is attuned to slot ${relic.bearer + 1}, which has no creature. Choose a filled slot or clear the relic bearer.`,
+            `Relic is attuned to slot ${relic.bearer + 1}, which has no creature. Shown to the reviewer.`,
             'relic-bearer-empty',
+            true,
           );
         }
       }
     }
     validateBuildNotes(canonicalBuild, addBlocker);
 
-    // Exact-duplicate blocking: approved Shared builds (and local in-review receipts with a hash).
+    // Exact duplicates are flagged for the reviewer (advisory); the server stays authoritative.
     const sharedList = options.sharedBuilds ?? sharedBuildsList(data);
     const approvedDuplicate = findDuplicateSharedBuild(canonicalBuild, sharedList);
     if (approvedDuplicate) {
       const label = approvedDuplicate.slug || approvedDuplicate.name || approvedDuplicate.id;
       addBlocker(
         'build',
-        `Exact duplicate of an approved Shared build (${label}). Change the build before submitting; revised builds can be submitted as a new revision.`,
+        `Exact duplicate of an approved Shared build (${label}). Shown to the reviewer; it may be declined as a duplicate.`,
         'duplicate-approved',
+        true,
       );
     } else {
       const receiptDuplicate = findInReviewDuplicateReceipt(canonicalBuild, options.receipts ?? [], sharedList);
       if (receiptDuplicate) {
         addBlocker(
           'build',
-          `Exact duplicate of an in-review submission (${receiptDuplicate.id}${receiptDuplicate.title ? `: “${receiptDuplicate.title}”` : ''}). Wait for review or change the build before resubmitting.`,
+          `Exact duplicate of an in-review submission (${receiptDuplicate.id}${receiptDuplicate.title ? `: “${receiptDuplicate.title}”` : ''}). Shown to the reviewer; it may be declined as a duplicate.`,
           'duplicate-in-review',
+          true,
         );
       }
     }
@@ -1114,6 +1125,7 @@ export function validateSubmissionDraft(
 
   return {
     ok: blockers.length === 0 && errorCount === 0 && !!canonicalBuild,
+    submittable: !!canonicalBuild && blockers.every((blocker) => blocker.advisory === true),
     fieldErrors,
     blockers,
     buildIssues,

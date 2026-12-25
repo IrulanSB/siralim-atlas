@@ -168,6 +168,7 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     const draft = validDraft({ build: warningBuild() });
     const pre = validateSubmissionDraft(draft, data, index);
     expect(pre.ok).toBe(true);
+    expect(pre.submittable).toBe(true);
     expect(pre.errorCount).toBe(0);
     expect(pre.warningCount).toBe(1);
     expect(pre.blockers).toEqual([]);
@@ -175,6 +176,39 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(res.ok).toBe(true);
     expect(res.packet!.clientChecks.preflight.warnings).toBe(1);
     expect(res.packet!.clientChecks.preflight.errors).toBe(0);
+  });
+
+  it('keeps builds with hard rule blockers and warnings submittable for the reviewer', () => {
+    const blocked = illegalBuild();
+    blocked.party[1].artifact.tier = 2; // warning: tier set without artifact type
+    const draft = validDraft({ build: blocked });
+    const pre = validateSubmissionDraft(draft, data, index);
+    expect(pre.submittable).toBe(true);
+    expect(pre.ok).toBe(false);
+    expect(pre.errorCount).toBeGreaterThan(0);
+    expect(pre.warningCount).toBeGreaterThan(0);
+    expect(pre.canonicalBuild).not.toBeNull();
+    expect(pre.blockers.length).toBeGreaterThan(0);
+    expect(pre.blockers.every((b) => b.advisory === true)).toBe(true);
+    expect(pre.blockers.some((b) => b.field === 'build' && b.advisory === true)).toBe(true);
+
+    // The canonical build + meta still package into the direct backend request unchanged.
+    const request = buildAtlasSubmissionRequest(draft, pre.canonicalBuild!, { supersedes: null });
+    expect(request.build.party).toHaveLength(6);
+    expect(request.build.party[0].artifact.tier).toBe(0);
+    expect(request.meta.title).toBe('Cleric Angel Wall');
+    expect(request.meta.era).toBe('story');
+    expect('supersedes' in request.meta).toBe(false);
+
+    // Real form requirements still block submission (required field + hard content-policy notes).
+    const missingTitle = validateSubmissionDraft(validDraft({ build: blocked, title: '' }), data, index);
+    expect(missingTitle.submittable).toBe(false);
+    expect(missingTitle.blockers.some((b) => b.field === 'title' && !b.advisory)).toBe(true);
+    const badNotes = illegalBuild();
+    badNotes.notes = 'Contact player@example.com';
+    const notesRes = validateSubmissionDraft(validDraft({ build: badNotes }), data, index);
+    expect(notesRes.submittable).toBe(false);
+    expect(notesRes.blockers.some((b) => /Build notes/.test(b.message) && !b.advisory)).toBe(true);
   });
 
   it('is deterministic for fixed now/submissionId and generates distinct ids otherwise', () => {
@@ -195,9 +229,10 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(isSubmissionId(generated.packet!.submissionId)).toBe(true);
   });
 
-  it('blocks missing builds, zero creatures, and legality errors; partial parties pass', () => {
+  it('blocks missing builds but keeps zero-creature/illegal builds submittable for the reviewer; partial parties pass', () => {
     const noBuild = validateSubmissionDraft(validDraft({ build: null }), data, index);
     expect(noBuild.ok).toBe(false);
+    expect(noBuild.submittable).toBe(false);
     expect(noBuild.fieldErrors.build).toMatch(/Choose a saved build/);
 
     const five = sixCreatureBuild();
@@ -230,8 +265,9 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     for (const slot of zero.party) slot.creatureId = null;
     const zeroRes = validateSubmissionDraft(validDraft({ build: zero }), data, index);
     expect(zeroRes.ok).toBe(false);
+    expect(zeroRes.submittable).toBe(true);
     expect(zeroRes.creatures).toBe(0);
-    expect(zeroRes.blockers.some((b) => b.id === 'party-empty')).toBe(true);
+    expect(zeroRes.blockers.some((b) => b.id === 'party-empty' && b.advisory === true)).toBe(true);
     expect(zeroRes.blockers.some((b) => /at least 1 creature/i.test(b.message))).toBe(true);
     expect(zeroRes.blockers.some((b) => /party incomplete/i.test(b.message))).toBe(false);
 
@@ -245,10 +281,11 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     bad.party[5].creatureId = null;
     const badRes = validateSubmissionDraft(validDraft({ build: bad }), data, index);
     expect(badRes.ok).toBe(false);
+    expect(badRes.submittable).toBe(true);
     expect(badRes.creatures).toBe(5);
     expect(badRes.errorCount).toBeGreaterThan(0);
     expect(badRes.fieldErrors.build).toMatch(/legality error/);
-    expect(badRes.blockers.some((b) => /Artifact tier/.test(b.message))).toBe(true);
+    expect(badRes.blockers.some((b) => /Artifact tier/.test(b.message) && b.advisory === true)).toBe(true);
     const packetRes = buildSubmissionPacket(validDraft({ build: bad }), data, index, { now: FIXED_NOW });
     expect(packetRes.ok).toBe(false);
     expect(packetRes.packet).toBeNull();
@@ -280,7 +317,8 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
       mutate(b.party[3]);
       const res = validateSubmissionDraft(validDraft({ build: b }), data, index);
       expect(res.ok, label).toBe(false);
-      expect(res.blockers.some((x) => x.id === 'slot-4-empty-content'), `${label}: ${JSON.stringify(res.blockers)}`).toBe(true);
+      expect(res.submittable, label).toBe(true);
+      expect(res.blockers.some((x) => x.id === 'slot-4-empty-content' && x.advisory === true), `${label}: ${JSON.stringify(res.blockers)}`).toBe(true);
     }
     const emptyWithNotesViaOverlay = sixCreatureBuild();
     emptyWithNotesViaOverlay.party[4].creatureId = null;
@@ -296,7 +334,8 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     withRelic.relics = [{ id: 'relic_1', relicId: data.relics[0].id, bearer: 2, rank: 10 }];
     const relicRes = validateSubmissionDraft(validDraft({ build: withRelic }), data, index);
     expect(relicRes.ok).toBe(false);
-    expect(relicRes.blockers.some((x) => x.id === 'relic-bearer-empty')).toBe(true);
+    expect(relicRes.submittable).toBe(true);
+    expect(relicRes.blockers.some((x) => x.id === 'relic-bearer-empty' && x.advisory === true)).toBe(true);
     // A relic bearer on a filled slot is allowed.
     const onFilled = sixCreatureBuild();
     onFilled.party[2].creatureId = data.creatures[0].id;
@@ -709,8 +748,9 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     }
     const res = validateSubmissionDraft(validDraft({ build: big }), data, index);
     expect(res.ok).toBe(false);
+    expect(res.submittable).toBe(false);
     expect(res.fieldErrors.size).toMatch(/too large/);
-    expect(res.blockers.some((b) => b.field === 'size')).toBe(true);
+    expect(res.blockers.some((b) => b.field === 'size' && !b.advisory)).toBe(true);
     const built = buildSubmissionPacket(validDraft({ build: big }), data, index, { now: FIXED_NOW, submissionId: 'sub_big0000001' });
     expect(built.ok).toBe(false);
     expect(built.packet).toBeNull();
@@ -1102,7 +1142,8 @@ describe('approved shared build matching', () => {
     const draft = validDraft({ build: structuredClone(build) });
     const blocked = validateSubmissionDraft(draft, dataWithShared, index);
     expect(blocked.ok).toBe(false);
-    expect(blocked.blockers.some((b) => b.id === 'duplicate-approved' && b.field === 'build')).toBe(true);
+    expect(blocked.submittable).toBe(true);
+    expect(blocked.blockers.some((b) => b.id === 'duplicate-approved' && b.field === 'build' && b.advisory === true)).toBe(true);
     expect(blocked.fieldErrors.build).toMatch(/exact duplicate of an approved shared build/i);
     const built = buildSubmissionPacket(draft, dataWithShared, index, { now: FIXED_NOW, submissionId: 'sub_blocked00001' });
     expect(built.ok).toBe(false);
@@ -1121,7 +1162,8 @@ describe('approved shared build matching', () => {
     expect(findInReviewDuplicateReceipt(build, [receipt], [{ ...sharedRecord, submissionId: receipt.id }])).toBeNull();
     const inReviewBlocked = validateSubmissionDraft(draft, data, index, { receipts: [receipt], sharedBuilds: [] });
     expect(inReviewBlocked.ok).toBe(false);
-    expect(inReviewBlocked.blockers.some((b) => b.id === 'duplicate-in-review')).toBe(true);
+    expect(inReviewBlocked.submittable).toBe(true);
+    expect(inReviewBlocked.blockers.some((b) => b.id === 'duplicate-in-review' && b.advisory === true)).toBe(true);
     // Without receipts the same draft is clear (approved list empty).
     expect(validateSubmissionDraft(draft, data, index, { receipts: [], sharedBuilds: [] }).ok).toBe(true);
   });

@@ -403,7 +403,7 @@ export const STEP_TUTORIALS: readonly TutorialGuide[] = [
       { text: 'Open Settings from the gear button in the top bar (or Ctrl+,). The rail groups Play, Data and App sections with instant saves and search.' },
       { text: 'Sim & replay defaults run at level 100, horizon 20, benchmark gear, optimal personality and a real auto scenario; Guild, Mastery and Codex knowledge stay off.' },
       { text: 'Optimize defaults use the same ten strategy presets, all moves off, Artifact, Nether & gem replacement policy, spec lock and fusion tie-break; per-build configs override them.' },
-      { text: 'Use Storage & backup to export or import data; About & updates shows version 4.2.2, snapshot, Changelog link and checks for app updates.' },
+      { text: 'Use Storage & backup to export or import data; About & updates shows version 4.2.3, snapshot, Changelog link and checks for app updates.' },
     ],
     links: [{ label: 'Open Settings', route: '/settings' }, { label: 'Sim & replay defaults', route: '/settings?section=sim' }],
   },
@@ -416,7 +416,7 @@ export const STEP_TUTORIALS: readonly TutorialGuide[] = [
     steps: [
       { text: 'Open Builds from Home and switch to Shared. Categories are All, Approved, In review, Needs changes and Declined, with sortable columns and live approved builds appearing first.' },
       { text: 'Open a shared build for its party, notes, Simulated evidence charts and anonymous Up/Down plus reactions; Save a copy adds it to saved builds.' },
-      { text: 'To submit, open a build action menu and choose Submit build: Describe, Preview and Submit show readiness checks, Simulated evidence and Turnstile on the live site.' },
+      { text: 'To submit, open a build action menu and choose Submit build: Describe, Preview and Submit show readiness checks, Simulated evidence and Turnstile on the live site. Blockers and warnings are shown to the reviewer; the reviewer decides whether to publish.' },
       { text: 'The in-app Owner page at #/owner handles moderation and review (Approve & publish goes live; no terminal needed).' },
     ],
     links: [{ label: 'Open Shared', route: '/?tab=shared' }, { label: 'Open Builds', route: '/' }],

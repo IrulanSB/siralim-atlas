@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import {
   MORE_DETAIL_FIELDS, REQUIRED_DESCRIBE_FIELDS, SUBMIT_STEPS, SubmitPage, describeSubmitError, emptyMetaState,
-  initialSubmitMeta, prefillMetaFromTarget, submitCheckRows,
+  initialSubmitMeta, prefillMetaFromTarget, submitCheckRows, submitGate,
 } from './SubmitPage';
 import { TurnstileBox } from '../home/TurnstileBox';
 import type { RevisionTarget, SharedBuildLike, SubmissionValidation } from '../../lib/submissions';
@@ -105,14 +105,60 @@ describe('Submit flow steps and fields', () => {
     expect(describeSubmitError({ error: 'x', reasonCode: 'turnstile_failed' })).toContain('Verification failed');
     expect(describeSubmitError({ error: 'x', reasonCode: 'duplicate' })).toContain('identical submission');
     expect(describeSubmitError({ error: 'Title is too short', reasonCode: 'validation_failed' })).toContain('Some fields need attention');
+    expect(describeSubmitError({ error: 'Build has rule errors', reasonCode: 'rule_violation' })).toContain('rule check');
+    expect(describeSubmitError({ error: 'Build has rule blockers', reasonCode: 'validation_failed' })).toContain('rule check');
     expect(describeSubmitError({ error: 'something odd', reasonCode: '' })).toContain('Could not submit');
     expect(describeSubmitError({ error: 'http_500' })).toBe('Could not submit — retry in a moment.');
+  });
+
+  it('allows submitting with advisory build blockers and warnings while still gating required form fields', () => {
+    const build = makeTestBuild();
+    const base: SubmissionValidation = {
+      ok: true, submittable: true, fieldErrors: {}, blockers: [], buildIssues: [], errorCount: 0, warningCount: 1, infoCount: 0, creatures: 6, canonicalBuild: build,
+    };
+    expect(submitGate(base)).toEqual({ canSubmit: true, requiredBlockers: [], advisoryBlockers: [] });
+
+    // Hard build blocker (illegal artifact) + duplicate + warnings: still submittable; findings stay visible.
+    const advisory: SubmissionValidation = {
+      ...base,
+      ok: false,
+      errorCount: 2,
+      warningCount: 1,
+      blockers: [
+        { field: 'build', message: 'Artifact tier 0 is out of range.', advisory: true },
+        { field: 'build', message: 'Exact duplicate of an approved Shared build (cleric-wall).', id: 'duplicate-approved', advisory: true },
+      ],
+    };
+    const advisoryGate = submitGate(advisory);
+    expect(advisoryGate.canSubmit).toBe(true);
+    expect(advisoryGate.requiredBlockers).toEqual([]);
+    expect(advisoryGate.advisoryBlockers).toHaveLength(2);
+
+    // Required Describe field / content-policy blockers still gate submission.
+    const required: SubmissionValidation = {
+      ...base,
+      ok: false,
+      submittable: false,
+      fieldErrors: { title: 'Title is required.' },
+      blockers: [
+        { field: 'build', message: 'Artifact tier 0 is out of range.', advisory: true },
+        { field: 'title', message: 'Title is required.' },
+      ],
+    };
+    const requiredGate = submitGate(required);
+    expect(requiredGate.canSubmit).toBe(false);
+    expect(requiredGate.requiredBlockers.map((b) => b.field)).toEqual(['title']);
+    expect(requiredGate.advisoryBlockers).toHaveLength(1);
+
+    // Missing canonical build or a stale submittable flag without build stays blocked.
+    expect(submitGate({ ...base, canonicalBuild: null }).canSubmit).toBe(false);
+    expect(submitGate({ ...required, blockers: [{ field: 'title', message: 'Title is required.' }] }).canSubmit).toBe(false);
   });
 
   it('computes compact checks for roster, spec, legal, duplicate and evidence', () => {
     const build = makeTestBuild();
     const baseValidation: SubmissionValidation = {
-      ok: true, fieldErrors: {}, blockers: [], buildIssues: [], errorCount: 0, warningCount: 1, infoCount: 0, creatures: 1, canonicalBuild: build,
+      ok: true, submittable: true, fieldErrors: {}, blockers: [], buildIssues: [], errorCount: 0, warningCount: 1, infoCount: 0, creatures: 1, canonicalBuild: build,
     };
     const evidence = { kind: 'simulated' as const, generatedAt: '', dataVersion: '', coverage: { exact: 1, approx: 0, unmodeled: 0, exactPct: 100, approxPct: 0, modeledPct: 100, unmodeledPct: 0 }, dummy: { expectedDamage: 1, ttkTurns: 1, speed: 1, consistencyPct: 100 }, enemy: { survivabilityPct: 100, control: 0, reliabilityPct: 100, ttkTurns: 1 }, score: 80, assumptionsCount: 1 };
     const rows = submitCheckRows({ validation: baseValidation, build, specName: null, evidence });
@@ -126,11 +172,12 @@ describe('Submit flow steps and fields', () => {
     expect(rows.find((r) => r.id === 'evidence')?.state).toBe('ok');
 
     const blocked = submitCheckRows({
-      validation: { ...baseValidation, ok: false, errorCount: 2, blockers: [{ field: 'build', message: 'dup', id: 'duplicate-approved' }] },
+      validation: { ...baseValidation, ok: false, errorCount: 2, blockers: [{ field: 'build', message: 'dup', id: 'duplicate-approved', advisory: true }] },
       build, specName: 'Evoker', evidence: null,
     });
     expect(blocked.find((r) => r.id === 'legal')?.state).toBe('bad');
     expect(blocked.find((r) => r.id === 'duplicate')?.state).toBe('bad');
+    expect(blocked.find((r) => r.id === 'duplicate')?.detail).toContain('reviewer decides');
     expect(blocked.find((r) => r.id === 'evidence')?.state).toBe('warn');
     expect(blocked.find((r) => r.id === 'spec')?.detail).toBe('Evoker');
   });
@@ -193,6 +240,16 @@ describe('SubmitPage contract', () => {
     expect(src).not.toContain('Edit in workbench');
     expect(src).not.toContain('blockers — review');
     expect(src).toContain('Review blockers');
+  });
+
+  it('keeps Submit enabled for advisory blockers/warnings and explains the reviewer decides', () => {
+    expect(src).toContain('Blockers and warnings are shown to the reviewer; they do not block submission.');
+    expect(src).toContain('they do not block submission');
+    expect(src).toContain('disabled={!submittable || submitting || !apiBase}');
+    expect(src).not.toContain('disabled={!ready || submitting || !apiBase || !!duplicateBlocker}');
+    expect(src).not.toContain('to clear before submitting');
+    expect(src).not.toContain('Fix {buildSum.error} legality error');
+    expect(src).toContain('shown to the reviewer; you can still submit.');
   });
 
   it('exports the page component and keeps Turnstile optional when no site key is configured', () => {

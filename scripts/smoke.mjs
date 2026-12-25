@@ -1,4 +1,4 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.2.2:
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.2.3:
 // Home (lean saved menu, Shared Approved/In review segments, /shared/:slug pages + API voting + Turnstile),
 // Workbench (5-tab workspace, Sheet roster + bottom categories + remembered category, Acquisition checklist,
 // gem capacity/quick remove, perk-aware advice, Artifact order, Inspector rail), Numbers (4 hero tiles + Run overrides), Replay route,
@@ -945,7 +945,7 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '4.2.2' && META.version === '4.2.2', `package.json + meta.json report version 4.2.2: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '4.2.3' && META.version === '4.2.3', `package.json + meta.json report version 4.2.3: package=${PACKAGE.version} meta=${META.version}`);
 
     const topnav = (await page.locator('.topnav-link').allInnerTexts()).map((t) => norm(t).toUpperCase());
     assert(topnav.join('|') === 'BUILDS|COMPARE|CODEX', `top nav has 3 links Builds/Compare/Codex: ${topnav.join(', ')}`);
@@ -2943,7 +2943,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.2.2', `backup format/version/appVersion 4.2.2: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.2.3', `backup format/version/appVersion 4.2.3: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     assert(backupJson.prefs && typeof backupJson.prefs === 'object' && 'siralim-atlas.submit-drafts.v2' in backupJson.prefs && !('siralim-atlas.iru.pending.v1' in backupJson.prefs), 'backup includes submission drafts and excludes API cache');
     await page.waitForSelector('#settings-sec-storage .settings-status');
@@ -3075,7 +3075,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.2\.2/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.2.2/snapshot/ruleset: ${factsText}`);
+    assert(/Version 4\.2\.3/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.2.3/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -3108,7 +3108,7 @@ try {
     await assertNoStaleCopy(page, 'Settings');
     await assertNoNativeTitles(page, 'Settings');
     await assertFontFloor(page, 'Settings');
-    ok('Settings v4.2.2 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.2 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 4 groups, About v4.2.2/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.2.3 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.3 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 4 groups, About v4.2.3/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -3319,7 +3319,7 @@ try {
     assert(buildCompareNav.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.mobileItems.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
     assert(buildCompareNav.duplicateCompareNav === 0 && buildCompareNav.footerCount === 0 && buildCompareNav.mobileNavCount === 0, `build Compare page has no duplicate Compare/topbar/footer/mobile nav: ${JSON.stringify(buildCompareNav)}`);
     await assertNoStaleCopy(page, 'Shell');
-    ok('Shell v4.2.2: 36px sticky topbar/3 links/hidden footer on build, global topbar Jobs chip, 6-link footer incl Owner (no Tutorial), /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), topbar Compare build-scoped + active on /build/:id/compare, 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail without Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky workspace rail');
+    ok('Shell v4.2.3: 36px sticky topbar/3 links/hidden footer on build, global topbar Jobs chip, 6-link footer incl Owner (no Tutorial), /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), topbar Compare build-scoped + active on /build/:id/compare, 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail without Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky workspace rail');
     await context.close();
 
     // Lazy route fallback while holding Codex chunk.
@@ -3422,19 +3422,19 @@ try {
       'sheet · numbers · optimize · upgrade · playbook', 'submit lives in the build',
       'live-only stage', 'no playback controls', 'top-bar jobs', 'score anatomy',
       'all, approved, in review, needs changes and declined', 'owner page at #/owner',
-      'horizon 20', 'version 4.2.2', 'sheet categories panel',
+      'horizon 20', 'version 4.2.3', 'sheet categories panel', 'shown to the reviewer',
       'remembered category', 'in-app acquisition checklist',
       'artifact field order', 'five-tab workspace',
       'does-not-stack warnings', 'codex deep links', 'nested glossary tips',
-      'video and step visuals show the v4.1 ui; text reflects v4.2.2.',
+      'video and step visuals show the v4.1 ui; text reflects v4.2.3.',
     ];
     const tutorialStale = /setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab|edit · numbers|pause, prev, next and replay|sheet \| team|sheet · team|synergy matrix|team gear|team tab|gear lives in team|party synergy|admin_token|owner console|\bworkbook\b|\btheatre\b|version 4\.2\.1/.test(tutBody);
-    assert(tutorialNeedles.every((needle) => tutBody.includes(needle)) && !tutorialStale, `Tutorial copy reflects v4.2.2 release (5-tab rail, Sheet categories, remembered category, Acquisition, Artifact order, hover tooltips, v4.1-media caveat, no token/Team Gear copy): missing=${tutorialNeedles.filter((n) => !tutBody.includes(n)).join(', ')} stale=${tutorialStale}`);
+    assert(tutorialNeedles.every((needle) => tutBody.includes(needle)) && !tutorialStale, `Tutorial copy reflects v4.2.3 release (5-tab rail, Sheet categories, remembered category, Acquisition, Artifact order, hover tooltips, v4.1-media caveat, no token/Team Gear copy): missing=${tutorialNeedles.filter((n) => !tutBody.includes(n)).join(', ')} stale=${tutorialStale}`);
     await assertNoStaleCopy(page, 'Tutorial');
     await assertNoNativeTitles(page, 'Tutorial');
     await assertFontFloor(page, 'Tutorial');
     await shot(page, '18-tutorial-desktop', false);
-    ok('Tutorial v4.2.2 copy + single walkthrough video (Feature walkthrough 1:35) + poster/MP4/VTT, paused player, 12 chapters/rail, 8 quick-start steps, 9 visual guides, 5 download chips, collapsible transcript with chapter seek, ?chapter= deep links + unknown fallback, 11px floor');
+    ok('Tutorial v4.2.3 copy + single walkthrough video (Feature walkthrough 1:35) + poster/MP4/VTT, paused player, 12 chapters/rail, 8 quick-start steps, 9 visual guides, 5 download chips, collapsible transcript with chapter seek, ?chapter= deep links + unknown fallback, 11px floor');
     await context.close();
   }
 

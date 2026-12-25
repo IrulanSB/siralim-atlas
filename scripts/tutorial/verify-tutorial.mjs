@@ -416,14 +416,14 @@ if (!assetsOnly) {
         'sheet · numbers · optimize · upgrade · playbook', 'submit lives in the build',
         'live-only stage', 'no playback controls', 'top-bar jobs', 'score anatomy',
         'all, approved, in review, needs changes and declined', 'owner page at #/owner',
-        'horizon 20', 'version 4.2.2', 'five-tab workspace',
+        'horizon 20', 'version 4.2.3', 'five-tab workspace', 'shown to the reviewer',
         'sheet categories panel', 'remembered category',
         'in-app acquisition checklist', 'artifact field order',
         'does-not-stack warnings', 'codex deep links', 'nested glossary tips',
-        'video and step visuals show the v4.1 ui; text reflects v4.2.2.',
+        'video and step visuals show the v4.1 ui; text reflects v4.2.3.',
       ].every((needle) => txt.includes(needle));
       const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab|edit · numbers|pause, prev, next and replay|sheet \| team|sheet · team|synergy matrix|sheet → team|team gear|team tab|gear lives in team|party synergy|admin_token|owner console|local owner console|\bworkbook\b|\btheatre\b|version 4\.2\.1/.test(txt);
-      check('tutorial copy reflects the v4.2.2 release (5-tab Sheet/Numbers/Optimize/Upgrade/Playbook rail, Sheet categories/remembered category/Acquisition, Artifact order, hover tooltips, v4.1-media caveat, no token/Team Gear copy)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
+      check('tutorial copy reflects the v4.2.3 release (5-tab Sheet/Numbers/Optimize/Upgrade/Playbook rail, Sheet categories/remembered category/Acquisition, Artifact order, hover tooltips, v4.1-media caveat, no token/Team Gear copy)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
     }
     check('tutorial page does not overflow horizontally at 1440px', await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 0));
 
@@ -565,13 +565,13 @@ if (!assetsOnly) {
     await page.waitForTimeout(350);
     const railTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
     const railTeamCount = await page.locator('.build-nav-tab', { hasText: /^Team$/ }).count();
-    check('v4.2.2 workspace rail: Sheet · Numbers · Optimize · Upgrade · Playbook (no Team tab, ?mode=team canonicalizes to Sheet, no in-page mode bar)',
+    check('v4.2.3 workspace rail: Sheet · Numbers · Optimize · Upgrade · Playbook (no Team tab, ?mode=team canonicalizes to Sheet, no in-page mode bar)',
       page.url().endsWith('#/build/demo_hk_end') && railTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && railTeamCount === 0 && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map((t) => t.trim()).join('|') === 'Sheet' && (await page.locator('.wb-mode-btn, .wb-mode-switch').count()) === 0 && !/\bEdit\b/.test(await page.locator('.build-nav').innerText()),
       `tabs=${railTabs.join(' | ')} teamCount=${railTeamCount} url=${page.url().split('#')[1]}`);
     await goto('/owner', '.owner-unlock-form');
     const ownerCopy = (await page.locator('.owner-page').innerText()).replace(/\s+/g, ' ');
     const ownerRemember = await page.locator('#owner-remember-input').isChecked();
-    check('v4.2.2 Owner trimmed copy: no path/bundle/public-site hints, remember unchecked default, no token help',
+    check('v4.2.3 Owner trimmed copy: no path/bundle/public-site hints, remember unchecked default, no token help',
       /Review and publish community builds/i.test(ownerCopy) && /Remember on this browser/i.test(ownerCopy) && !/Where is the token|owner PC|C:\\|site bundle|public site|local file/i.test(ownerCopy) && ownerRemember === false && (await page.locator('.owner-token-help').count()) === 0,
       `remember=${ownerRemember} copy=${ownerCopy.slice(0, 140)}`);
 

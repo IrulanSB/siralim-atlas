@@ -4,6 +4,17 @@ Notable user-facing milestones for Siralim Atlas. Data counts refer to the curre
 
 **Feedback round for Siralim Industrial.** This update folds the old **Team** tab into the **Sheet** (one workspace with a bottom categories panel), flattens all gear sections into top-level categories, makes Spell Gem capacity follow real creature/perk rules with direct removal of extra or duplicate gems, removes bogus fusion advice for perk-driven unfused creatures, standardizes Artifact field order, moves the Inspector handle into its own rail, adds an in-app Acquisition checklist alongside the printed Playbook, fixes InfoTip hover persistence, and moves mobile panels to native per-panel touch scrolling. Version **4.2.2** is shown in **Settings → About & updates** and exported in backup metadata. No indexed data changes: **7,612 indexed records**, **1,003 scenarios**, **1,362 creatures**, 10 tracked gaps. There are no GitHub Releases/tags; the tutorial video/step images and documentation screenshots remain v4.1 captures until a media pass.
 
+**Patch v4.2.3 (2026-12-25):** build submission is now allowed even when blockers or warnings are present — they are shown to the reviewer, who decides whether to publish or decline. Required Describe fields, content policy, packet size and missing-build checks still gate submission, and the Worker validates submission payloads structurally only (accepting `specializationId: null` and storing full rule-blocked builds for reviewer triage; no D1 schema change).
+
+## v4.2.3 - 2026-12-25
+
+### Changed
+
+- **Submissions allowed with blockers/warnings:** build-rule findings (legality errors, exact duplicates of approved/in-review builds, empty party, non-pristine empty slots, relic bearer on an empty slot) are now advisory in the Submit flow. They are shown to the reviewer, who decides whether to approve or decline; required Describe fields, content-policy checks, packet-size limits and a missing build remain real gates. Submit/Retry/Continue stay enabled with blockers and warnings, with reviewer-advisory copy in Describe, Preview and Submit, a "Duplicate — reviewer decides" check detail and readable server rule-error messages.
+- **Worker structural-only submission validation:** `POST /v1/atlas/submissions` accepts `build.specializationId: null` (the key is still required; non-string, empty, overlong or missing values return 400) and stores full rule-blocked builds intact for owner/reviewer triage. Turnstile, hashed-IP rate limits, body caps, duplicate `build_hash` 409, deterministic content filter and admin publish are unchanged. No D1 schema change or migration.
+- **Version 4.2.3:** `package.json`, `package-lock.json` (top-level and `packages[""].version`), `APP_VERSION` (`src/lib/backup.ts`) and `public/data/meta.json` (`version` only) report **4.2.3**; backup schema stays v1. Tutorial copy (advisory Submit wording + version 4.2.3), `scripts/smoke.mjs`, `scripts/tutorial/verify-tutorial.mjs` and docs are updated. No GitHub Releases/tags; tutorial media and docs screenshots remain v4.1 captures.
+- **Verification:** Vitest 152 files / 1,854 tests, owner-console 61, Python pipeline 131, `validate_data.py` 6,609 records across 10 shards + 0 shared builds + 1,003 scenarios, Worker 146 tests / 4 files + typecheck, build clean (102 precache entries), smoke 23/23 and tutorial 209/209 against a local preview, targeted blocker/warning Submit Playwright 17/17 with mocked POST (no live POST).
+
 ## v4.2.2 - 2026-12-24
 
 ### Added

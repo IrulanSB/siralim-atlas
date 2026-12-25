@@ -474,7 +474,7 @@ export function TutorialPage() {
         </details>
 
         <p className="tut-footnote">
-          Video and step visuals show the v4.1 UI; text reflects v4.2.2.
+          Video and step visuals show the v4.1 UI; text reflects v4.2.3.
         </p>
       </div>
     </div>

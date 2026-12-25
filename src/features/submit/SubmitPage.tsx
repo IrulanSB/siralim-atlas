@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, ExternalLink, History, Info,
-  ListChecks, RefreshCw, RotateCcw, Send, WifiOff, XCircle,
+  ListChecks, RefreshCw, RotateCcw, Send, WifiOff,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -18,7 +18,7 @@ import {
   emptySubmissionDraft, isSubmissionStage, isSubmissionTag, loadDraftMetaForBuild, loadReceipts,
   receiptFromAtlasSubmission, resolveRevisionTargetByRef, saveDraftMetaForBuild, sharedBuildsList, sharedPageUrl,
   validateSubmissionDraft,
-  type RevisionTarget, type SharedBuildLike, type SubmissionDiffRow, type SubmissionDraft,
+  type RevisionTarget, type SharedBuildLike, type SubmissionBlocker, type SubmissionDiffRow, type SubmissionDraft,
   type SubmissionFieldKey, type SubmissionReceipt, type SubmissionTag, type SubmissionValidation,
 } from '../../lib/submissions';
 import {
@@ -165,7 +165,16 @@ export function describeSubmitError(res: { error: string; reasonCode?: string; s
     case 'validation_failed':
     case 'invalid_submission':
     case 'invalid_request':
+      if (/rule|legality|blocker|warning|invalid build|build invalid/i.test(res.error)) {
+        return 'The server rejected this build on a rule check — edit the build or retry.';
+      }
       return 'Some fields need attention — check Describe and retry.';
+    case 'rule_violation':
+    case 'rule_error':
+    case 'legality_error':
+    case 'build_invalid':
+    case 'build_blocked':
+      return 'The server rejected this build on a rule check — edit the build or retry.';
     default: {
       const raw = res.error.trim();
       if (raw && !/^http_\d+$/.test(raw) && raw !== 'invalid_response') {
@@ -181,6 +190,26 @@ export interface SubmitCheckRow {
   label: string;
   state: 'ok' | 'warn' | 'bad';
   detail: string;
+}
+
+export interface SubmitGate {
+  /** Form requirements met and a canonical build exists; advisory build blockers/warnings never gate submission. */
+  canSubmit: boolean;
+  /** Blockers that still require a form fix before submitting (required fields, content policy, packet size). */
+  requiredBlockers: SubmissionBlocker[];
+  /** Build-side blockers (legality, duplicates, empty slots) shown to the reviewer. */
+  advisoryBlockers: SubmissionBlocker[];
+}
+
+/** Splits preflight blockers into form requirements vs reviewer-visible advisory build findings. */
+export function submitGate(validation: SubmissionValidation): SubmitGate {
+  const requiredBlockers = validation.blockers.filter((blocker) => blocker.advisory !== true);
+  const advisoryBlockers = validation.blockers.filter((blocker) => blocker.advisory === true);
+  return {
+    canSubmit: validation.submittable && !!validation.canonicalBuild && requiredBlockers.length === 0,
+    requiredBlockers,
+    advisoryBlockers,
+  };
 }
 
 export function submitCheckRows(args: {
@@ -218,7 +247,7 @@ export function submitCheckRows(args: {
       id: 'duplicate',
       label: 'Duplicate',
       state: duplicate ? 'bad' : 'ok',
-      detail: duplicate ? 'Blocked — identical build exists' : 'No duplicate found',
+      detail: duplicate ? 'Duplicate found — reviewer decides' : 'No duplicate found',
     },
     {
       id: 'evidence',
@@ -409,8 +438,11 @@ function SubmitPageInner({ build }: { build: Build }) {
     () => validateSubmissionDraft(draft, data, index, { receipts }),
     [draft, data, index, receipts],
   );
+  const gate = useMemo(() => submitGate(preflight), [preflight]);
   const ready = preflight.ok;
+  const submittable = gate.canSubmit;
   const blockerCount = preflight.blockers.length;
+  const requiredBlockers = gate.requiredBlockers;
   const duplicateBlocker = preflight.blockers.find(
     (b) => b.id === 'duplicate-approved' || b.id === 'duplicate-in-review',
   );
@@ -548,8 +580,9 @@ function SubmitPageInner({ build }: { build: Build }) {
     setSubmitError(null);
     setConfirmNotice(null);
     const fresh = validateSubmissionDraft(draft, data, index, { receipts });
-    if (!fresh.ok || !fresh.canonicalBuild) {
-      const firstField = fresh.blockers[0]?.field ?? 'build';
+    const freshGate = submitGate(fresh);
+    if (!freshGate.canSubmit || !fresh.canonicalBuild) {
+      const firstField = freshGate.requiredBlockers[0]?.field ?? 'build';
       focusField(firstField);
       return;
     }
@@ -867,13 +900,13 @@ function SubmitPageInner({ build }: { build: Build }) {
                   </div>
                   <PartyLineup tiles={partyTiles} label={`Party for ${build.name}`} />
                   {buildSum.error > 0 && (
-                    <div className="submit-inline-alert is-bad" role="alert">
-                      <XCircle size={13} aria-hidden="true" />
-                      <span>Fix {buildSum.error} legality error{buildSum.error === 1 ? '' : 's'} in the workbench before submitting.</span>
+                    <div className="submit-inline-alert is-warn" role="status">
+                      <AlertTriangle size={13} aria-hidden="true" />
+                      <span>{buildSum.error} legality error{buildSum.error === 1 ? '' : 's'} — shown to the reviewer; you can still submit.</span>
                     </div>
                   )}
                   {duplicateBlocker && (
-                    <div className="submit-inline-alert is-bad" role="alert">
+                    <div className="submit-inline-alert is-warn" role="status">
                       <AlertTriangle size={13} aria-hidden="true" />
                       <span>{duplicateBlocker.message}</span>
                     </div>
@@ -1093,7 +1126,13 @@ function SubmitPageInner({ build }: { build: Build }) {
                 </div>
 
                 <div className="submit-step-foot">
-                  {ready && <span className="submit-foot-note">No blockers — continue to Preview.</span>}
+                  {submittable && (
+                    <span className="submit-foot-note">
+                      {blockerCount > 0 || warnings.length > 0
+                        ? 'Blockers and warnings are shown to the reviewer; they do not block submission.'
+                        : 'No blockers — continue to Preview.'}
+                    </span>
+                  )}
                   <button type="button" className="btn btn-primary submit-next-btn" onClick={() => goToStep(1)}>
                     Preview build <ChevronRight size={13} aria-hidden="true" />
                   </button>
@@ -1181,6 +1220,9 @@ function SubmitPageInner({ build }: { build: Build }) {
                     moreFilled={moreFilled}
                     moreTotal={MORE_DETAIL_FIELDS.length}
                   />
+                  {(preflight.blockers.length > 0 || warnings.length > 0) && (
+                    <p className="submit-hint">Blockers and warnings are shown to the reviewer; they do not block submission.</p>
+                  )}
                   {!ready && preflight.blockers.length > 0 && (
                     <ul className="submit-blocker-list" aria-label="Blockers">
                       {preflight.blockers.slice(0, 8).map((blocker, i) => (
@@ -1213,7 +1255,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <button
                     type="button"
                     className="btn btn-primary submit-next-btn submit-zero-blocker-cta"
-                    disabled={!ready}
+                    disabled={!submittable}
                     onClick={() => goToStep(2)}
                   >
                     Continue to Submit <ChevronRight size={13} aria-hidden="true" />
@@ -1301,15 +1343,26 @@ function SubmitPageInner({ build }: { build: Build }) {
                   </div>
                 </dl>
 
-                {!ready && (
+                {!submittable && (
                   <div className="submit-inline-alert is-bad" role="alert">
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>
-                      {blockerCount} blocker{blockerCount === 1 ? '' : 's'} to clear before submitting.
+                      {requiredBlockers.length} required item{requiredBlockers.length === 1 ? '' : 's'} to complete before submitting.
                       {' '}
-                      <button type="button" className="link-btn" onClick={() => focusField(preflight.blockers[0]?.field ?? 'title')}>
-                        Go to first blocker
+                      <button type="button" className="link-btn" onClick={() => focusField(requiredBlockers[0]?.field ?? 'title')}>
+                        Go to first issue
                       </button>
+                    </span>
+                  </div>
+                )}
+                {submittable && (blockerCount > 0 || warnings.length > 0) && (
+                  <div className="submit-inline-alert is-warn" role="status">
+                    <Info size={14} aria-hidden="true" />
+                    <span>
+                      {blockerCount > 0 ? `${blockerCount} blocker${blockerCount === 1 ? '' : 's'}` : ''}
+                      {blockerCount > 0 && warnings.length > 0 ? ' and ' : ''}
+                      {warnings.length > 0 ? `${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}
+                      {' '}shown to the reviewer; they do not block submission. Review them in Preview.
                     </span>
                   </div>
                 )}
@@ -1351,7 +1404,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <div className="submit-submit-error" role="alert">
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>{submitError}</span>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSubmitError(null); void handleSubmit(); }} disabled={submitting || !ready || !apiBase}>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSubmitError(null); void handleSubmit(); }} disabled={submitting || !submittable || !apiBase}>
                       <RefreshCw size={11} aria-hidden="true" /> Retry
                     </button>
                   </div>
@@ -1361,7 +1414,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <button
                     type="button"
                     className="btn btn-primary btn-lg submit-submit-btn"
-                    disabled={!ready || submitting || !apiBase || !!duplicateBlocker}
+                    disabled={!submittable || submitting || !apiBase}
                     onClick={() => void handleSubmit()}
                   >
                     <Send size={14} aria-hidden="true" /> {submitting
