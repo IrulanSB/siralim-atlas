@@ -37,6 +37,7 @@ import {
   type CloudBuildPutResult,
 } from './accountApi';
 import type { CacheStorage } from './iruApi';
+import { normalizePersonalityId } from './personality';
 import type { Build, PartySlot } from './types';
 
 /** Stored under the `siralim-atlas.iru.*` namespace so it is excluded from backups. */
@@ -368,6 +369,7 @@ function coerceRemoteSlot(raw: unknown, index: number): PartySlot {
     propertyIds: padStringNulls(gem.propertyIds, 3),
   }));
   while (gems.length < 3) gems.push({ spellId: null, tier: 1, propertyIds: [null, null, null] });
+  const personality = normalizePersonalityId(slot.personality);
   const out: PartySlot = {
     ...(slot as unknown as PartySlot),
     id: typeof slot.id === 'string' && slot.id ? slot.id : `slot_${index + 1}`,
@@ -379,6 +381,8 @@ function coerceRemoteSlot(raw: unknown, index: number): PartySlot {
     gems: gems as PartySlot['gems'],
     notes: typeof slot.notes === 'string' ? slot.notes : '',
   };
+  if (personality !== undefined) out.personality = personality;
+  else delete (out as { personality?: string }).personality;
   if (typeof slot.gemSlotBonus !== 'number' || !Number.isFinite(slot.gemSlotBonus)) delete (out as { gemSlotBonus?: number }).gemSlotBonus;
   return out;
 }

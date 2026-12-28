@@ -6,6 +6,7 @@
  * planning caps, NOT game restrictions — use validateBuild for legality.
  */
 import type { AppData, Build, DataIndexes, PartySlot, Perk, StagePresetId } from './types';
+import { normalizePersonalityId } from './personality';
 import { normalizePerkOrder } from './perkOrder';
 
 export type StageId = StagePresetId;
@@ -412,6 +413,7 @@ export function buildLoadoutSnapshot(build: Build, data?: AppData | null): unkno
         spellSlotId: artIn.spellSlotId ?? null,
       },
       artifactTraitId: slot.artifactTraitId ?? null,
+      ...(normalizePersonalityId(slot.personality) ? { personality: normalizePersonalityId(slot.personality) } : {}),
       ...(numberOrZero(slot.gemSlotBonus) > 0 ? { gemSlotBonus: numberOrZero(slot.gemSlotBonus) } : {}),
       nether: {
         enabled: netherIn.enabled === true,

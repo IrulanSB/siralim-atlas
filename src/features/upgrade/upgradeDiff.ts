@@ -8,6 +8,7 @@
 import type { AppData, Build, DataIndexes, PartySlot, RelicPlan } from '../../lib/types';
 import { makeEmptyArtifact, makeEmptyGem, makeEmptyNether } from '../../lib/build';
 import { normalizeManualGemSlotBonus } from '../../lib/gems';
+import { normalizePersonalityId, personalityName } from '../../lib/personality';
 import { normalizePerkOrder } from '../../lib/perkOrder';
 import type { UpgradeAction, UpgradeCategory } from '../../lib/progression';
 import type { UpgradeSlotFilterId } from './upgradeModel';
@@ -73,7 +74,8 @@ function normalizedSlot(slot: PartySlot | undefined, index: number): PartySlot {
   const art = slot.artifact ?? makeEmptyArtifact();
   const nether = slot.nether ?? makeEmptyNether();
   const manualGemSlots = normalizeManualGemSlotBonus(slot.gemSlotBonus);
-  return {
+  const personality = normalizePersonalityId(slot.personality);
+  const out: PartySlot = {
     ...slot,
     creatureId: slot.creatureId ?? null,
     fusionId: slot.fusionId ?? null,
@@ -97,6 +99,9 @@ function normalizedSlot(slot: PartySlot | undefined, index: number): PartySlot {
     },
     gems: Array.isArray(slot.gems) ? slot.gems : [],
   };
+  if (personality !== undefined) out.personality = personality;
+  else delete out.personality;
+  return out;
 }
 
 function statusFor(from: string | null, to: string | null): UpgradeDiffStatus {
@@ -193,6 +198,7 @@ function buildSlotDiff(
   target: PartySlot | undefined,
   slotIndex: number,
   index: DataIndexes,
+  data: AppData,
 ): UpgradeDiffSlot {
   const cur = normalizedSlot(current, slotIndex);
   const tgt = normalizedSlot(target, slotIndex);
@@ -203,6 +209,7 @@ function buildSlotDiff(
   };
 
   add(makeField(`${keyPrefix}:creature`, 'Creature', creatureName(index, cur.creatureId), creatureName(index, tgt.creatureId), { core: true }));
+  add(makeField(`${keyPrefix}:personality`, 'Personality', personalityName(data, cur.personality), personalityName(data, tgt.personality)));
   add(makeField(`${keyPrefix}:fusion`, 'Fusion', creatureName(index, cur.fusionId), creatureName(index, tgt.fusionId), { core: true }));
   add(makeField(`${keyPrefix}:innate-trait`, 'Innate trait', creatureTraitName(index, cur.creatureId), creatureTraitName(index, tgt.creatureId)));
   add(makeField(`${keyPrefix}:fused-trait`, 'Fused trait', creatureTraitName(index, cur.fusionId), creatureTraitName(index, tgt.fusionId)));
@@ -390,7 +397,7 @@ export function buildUpgradeDiff(
 ): UpgradeDiff {
   const slots: UpgradeDiffSlot[] = [];
   for (let i = 0; i < 6; i += 1) {
-    slots.push(buildSlotDiff(current.party?.[i], target.party?.[i], i, index));
+    slots.push(buildSlotDiff(current.party?.[i], target.party?.[i], i, index, data));
   }
   slots.push(buildTeamDiff(current, target, data, index));
 
@@ -479,7 +486,7 @@ export function diffFieldKind(key: string): UpgradeDiffKindKey {
   if (key.startsWith('team:')) return 'team';
   const colon = key.indexOf(':');
   const suffix = colon >= 0 ? key.slice(colon + 1) : key;
-  if (suffix === 'creature') return 'creature';
+  if (suffix === 'creature' || suffix === 'personality') return 'creature';
   if (suffix === 'fusion') return 'fusion';
   if (suffix === 'innate-trait' || suffix === 'fused-trait') return 'traits';
   if (suffix.startsWith('artifact-')) return 'artifact';
@@ -659,6 +666,9 @@ export function diffFieldKeysForAction(action: Pick<UpgradeAction, 'id' | 'categ
     case 'creature':
       push('creature');
       push('innate-trait');
+      break;
+    case 'personality':
+      push('personality');
       break;
     case 'fusion':
       push('fusion');

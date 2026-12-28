@@ -47,6 +47,8 @@ from shared_fields import (
     clean_evidence,
     clean_reactions,
     clean_revision_history,
+    normalize_personality_id,
+    personality_id_set,
     validate_evidence,
     validate_issue_number,
     validate_reactions,
@@ -167,7 +169,7 @@ BUILD_ALLOWED = {
     "specializationId", "party", "perkRanks", "anointments", "ascensionAllSpecs", "relics",
     "cardTargets", "guildTargets",
 }
-SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus"}
+SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
 NETHER_ALLOWED = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 GEM_ALLOWED = {"spellId", "tier", "propertyIds"}
@@ -232,6 +234,8 @@ def is_pristine_empty_slot(slot) -> bool:
     if not _is_blank_ref(slot.get("fusionId")):
         return False
     if not _is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    if not _is_blank_ref(slot.get("personality")):
         return False
     bonus = slot.get("gemSlotBonus")
     if bonus is not None and bonus != 0:
@@ -355,6 +359,7 @@ class Context:
         self.gem_prop_ids = {g["id"] for g in load("gemProps")}
         self.art_mods_by_id = {m["id"]: m for m in self.artifact_mods}
         self.artifact_types = {t["id"] for t in rules.get("artifactTypes", [])}
+        self.personality_ids = personality_id_set(rules)
         self.max_tier = rules.get("artifactRules", {}).get("maxTier", 50)
         slot_rules = rules.get("artifactSlots", [])
         self.stat_tiers = [s["tier"] for s in slot_rules if s.get("type") == "stat"]
@@ -1084,6 +1089,13 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail, c
         fail(f"{label}.gemSlotBonus must be an integer 0..{MANUAL_GEM_SLOT_CAP}")
         return None
     gem_slot_bonus = gem_slot_bonus_raw
+    personality_raw = raw.get("personality")
+    personality = None
+    if personality_raw is not None:
+        personality = normalize_personality_id(personality_raw, ctx.personality_ids)
+        if personality is None:
+            fail(f"{label}.personality must be null or resolve in rules.personalities")
+            return None
     creature_id = raw.get("creatureId")
     if creature_id is None:
         if not is_pristine_empty_slot(raw):
@@ -1315,6 +1327,7 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail, c
         "artifact": artifact,
         "artifactTraitId": artifact_trait_id,
         **({"gemSlotBonus": gem_slot_bonus} if gem_slot_bonus > 0 else {}),
+        **({"personality": personality} if personality is not None else {}),
         "nether": nether,
         "gems": gems,
         "notes": slot_notes,

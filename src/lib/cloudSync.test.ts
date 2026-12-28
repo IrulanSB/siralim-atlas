@@ -929,4 +929,20 @@ describe('cloudSync conflict resolution', () => {
     expect(host.builds[0].name).toBe('Local Again');
     expect(fake.items.get(ID_A)?.version).toBe(2);
   });
+
+  it('preserves valid slot personality through cloud item conversion and hashes it', () => {
+    const build = makeBuild(ID_A, 'Cloud Personality');
+    build.party[0].personality = 'personality:lazy';
+    const item = makeCloudItem(build, 1);
+    const converted = cloudItemToBuild(item)!;
+    expect(converted.party[0].personality).toBe('personality:lazy');
+    expect(hashBuild(converted)).toBe(hashBuild(cloneBuild(build)));
+    const without = makeBuild(ID_A, 'Cloud Personality');
+    expect(hashBuild(without)).not.toBe(hashBuild(build));
+
+    const badItem = makeCloudItem(makeBuild(ID_A, 'Bad personality'), 1);
+    (badItem.build!.party as Record<string, unknown>[])[0].personality = 5;
+    const badConverted = cloudItemToBuild(badItem)!;
+    expect('personality' in badConverted.party[0]).toBe(false);
+  });
 });

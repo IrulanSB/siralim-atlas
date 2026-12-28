@@ -255,6 +255,7 @@ export interface RulesData {
     sourceKind: string;
   };
   positionalPerks?: PositionalPerkRule[];
+  personalities?: PersonalityRule[];
   traitRules: { sources: string[]; fusion: string; stackNote: string; materialUse: string };
   teamRules: { partySize: number; perkPointRule: string; notACombatEngine: string };
   sourceRegistry: SourceRegistryEntry[];
@@ -266,6 +267,20 @@ export interface PositionalPerkRule {
   subjectCreatureId: string;
   /** 1-based party slot targeted by the perk (2..6). */
   targetPartySlot: number;
+}
+
+export type PersonalityStat = 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
+
+/**
+ * Curated personality rule from rules.personalities (mapped 1:1 from the in-game
+ * Codex personality pages: +40% growth to boostStat, 20% growth to penaltyStat,
+ * 30% neutral growth to the other three stats).
+ */
+export interface PersonalityRule {
+  id: string;
+  name: string;
+  boostStat: PersonalityStat;
+  penaltyStat: PersonalityStat;
 }
 
 export interface Guild {
@@ -787,6 +802,13 @@ export interface PartySlot {
   artifactTraitId: string | null;
   nether: NetherPlan;
   gems: GemPlan[];
+  /**
+   * Optional explicit slot personality id from rules.personalities (omitted/null = unset,
+   * keeps the simulator's global Personality baseline toggle for this slot). Fusion inherits
+   * the primary creature's slot personality. An explicit value always overrides the baseline
+   * toggle for this slot.
+   */
+  personality?: string | null;
   /**
    * Optional user-recorded manual Spell Gem slot adjustment (integer 0..8, omitted/0 = none).
    * Covers temporary/extra capacity sources the data model does not enumerate; Ethereal/temporary

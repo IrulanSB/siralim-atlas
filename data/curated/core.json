@@ -128,6 +128,28 @@
     { "perkId": "perk:animator:damnation-s-edge", "subjectCreatureId": "creature:animatus", "targetPartySlot": 5 },
     { "perkId": "perk:animator:forged-by-pain", "subjectCreatureId": "creature:animatus", "targetPartySlot": 6 }
   ],
+  "personalities": [
+    { "id": "personality:lazy", "name": "Lazy", "boostStat": "health", "penaltyStat": "attack" },
+    { "id": "personality:apathetic", "name": "Apathetic", "boostStat": "health", "penaltyStat": "defense" },
+    { "id": "personality:relaxed", "name": "Relaxed", "boostStat": "health", "penaltyStat": "speed" },
+    { "id": "personality:indifferent", "name": "Indifferent", "boostStat": "health", "penaltyStat": "intelligence" },
+    { "id": "personality:reckless", "name": "Reckless", "boostStat": "attack", "penaltyStat": "health" },
+    { "id": "personality:brave", "name": "Brave", "boostStat": "attack", "penaltyStat": "defense" },
+    { "id": "personality:brutal", "name": "Brutal", "boostStat": "attack", "penaltyStat": "intelligence" },
+    { "id": "personality:daring", "name": "Daring", "boostStat": "attack", "penaltyStat": "speed" },
+    { "id": "personality:analytical", "name": "Analytical", "boostStat": "intelligence", "penaltyStat": "health" },
+    { "id": "personality:careful", "name": "Careful", "boostStat": "intelligence", "penaltyStat": "attack" },
+    { "id": "personality:clever", "name": "Clever", "boostStat": "intelligence", "penaltyStat": "defense" },
+    { "id": "personality:shrewd", "name": "Shrewd", "boostStat": "intelligence", "penaltyStat": "speed" },
+    { "id": "personality:selfless", "name": "Selfless", "boostStat": "defense", "penaltyStat": "health" },
+    { "id": "personality:protective", "name": "Protective", "boostStat": "defense", "penaltyStat": "attack" },
+    { "id": "personality:gentle", "name": "Gentle", "boostStat": "defense", "penaltyStat": "intelligence" },
+    { "id": "personality:peaceful", "name": "Peaceful", "boostStat": "defense", "penaltyStat": "speed" },
+    { "id": "personality:nervous", "name": "Nervous", "boostStat": "speed", "penaltyStat": "health" },
+    { "id": "personality:bashful", "name": "Bashful", "boostStat": "speed", "penaltyStat": "attack" },
+    { "id": "personality:shy", "name": "Shy", "boostStat": "speed", "penaltyStat": "intelligence" },
+    { "id": "personality:timid", "name": "Timid", "boostStat": "speed", "penaltyStat": "defense" }
+  ],
   "traitRules": {
     "sources": ["Innate trait of a creature", "Fused trait inherited from the fusion partner", "Artifact Trait Slot using the trait's material", "Nether Stone random trait roll"],
     "fusion": "Fusing two creatures passes both parents' innate traits to the offspring: the primary parent's trait stays Innate and the secondary partner's trait becomes Fused. The offspring inherits the primary parent's race and personality and the secondary parent's class, with base stats averaged (rounded down). In the workbench, the secondary partner's class is therefore the creature's effective class for Spell Gem class checks.",

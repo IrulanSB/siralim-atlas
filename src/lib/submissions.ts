@@ -578,6 +578,7 @@ export function isPristineEmptySlot(slot: unknown): boolean {
   if (!isBlankId(slot.creatureId)) return false;
   if (!isBlankId(slot.fusionId)) return false;
   if (!isBlankId(slot.artifactTraitId)) return false;
+  if (!isBlankId(slot.personality)) return false;
   if (slot.gemSlotBonus != null && slot.gemSlotBonus !== 0) return false;
   if (slot.notes != null && (typeof slot.notes !== 'string' || slot.notes.trim() !== '')) return false;
 
@@ -685,6 +686,7 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
     const netherSpellsIn = Array.isArray(netherIn.spellIds) ? netherIn.spellIds : [];
     const gemsIn = Array.isArray(s.gems) ? s.gems.slice(0, SUBMISSION_LIMITS.maxGems) : [];
     const gemSlotBonus = normalizeManualGemSlotBonus(s.gemSlotBonus);
+    const personality = cleanNullableId(s.personality);
     const gems: GemPlan[] = gemsIn.map((g) => {
       const gm: Record<string, unknown> = isRecord(g) ? g : {};
       const propsIn = Array.isArray(gm.propertyIds) ? gm.propertyIds : [];
@@ -708,6 +710,7 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
       },
       artifactTraitId: cleanNullableId(s.artifactTraitId),
       ...(gemSlotBonus !== undefined ? { gemSlotBonus } : {}),
+      ...(personality !== null ? { personality } : {}),
       nether: {
         enabled: netherIn.enabled === true,
         rarity: finiteNumber(netherIn.rarity, emptyNether.rarity),

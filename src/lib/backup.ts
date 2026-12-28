@@ -271,6 +271,11 @@ function buildShapeIssue(raw: unknown, index: number): string | null {
         return `${label} has an invalid manual Spell Gem slot bonus.`;
       }
     }
+    if (slot.personality !== undefined && slot.personality !== null) {
+      if (typeof slot.personality !== 'string' || !slot.personality.trim() || slot.personality.length > 80) {
+        return `${label} has an invalid slot personality.`;
+      }
+    }
   }
   if (raw.specializationId !== undefined && raw.specializationId !== null && typeof raw.specializationId !== 'string') {
     return `${label} has an invalid specialization.`;

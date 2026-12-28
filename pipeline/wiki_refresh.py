@@ -1525,7 +1525,7 @@ def main() -> int:
         core = json.loads(core_path.read_text(encoding="utf-8"))
         for core_key in (
             "artifactTypes", "artifactSlots", "artifactCosts", "artifactRules", "spellGemRules",
-            "netherStoneRules", "relicRules", "anointmentRules", "positionalPerks", "traitRules", "teamRules",
+            "netherStoneRules", "relicRules", "anointmentRules", "positionalPerks", "personalities", "traitRules", "teamRules",
         ):
             if core_key in core:
                 rules[core_key] = core[core_key]

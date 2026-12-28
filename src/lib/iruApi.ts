@@ -14,6 +14,7 @@
  *   cleared by Settings → Data tools). `refresh` bypasses the local cache.
  * - Config is fetched once per session from `api-config.json` (relative to BASE_URL).
  */
+import { normalizePersonalityId } from './personality';
 import type {
   ArtifactPlan, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, SharedBuildEvidence,
   SharedBuildExtras, SharedBuildReactions, SharedBuildRecord, SharedBuildRevision,
@@ -194,6 +195,7 @@ export type AtlasVoteMap = Record<string, AtlasVoteEntry>;
 export interface PendingPreviewPartySlot {
   creatureId: string | null;
   fusionId: string | null;
+  personality?: string | null;
 }
 
 export interface PendingPreview {
@@ -922,9 +924,11 @@ function normalizePreview(raw: unknown): PendingPreview | null {
     for (let i = 0; i < 6; i += 1) {
       const slot = raw.party[i];
       if (isRecord(slot)) {
+        const personality = normalizePersonalityId(slot.personality);
         party.push({
           creatureId: typeof slot.creatureId === 'string' && slot.creatureId.trim() ? slot.creatureId.trim() : null,
           fusionId: typeof slot.fusionId === 'string' && slot.fusionId.trim() ? slot.fusionId.trim() : null,
+          ...(personality !== undefined ? { personality } : {}),
         });
       } else if (typeof slot === 'string' && slot.trim()) {
         party.push({ creatureId: slot.trim(), fusionId: null });
@@ -1076,10 +1080,14 @@ export function normalizeSubmissionVote(raw: unknown, fallbackId?: string): Atla
 
 function buildPreviewParty(build: Build | null | undefined): PendingPreviewPartySlot[] | undefined {
   if (!build || !Array.isArray(build.party)) return undefined;
-  return build.party.slice(0, 6).map((slot) => ({
-    creatureId: typeof slot?.creatureId === 'string' && slot.creatureId.trim() ? slot.creatureId.trim() : null,
-    fusionId: typeof slot?.fusionId === 'string' && slot.fusionId.trim() ? slot.fusionId.trim() : null,
-  }));
+  return build.party.slice(0, 6).map((slot) => {
+    const personality = normalizePersonalityId(slot?.personality);
+    return {
+      creatureId: typeof slot?.creatureId === 'string' && slot.creatureId.trim() ? slot.creatureId.trim() : null,
+      fusionId: typeof slot?.fusionId === 'string' && slot.fusionId.trim() ? slot.fusionId.trim() : null,
+      ...(personality !== undefined ? { personality } : {}),
+    };
+  });
 }
 
 function previewFromParts(parts: {
@@ -1193,9 +1201,11 @@ export function normalizeBackendSubmission(raw: unknown): AtlasSubmissionDetail 
     for (let i = 0; i < 6; i += 1) {
       const slot = src.party[i];
       if (isRecord(slot)) {
+        const personality = normalizePersonalityId(slot.personality);
         party.push({
           creatureId: nonEmptyString(slot.creatureId),
           fusionId: nonEmptyString(slot.fusionId),
+          ...(personality !== undefined ? { personality } : {}),
         });
       } else if (typeof slot === 'string' && slot.trim()) {
         party.push({ creatureId: slot.trim(), fusionId: null });
@@ -1877,6 +1887,7 @@ function sanitizePartySlot(raw: unknown, index: number): PartySlot {
   const src = asRecord(raw) ?? {};
   const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
   const gemSlotBonus = normalizeManualGemSlotBonus(src.gemSlotBonus);
+  const personality = normalizePersonalityId(src.personality);
   return {
     id: trimmedOrEmpty(src.id) || `slot_${index + 1}`,
     creatureId: stringOrNull(src.creatureId),
@@ -1884,6 +1895,7 @@ function sanitizePartySlot(raw: unknown, index: number): PartySlot {
     artifact: sanitizeArtifactPlan(src.artifact),
     artifactTraitId: stringOrNull(src.artifactTraitId),
     ...(gemSlotBonus !== undefined ? { gemSlotBonus } : {}),
+    ...(personality !== undefined ? { personality } : {}),
     nether: sanitizeNetherPlan(src.nether),
     gems: sanitizeGems(src.gems),
     notes: typeof src.notes === 'string' ? src.notes : '',

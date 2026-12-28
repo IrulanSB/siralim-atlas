@@ -69,6 +69,8 @@ from shared_fields import (
     clean_reactions,
     clean_revision_history,
     issue_number_from_url,
+    normalize_personality_id,
+    personality_id_set,
     validate_evidence,
     validate_issue_number,
     validate_reactions,
@@ -170,7 +172,7 @@ BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
 }
-SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus"}
+SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
 NETHER_ALLOWED = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 GEM_ALLOWED = {"spellId", "tier", "propertyIds"}
@@ -233,6 +235,8 @@ def is_pristine_empty_slot(slot: Any) -> bool:
     if not _is_blank_ref(slot.get("fusionId")):
         return False
     if not _is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    if not _is_blank_ref(slot.get("personality")):
         return False
     bonus = slot.get("gemSlotBonus")
     if bonus is not None and bonus != 0:
@@ -489,6 +493,7 @@ class AtlasData:
         self.guild_ids = {g["id"] for g in self.reference.get("guilds", [])}
 
         self.artifact_types = {t["id"] for t in self.rules.get("artifactTypes", [])}
+        self.personality_ids = personality_id_set(self.rules)
         self.max_tier = self.rules.get("artifactRules", {}).get("maxTier", 50)
         slot_rules = self.rules.get("artifactSlots", [])
         self.stat_tiers = [s["tier"] for s in slot_rules if s.get("type") == "stat"] or [3, 10, 35]
@@ -701,6 +706,13 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
         if not is_int(gem_slot_bonus) or not (0 <= gem_slot_bonus <= MANUAL_GEM_SLOT_CAP):
             err(f"{label}.gemSlotBonus must be an integer 0..{MANUAL_GEM_SLOT_CAP}.")
             gem_slot_bonus = 0
+
+        personality_raw = slot.get("personality")
+        if personality_raw is not None:
+            if not isinstance(personality_raw, str) or not personality_raw.strip():
+                err(f"{label}.personality must be a non-empty personality id or null.")
+            elif normalize_personality_id(personality_raw, atlas.personality_ids) is None:
+                err(f"{label}.personality {personality_raw!r} does not resolve in rules.personalities.")
 
         creature_id = slot.get("creatureId")
         if creature_id is None:
@@ -1534,6 +1546,9 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
         }
         if is_int(slot_bonus) and 0 < slot_bonus <= MANUAL_GEM_SLOT_CAP:
             slot_out["gemSlotBonus"] = slot_bonus
+        slot_personality = normalize_personality_id(slot.get("personality"), atlas.personality_ids)
+        if slot_personality is not None:
+            slot_out["personality"] = slot_personality
         party_out.append(slot_out)
     relics_out = []
     for i, r in enumerate(raw_build.get("relics") or []):

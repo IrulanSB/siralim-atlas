@@ -578,6 +578,31 @@ def _party_trait_refs(
 
 
 MANUAL_GEM_SLOT_CAP = 8
+PERSONALITY_STATS = ("health", "attack", "intelligence", "defense", "speed")
+
+
+def personality_id_set(rules: Any) -> set[str]:
+    """Known personality ids from rules.personalities (curated core.json)."""
+    rows = rules.get("personalities") if isinstance(rules, dict) else None
+    if not isinstance(rows, list):
+        return set()
+    return {
+        row["id"].strip()
+        for row in rows
+        if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].strip()
+    }
+
+
+def normalize_personality_id(value: Any, valid_ids: set[str] | None = None) -> str | None:
+    """Trimmed explicit personality id, or None when invalid/unknown."""
+    if not isinstance(value, str):
+        return None
+    trimmed = value.strip()
+    if not trimmed or len(trimmed) > 80:
+        return None
+    if valid_ids is not None and trimmed not in valid_ids:
+        return None
+    return trimmed
 
 
 def manual_gem_slot_bonus(slot: Any) -> int:

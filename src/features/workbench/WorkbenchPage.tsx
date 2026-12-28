@@ -399,6 +399,7 @@ interface GearPayload {
 interface SlotPayload extends GearPayload {
   creatureId: string | null;
   fusionId: string | null;
+  personality?: string | null;
   notes: string;
 }
 
@@ -469,7 +470,7 @@ function slotHasGear(slot: PartySlot): boolean {
 }
 
 function slotHasAnyContent(slot: PartySlot): boolean {
-  return !!slot.creatureId || !!slot.fusionId || slotHasGear(slot) || !!slot.notes;
+  return !!slot.creatureId || !!slot.fusionId || slotHasGear(slot) || !!slot.notes || !!slot.personality;
 }
 
 function blankSlot(slot: PartySlot, baseGems: number): PartySlot {
@@ -1099,6 +1100,9 @@ export function WorkbenchPage() {
         } else {
           nextSlot = { ...slot, creatureId: value };
           if (slot.creatureId && slot.creatureId !== value) {
+            // Explicit personality belongs to the replaced/cleared primary creature.
+            const { personality: _drop, ...withoutPersonality } = nextSlot;
+            nextSlot = withoutPersonality;
             const base = value
               ? `Replaced ${nameOf(slot.creatureId)} with ${nameOf(value)} in Slot ${pad2(req.slotIndex + 1)}.`
               : `Cleared the primary creature in Slot ${pad2(req.slotIndex + 1)}.`;
@@ -1471,6 +1475,7 @@ export function WorkbenchPage() {
     if (!slot) return;
     const payload: SlotPayload = cloneJson({
       creatureId: slot.creatureId, fusionId: slot.fusionId, notes: slot.notes,
+      ...(slot.personality ? { personality: slot.personality } : {}),
       artifact: slot.artifact, artifactTraitId: slot.artifactTraitId, nether: slot.nether, gems: slot.gems,
     });
     setSlotClipboard({ kind: 'slot', slot: payload, fromSlot: i, fromLabel: slotLabelOf(build, i), at: Date.now() });
@@ -1516,6 +1521,8 @@ export function WorkbenchPage() {
         nether: cloneJson(src.nether),
         gems: cloneJson(src.gems),
       };
+      delete next.personality;
+      if (src.personality) next.personality = src.personality;
       const preParty = b.party.map((s, k) => (k === i ? next : s));
       const synced = syncGemSlots(next, data, index, false, { ...b, party: preParty }, i);
       const party = preParty.map((s, k) => (k === i ? synced : s));
@@ -2566,6 +2573,7 @@ export function WorkbenchPage() {
                 tab={asideTab}
                 onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
                 onOpenPicker={handleOpenPicker}
+                patchSlot={patchSlot}
                 issues={issues}
                 slotIssues={slotIssues}
                 onGoToIssue={jumpToIssue}

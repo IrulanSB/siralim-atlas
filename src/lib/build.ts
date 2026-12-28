@@ -7,6 +7,7 @@ import {
   gemClassPermission, gemSlotLimit, gemSlotLimitForSlot, normalizeManualGemSlotBonus,
 } from './gems';
 import { positionalPerkConflicts } from './positional';
+import { normalizePersonalityId, personalityRuleOf } from './personality';
 
 export { BASE_GEM_COUNT_FALLBACK } from './gems';
 export { fusionAdviceForSlot, isUnfusedRecommended, type FusionAdvice } from './fusionAdvice';
@@ -148,6 +149,14 @@ export function normalizeBuildGems(build: Build, data: AppData, index: DataIndex
       if (normalized !== slot.gemSlotBonus) {
         const { gemSlotBonus: _drop, ...rest } = slot;
         baseSlot = normalized === undefined ? rest : { ...slot, gemSlotBonus: normalized };
+      }
+    }
+    if (slot.personality !== undefined) {
+      const normalized = normalizePersonalityId(slot.personality, data);
+      const current = slot.personality === null ? undefined : slot.personality;
+      if (normalized !== current) {
+        const { personality: _drop, ...rest } = baseSlot;
+        baseSlot = normalized === undefined ? rest : { ...baseSlot, personality: normalized };
       }
     }
     const next = syncGemSlots(baseSlot, data, index, false, build, slotIndex);
@@ -563,6 +572,11 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     }
     if (slot.creatureId && slot.fusionId && slot.fusionId === slot.creatureId) {
       issues.push(issue('error', 'slot', prefix(slotIdx, 'fusion-self'), `${label}: a creature cannot be fused with itself. Choose a different fusion partner.`, { slotIndex: slotIdx, field: 'fusion' }));
+    }
+    if (slot.personality !== undefined && slot.personality !== null && slot.personality !== '') {
+      if (!personalityRuleOf(data, slot.personality)) {
+        issues.push(issue('error', 'slot', prefix(slotIdx, 'personality-bad'), `${label}: the chosen personality does not exist in this data snapshot.`, { slotIndex: slotIdx, field: 'personality' }));
+      }
     }
 
     // Artifact rules

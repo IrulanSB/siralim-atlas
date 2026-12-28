@@ -727,6 +727,32 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(packet.packet!.content.build.party[1].gemSlotBonus).toBe(8);
   });
 
+  it('canonicalizes explicit slot personality, blocks it on pristine empty slots and fingerprints it', () => {
+    const b = sixCreatureBuild();
+    b.party[0].personality = ' personality:lazy ';
+    b.party[1].personality = 'personality:brave';
+    const canonical = canonicalizeBuildForSubmission(b);
+    expect(canonical.party[0].personality).toBe('personality:lazy');
+    expect(canonical.party[1].personality).toBe('personality:brave');
+    expect('personality' in canonical.party[2]).toBe(false);
+    expect(isPristineEmptySlot({ creatureId: null, personality: 'personality:lazy', gems: [] })).toBe(false);
+    expect(isPristineEmptySlot({ creatureId: null, personality: null, gems: [] })).toBe(true);
+
+    const baseFp = buildFingerprint(sixCreatureBuild());
+    const withPersonality = sixCreatureBuild();
+    withPersonality.party[0].personality = 'personality:lazy';
+    expect(buildFingerprint(withPersonality)).not.toBe(baseFp);
+    expect(buildSubmissionHash(withPersonality)).not.toBe(buildSubmissionHash(sixCreatureBuild()));
+
+    const packet = buildSubmissionPacket(validDraft({ build: b }), data, index, {
+      now: FIXED_NOW, submissionId: 'sub_persona0001',
+    });
+    expect(packet.ok).toBe(true);
+    expect(packet.packet!.content.build.party[0].personality).toBe('personality:lazy');
+    expect(packet.packet!.content.build.party[1].personality).toBe('personality:brave');
+    expect(validateSubmissionDraft(validDraft({ build: b }), data, index).ok).toBe(true);
+  });
+
   it('measures packet bytes as compact UTF-8 JSON (matching the approval CLI)', () => {
     expect(JSON.stringify({ a: 1, b: 'é' })).toBe('{"a":1,"b":"é"}');
     expect(JSON.stringify({ a: 1, b: [2, 3], c: { d: 'x' } })).toBe('{"a":1,"b":[2,3],"c":{"d":"x"}}');

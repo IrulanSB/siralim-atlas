@@ -459,4 +459,32 @@ describe('helpers', () => {
     expect(summary.prefCount).toBe(1);
     expect(summary.buildNames).toEqual(['Alpha']);
   });
+
+  it('preserves explicit slot personality through backup export / validate / apply and rejects invalid shapes', () => {
+    const built = makeBuild('b1', 'Personality Backup', {
+      party: [{
+        id: 'slot_1',
+        creatureId: 'creature:aegis-angel',
+        fusionId: null,
+        artifact: { typeId: null, tier: 1, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
+        artifactTraitId: null,
+        nether: { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+        gems: [],
+        personality: 'personality:lazy',
+        notes: '',
+      }],
+    });
+    const storage = new MemoryStorage({ 'atlas.sim.options.v2': '{}' });
+    const backup = exportBackup(storage, [built], { now: new Date('2026-12-27T12:00:00.000Z') });
+    expect(backup.builds![0].party[0].personality).toBe('personality:lazy');
+    const validated = validateBackup(backupToJson(backup));
+    expect(validated.ok).toBe(true);
+    expect(validated.backup!.builds![0].party[0].personality).toBe('personality:lazy');
+
+    const bad = JSON.parse(backupToJson(backup));
+    bad.builds[0].party[0].personality = 42;
+    const badRes = validateBackup(JSON.stringify(bad));
+    expect(badRes.ok).toBe(false);
+    expect(badRes.error).toMatch(/personality/i);
+  });
 });

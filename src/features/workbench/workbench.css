@@ -495,6 +495,20 @@
 .wb-row-meta { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.3; }
 .wb-row-meta svg { flex: none; }
 .wb-row-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-row-personality {
+  flex: none;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+  border: 1px solid var(--obs-gold-line, var(--gold-dim));
+  border-radius: var(--radius-sm);
+  background: var(--gold-dim);
+  color: var(--gold-bright);
+  font: 600 11px/1.35 var(--font-mono);
+  letter-spacing: 0.02em;
+}
 @media (max-width: 900px) {
   .wb-row-meta-text { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
 }
@@ -838,6 +852,11 @@
 .wb-insp-stat-k { display: inline-flex; align-items: center; gap: 3px; font: 650 11px/1 var(--font-mono); letter-spacing: 0.03em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
 .wb-insp-stat-v { font-family: var(--font-display); font-size: 12.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .wb-insp-stat-note { margin: 0; color: var(--faint); font-size: 11px; line-height: 1.35; }
+.wb-insp-personality { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; padding: 5px 6px; border: 1px solid var(--obs-line-strong); border-radius: var(--radius-sm); background: #121612; }
+.wb-insp-personality-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.wb-insp-personality-label { display: inline-flex; align-items: center; gap: 4px; font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); white-space: nowrap; }
+.wb-insp-personality-select { min-width: 0; max-width: 68%; min-height: 26px; padding: 2px 5px; border: 1px solid var(--obs-line-strong); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--ink); font-size: 12px; line-height: 1.3; }
+.wb-insp-personality-note { margin: 0; color: var(--faint); font-size: 11px; line-height: 1.35; }
 .wb-insp-note { margin: 0; display: flex; align-items: flex-start; gap: 4px; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .wb-insp-traits-stack { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .wb-insp-trait-block {

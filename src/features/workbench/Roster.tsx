@@ -9,6 +9,7 @@ import { effectiveCreatureClass } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
+import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
 import {
   HOVER_BRIDGE_RETRY_MS, HOVER_LEAVE_GRACE_MS, InfoTip, isPointNearTipCluster, useTipPosition,
   type TipLayout, type TipPoint,
@@ -217,6 +218,7 @@ function PeekCard({
   const netherTraitNames = slot.nether.traitIds.filter(Boolean).map((id) => index.traitById.get(id!)?.name ?? 'Unknown trait');
   const netherSpellNames = slot.nether.spellIds.filter(Boolean).map((id) => index.spellById.get(id!)?.name ?? 'Unknown spell');
   const stats = creature?.baseStats ?? null;
+  const personalityRule = personalityRuleOf(data, slot.personality);
   const style: React.CSSProperties = layout
     ? ({
       top: layout.pos.top,
@@ -259,6 +261,17 @@ function PeekCard({
           <span>DEF <b>{formatNumber(stats.defense)}</b></span>
           <span>SPD <b>{formatNumber(stats.speed)}</b></span>
           <span>Total <b>{formatNumber(stats.total)}</b></span>
+        </div>
+      ) : null}
+      {creature ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Personality</span>
+          <b>{personalityRule ? personalityRule.name : 'Unset'}</b>
+          <p>
+            {personalityRule
+              ? `${personalityEffectText(personalityRule)} · Game Codex. Overrides the simulator Personality baseline toggle for this slot.`
+              : 'Keeps the simulator Personality baseline toggle for this slot.'}
+          </p>
         </div>
       ) : null}
       {creature ? (
@@ -525,6 +538,7 @@ const RosterRow = React.memo(function RosterRow({
   const fusedTrait: Trait | null = hasFusion && fusion ? index.traitById.get(fusion.traitId) ?? null : null;
   const artTrait: Trait | null = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
   const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
+  const personalityRule = personalityRuleOf(data, slot.personality);
 
   const familyLine = creature ? (creature.family === creature.race ? creature.family : `${creature.family} · ${creature.race}`) : '';
   const rd = creature && typeof creature.realmDepth === 'number' && Number.isFinite(creature.realmDepth)
@@ -677,6 +691,14 @@ const RosterRow = React.memo(function RosterRow({
                   <span className="wb-row-meta-text">
                     {effectiveKlass || 'Unknown'}{familyLine ? ` · ${familyLine}` : ''}{rd ? ` · ${rd}` : ''}
                   </span>
+                  {personalityRule ? (
+                    <span
+                      className="wb-row-personality"
+                      aria-label={`Personality: ${personalityRule.name} (${personalityEffectText(personalityRule)})`}
+                    >
+                      {personalityRule.name}
+                    </span>
+                  ) : null}
                 </span>
               </>
             ) : (

@@ -168,6 +168,10 @@ describe('shared-origin copy comparison', () => {
 
     const renamed = { ...JSON.parse(JSON.stringify(copy)), name: 'Renamed copy' };
     expect(resolveSharedOrigin(renamed, data, { kind: 'shared', name: record.name, missing: [] }).isEdited).toBe(true);
+
+    const personalized = JSON.parse(JSON.stringify(copy));
+    personalized.party[0].personality = 'personality:lazy';
+    expect(canonicalBuildContent(personalized)).not.toBe(canonicalBuildContent(record.build));
   });
 
   it('exposes all shared piloting/commentary notes and picks 2–3 key notes', () => {

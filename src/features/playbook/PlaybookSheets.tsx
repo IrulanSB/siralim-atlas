@@ -20,6 +20,7 @@ import {
   specPerks,
 } from '../../lib/build';
 import { selectedPerksInOrder } from '../../lib/perkOrder';
+import { personalityEffectText, personalityRuleOf, personalityStatShort } from '../../lib/personality';
 import { EVIDENCE_KINDS, formatNumber, titleCase } from '../../lib/format';
 import { formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel } from '../../lib/sourceLabels';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
@@ -83,6 +84,7 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
   const fusedId = fusedTraitId(slot, index);
   const fused = fusedId ? index.traitById.get(fusedId) ?? null : null;
   const artTrait: Trait | null = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
+  const personalityRule = personalityRuleOf(data, slot.personality);
 
   const tierRules = artifactTierRules(data);
   const statTiers = tierRules.statSlotTiers;
@@ -131,6 +133,9 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
               <span>{creature.race} race</span>
               <span aria-hidden="true">·</span>
               <span>{creature.family} family</span>
+              {personalityRule && (
+                <span className="pb-personality">Personality: {personalityRule.name} ({personalityEffectText(personalityRule)})</span>
+              )}
               {creature.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
             </div>
           ) : slot.creatureId ? (
@@ -484,6 +489,7 @@ export function CompactSlotCard({ slot, slotIndex, data, index }: { slot: PartyS
   const fusedId = fusedTraitId(slot, index);
   const fused = fusedId ? index.traitById.get(fusedId) ?? null : null;
   const artTrait: Trait | null = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
+  const personalityRule = personalityRuleOf(data, slot.personality);
 
   const tierRules = artifactTierRules(data);
   const art = slot.artifact;
@@ -565,6 +571,9 @@ export function CompactSlotCard({ slot, slotIndex, data, index }: { slot: PartyS
           <div className="pb-compact-tags">
             {creature && <ClassBadge klass={effectiveClass || undefined} />}
             {creature && <span>{creature.race} race · {creature.family} family</span>}
+            {personalityRule && (
+              <span className="pb-personality">Personality: {personalityRule.name} ({personalityStatShort(personalityRule)})</span>
+            )}
             {partner && partner.klass && partner.klass !== creature?.klass && (
               <span className="mini-tag mini-gold">class from fusion: {partner.name}</span>
             )}

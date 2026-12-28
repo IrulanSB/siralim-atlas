@@ -6,6 +6,7 @@ import {
   propSlotsForTier, relicCostTotal, signatureCreatureIds, specPerks,
 } from '../build';
 import { gemClassPermission, gemSlotLimit, normalizeManualGemSlotBonus } from '../gems';
+import { normalizePersonalityId } from '../personality';
 import { inertPositionalPerkIds, positionalPerkConflicts } from '../positional';
 import { STAGE_ENVELOPES, STAGE_META, isStagePresetId } from '../stagePresets';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
@@ -632,6 +633,11 @@ function normalizeParty(build: Build): void {
       if (bonus === undefined) delete s.gemSlotBonus;
       else s.gemSlotBonus = bonus;
     }
+    if (s.personality !== undefined) {
+      const personality = normalizePersonalityId(s.personality);
+      if (personality === undefined) delete s.personality;
+      else s.personality = personality;
+    }
   });
 }
 
@@ -660,6 +666,11 @@ function ensureSlotShape(slot: PartySlot): void {
     if (bonus === undefined) delete slot.gemSlotBonus;
     else slot.gemSlotBonus = bonus;
   }
+  if (slot.personality !== undefined) {
+    const personality = normalizePersonalityId(slot.personality);
+    if (personality === undefined) delete slot.personality;
+    else slot.personality = personality;
+  }
 }
 
 export function buildSignature(build: Build): string {
@@ -670,6 +681,7 @@ export function buildSignature(build: Build): string {
       c: s.creatureId, f: s.fusionId,
       a: s.artifact ? { t: s.artifact.typeId, tr: s.artifact.tier, e: s.artifact.extraUpgrade, ss: s.artifact.statSlots, ts: s.artifact.trickSlots, sp: s.artifact.spellSlotId } : null,
       at: s.artifactTraitId,
+      pers: s.personality ?? null,
       gb: s.gemSlotBonus ?? 0,
       n: s.nether ? { e: s.nether.enabled, r: s.nether.rarity ?? 0, t: s.nether.traitIds ?? [null, null, null], s: s.nether.spellIds ?? [null, null, null], x: s.nether.extraGemSlots ?? 0 } : null,
       g: (s.gems || []).map((g) => [g.spellId, g.tier, g.propertyIds]),

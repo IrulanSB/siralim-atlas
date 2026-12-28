@@ -818,3 +818,50 @@ describe('Inspector trait notes (Q2-B)', () => {
   });
 });
 
+describe('Personality UI (Roster + Inspector)', () => {
+  it('shows a compact roster badge without native title tooltips and lists personality in the Inspector selector', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Personality UI');
+    build.party[0] = slotWith(AEGIS.id, null, { personality: 'personality:lazy' });
+    const roster = renderToStaticMarkup(inRouter(createElement(Roster, {
+      build,
+      data,
+      index,
+      issues: [],
+      activeSlot: 0,
+      activeTrait: 'innate',
+      flash: null,
+      hoverTrait: null,
+      onSelectSlot: () => {},
+      onHoverTrait: () => {},
+      onOpenPicker: () => {},
+      onReorderSlot: () => {},
+      hasSpec: true,
+    })));
+    expect(roster).toContain('wb-row-personality');
+    expect(roster).toContain('>Lazy<');
+    expect(roster).toMatch(/wb-row-personality[^>]*aria-label="Personality: Lazy/);
+    expect(roster).not.toMatch(/wb-row-personality[^>]*title=/);
+
+    const inspector = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      build,
+      patchSlot: () => {},
+    }))));
+    expect(inspector).toContain('wb-insp-personality');
+    expect(inspector).toContain('About personality');
+    expect((inspector.match(/<option /g) ?? []).length).toBe(21);
+    expect(inspector).toContain('Unset (sim baseline)');
+    expect(inspector).toMatch(/<option value="personality:lazy" selected="">Lazy<\/option>/);
+    expect(inspector).toContain('Lazy: +40% Health growth / 20% Attack growth');
+    expect(inspector).not.toContain('title="');
+
+    const unsetBuild = createEmptyBuild(data.meta.snapshot, 'Personality unset');
+    unsetBuild.party[0] = slotWith(AEGIS.id, null);
+    const unsetInspector = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      build: unsetBuild,
+      patchSlot: () => {},
+    }))));
+    expect(unsetInspector).toMatch(/<option value="" selected="">Unset \(sim baseline\)<\/option>/);
+    expect(unsetInspector).toContain('keeps the simulator Personality baseline toggle');
+  });
+});
+

@@ -79,6 +79,7 @@ export function buildFingerprint(build: Build, data: Pick<AppData, 'meta'>): str
       fusionId: slot.fusionId,
       artifact: slot.artifact,
       artifactTraitId: slot.artifactTraitId,
+      personality: slot.personality ?? null,
       nether: slot.nether,
       gems: slot.gems,
     })),

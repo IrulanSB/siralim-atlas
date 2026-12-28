@@ -14,6 +14,7 @@ import {
   relicCostTotal, validateBuild,
 } from './build';
 import { GEM_CAPACITY_PERK_IDS, normalizeManualGemSlotBonus } from './gems';
+import { normalizePersonalityId, personalityName } from './personality';
 import { NETHER_RARITY_SPELL_COST, NETHER_RARITY_TRAIT_COST } from './maximize';
 import { normalizePerkOrder } from './perkOrder';
 import { buildsShareLoadout, loadoutFingerprint } from './stagePresets';
@@ -25,6 +26,7 @@ export {
 export type UpgradeCategory =
   | 'specialization'
   | 'creature'
+  | 'personality'
   | 'fusion'
   | 'artifact-type'
   | 'artifact-tier'
@@ -185,7 +187,8 @@ function normalizedSlotForDiff(slot: PartySlot | undefined, data: AppData, index
   const art = slot.artifact ?? makeEmptyArtifact();
   const nether = slot.nether ?? makeEmptyNether();
   const manualGemSlots = normalizeManualGemSlotBonus(slot.gemSlotBonus);
-  return {
+  const personality = normalizePersonalityId(slot.personality);
+  const normalized: PartySlot = {
     ...slot,
     creatureId: slot.creatureId ?? null,
     fusionId: slot.fusionId ?? null,
@@ -209,6 +212,9 @@ function normalizedSlotForDiff(slot: PartySlot | undefined, data: AppData, index
     },
     gems: Array.isArray(slot.gems) ? slot.gems.map((g) => normalizedGem(g)) : [],
   };
+  if (personality !== undefined) normalized.personality = personality;
+  else delete normalized.personality;
+  return normalized;
 }
 
 function positiveRank(value: unknown): number {
@@ -522,6 +528,32 @@ export function buildUpgradePlan(
       creatureActionIds[i] = id;
     }
     const creatureReq = (): string[] => (creatureActionIds[i] ? [creatureActionIds[i]!] : []);
+
+    /* Personality (slot-level, overrides the sim baseline toggle for this slot) */
+    const curPersonality = curSlot.personality ?? null;
+    const tgtPersonality = tgtSlot.personality ?? null;
+    if (curPersonality !== tgtPersonality) {
+      const label = (id: string | null) => (id ? personalityName(data, id) ?? id : 'unset');
+      addAction({
+        id: `slot-${i}-personality`,
+        category: 'personality',
+        slotIndex: i,
+        title: tgtPersonality
+          ? `Set ${slotPrefix} personality to ${label(tgtPersonality)}`
+          : `Clear ${slotPrefix} personality`,
+        detail: `${label(curPersonality)} → ${label(tgtPersonality)}.`,
+        path: `party.${i}.personality`,
+        from: curPersonality,
+        to: tgtPersonality,
+        requires: [],
+        cost: tgtPersonality ? { unmodeled: notes('Personality Tomes are found during travels or bought from the Menagerie; acquisition cost is not modeled.') } : {},
+        destructive: curPersonality != null && tgtPersonality !== curPersonality,
+        downgrade: tgtPersonality == null,
+        effect: tgtPersonality
+          ? { kind: 'set', segments: ['party', i, 'personality'], value: tgtPersonality }
+          : { kind: 'delete', segments: ['party', i, 'personality'] },
+      });
+    }
 
     /* Fusion */
     if (curSlot.fusionId !== tgtSlot.fusionId) {

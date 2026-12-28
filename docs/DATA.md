@@ -18,7 +18,7 @@ public/data/                 generated shards loaded by the app (committed)
   creatures.json, traits.json, materials.json, spells.json, specs.json,
   perks.json, relics.json, cards.json, artifactMods.json, gemProps.json   (10 gameplay shards)
   reference.json             reference tables (324 rows across nine tables)
-  rules.json                 artifact/slot/cost/gem/relic/anointment/team rules
+  rules.json                 artifact/slot/cost/gem/relic/anointment/positional-perk/personality/trait/team rules
   scenarios.json             1,003 compiled scenarios; meta includes realmInstability research/modeling metadata; enemies may carry optional artifactTier 1-50 overrides
   sharedBuilds.json          owner-approved Shared builds only (committed snapshot starts at 0; live approvals overlay it via the Worker; optional evidence/reactions/revision fields)
   meta.json                  counts, coverage, source registry, 10 gaps, snapshot notes

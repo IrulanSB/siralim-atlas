@@ -1,5 +1,6 @@
 import type { AppData, ArtifactMod, ArtifactType, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, Trait } from '../types';
 import { specPerks } from '../build';
+import { personalityBenefitPctFromText, personalityMultipliers, personalityRuleOf } from '../personality';
 import { CLASS_PRIMARY_STAT, SIM_CONSTANTS } from './assumptions';
 import {
   analyzeArtifactMod, analyzeGemProp, analyzeGenericText, analyzePerk, analyzeRelic, analyzeSpell, analyzeTrait,
@@ -381,31 +382,60 @@ export function averageBaseStats(data: AppData): StatBlock {
   };
 }
 
-export function scaleBaseStats(base: StatBlock, level: number, klass: string, optimalPersonality: boolean): StatBlock {
-  const primary = CLASS_PRIMARY_STAT[klass] ?? 'attack';
-  let penalty: StatKey | null = null;
-  if (optimalPersonality) {
-    const order: StatKey[] = ['health', 'attack', 'intelligence', 'defense', 'speed'];
-    let lowest: StatKey = order.find((k) => k !== primary) ?? 'defense';
-    for (const k of order) {
-      if (k === primary) continue;
-      if (base[k] < base[lowest]) lowest = k;
-    }
-    penalty = lowest;
-  }
-  const multFor = (k: StatKey): number => {
-    if (!optimalPersonality) return SIM_CONSTANTS.personalityNeutral;
-    if (k === primary) return SIM_CONSTANTS.personalityBoost;
-    if (k === penalty) return SIM_CONSTANTS.personalityPenalty;
-    return SIM_CONSTANTS.personalityNeutral;
-  };
+export function scaleBaseStats(
+  base: StatBlock,
+  level: number,
+  klass: string,
+  optimalPersonality: boolean,
+  explicitPersonality?: { boostStat: StatKey; penaltyStat: StatKey } | null,
+  personalityBenefitPct = 0,
+): StatBlock {
+  const mult = personalityMultipliers(base, klass, optimalPersonality, explicitPersonality, personalityBenefitPct);
   return {
-    health: level * base.health * multFor('health'),
-    attack: level * base.attack * multFor('attack'),
-    intelligence: level * base.intelligence * multFor('intelligence'),
-    defense: level * base.defense * multFor('defense'),
-    speed: level * base.speed * multFor('speed'),
+    health: level * base.health * mult.health,
+    attack: level * base.attack * mult.attack,
+    intelligence: level * base.intelligence * mult.intelligence,
+    defense: level * base.defense * mult.defense,
+    speed: level * base.speed * mult.speed,
   };
+}
+
+/**
+ * Party-wide "more benefit from their Personalities" bonus (trait/card hook):
+ * - Traits such as False Bravado (+100%) do not stack, so the largest equipped trait applies once.
+ * - Card tiers such as Calumnier (+3% additive per active tier) add together.
+ */
+export function partyPersonalityBenefitPct(build: Build, index: DataIndexes): number {
+  let traitBonus = 0;
+  const seenTraits = new Set<string>();
+  const scanTrait = (traitId: string | null | undefined) => {
+    if (!traitId || seenTraits.has(traitId)) return;
+    seenTraits.add(traitId);
+    const t = index.traitById.get(traitId);
+    if (!t) return;
+    const pct = personalityBenefitPctFromText(t.text);
+    if (pct != null) traitBonus = Math.max(traitBonus, pct);
+  };
+  for (const slot of build.party ?? []) {
+    const primary = slot?.creatureId ? index.creatureById.get(slot.creatureId) : null;
+    const partner = slot?.fusionId ? index.creatureById.get(slot.fusionId) : null;
+    scanTrait(primary?.traitId);
+    scanTrait(partner?.traitId);
+    scanTrait(slot?.artifactTraitId);
+    if (slot?.nether?.enabled) for (const tid of slot.nether.traitIds ?? []) scanTrait(tid);
+  }
+  let cardBonus = 0;
+  for (const [cardId, tierRaw] of Object.entries(build.cardTargets ?? {})) {
+    const tier = Math.min(3, Math.max(0, Math.round(tierRaw || 0)));
+    if (!tier) continue;
+    const card = index.cardById.get(cardId);
+    if (!card) continue;
+    for (const t of card.tiers.filter((x) => x.tier <= tier)) {
+      const pct = personalityBenefitPctFromText(t.text);
+      if (pct != null) cardBonus += pct;
+    }
+  }
+  return traitBonus + cardBonus;
 }
 
 function addStatPct(target: Partial<Record<StatKey, number>>, source: Partial<Record<StatKey, number>>): void {
@@ -433,6 +463,8 @@ function mergeStatusLess(target: Partial<Record<SimStatus, number>>, source: Par
 interface WorkingFighter {
   runtime: Omit<FighterRuntime, 'stats' | 'dealtPct' | 'takenLessList' | 'statusTakenLess' | 'extraAttacks' | 'barrierPct' | 'spellPotencyPct' | 'attackAppliesStatuses' | 'classStrength' | 'indirectTakenLess' | 'alwaysStrong' | 'attackIntBlend' | 'spellClassPct' | 'offClassSpellPct' | 'canaChance'> & { fused: boolean; fusionId: string | null };
   rawBase: StatBlock;
+  /** Explicit slot personality (null = unset, keeps the global Personality baseline toggle). */
+  personalityRule: { boostStat: StatKey; penaltyStat: StatKey } | null;
   baseStatPct: Partial<Record<StatKey, number>>;
   ownPassives: { model: BasePassiveModel; compiled: ModelCompileResult }[];
   ownDealt: DealtMods;
@@ -1250,6 +1282,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
 
   // ---- Slots ----
   const artifactStatBoostFactor = 1 + Math.max(0, ...perkModels.map((p) => p.model.artifactStatBoostPct));
+  const personalityBenefitPct = partyPersonalityBenefitPct(build, index);
   const working: WorkingFighter[] = [];
   /** Trait ids whose party-wide non-stacking passive has already been applied once for the party. */
   const partyNoStackTraitIds = new Set<string>();
@@ -1602,7 +1635,8 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       fused: !!partner, fusionId: slot.fusionId ?? null,
     };
     working.push({
-      runtime: runtimeBase, rawBase: raw, baseStatPct: statPct, ownPassives, ownDealt: gearDealt, ownTakenLess: gearTakenLess,
+      runtime: runtimeBase, rawBase: raw, personalityRule: personalityRuleOf(data, slot.personality),
+      baseStatPct: statPct, ownPassives, ownDealt: gearDealt, ownTakenLess: gearTakenLess,
       ownStatusLess: {}, ownClassStrength: gearClassStrength, ownExtraAttacks: 0, ownBarrierPct: 0, ownSpellPotencyPct: 0,
       ownAttackApplies: [],
       agg,
@@ -1687,7 +1721,15 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
 
     // Artifact stat slots duplicate add? baseStatPct already included gear stat slots; don't add again.
     // Trait/perk statPct from passives were added via addPassive. Base stat scaling below.
-    const scaled = scaleBaseStats(w.rawBase, resolvedScenario.allyLevel, w.runtime.klass, options.baseline.personality);
+    // Explicit slot personality always overrides the global Personality baseline toggle for this slot.
+    const scaled = scaleBaseStats(
+      w.rawBase,
+      resolvedScenario.allyLevel,
+      w.runtime.klass,
+      options.baseline.personality,
+      w.personalityRule,
+      personalityBenefitPct,
+    );
     const stats: StatBlock = {
       health: scaled.health * (1 + (statPct.health ?? 0)) + (statFlat.health ?? 0),
       attack: scaled.attack * (1 + (statPct.attack ?? 0)) + (statFlat.attack ?? 0),

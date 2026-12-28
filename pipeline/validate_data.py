@@ -18,6 +18,7 @@ if str(_PIPELINE_DIR) not in sys.path:
 from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
+    personality_id_set,
     validate_evidence,
     validate_issue_number,
     validate_reactions,
@@ -239,6 +240,49 @@ else:
             if key in seen_targets:
                 err(f"{label}: duplicate subject/target slot {key!r}")
             seen_targets.add(key)
+
+# Personalities (rules.personalities): curated Codex mapping boostStat/penaltyStat.
+PERSONALITY_STATS = {"health", "attack", "intelligence", "defense", "speed"}
+personalities = rules.get("personalities")
+if not isinstance(personalities, list):
+    err("personalities: rules.personalities must be a list of 20 entries")
+else:
+    if len(personalities) != 20:
+        err(f"personalities: expected 20 entries, got {len(personalities)}")
+    seen_personality_ids: set[str] = set()
+    seen_personality_names: set[str] = set()
+    for i, entry in enumerate(personalities):
+        label = f"personalities[{i + 1}]"
+        if not isinstance(entry, dict):
+            err(f"{label}: must be an object")
+            continue
+        extra = set(entry.keys()) - {"id", "name", "boostStat", "penaltyStat"}
+        if extra:
+            err(f"{label}: unexpected keys {sorted(extra)}")
+        pid = entry.get("id")
+        name = entry.get("name")
+        boost = entry.get("boostStat")
+        penalty = entry.get("penaltyStat")
+        if not isinstance(pid, str) or not pid.strip():
+            err(f"{label}: id must be a non-empty string")
+        elif pid in seen_personality_ids:
+            err(f"{label}: duplicate id {pid!r}")
+        else:
+            seen_personality_ids.add(pid)
+        if not isinstance(name, str) or not name.strip():
+            err(f"{label}: name must be a non-empty string")
+        elif name in seen_personality_names:
+            err(f"{label}: duplicate name {name!r}")
+        else:
+            seen_personality_names.add(name)
+        if boost not in PERSONALITY_STATS:
+            err(f"{label}: boostStat must be one of {sorted(PERSONALITY_STATS)}")
+        if penalty not in PERSONALITY_STATS:
+            err(f"{label}: penaltyStat must be one of {sorted(PERSONALITY_STATS)}")
+        if boost in PERSONALITY_STATS and boost == penalty:
+            err(f"{label}: boostStat and penaltyStat must differ")
+
+SHARED_PERSONALITY_IDS = personality_id_set(rules)
 
 SHOP_COST_RE = re.compile(r"^Favor Rank (\d+) \u00b7 10 Emblems$")
 god_shop_mat_count = 0
@@ -501,7 +545,7 @@ SHARED_BUILD_FIELDS = {
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
 }
 SHARED_SLOT_FIELDS = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
-SHARED_SLOT_OPTIONAL_FIELDS = {"gemSlotBonus"}
+SHARED_SLOT_OPTIONAL_FIELDS = {"gemSlotBonus", "personality"}
 SHARED_ARTIFACT_FIELDS = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
 SHARED_NETHER_FIELDS = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 SHARED_GEM_FIELDS = {"spellId", "tier", "propertyIds"}
@@ -580,6 +624,8 @@ def shared_is_pristine_empty_slot(slot) -> bool:
     if not shared_is_blank_ref(slot.get("fusionId")):
         return False
     if not shared_is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    if not shared_is_blank_ref(slot.get("personality")):
         return False
     bonus = slot.get("gemSlotBonus")
     if bonus is not None and bonus != 0:
@@ -816,6 +862,10 @@ def validate_shared_build(owner: str, slug: str, build, record_extras):
             bonus = slot.get("gemSlotBonus")
             if not shared_is_int(bonus) or not (0 <= bonus <= MANUAL_GEM_SLOT_CAP):
                 err(f"sharedBuilds:{slot_owner}: gemSlotBonus must be an integer 0..{MANUAL_GEM_SLOT_CAP}")
+        if "personality" in slot:
+            personality = slot.get("personality")
+            if not isinstance(personality, str) or personality.strip() not in SHARED_PERSONALITY_IDS:
+                err(f"sharedBuilds:{slot_owner}: personality must resolve in rules.personalities")
         if slot.get("id") != f"ssl-{slug}-{i + 1}":
             err(f"sharedBuilds:{slot_owner}: id must be ssl-{slug}-{i + 1}")
         cid = slot.get("creatureId")

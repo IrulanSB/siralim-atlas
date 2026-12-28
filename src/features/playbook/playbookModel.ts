@@ -1,4 +1,5 @@
 import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
+import { normalizePersonalityId } from '../../lib/personality';
 import type { BuildGuide, GuideOrigin, GuidePhaseId, GuideStep } from '../../lib/guide';
 import { sharedOriginOf } from '../../lib/sharedBuilds';
 import type {
@@ -60,6 +61,7 @@ export function canonicalBuildShape(build: Build): CanonicalBuild {
         spellSlotId: slot.artifact?.spellSlotId ?? null,
       },
       artifactTraitId: slot.artifactTraitId ?? null,
+      ...(normalizePersonalityId(slot.personality) ? { personality: normalizePersonalityId(slot.personality) } : {}),
       ...(typeof slot.gemSlotBonus === 'number' && Number.isFinite(slot.gemSlotBonus) && slot.gemSlotBonus > 0
         ? { gemSlotBonus: slot.gemSlotBonus }
         : {}),

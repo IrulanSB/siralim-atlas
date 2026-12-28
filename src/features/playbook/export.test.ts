@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buildToMarkdown, buildPlaybookJsonPayload, collectSourceItems, downloadBuildJson } from '../plan/export';
 import { specPerks, validateBuild } from '../../lib/build';
-import { PartySlotCard } from './PlaybookSheets';
+import { PartySlotCard, CompactSlotCard } from './PlaybookSheets';
 import { buildPlaybookAssumptions } from './playbookAssumptions';
 import { buildStandalonePlaybookHtml } from './playbookHtml';
 import { applyPlaybookPreset, defaultPlaybookConfig, normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
@@ -304,6 +304,31 @@ describe('Playbook printed slot card capacity', () => {
     const perkBuild = makeAnimatorBuild(2);
     expect(renderSlot(perkBuild, 0)).toContain('3 slots available · 3 listed');
     expect(renderSlot(perkBuild, 1)).toContain('5 slots available · 3 listed');
+  });
+
+  it('displays explicit slot personality in full/compact sheets and Markdown export', () => {
+    const build = makeTestBuild({ name: 'Personality Sheet' });
+    build.party[0].creatureId = 'creature:aegis-angel';
+    build.party[0].personality = 'personality:lazy';
+    const full = renderToStaticMarkup(createElement(PartySlotCard, {
+      slot: build.party[0], slotIndex: 0, build, data: testData, index: testIndex,
+    }));
+    expect(full).toContain('Personality: Lazy');
+    expect(full).toContain('+40% Health growth / 20% Attack growth');
+    const compact = renderToStaticMarkup(createElement(CompactSlotCard, {
+      slot: build.party[0], slotIndex: 0, data: testData, index: testIndex,
+    }));
+    expect(compact).toContain('Personality: Lazy');
+    expect(compact).toContain('Health ↑ / Attack ↓');
+    const mdFull = buildToMarkdown(build, testData, testIndex, [], { matchSelection: false });
+    expect(mdFull).toContain('**Personality:** Lazy');
+    expect(mdFull).toContain('+40% Health growth');
+    const compactCfg = applyPlaybookPreset(configWith({
+      sections: ['slots'],
+      detail: { ...defaultPlaybookConfig().detail, slots: 'compact' },
+    }), 'compact');
+    const mdCompact = buildToMarkdown(build, testData, testIndex, [], { config: compactCfg, matchSelection: true });
+    expect(mdCompact).toContain('**Personality:** Lazy');
   });
 });
 

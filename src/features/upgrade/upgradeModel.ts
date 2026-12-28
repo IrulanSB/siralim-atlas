@@ -513,7 +513,7 @@ export const UPGRADE_GEAR_CATEGORIES: readonly UpgradeCategory[] = [
 ];
 
 export const UPGRADE_CREATURE_TEAM_CATEGORIES: readonly UpgradeCategory[] = [
-  'specialization', 'perk', 'perk-order', 'ascension', 'anointment', 'creature', 'fusion',
+  'specialization', 'perk', 'perk-order', 'ascension', 'anointment', 'creature', 'personality', 'fusion',
   'relic', 'card', 'guild',
 ];
 
@@ -788,7 +788,7 @@ export function filterUpgradeGroupsBySlot(
 // ---------------------------------------------------------------------------
 export const UPGRADE_CATEGORY_ORDER: UpgradeCategory[] = [
   'specialization', 'perk', 'perk-order', 'ascension', 'anointment',
-  'creature', 'fusion',
+  'creature', 'personality', 'fusion',
   'artifact-type', 'artifact-tier', 'artifact-extra', 'artifact-stat', 'artifact-trick', 'artifact-trait', 'artifact-spell',
   'gem-spell', 'gem-tier', 'gem-property', 'gem-slots',
   'nether', 'relic', 'card', 'guild',
@@ -797,6 +797,7 @@ export const UPGRADE_CATEGORY_ORDER: UpgradeCategory[] = [
 export const UPGRADE_CATEGORY_LABELS: Record<UpgradeCategory, string> = {
   specialization: 'Specialization',
   creature: 'Creatures',
+  personality: 'Personality',
   fusion: 'Fusion',
   'artifact-type': 'Artifact type',
   'artifact-tier': 'Artifact tier',

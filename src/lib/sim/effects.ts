@@ -473,7 +473,7 @@ function parseGenericPassives(model: BasePassiveModel, rawText: string): void {
   if (/gain (\d+)% more benefit from their personalities/i.test(text)) {
     const pm = text.match(/gain (\d+)% more benefit from their personalities/i)!;
     model.personalityBonus = true;
-    addRule(model, `personality benefit +${pm[1]}% (no change under the neutral Personality baseline)`);
+    addRule(model, `personality benefit +${pm[1]}% (expands the 40%/20% personality growth deviation from the 30% neutral rate; no effect at neutral baseline)`);
   }
   m = text.match(/(?:gain|gains) (\d+)% more benefit from their artifact'?s stat slots/i);
   if (m) {

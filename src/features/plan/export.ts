@@ -19,6 +19,7 @@ import {
 } from '../../lib/build';
 import { EVIDENCE_KINDS, formatDateTime, titleCase } from '../../lib/format';
 import { selectedPerksInOrder } from '../../lib/perkOrder';
+import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
 import { neutralizeWording, safeSourceUrl, sourceLabel } from '../../lib/sourceLabels';
 import {
   defaultPlaybookConfig,
@@ -422,6 +423,10 @@ function compactSlotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppD
   }
   const stats = effectiveStatsMarkdown(slot, index);
   if (stats) out.push(`- **Stats:** ${esc(stats)}`);
+  const compactPersonality = personalityRuleOf(data, slot.personality);
+  if (compactPersonality) {
+    out.push(`- **Personality:** ${esc(compactPersonality.name)} (${esc(personalityEffectText(compactPersonality))})`);
+  }
   const traitBits: string[] = [];
   const innateId = primaryTraitId(slot, index);
   const innate = innateId ? index.traitById.get(innateId) : null;
@@ -513,6 +518,11 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
     out.push(`- **Creature:** unknown entry (id \`${slot.creatureId}\` is not in snapshot ${data.meta.snapshot}).`);
   } else {
     out.push('- **Creature:** no creature chosen.');
+  }
+
+  const exportPersonality = personalityRuleOf(data, slot.personality);
+  if (exportPersonality) {
+    out.push(`- **Personality:** ${esc(exportPersonality.name)} — ${esc(personalityEffectText(exportPersonality))} (Game Codex; overrides the sim Personality baseline for this slot).`);
   }
 
   const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;

@@ -1,3 +1,4 @@
+import { normalizePersonalityId } from './personality';
 import type { AppData, Build, DataIndexes, SharedBuildRecord } from './types';
 import type { SimOptions } from './sim/types';
 import {
@@ -71,6 +72,7 @@ export function buildContentFingerprint(build: Build | null | undefined): string
         c: slot?.creatureId ?? null,
         f: slot?.fusionId ?? null,
         at: slot?.artifactTraitId ?? null,
+        pers: normalizePersonalityId(slot?.personality) ?? null,
         art: slot?.artifact ?? null,
         nether: slot?.nether ?? null,
         gems: slot?.gems ?? [],

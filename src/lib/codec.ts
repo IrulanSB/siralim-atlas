@@ -2,6 +2,7 @@ import LZString from 'lz-string';
 import type { Build } from './types';
 import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, normalizeBuildGems } from './build';
 import { normalizeManualGemSlotBonus } from './gems';
+import { normalizePersonalityId } from './personality';
 import type { AppData, DataIndexes } from './types';
 import {
   migrateLegacyBuild,
@@ -85,12 +86,14 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     const emptyArt = makeEmptyArtifact();
     const emptyNether = makeEmptyNether();
     const gemSlotBonus = normalizeManualGemSlotBonus(s.gemSlotBonus);
+    const personality = normalizePersonalityId(s.personality, data);
     let slot = {
       ...emptySlot,
       creatureId: typeof s.creatureId === 'string' ? s.creatureId : null,
       fusionId: typeof s.fusionId === 'string' ? s.fusionId : null,
       artifactTraitId: typeof s.artifactTraitId === 'string' ? s.artifactTraitId : null,
       ...(gemSlotBonus !== undefined ? { gemSlotBonus } : {}),
+      ...(personality !== undefined ? { personality } : {}),
       notes: typeof s.notes === 'string' ? s.notes : '',
       artifact: {
         typeId: typeof artIn.typeId === 'string' ? artIn.typeId : null,

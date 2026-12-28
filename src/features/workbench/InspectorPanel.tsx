@@ -8,8 +8,10 @@ import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
 import { CreatureSprite } from '../../components/ui';
 import { Chip, TraitBlock } from '../../components/obsidian';
+import { InfoTip } from '../../components/InfoTip';
 import { GameIcon } from '../../components/GameIcon';
 import { GlossaryText } from './glossary';
+import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { AdvisorPanelView } from './AdvisorPanel';
 import { ChecksBody, SourcesBody } from './SourcesAside';
@@ -33,6 +35,8 @@ export interface InspectorPanelProps {
   tab: AsideTab;
   onTabChange: (tab: AsideTab) => void;
   onOpenPicker: (req: PickerRequest) => void;
+  /** Patch the active slot (personality selector). Optional for SSR/pure callers. */
+  patchSlot?: (slotIndex: number, updater: (slot: PartySlot) => PartySlot) => void;
   issues: ValidationIssue[];
   slotIssues: ValidationIssue[];
   onGoToIssue: (issue: ValidationIssue) => void;
@@ -245,7 +249,7 @@ function TraitInfoBlock({
 
 const InspectorBody = React.memo(function InspectorBody({
   slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index,
-  onOpenPicker, onOpenSources, onChooseSpec, hasSpec,
+  onOpenPicker, onOpenSources, onPersonalityChange, onChooseSpec, hasSpec,
 }: {
   slot: PartySlot;
   slotIndex: number;
@@ -256,6 +260,7 @@ const InspectorBody = React.memo(function InspectorBody({
   index: DataIndexes;
   onOpenPicker: (req: PickerRequest) => void;
   onOpenSources: (focus: SourceFocus) => void;
+  onPersonalityChange?: (value: string | null) => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
 }) {
@@ -266,6 +271,8 @@ const InspectorBody = React.memo(function InspectorBody({
   const effectiveKlass = creature ? effectiveCreatureClass(slot, index) ?? creature.klass ?? '' : '';
   const effectiveStats = effectiveBaseStats(slot, index);
   const creatureStats = creature && creature.hasStats ? creature.baseStats : null;
+  const personalityRule = personalityRuleOf(data, slot.personality);
+  const personalityOptions = data.rules.personalities ?? [];
 
   const hoverValid = !!hoverTrait && !!hoverSlot;
   const targetSlotIndex = hoverValid && hoverTrait ? hoverTrait.slotIndex : slotIndex;
@@ -347,6 +354,35 @@ const InspectorBody = React.memo(function InspectorBody({
         ) : (
           <p className="wb-insp-note"><Info size={12} aria-hidden="true" /> Base stats are not documented for this creature.</p>
         )}
+        <div className="wb-insp-personality">
+          <div className="wb-insp-personality-head">
+            <label className="wb-insp-personality-label" htmlFor={`wb-personality-${slotIndex}`}>
+              Personality
+              <InfoTip
+                content="Explicit personalities use the Game Codex growth rates: +40% to the boost stat, 20% to the penalty stat and 30% to the other stats. An explicit personality overrides the simulator Personality baseline toggle for this slot only; unset slots keep the toggle. Fusion inherits the primary creature's personality."
+                label="About personality"
+                placement="top"
+              />
+            </label>
+            <select
+              id={`wb-personality-${slotIndex}`}
+              className="wb-insp-personality-select"
+              value={personalityRule ? personalityRule.id : ''}
+              disabled={!onPersonalityChange}
+              onChange={(e) => onPersonalityChange?.(e.target.value || null)}
+            >
+              <option value="">Unset (sim baseline)</option>
+              {personalityOptions.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <p className="wb-insp-personality-note">
+            {personalityRule
+              ? `${personalityRule.name}: ${personalityEffectText(personalityRule)} · Game Codex (overrides baseline toggle for this slot).`
+              : 'No explicit personality — this slot keeps the simulator Personality baseline toggle.'}
+          </p>
+        </div>
       </section>
 
       <section className="wb-insp-sec" aria-label="Traits">
@@ -419,7 +455,7 @@ const InspectorBody = React.memo(function InspectorBody({
 });
 
 export function InspectorPanel({
-  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onOpenPicker,
+  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onOpenPicker, patchSlot,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
@@ -504,6 +540,15 @@ export function InspectorPanel({
             index={index}
             onOpenPicker={onOpenPicker}
             onOpenSources={onOpenSources}
+            onPersonalityChange={patchSlot
+              ? (value) => patchSlot(safeSlotIndex, (s) => {
+                if (!value) {
+                  const { personality: _drop, ...rest } = s;
+                  return rest;
+                }
+                return { ...s, personality: value };
+              })
+              : undefined}
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}
           />

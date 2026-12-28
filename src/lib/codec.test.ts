@@ -593,6 +593,33 @@ describe('decodeBuild defaults for missing/partial fields', () => {
     expect(roundTripped.party[2].gemSlotBonus).toBe(8);
   });
 
+  it('preserves explicit slot personality on share codes, accepts old codes without it and drops unknown ids', () => {
+    const old = decodedCore(JSON.stringify({ party: [{ creatureId: 'creature:aegis-angel' }] })).decoded;
+    expect('personality' in old.party[0]).toBe(false);
+    expect(decodeBuild(encodeBuild(old), data, index).build!.party[0]).not.toHaveProperty('personality');
+
+    const raw = JSON.stringify({
+      party: [
+        { creatureId: 'creature:aegis-angel', personality: 'personality:lazy' },
+        { creatureId: 'creature:aegis-angel', personality: 'personality:not-real' },
+        { creatureId: 'creature:aegis-angel', personality: 7 },
+        { creatureId: 'creature:aegis-angel', personality: '' },
+      ],
+    });
+    const b = decodedCore(raw).decoded;
+    expect(b.party[0].personality).toBe('personality:lazy');
+    expect('personality' in b.party[1]).toBe(false);
+    expect('personality' in b.party[2]).toBe(false);
+    expect('personality' in b.party[3]).toBe(false);
+
+    const round = decodeBuild(encodeBuild(b), data, index).build!;
+    expect(round.party[0].personality).toBe('personality:lazy');
+    expect('personality' in round.party[1]).toBe(false);
+    // Without data/index the trimmed id round-trips; with data an unknown id is normalized away.
+    const noData = decodeBuild(encodeBuild(b)).build!;
+    expect(noData.party[0].personality).toBe('personality:lazy');
+  });
+
   it('ignores party entries beyond six and fills party slots missing from a short array', () => {
     const party = Array.from({ length: 9 }, (_, i) => ({ creatureId: i === 0 ? 'creature:aegis-angel' : `creature:slot-${i}`, notes: `slot ${i}` }));
     const b = decodedCore(JSON.stringify({ party })).decoded;
