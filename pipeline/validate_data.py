@@ -198,6 +198,89 @@ if len(gem_props) != 28:
     err(f"gemProps: expected 28, got {len(gem_props)}")
 
 # ---------------------------------------------------------------------------
+# Curated Siralim Planner compatibility mapping (data/curated/plannerMapping.json)
+# ---------------------------------------------------------------------------
+planner_mapping_path = ROOT / "data" / "curated" / "plannerMapping.json"
+if not planner_mapping_path.is_file():
+    err("plannerMapping.json: missing curated mapping file")
+else:
+    try:
+        planner_mapping = json.loads(planner_mapping_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        err(f"plannerMapping.json: could not parse ({exc})")
+        planner_mapping = None
+    if isinstance(planner_mapping, dict):
+        source = planner_mapping.get("source")
+        if not isinstance(source, dict):
+            err("plannerMapping.json: source metadata missing")
+        else:
+            if source.get("license") != "GPL-3.0":
+                err("plannerMapping.json: source license must be GPL-3.0")
+            if "siralim-planner" not in str(source.get("repo", "")):
+                err("plannerMapping.json: source repo missing Siralim Planner URL")
+            if "No Planner source code is copied" not in str(source.get("note", "")):
+                err("plannerMapping.json: provenance note missing no-code-copied attribution")
+        planner_specs = planner_mapping.get("specs")
+        if not isinstance(planner_specs, dict) or len(planner_specs) != 43:
+            err(f"plannerMapping.json: specs must map 43 abbreviations (got {len(planner_specs) if isinstance(planner_specs, dict) else 'invalid'})")
+            planner_specs = planner_specs if isinstance(planner_specs, dict) else {}
+        else:
+            if set(planner_specs.values()) != id_sets["spec"]:
+                err("plannerMapping.json: specs must cover every Atlas specialization id once")
+            for abbr, spec_id in planner_specs.items():
+                if not isinstance(abbr, str) or not re.fullmatch(r"[A-Z]{2}", abbr):
+                    err(f"plannerMapping.json: invalid spec abbreviation {abbr!r}")
+                if spec_id not in id_sets["spec"]:
+                    err(f"plannerMapping.json: unknown spec id {spec_id!r} for {abbr!r}")
+        planner_anoints = planner_mapping.get("anointments")
+        planner_unresolved = planner_mapping.get("unresolvedAnointments")
+        if not isinstance(planner_anoints, dict):
+            err("plannerMapping.json: anointments must be an object")
+            planner_anoints = {}
+        if not isinstance(planner_unresolved, dict):
+            err("plannerMapping.json: unresolvedAnointments must be an object")
+            planner_unresolved = {}
+        if len(planner_anoints) != 603:
+            err(f"plannerMapping.json: expected 603 mapped anointments, got {len(planner_anoints)}")
+        if len(planner_unresolved) != 1:
+            err(f"plannerMapping.json: expected 1 unresolved anointment, got {len(planner_unresolved)}")
+        if len(planner_anoints) + len(planner_unresolved) != 604:
+            err(f"plannerMapping.json: expected 604 total anointment IDs, got {len(planner_anoints) + len(planner_unresolved)}")
+        perk_by_id = {p["id"]: p for p in perks}
+        for uid, perk_id in planner_anoints.items():
+            if not isinstance(uid, str) or not re.fullmatch(r"[A-Z]{3}", uid):
+                err(f"plannerMapping.json: invalid anointment UID {uid!r}")
+                continue
+            if uid[:2] not in planner_specs:
+                err(f"plannerMapping.json: anointment {uid} uses unknown spec abbreviation {uid[:2]!r}")
+            perk = perk_by_id.get(perk_id)
+            if perk is None:
+                err(f"plannerMapping.json: anointment {uid} maps to unknown perk {perk_id!r}")
+            elif uid[:2] in planner_specs and perk.get("specId") != planner_specs[uid[:2]]:
+                err(f"plannerMapping.json: anointment {uid} maps to perk {perk_id!r} from the wrong specialization")
+        for uid, entry in planner_unresolved.items():
+            if not isinstance(uid, str) or not re.fullmatch(r"[A-Z]{3}", uid) or uid in planner_anoints:
+                err(f"plannerMapping.json: invalid unresolved anointment key {uid!r}")
+            if not isinstance(entry, dict) or not str(entry.get("name", "")).strip() or not str(entry.get("specName", "")).strip():
+                err(f"plannerMapping.json: unresolved anointment {uid!r} must record name and specName")
+        aliases = planner_mapping.get("traitUidAliases")
+        if not isinstance(aliases, list) or len(aliases) != 2:
+            err("plannerMapping.json: traitUidAliases must contain the two spelling aliases")
+        else:
+            for i, alias in enumerate(aliases):
+                label = f"plannerMapping.json: traitUidAliases[{i}]"
+                if not isinstance(alias, dict):
+                    err(f"{label} must be an object")
+                    continue
+                if alias.get("atlasId") not in id_sets["trait"]:
+                    err(f"{label} atlasId unresolved: {alias.get('atlasId')!r}")
+                for key in ("plannerFamily", "plannerCreature", "plannerTrait"):
+                    if not isinstance(alias.get(key), str) or not alias.get(key, "").strip():
+                        err(f"{label} missing {key}")
+    elif planner_mapping is not None:
+        err("plannerMapping.json: root must be an object")
+
+# ---------------------------------------------------------------------------
 # Resolved data checks: Artifact 4th stat slot, God Shop materials, gem favor,
 # realm metadata / installed realm properties
 # ---------------------------------------------------------------------------
