@@ -8,7 +8,7 @@ import {
 } from './settingsSections';
 import { SETTINGS_SEARCH_FIELDS } from './settingsSearch';
 import { WORKBENCH_SHORTCUTS } from '../workbench/workbenchHelpers';
-import { SHORTCUT_GROUPS } from './shortcutsData';
+import { SHORTCUT_GROUPS, SHORTCUT_OVERLAY_GROUPS, SHORTCUT_OVERLAY_GROUP_IDS } from './shortcutsData';
 
 class MemoryStorage implements BackupStorage {
   data = new Map<string, string>();
@@ -106,8 +106,10 @@ describe('settings section query + remembered section', () => {
 });
 
 describe('shortcut reference data', () => {
-  it('groups shortcuts as Global, Builder, Codex and Replay', () => {
-    expect(SHORTCUT_GROUPS.map((g) => g.id)).toEqual(['global', 'builder', 'codex', 'replay']);
+  it('groups shortcuts as Global, Workbench, Pickers, Lists, Codex and Replay', () => {
+    expect(SHORTCUT_GROUPS.map((g) => g.id)).toEqual(['global', 'builder', 'picker', 'list', 'codex', 'replay']);
+    expect(SHORTCUT_OVERLAY_GROUP_IDS).toEqual(['global', 'builder', 'picker', 'list']);
+    expect(SHORTCUT_OVERLAY_GROUPS.map((g) => g.label)).toEqual(['Global', 'Workbench', 'Pickers', 'Lists']);
     for (const group of SHORTCUT_GROUPS) {
       expect(group.label.length).toBeGreaterThan(0);
       expect(group.rows.length).toBeGreaterThan(0);
@@ -119,13 +121,12 @@ describe('shortcut reference data', () => {
     }
   });
 
-  it('mirrors the active Workbench shortcut helper table exactly', () => {
+  it('mirrors the active Workbench shortcut helper table and real roster/box keys', () => {
     const builder = SHORTCUT_GROUPS.find((g) => g.id === 'builder')!;
-    expect(builder.rows).toEqual(
-      WORKBENCH_SHORTCUTS
-        .filter((s) => s.id !== 'toggle-help')
-        .map((s) => ({ keys: [...s.keys], description: s.label })),
-    );
+    const derived = WORKBENCH_SHORTCUTS
+      .filter((s) => s.id !== 'toggle-help')
+      .map((s) => ({ keys: [...s.keys], description: s.label }));
+    expect(builder.rows.slice(0, derived.length)).toEqual(derived);
     const text = builder.rows.flatMap((r) => r.keys).join(' ');
     expect(text).toContain('[');
     expect(text).toContain(']');
@@ -133,13 +134,17 @@ describe('shortcut reference data', () => {
     expect(text).toContain('Alt+V');
     expect(text).toContain('Ctrl/⌘+Z');
     expect(text).toContain('Ctrl+Y');
-    // The retired shortcuts popover toggle is not advertised anymore.
+    expect(text).toContain('↑');
+    expect(text).toContain('F10');
+    // `?` is documented once under Global (not as a Workbench-only toggle).
     expect(builder.rows.some((r) => r.keys.includes('?'))).toBe(false);
   });
 
-  it('lists the verified global, Codex and Replay shortcuts', () => {
+  it('lists the verified global, picker, list, Codex and Replay shortcuts', () => {
     const allKeys = (id: string) => SHORTCUT_GROUPS.find((g) => g.id === id)!.rows.flatMap((r) => r.keys);
-    expect(allKeys('global')).toEqual(expect.arrayContaining(['Ctrl/⌘+K', 'Ctrl/⌘+,', 'Esc', '↑', '↓', 'Enter']));
+    expect(allKeys('global')).toEqual(expect.arrayContaining(['Ctrl/⌘+K', 'Ctrl/⌘+,', 'Alt+R', '?', 'Esc']));
+    expect(allKeys('picker')).toEqual(expect.arrayContaining(['↑', '↓', 'Home', 'End', 'PgUp', 'PgDn', 'Enter', 'Alt+Enter', 'Esc']));
+    expect(allKeys('list')).toEqual(expect.arrayContaining(['↑', '↓', 'Enter', 'F2', 'Shift+F10', 'Right-click', 'Esc']));
     expect(allKeys('codex')).toEqual(expect.arrayContaining(['/', '[', ']', '←', '→', 'Home', 'End']));
     expect(allKeys('replay')).toEqual(expect.arrayContaining(['←', '→', '↑', '↓', 'Space', 'Home']));
   });

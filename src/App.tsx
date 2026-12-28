@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Hammer, House, Library, Puzzle, Search, Settings } from 'lucide-react';
+import { Hammer, House, Keyboard, Library, Puzzle, Search, Settings } from 'lucide-react';
 import { DataProvider, useAppData, useEnsureAppDataShards, type DeferredShard } from './lib/data';
+import { isTypingTarget, matchGlobalHotkey } from './lib/hotkeys';
+import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { BuildsProvider } from './lib/store';
 import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
@@ -203,7 +205,7 @@ function isBuildsSectionPath(pathname: string): boolean {
 }
 
 function Topbar({
-  inBuild, settingsRoute, modKey, onOpenPalette, onOpenSettings, onOpenRiddle,
+  inBuild, settingsRoute, modKey, onOpenPalette, onOpenSettings, onOpenRiddle, onOpenShortcuts,
 }: {
   inBuild: boolean;
   settingsRoute: boolean;
@@ -211,6 +213,7 @@ function Topbar({
   onOpenPalette: () => void;
   onOpenSettings: () => void;
   onOpenRiddle: () => void;
+  onOpenShortcuts: () => void;
 }) {
   const { data } = useAppData();
   const { pathname } = useLocation();
@@ -253,6 +256,16 @@ function Topbar({
         </div>
         <div className="topbar-tools">
           <TopbarJobs />
+          <button
+            type="button"
+            className="topbar-tool topbar-shortcuts"
+            aria-label="Keyboard shortcuts (?)"
+            aria-keyshortcuts="?"
+            aria-haspopup="dialog"
+            onClick={onOpenShortcuts}
+          >
+            <Keyboard size={15} aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="topbar-tool riddle-trigger"
@@ -348,6 +361,7 @@ function RoutedApp() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
   const [riddleOpen, setRiddleOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   useEffect(() => {
@@ -361,28 +375,36 @@ function RoutedApp() {
     return detectModKey(platform, nav.userAgent || '');
   }, []);
 
-  // Global shortcuts: Alt+R opens the Riddle solver; Ctrl/Cmd+K toggles the palette;
-  // Ctrl/Cmd+, closes the palette and goes to /settings (deduped when already there).
-  // Ignored while a foundation Modal owns the keyboard.
+  // Global shortcuts: Ctrl/Cmd+K toggles the palette; Ctrl/Cmd+, closes the palette and
+  // goes to /settings; Alt+R opens the Riddle solver; ? opens the shortcuts overlay.
+  // Alt+R / ? are ignored while typing, in a dialog/picker (matchGlobalHotkey); Ctrl/⌘
+  // combos stay global across typing and open pickers but not over an open modal.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.repeat) return;
-      const key = e.key.toLowerCase();
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && key === 'r') {
-        if (document.querySelector('.modal-layer')) return;
-        e.preventDefault();
+      const action = matchGlobalHotkey(e, {
+        typing: isTypingTarget(e.target),
+        modalOpen: !!document.querySelector('.modal-layer'),
+        pickerOpen: !!document.querySelector('.wb-dock-picker'),
+      });
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'riddle') {
         setPaletteOpen(false);
+        setShortcutsOpen(false);
         setRiddleOpen(true);
         return;
       }
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      if (key !== 'k' && key !== ',') return;
-      if (document.querySelector('.modal-layer')) return;
-      e.preventDefault();
-      if (key === 'k') {
+      if (action === 'shortcuts') {
+        setPaletteOpen(false);
+        setShortcutsOpen(true);
+        return;
+      }
+      if (action === 'palette') {
+        setShortcutsOpen(false);
         setPaletteOpen((open) => !open);
         return;
       }
+      setShortcutsOpen(false);
       setPaletteOpen(false);
       if (pathnameRef.current !== '/settings') navigate('/settings');
     };
@@ -401,6 +423,11 @@ function RoutedApp() {
     setRiddleOpen(true);
   }, []);
   const closeRiddle = useCallback(() => { setRiddleOpen(false); }, []);
+  const openShortcuts = useCallback(() => {
+    setPaletteOpen(false);
+    setShortcutsOpen(true);
+  }, []);
+  const closeShortcuts = useCallback(() => { setShortcutsOpen(false); }, []);
 
   return (
     <div className={`app-shell${inBuild ? ' is-build' : ''}`}>
@@ -412,6 +439,7 @@ function RoutedApp() {
         onOpenPalette={openPalette}
         onOpenSettings={openSettings}
         onOpenRiddle={openRiddle}
+        onOpenShortcuts={openShortcuts}
       />
       <div className={`app-main${inBuild ? ' is-build' : ''}`}>
         <Suspense fallback={<RouteFallback />}>
@@ -459,6 +487,7 @@ function RoutedApp() {
         </Suspense>
       )}
       <RiddleSolverModal open={riddleOpen} onClose={closeRiddle} />
+      <ShortcutsOverlay open={shortcutsOpen} onClose={closeShortcuts} />
     </div>
   );
 }

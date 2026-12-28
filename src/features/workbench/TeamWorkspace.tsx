@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, ListChecks, Plus, ScrollText, Shield, Sparkles, Sword, Wand2,
+  ChevronRight, ClipboardPaste, Copy, Eye, Footprints, Gem, HardHat, Hammer, ListChecks, Plus, ScrollText, Shield, Sparkles, Sword, Trash2, Wand2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
@@ -27,6 +27,10 @@ import { specMeta } from './specChooserHelpers';
 import { SlotMenu } from './SlotMore';
 import type { SlotTools } from './SlotMore';
 import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { spatialNeighbor, type SpatialDirection } from '../../lib/contextMenu';
 import './teamWorkspace.css';
 
 export interface TeamWorkspaceProps {
@@ -823,7 +827,7 @@ function areTeamWorkspacePropsEqual(prev: TeamWorkspaceProps, next: TeamWorkspac
 
 function TeamWorkspaceComponent({
   build, data, index, issues, onUpdate, onOpenPicker, tools, activeSlot,
-  selectedBox, onFocusBox, onItemNoteChange, onBuildNotesChange,
+  selectedBox, onFocusBox, onItemNoteChange, onBuildNotesChange, onRunMax,
 }: TeamWorkspaceProps) {
   void issues;
   const selectedSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
@@ -853,8 +857,130 @@ function TeamWorkspaceComponent({
   const acqFor = (box: AcquisitionBoxKind, slotIndex?: number): AcquisitionScopeProgress | null =>
     acqScopes[acquisitionScopeKey(box, slotIndex)] ?? null;
 
+  // Box grid context menu (right-click / Shift+F10 / long-press) with box quick actions.
+  const buildBoxMenu = (box: BoxKind): ContextMenuEntry[] => {
+    const si = selectedSlotIndex;
+    const openItem = menuItem('open', 'Open in Inspector', () => openBox(box), { icon: <Eye size={12} />, shortcut: 'Enter' });
+    const gearMenu = (tail: ContextMenuEntry[]): ContextMenuEntry[] => [
+      openItem,
+      menuSeparator('gear'),
+      menuItem('copy-gear', 'Copy gear', () => tools.copyGear(si), { icon: <Copy size={12} /> }),
+      menuItem('paste-gear', 'Paste gear', () => tools.pasteGear(si), {
+        icon: <ClipboardPaste size={12} />, disabled: !tools.clipboard.gear,
+      }),
+      menuSeparator('clear'),
+      ...tail,
+    ];
+    switch (box) {
+      case 'artifact':
+      case 'nether':
+        return gearMenu([
+          menuItem('clear-gear', 'Clear gear', () => tools.clearGear(si), { icon: <Trash2 size={12} />, danger: true }),
+        ]);
+      case 'gems':
+        return gearMenu([
+          menuItem('reset-gems', 'Reset Spell Gems', () => tools.resetGems(si), { icon: <Trash2 size={12} />, danger: true }),
+        ]);
+      case 'relics':
+        return [
+          openItem,
+          menuSeparator('actions'),
+          menuItem('add-relic', 'Add Relic…', () => onOpenPicker({ kind: 'teamRelic', slotIndex: 0 }), { icon: <Plus size={12} /> }),
+          menuItem('max-relics', 'Max relic ranks', () => onRunMax?.('max-relics'), {
+            icon: <Sparkles size={12} />, disabled: !onRunMax || build.relics.length === 0,
+          }),
+        ];
+      case 'cards': {
+        const cards = Object.values(build.cardTargets).filter((t) => (t ?? 0) > 0).length;
+        return [
+          openItem,
+          menuSeparator('actions'),
+          menuItem('add-card', 'Add Card…', () => onOpenPicker({ kind: 'teamCard', slotIndex: 0 }), { icon: <Plus size={12} /> }),
+          menuItem('max-cards', 'Max to Tier III', () => onRunMax?.('max-cards'), {
+            icon: <Sparkles size={12} />, disabled: !onRunMax || cards === 0,
+          }),
+        ];
+      }
+      case 'guilds': {
+        const guilds = Object.values(build.guildTargets).filter((r) => (r ?? 0) > 0).length;
+        return [
+          openItem,
+          menuSeparator('actions'),
+          menuItem('max-guilds', 'Max to 50', () => onRunMax?.('max-guilds'), {
+            icon: <Sparkles size={12} />, disabled: !onRunMax || guilds === 0,
+          }),
+        ];
+      }
+      case 'macros':
+        return [
+          openItem,
+          menuSeparator('actions'),
+          menuItem('add-macro', 'Add macro', () => handleAddMacro(), { icon: <Plus size={12} /> }),
+        ];
+      default:
+        return [openItem];
+    }
+  };
+
+  const boxMenu = useContextMenu();
+  const boxMenuHandlers = useContextMenuDelegation(boxMenu, (target) => {
+    if (target.closest('input, textarea, select, label, a, button:not(.wb-box-main)')) return null;
+    const boxEl = target.closest<HTMLElement>('.wb-box[data-box]');
+    if (!boxEl) return null;
+    const box = boxEl.dataset.box as BoxKind | undefined;
+    if (!box) return null;
+    const items = buildBoxMenu(box);
+    if (items.length === 0) return null;
+    const name = boxEl.querySelector<HTMLElement>('.wb-box-name')?.textContent?.trim() || 'Box';
+    return {
+      items,
+      label: `${name} actions`,
+      anchor: boxEl.querySelector<HTMLElement>('.wb-box-main') ?? boxEl,
+    };
+  });
+
+  /** Box grid 2D arrows: spatial neighbor with sensible row/column wrapping (Enter opens natively). */
+  const handleBoxGridKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const dir: SpatialDirection | null = e.key === 'ArrowLeft' ? 'left'
+      : e.key === 'ArrowRight' ? 'right'
+        : e.key === 'ArrowUp' ? 'up'
+          : e.key === 'ArrowDown' ? 'down'
+            : null;
+    if (!dir) return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    const main = target?.closest<HTMLElement>('.wb-box-main');
+    if (!main || !e.currentTarget.contains(main)) return;
+    const boxes = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.wb-box'));
+    const current = boxes.findIndex((b) => b === main.closest('.wb-box'));
+    if (current < 0) return;
+    e.preventDefault();
+    const rects = boxes.map((b) => {
+      const r = b.getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    });
+    const next = spatialNeighbor(rects, current, dir);
+    if (next == null) return;
+    const btn = boxes[next].querySelector<HTMLElement>('.wb-box-main');
+    if (btn) {
+      btn.focus({ preventScroll: true });
+      if (typeof btn.scrollIntoView === 'function') btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  };
+
   return (
-    <div className="teamw teamw-boxgrid" data-selected-box={selectedBox?.box ?? ''}>
+    <div
+      className="teamw teamw-boxgrid"
+      data-selected-box={selectedBox?.box ?? ''}
+      onContextMenu={boxMenuHandlers.onContextMenu}
+      onPointerDown={boxMenuHandlers.onPointerDown}
+      onClickCapture={boxMenuHandlers.onClickCapture}
+      onKeyDown={(e) => {
+        boxMenuHandlers.onKeyDown(e);
+        handleBoxGridKeyDown(e);
+      }}
+    >
+      {boxMenu.menu}
       <div className="teamw-scroll">
         <div className="teamw-box-head">
           <div className="teamw-box-head-main">

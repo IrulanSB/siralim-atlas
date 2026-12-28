@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ChevronDown, ChevronUp, FileText, GripVertical, PanelRightOpen, Pencil, Plus, Sparkles,
+  ArrowLeftRight, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eye, FileText, GripVertical, PanelRightOpen, Pencil, Plus, Sparkles, Trash2,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import { effectiveCreatureClass } from '../../lib/build';
@@ -18,6 +18,23 @@ import { prefersReducedMotionNow } from './animManifest';
 import type { PickerRequest, TraitSlotKind } from './types';
 import type { TraitSlotRef } from './workbenchHelpers';
 import { GlossaryText } from './glossary';
+import {
+  menuItem, menuSeparator, menuSubmenu, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { nextStepCueFromParty, type StepCue } from '../../lib/pickerFlow';
+
+export type { StepCue } from '../../lib/pickerFlow';
+
+/** Context actions dispatched to the WorkbenchPage (clipboard / clear confirm stay page-owned). */
+export type RosterContextAction =
+  | { type: 'copy-slot'; slotIndex: number }
+  | { type: 'paste-slot'; slotIndex: number }
+  | { type: 'copy-gear'; slotIndex: number }
+  | { type: 'paste-gear'; slotIndex: number }
+  | { type: 'copy-gear-to'; from: number; to: number }
+  | { type: 'swap-gear'; from: number; to: number }
+  | { type: 'clear-slot'; slotIndex: number }
+  | { type: 'clear-trait'; slotIndex: number; kind: TraitSlotKind };
 
 export interface RosterFlash {
   slotIndex: number;
@@ -53,6 +70,10 @@ export interface RosterProps {
   onInspectCreature?: (slotIndex: number) => void;
   /** Select the slot, open Inspector and target this trait block (never opens a picker). */
   onInspectTrait?: (slotIndex: number, kind: TraitSlotKind) => void;
+  /** Roster row/trait context-menu actions (copy/paste/swap gear, clear slot/trait). */
+  onRosterAction?: (action: RosterContextAction) => void;
+  /** Whether the slot / gear clipboard currently holds a payload (enables Paste items). */
+  clipboard?: { slot: boolean; gear: boolean };
 }
 
 function pad2(n: number): string {
@@ -112,13 +133,12 @@ export function capEquipFlashes(
   return next;
 }
 
-/** One-shot cue target: the first empty row, otherwise the first unfused creature. */
-export function nextStepCue(build: Build): { slotIndex: number; kind: 'creature' | 'fused' } | null {
-  const empty = build.party.findIndex((s) => !s.creatureId);
-  if (empty >= 0) return { slotIndex: empty, kind: 'creature' };
-  const unfused = build.party.findIndex((s) => !!s.creatureId && (!s.fusionId || s.fusionId === s.creatureId));
-  if (unfused >= 0) return { slotIndex: unfused, kind: 'fused' };
-  return null;
+/**
+ * One-shot cue target — uses the same fill sequence as Use & next:
+ * for each slot in order: base creature → fusion creature → artifact trait.
+ */
+export function nextStepCue(build: Build): StepCue | null {
+  return nextStepCueFromParty(build.party);
 }
 
 // ---------------------------------------------------------------------------
@@ -372,14 +392,42 @@ interface TraitSlotProps {
   onTraitDragLeave?: () => void;
   /** Alt+Arrow Up/Down swaps this trait with the adjacent slot's same slot. */
   onSwapKey?: (direction: -1 | 1) => void;
+  /** Roster row index + slot count for the context menu's Clear / Swap with slot submenu. */
+  slotIndex?: number;
+  slotCount?: number;
+  onClear?: () => void;
+  onSwapToSlot?: (targetSlotIndex: number) => void;
+  canSwapWith?: (targetSlotIndex: number) => boolean;
 }
 
 function TraitSlot({
   kind, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, disabled = false,
   canDrag = false, dragging = false, dropState = null,
   onActivate, onChange, onInspect, onHover, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
+  slotIndex = 0, slotCount = 0, onClear, onSwapToSlot, canSwapWith,
 }: TraitSlotProps) {
   void onActivate;
+  const traitMenu = useContextMenu();
+  const traitTrigger = useContextMenuTrigger(traitMenu, () => {
+    const items: ContextMenuEntry[] = [
+      menuItem('inspect', 'Inspect', () => onInspect(), { icon: <Eye size={12} /> }),
+      menuItem('change', 'Change…', () => onChange(), { icon: <Pencil size={12} /> }),
+      menuItem('clear', 'Clear', () => onClear?.(), {
+        icon: <Trash2 size={12} />, danger: true, disabled: !onClear || empty,
+      }),
+    ];
+    const others = Array.from({ length: slotCount }, (_, i) => i).filter((i) => i !== slotIndex);
+    if (others.length > 0 && onSwapToSlot) {
+      items.push(menuSubmenu('swap-with', 'Swap with slot', others.map((to) => {
+        const blocked = empty || !canDrag || (canSwapWith ? !canSwapWith(to) : false);
+        return menuItem(`swap-${to}`, `Slot ${pad2(to + 1)}`, () => onSwapToSlot(to), {
+          disabled: blocked,
+          icon: <ArrowLeftRight size={12} />,
+        });
+      }), { disabled: empty }));
+    }
+    return items;
+  });
   const kicker = kind === 'innate' ? 'Innate' : kind === 'fused' ? 'Fused' : 'Artifact';
   const draggable = canDrag && !!onTraitDragStart;
   const enterTimerRef = useRef<number | null>(null);
@@ -449,7 +497,11 @@ function TraitSlot({
         onDrop={onTraitDrop}
         onDragEnd={onTraitDragEnd}
         onDragLeave={onTraitDragLeave}
+        onContextMenu={traitTrigger.onContextMenu}
+        onPointerDown={(e) => { e.stopPropagation(); traitTrigger.onPointerDown(e); }}
+        onClickCapture={traitTrigger.onClickCapture}
         onKeyDown={(e) => {
+          traitTrigger.onKeyDown(e);
           if (!e.altKey || !onSwapKey) return;
           if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
           else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
@@ -458,6 +510,7 @@ function TraitSlot({
         <span className="wb-tslot-name">{name}</span>
         <span className="wb-tslot-sub">{subline}</span>
       </button>
+      {traitMenu.menu}
       {active && canDrag && onSwapKey ? (
         <span className="wb-tslot-move" role="group" aria-label={`Swap ${kicker.toLowerCase()} trait with adjacent slot`}>
           <button
@@ -492,7 +545,13 @@ interface RosterRowProps {
   counts: SlotIssueCounts;
   flashKind: TraitSlotKind | null;
   flashKey: string | null;
-  cue: 'creature' | 'fused' | null;
+  cue: 'creature' | 'fused' | 'artifact' | null;
+  slotCount: number;
+  clipboardSlot: boolean;
+  clipboardGear: boolean;
+  onRosterAction?: (action: RosterContextAction) => void;
+  onSwapTraitTo?: (from: TraitSlotRef, to: TraitSlotRef) => void;
+  canSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => boolean;
   isDragging: boolean;
   isDropTarget: boolean;
   isFirst: boolean;
@@ -532,6 +591,8 @@ function areRosterRowPropsEqual(prev: RosterRowProps, next: RosterRowProps): boo
     || prev.counts.infos !== next.counts.infos
   ) return false;
   if (prev.flashKind !== next.flashKind || prev.flashKey !== next.flashKey || prev.cue !== next.cue) return false;
+  if (prev.slotCount !== next.slotCount || prev.clipboardSlot !== next.clipboardSlot || prev.clipboardGear !== next.clipboardGear) return false;
+  if (prev.onRosterAction !== next.onRosterAction || prev.onSwapTraitTo !== next.onSwapTraitTo || prev.canSwapTrait !== next.canSwapTrait) return false;
   if (
     prev.isDragging !== next.isDragging || prev.isDropTarget !== next.isDropTarget
     || prev.isFirst !== next.isFirst || prev.isLast !== next.isLast
@@ -561,12 +622,48 @@ function areRosterRowPropsEqual(prev: RosterRowProps, next: RosterRowProps): boo
 
 const RosterRow = React.memo(function RosterRow({
   slot, slotIndex, data, index, selected, activeTrait, counts, flashKind, flashKey, cue,
+  slotCount, clipboardSlot, clipboardGear, onRosterAction, onSwapTraitTo, canSwapTrait,
   isDragging, isDropTarget, isFirst, isLast, onSelectSlot, onInspectCreature, onInspectTrait, onHoverTrait,
   onOpenPicker, onReorderSlot, onPeek, onClosePeek,
   onDragStart, onDragOver, onDrop, onDragEnd, equipKey,
   traitDrag, traitOver, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragLeave, onTraitDragEnd, onSwapTraitKey,
 }: RosterRowProps) {
   void counts;
+  const rowMenu = useContextMenu();
+  const rowTrigger = useContextMenuTrigger(rowMenu, () => {
+    const others = Array.from({ length: slotCount }, (_, i) => i).filter((i) => i !== slotIndex);
+    const items: ContextMenuEntry[] = [
+      menuItem('select', 'Select', () => onSelectSlot(slotIndex), { icon: <Eye size={12} /> }),
+      menuSeparator(),
+      menuItem('change-creature', 'Change creature…', openCreature, { icon: <Pencil size={12} /> }),
+      menuItem('change-fusion', 'Change fusion…', openFusion),
+      menuItem('change-artifact-trait', 'Change artifact trait…', openArtifactTrait),
+      menuSeparator(),
+      menuItem('copy-slot', 'Copy slot', () => onRosterAction?.({ type: 'copy-slot', slotIndex }), { icon: <Copy size={12} /> }),
+      menuItem('paste-slot', 'Paste slot', () => onRosterAction?.({ type: 'paste-slot', slotIndex }), {
+        icon: <ClipboardPaste size={12} />, disabled: !clipboardSlot,
+      }),
+      menuItem('copy-gear', 'Copy gear', () => onRosterAction?.({ type: 'copy-gear', slotIndex }), { icon: <Copy size={12} /> }),
+      menuItem('paste-gear', 'Paste gear', () => onRosterAction?.({ type: 'paste-gear', slotIndex }), {
+        icon: <ClipboardPaste size={12} />, disabled: !clipboardGear,
+      }),
+    ];
+    if (others.length > 0) {
+      items.push(menuSubmenu('gear-to', 'Move/Swap gear to slot', others.flatMap((to) => [
+        menuItem(`copy-gear-${to}`, `Copy gear to Slot ${pad2(to + 1)}`, () => onRosterAction?.({ type: 'copy-gear-to', from: slotIndex, to }), {
+          icon: <Copy size={12} />,
+        }),
+        menuItem(`swap-gear-${to}`, `Swap gear with Slot ${pad2(to + 1)}`, () => onRosterAction?.({ type: 'swap-gear', from: slotIndex, to }), {
+          icon: <ArrowLeftRight size={12} />,
+        }),
+      ])));
+    }
+    items.push(
+      menuSeparator(),
+      menuItem('clear-slot', 'Clear slot…', () => onRosterAction?.({ type: 'clear-slot', slotIndex }), { danger: true, icon: <Trash2 size={12} /> }),
+    );
+    return items;
+  });
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
@@ -670,10 +767,17 @@ const RosterRow = React.memo(function RosterRow({
       className={`wb-row${selected ? ' is-selected' : ''}${creature ? '' : ' is-empty'}${isDragging ? ' is-dragging' : ''}${isDropTarget ? ' is-drop-target' : ''}${cue === 'creature' ? ' is-start' : ''}`}
       data-slot-index={slotIndex}
       data-slot-id={slot.id}
+      data-selected={selected ? 'true' : undefined}
+      aria-current={selected ? 'true' : undefined}
       onClick={() => { onSelectSlot(slotIndex); onClosePeek(); }}
+      onContextMenu={rowTrigger.onContextMenu}
+      onPointerDown={rowTrigger.onPointerDown}
+      onKeyDown={rowTrigger.onKeyDown}
+      onClickCapture={rowTrigger.onClickCapture}
       onDragOver={(e) => onDragOver(slotIndex, e)}
       onDrop={(e) => onDrop(slotIndex, e)}
     >
+      {rowMenu.menu}
       <div className="wb-row-main">
         <span
           className="wb-row-grip"
@@ -764,6 +868,11 @@ const RosterRow = React.memo(function RosterRow({
             onChange={openCreature}
             onHover={hover('innate')}
             onPeek={peek('innate')}
+            slotIndex={slotIndex}
+            slotCount={slotCount}
+            onClear={slot.creatureId ? () => onRosterAction?.({ type: 'clear-trait', slotIndex, kind: 'innate' }) : undefined}
+            canSwapWith={canSwapTrait ? (to) => canSwapTrait({ slotIndex, kind: 'innate' }, { slotIndex: to, kind: 'innate' }) : undefined}
+            onSwapToSlot={onSwapTraitTo ? (to) => onSwapTraitTo({ slotIndex, kind: 'innate' }, { slotIndex: to, kind: 'innate' }) : undefined}
             {...traitWiring('innate', !!slot.creatureId && !!creature)}
           />
           <TraitSlot
@@ -780,12 +889,19 @@ const RosterRow = React.memo(function RosterRow({
             onChange={openFusion}
             onHover={hover('fused')}
             onPeek={peek('fused')}
+            slotIndex={slotIndex}
+            slotCount={slotCount}
+            onClear={slot.fusionId ? () => onRosterAction?.({ type: 'clear-trait', slotIndex, kind: 'fused' }) : undefined}
+            canSwapWith={canSwapTrait ? (to) => canSwapTrait({ slotIndex, kind: 'fused' }, { slotIndex: to, kind: 'fused' }) : undefined}
+            onSwapToSlot={onSwapTraitTo ? (to) => onSwapTraitTo({ slotIndex, kind: 'fused' }, { slotIndex: to, kind: 'fused' }) : undefined}
             {...traitWiring('fused', hasFusion)}
           />
           <TraitSlot
             kind="artifact"
             name={artifactName}
             subline={artifactSub}
+            tag={cue === 'artifact' ? 'NEXT' : null}
+            cue={cue === 'artifact'}
             empty={artifactEmpty}
             missing={!!slot.artifactTraitId && !artTrait}
             noStack={!!artTrait?.doesNotStack}
@@ -794,6 +910,11 @@ const RosterRow = React.memo(function RosterRow({
             onChange={openArtifactTrait}
             onHover={hover('artifact')}
             onPeek={peek('artifact')}
+            slotIndex={slotIndex}
+            slotCount={slotCount}
+            onClear={slot.artifactTraitId ? () => onRosterAction?.({ type: 'clear-trait', slotIndex, kind: 'artifact' }) : undefined}
+            canSwapWith={canSwapTrait ? (to) => canSwapTrait({ slotIndex, kind: 'artifact' }, { slotIndex: to, kind: 'artifact' }) : undefined}
+            onSwapToSlot={onSwapTraitTo ? (to) => onSwapTraitTo({ slotIndex, kind: 'artifact' }, { slotIndex: to, kind: 'artifact' }) : undefined}
             {...traitWiring('artifact', !!slot.artifactTraitId)}
           />
         </div>
@@ -872,6 +993,9 @@ function areRosterPropsEqual(prev: RosterProps, next: RosterProps): boolean {
   if (prev.onOpenPicker !== next.onOpenPicker || prev.onReorderSlot !== next.onReorderSlot) return false;
   if (prev.onSwapTrait !== next.onSwapTrait || prev.canSwapTrait !== next.canSwapTrait) return false;
   if (prev.onChooseSpec !== next.onChooseSpec || prev.onOpenInspector !== next.onOpenInspector) return false;
+  if (prev.onRosterAction !== next.onRosterAction) return false;
+  if ((prev.clipboard?.slot ?? false) !== (next.clipboard?.slot ?? false)) return false;
+  if ((prev.clipboard?.gear ?? false) !== (next.clipboard?.gear ?? false)) return false;
   if (prev.onInspectCreature !== next.onInspectCreature || prev.onInspectTrait !== next.onInspectTrait) return false;
   return true;
 }
@@ -879,7 +1003,7 @@ function areRosterPropsEqual(prev: RosterProps, next: RosterProps): boolean {
 function RosterComponent({
   build, data, index, issues, activeSlot, activeTrait, flash,
   onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, canSwapTrait, onChooseSpec, hasSpec,
-  onOpenInspector, inspectorCollapsed = false, onInspectCreature, onInspectTrait,
+  onOpenInspector, inspectorCollapsed = false, onInspectCreature, onInspectTrait, onRosterAction, clipboard,
 }: RosterProps) {
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -1334,6 +1458,32 @@ function RosterComponent({
     if (inspect) inspect(slotIndex, kind);
     else onSelectSlotRef.current(slotIndex, kind);
   }, []);
+  const handleSwapTraitTo = useCallback((from: TraitSlotRef, to: TraitSlotRef) => {
+    onSwapTraitRef.current?.(from, to);
+  }, []);
+  const canSwapTraitForMenu = useCallback((from: TraitSlotRef, to: TraitSlotRef) => {
+    const fn = canSwapTraitRef.current;
+    return fn ? fn(from, to) : from.kind === to.kind;
+  }, []);
+
+  /** Roster keyboard: ↑↓ selects the previous/next slot (focus follows), Enter opens its Inspector. */
+  const handleRosterListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+    const row = target?.closest<HTMLElement>('[data-slot-index]') ?? null;
+    if (!row || !e.currentTarget.contains(row)) return;
+    const current = Number(row.getAttribute('data-slot-index'));
+    if (!Number.isFinite(current)) return;
+    const len = partyLengthRef.current;
+    const next = Math.max(0, Math.min(len - 1, current + (e.key === 'ArrowDown' ? 1 : -1)));
+    if (next === current) return;
+    e.preventDefault();
+    onSelectSlotRef.current(next);
+    const btn = e.currentTarget.querySelector<HTMLElement>(`[data-slot-index="${next}"] .wb-row-creature`);
+    btn?.focus();
+  };
 
   const peekSlot = peek ? build.party[peek.slotIndex] : null;
 
@@ -1367,7 +1517,7 @@ function RosterComponent({
         </button>
       ) : null}
 
-      <div className="wb-roster-list" role="list" aria-label="Slots">
+      <div className="wb-roster-list" role="list" aria-label="Slots" onKeyDown={handleRosterListKeyDown}>
         {build.party.map((slot, idx) => {
           const flashHere = flash && flash.slotIndex === idx ? flash : null;
           return (
@@ -1383,6 +1533,12 @@ function RosterComponent({
                 flashKind={flashHere?.kind ?? null}
                 flashKey={flashHere?.key ?? null}
                 cue={cue && cue.slotIndex === idx ? cue.kind : null}
+                slotCount={build.party.length}
+                clipboardSlot={!!clipboard?.slot}
+                clipboardGear={!!clipboard?.gear}
+                onRosterAction={onRosterAction}
+                onSwapTraitTo={handleSwapTraitTo}
+                canSwapTrait={canSwapTraitForMenu}
                 isDragging={dragFrom === idx}
                 isDropTarget={dragOver === idx && dragFrom != null && dragFrom !== idx}
                 isFirst={idx === 0}
@@ -1416,7 +1572,7 @@ function RosterComponent({
 
       <footer className="wb-roster-foot">
         <span className="wb-roster-foot-note">
-          Click a creature for details below · drag traits to swap · Alt+↑↓ · grip reorders.
+          Click a creature for details below · ↑↓ selects a slot · Enter inspects · drag traits to swap · Alt+↑↓ · grip reorders.
         </span>
       </footer>
 

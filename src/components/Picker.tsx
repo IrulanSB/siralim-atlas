@@ -1,3 +1,8 @@
+/**
+ * @deprecated Dead code — the Workbench uses features/workbench/DockPicker.tsx at runtime
+ * (Picker is only referenced by the legacy modal picker tests/SSR checks). Kept for reference;
+ * real keyboard/Use & next/context-menu behavior lives in DockPicker.
+ */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';

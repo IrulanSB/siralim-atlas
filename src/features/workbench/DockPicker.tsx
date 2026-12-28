@@ -34,6 +34,10 @@ import {
 } from './pickerMemory';
 import { GlossaryText } from './glossary';
 import { PickerPeek } from './PickerPeek';
+import {
+  ContextMenu, menuItem, menuSeparator, useContextMenu, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { isPickerNavKey, pickerNavTarget } from '../../lib/pickerKeys';
 
 export interface DockPickerProps {
   request: PickerRequest;
@@ -72,10 +76,118 @@ function scrollRowInRoot(root: HTMLElement | null, row: HTMLElement | null): voi
   }
 }
 
-/** True when a keyboard event comes from a control that owns its own arrow keys. */
-function ownsArrowKeys(target: EventTarget | null): boolean {
+/**
+ * True when a keyboard event comes from a control that owns its own arrow/Enter keys.
+ * The picker search input is the exception: it keeps focus and drives the list cursor
+ * (aria-activedescendant), while selects, textareas and the numeric filter inputs keep
+ * their native key handling.
+ */
+function ownsArrowKeys(target: EventTarget | null, searchInput: HTMLInputElement | null = null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return target.tagName === 'SELECT' || target.tagName === 'TEXTAREA';
+  if (searchInput && target === searchInput) return false;
+  if (target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return true;
+  return target.isContentEditable;
+}
+
+interface PickerRowMenuParams {
+  count: number;
+  activeIndex: number;
+  isDisabled: (index: number) => boolean;
+  hasSelection: boolean;
+  onUse: (index: number) => void;
+  onUseNext?: (index: number) => void;
+  onClear: () => void;
+}
+
+/**
+ * Picker-row context menu (mouse right-click, Shift+F10 / ContextMenu key on the focused
+ * search/row, touch long-press ~500 ms). Mouse click still previews only.
+ */
+function usePickerRowMenu(params: PickerRowMenuParams) {
+  const menu = useContextMenu();
+  const openAt = menu.openAt;
+  const ref = useRef(params);
+  ref.current = params;
+  const lastOpenRef = useRef(0);
+  const lpRef = useRef<{ timer: number; onMove: (e: PointerEvent) => void; onUp: () => void } | null>(null);
+
+  const cancelLongPress = useCallback(() => {
+    const lp = lpRef.current;
+    if (!lp) return;
+    window.clearTimeout(lp.timer);
+    window.removeEventListener('pointermove', lp.onMove, true);
+    window.removeEventListener('pointerup', lp.onUp, true);
+    window.removeEventListener('pointercancel', lp.onUp, true);
+    lpRef.current = null;
+  }, []);
+  useEffect(() => () => cancelLongPress(), [cancelLongPress]);
+
+  const openRow = useCallback((index: number, x: number, y: number, restoreFocus: HTMLElement | null) => {
+    const cur = ref.current;
+    if (index < 0 || index >= cur.count || cur.isDisabled(index)) return;
+    const now = Date.now();
+    if (now - lastOpenRef.current < 80) return;
+    lastOpenRef.current = now;
+    const items: ContextMenuEntry[] = [
+      menuItem('use', 'Use', () => ref.current.onUse(index)),
+    ];
+    if (cur.onUseNext) items.push(menuItem('use-next', 'Use & next', () => ref.current.onUseNext?.(index)));
+    items.push(
+      menuSeparator('sel'),
+      menuItem('clear', 'Clear selection', () => ref.current.onClear(), { danger: true, disabled: !cur.hasSelection }),
+    );
+    openAt(x, y, items, { label: 'Picker row actions', restoreFocus });
+  }, [openAt]);
+
+  const swallowNextClick = useCallback(() => {
+    const swallow = (ev: MouseEvent) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      ev.stopImmediatePropagation();
+      cleanup();
+    };
+    const timer = window.setTimeout(() => cleanup(), 900);
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('click', swallow, true);
+    };
+    window.addEventListener('click', swallow, true);
+  }, []);
+
+  const onRowContextMenu = useCallback((index: number, ev: React.MouseEvent<HTMLElement>) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const row = ev.currentTarget;
+    const coords = ev.clientX !== 0 || ev.clientY !== 0;
+    if (coords && ev.button === 2) {
+      openRow(index, ev.clientX, ev.clientY, document.activeElement instanceof HTMLElement ? document.activeElement : row);
+    } else {
+      const rect = row.getBoundingClientRect();
+      openRow(index, rect.left, rect.bottom + 2, row);
+    }
+  }, [openRow]);
+
+  const onRowPointerDown = useCallback((index: number, ev: React.PointerEvent<HTMLElement>) => {
+    if (ev.pointerType === 'mouse' || ev.button > 0) return;
+    cancelLongPress();
+    const x = ev.clientX;
+    const y = ev.clientY;
+    const onMove = (move: PointerEvent) => {
+      if (Math.hypot(move.clientX - x, move.clientY - y) > 12) cancelLongPress();
+    };
+    const onUp = () => cancelLongPress();
+    const timer = window.setTimeout(() => {
+      cancelLongPress();
+      swallowNextClick();
+      openRow(index, x, y, document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    }, 500);
+    lpRef.current = { timer, onMove, onUp };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+  }, [cancelLongPress, openRow, swallowNextClick]);
+
+  return { menu: menu.menu, onRowContextMenu, onRowPointerDown, openRow };
 }
 
 interface PickerHoverPeek {
@@ -473,13 +585,12 @@ function GenericPreview({ item }: { item: PickerItem | null }) {
 // ---------------------------------------------------------------------------
 
 function PickerSearch({
-  inputRef, value, onChange, onKeyDown, placeholder, ariaLabel, recentQueries, onPickRecent,
-  onClear, listId, activeDesc,
+  inputRef, value, onChange, placeholder, ariaLabel, recentQueries, onPickRecent,
+  onClear, listId, activeDesc, onSearchContextMenu, expanded,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   value: string;
   onChange: (next: string) => void;
-  onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   placeholder: string;
   ariaLabel: string;
   recentQueries: readonly string[];
@@ -487,6 +598,9 @@ function PickerSearch({
   onClear: () => void;
   listId?: string;
   activeDesc?: string;
+  /** Keyboard context-menu (Shift+F10 / ContextMenu key) on the focused search opens the active row menu. */
+  onSearchContextMenu?: (e: React.MouseEvent<HTMLInputElement>) => void;
+  expanded?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const showRecents = focused && value.trim() === '' && recentQueries.length > 0;
@@ -497,9 +611,12 @@ function PickerSearch({
         <input
           ref={inputRef}
           type="search"
+          role="combobox"
+          aria-expanded={expanded ?? !!listId}
+          aria-autocomplete="list"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onKeyDown={onKeyDown}
+          onContextMenu={onSearchContextMenu}
           onFocus={() => { setFocused(true); }}
           onBlur={() => { setFocused(false); }}
           placeholder={placeholder}
@@ -610,11 +727,14 @@ interface CreatureRowProps {
   domId: string;
   onSelect: (rowIndex: number) => void;
   onHover: (rowIndex: number | null, el: HTMLElement | null) => void;
+  onRowContextMenu?: (rowIndex: number, e: React.MouseEvent<HTMLElement>) => void;
+  onRowPointerDown?: (rowIndex: number, e: React.PointerEvent<HTMLElement>) => void;
   rowIndex: number;
 }
 
 const CreatureRow = React.memo(function CreatureRow({
-  entry, query, kind, active, hovered, current, disabled, usage, slotCreatureId, slotFusionId, slotIndex, domId, onSelect, onHover, rowIndex,
+  entry, query, kind, active, hovered, current, disabled, usage, slotCreatureId, slotFusionId, slotIndex, domId, onSelect, onHover,
+  onRowContextMenu, onRowPointerDown, rowIndex,
 }: CreatureRowProps) {
   const primary = usage.primarySlots.get(entry.id) ?? [];
   const fusion = usage.fusionSlots.get(entry.id) ?? [];
@@ -649,6 +769,8 @@ const CreatureRow = React.memo(function CreatureRow({
       className={`dp-row dp-crow${active ? ' is-active' : ''}${hovered ? ' is-hover' : ''}${current ? ' is-current' : ''}${disabled ? ' is-disabled' : ''}`}
       onPointerMove={(e) => { if (e.pointerType === 'mouse') onHover(rowIndex, e.currentTarget); }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') onHover(null, null); }}
+      onPointerDown={(e) => onRowPointerDown?.(rowIndex, e)}
+      onContextMenu={(e) => onRowContextMenu?.(rowIndex, e)}
       onClick={() => onSelect(rowIndex)}
     >
       <IconWell className="dp-row-icon" src={entry.sprite} alt="" klass={entry.klass} size="sm" />
@@ -829,6 +951,10 @@ function CreaturePickerBody({
       didInitRef.current = true;
       const sel = view.selectedId ? results.findIndex((e) => e.id === view.selectedId) : -1;
       if (sel >= 0) next = sel;
+    } else if (deferredQuery.trim() && view.selectedId && results.length > 1 && results[0]?.id === view.selectedId) {
+      // While searching, the current creature stays pinned at the top so the cursor can never
+      // Use the wrong row — but highlight the first real search match, not the pinned current row.
+      next = 1;
     }
     setCursor(next);
     clearHover();
@@ -931,6 +1057,24 @@ function CreaturePickerBody({
   const activeEntry = activeIndex >= 0 ? results[activeIndex] : null;
   const hoveredEntry = hover && hover.index >= 0 && hover.index < results.length ? results[hover.index] : null;
 
+  const rowMenu = usePickerRowMenu({
+    count: results.length,
+    activeIndex,
+    isDisabled: (idx) => disabledEntry(results[idx]),
+    hasSelection: !!view.selectedId,
+    onUse: (idx) => { const entry = results[idx]; if (entry) choose(entry); },
+    onUseNext: onUseNext ? (idx) => { const entry = results[idx]; if (entry) useNext(entry); } : undefined,
+    onClear,
+  });
+  const openActiveMenuRef = useRef<() => void>(() => {});
+  openActiveMenuRef.current = () => {
+    if (activeIndex < 0) return;
+    const rowEl = listRef.current?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`) ?? null;
+    const anchor = rowEl ?? inputRef.current;
+    const rect = anchor?.getBoundingClientRect();
+    if (rect) rowMenu.openRow(activeIndex, rect.left, rect.bottom + 2, rowEl ?? inputRef.current);
+  };
+
   useEffect(() => {
     onPreviewChange(activeEntry ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -977,25 +1121,52 @@ function CreaturePickerBody({
   }, [activeIndex, scrollRootRef]);
 
   // Root-level keyboard navigation: works from search, filters, chips and rows alike.
+  // Enter = Use highlighted row, Alt+Enter = Use & next, ↑↓/PgUp/PgDn move, Home/End jump
+  // (Home/End move the text caret while the search input has focus).
   useEffect(() => {
     const root = scrollRootRef.current;
     if (!root) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (ownsArrowKeys(ev.target)) return;
-      if (ev.key === 'ArrowDown') {
+      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey) return;
+      const input = inputRef.current;
+      if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
+        const target = ev.target instanceof Element ? ev.target : null;
+        const onRow = target?.closest('.dp-row');
+        if (target === input || onRow || !ownsArrowKeys(target, input)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openActiveMenuRef.current();
+        }
+        return;
+      }
+      if (ev.altKey && ev.key !== 'Enter') return;
+      if (ownsArrowKeys(ev.target, input)) return;
+      if (isPickerNavKey(ev.key)) {
+        if ((ev.key === 'Home' || ev.key === 'End') && ev.target === input) return;
         ev.preventDefault();
-        moveCursor(activeIndex + 1);
-      } else if (ev.key === 'ArrowUp') {
+        const next = pickerNavTarget(ev.key, activeIndex, results.length, {
+          page: 10,
+          isDisabled: (idx) => disabledEntry(results[idx]),
+        });
+        if (next != null && next !== activeIndex) moveCursor(next);
+        return;
+      }
+      if (ev.key === 'Enter') {
+        if (ev.repeat) return;
+        const interactive = ev.target instanceof Element
+          && !!ev.target.closest('button, a, select, textarea, input');
+        if (interactive && ev.target !== input) return;
+        const pick = activeIndex >= 0 ? results[activeIndex] : undefined;
+        if (!pick || disabledEntry(pick)) return;
         ev.preventDefault();
-        moveCursor(activeIndex - 1);
-      } else if (ev.key === 'Home' && ev.target !== inputRef.current) {
-        ev.preventDefault();
-        moveCursor(0);
-      } else if (ev.key === 'End' && ev.target !== inputRef.current) {
-        ev.preventDefault();
-        moveCursor(results.length - 1);
-      } else if (ev.key === 'Escape') {
+        if (ev.altKey) {
+          if (onUseNext) useNext(pick);
+        } else {
+          choose(pick);
+        }
+        return;
+      }
+      if (ev.key === 'Escape') {
         if (hover) {
           // Hover peek closes first; keep the picker open for the next Esc.
           ev.preventDefault();
@@ -1009,18 +1180,17 @@ function CreaturePickerBody({
           setQuery('');
           setFilter('query', '');
         }
-      } else if (ev.key === 'Enter' && ev.target === inputRef.current) {
-        // Enter never applies a creature: only the Use buttons add/replace.
-        ev.preventDefault();
       }
     };
     root.addEventListener('keydown', onKey);
     return () => root.removeEventListener('keydown', onKey);
   });
 
-  // Search input keeps a local Enter/Escape handler so typing never submits unexpectedly.
-  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') e.preventDefault();
+  const onSearchContextMenu = (e: React.MouseEvent<HTMLInputElement>) => {
+    if (e.button === 2) return; // right-click in the search box keeps the native text menu
+    e.preventDefault();
+    e.stopPropagation();
+    openActiveMenuRef.current();
   };
 
   const classOptions = useMemo(() => [
@@ -1090,7 +1260,6 @@ function CreaturePickerBody({
           inputRef={inputRef}
           value={query}
           onChange={(next) => { setQuery(next); setFilter('query', next); }}
-          onKeyDown={onSearchKeyDown}
           placeholder={view.placeholder || 'Search creatures, traits, classes, families…'}
           ariaLabel="Search creatures"
           recentQueries={recentQueries}
@@ -1098,6 +1267,8 @@ function CreaturePickerBody({
           onClear={() => { setQuery(''); setFilter('query', ''); inputRef.current?.focus(); }}
           listId={filtersOpen ? undefined : listId}
           activeDesc={!filtersOpen && activeEntry ? rowDomId(activeIndex) : undefined}
+          onSearchContextMenu={onSearchContextMenu}
+          expanded={!filtersOpen}
         />
         <div className="dp-toolrow">
           <button
@@ -1210,6 +1381,8 @@ function CreaturePickerBody({
                   domId={rowDomId(idx)}
                   onSelect={selectRow}
                   onHover={onHover}
+                  onRowContextMenu={rowMenu.onRowContextMenu}
+                  onRowPointerDown={rowMenu.onRowPointerDown}
                   rowIndex={idx}
                 />
               ))
@@ -1228,7 +1401,9 @@ function CreaturePickerBody({
       </div>
 
       <PickerFoot
-        hint="↑↓ preview · Enter selects · Use adds · Esc back"
+        hint={onUseNext
+          ? '↑↓ move · Enter use · Alt+Enter use & next · Esc back'
+          : '↑↓ move · Enter use · Esc back'}
         selectedId={selectedId}
         onClear={onClear}
         activeLabel={activeEntry?.name ?? null}
@@ -1237,6 +1412,8 @@ function CreaturePickerBody({
         useLabel={kind === 'fusion' ? 'Use partner' : 'Use'}
         onUseNext={onUseNext ? () => { if (activeEntry) useNext(activeEntry); } : undefined}
       />
+
+      {rowMenu.menu}
 
       {hoveredEntry && hover ? (
         <PickerPeek
@@ -1264,7 +1441,8 @@ interface PreparedGeneric {
 }
 
 function GenericRow({
-  item, query, active, hovered, current, why, recommended, onSelect, onHover, rowIndex, domId,
+  item, query, active, hovered, current, why, recommended, onSelect, onHover,
+  onRowContextMenu, onRowPointerDown, rowIndex, domId,
 }: {
   item: PickerItem;
   query: string;
@@ -1275,6 +1453,8 @@ function GenericRow({
   recommended?: boolean;
   onSelect: (rowIndex: number) => void;
   onHover: (idx: number | null, el: HTMLElement | null) => void;
+  onRowContextMenu?: (rowIndex: number, e: React.MouseEvent<HTMLElement>) => void;
+  onRowPointerDown?: (rowIndex: number, e: React.PointerEvent<HTMLElement>) => void;
   rowIndex: number;
   domId: string;
 }) {
@@ -1294,6 +1474,8 @@ function GenericRow({
       className={`dp-row dp-grow${active ? ' is-active' : ''}${hovered ? ' is-hover' : ''}${current ? ' is-current' : ''}${recommended ? ' is-recommended' : ''}`}
       onPointerMove={(e) => { if (e.pointerType === 'mouse') onHover(rowIndex, e.currentTarget); }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') onHover(null, null); }}
+      onPointerDown={(e) => onRowPointerDown?.(rowIndex, e)}
+      onContextMenu={(e) => onRowContextMenu?.(rowIndex, e)}
       onClick={() => onSelect(rowIndex)}
     >
       <PickerRowIcon item={item} compact />
@@ -1530,6 +1712,9 @@ function GenericPickerBody({
       didInitRef.current = true;
       const sel = view.selectedId ? navigable.findIndex((it) => it.id === view.selectedId) : -1;
       if (sel >= 0) next = sel;
+    } else if (searching && view.selectedId && navigable.length > 1 && navigable[0]?.id === view.selectedId) {
+      // Highlight the first matching row while searching instead of the pinned current selection.
+      next = 1;
     }
     setCursor(next);
     clearHover();
@@ -1601,6 +1786,24 @@ function GenericPickerBody({
     onUseNext(item.id);
   }, [onUseNext, view.recentKey]);
 
+  const rowMenu = usePickerRowMenu({
+    count: navigable.length,
+    activeIndex,
+    isDisabled: () => false,
+    hasSelection: !!view.selectedId,
+    onUse: (idx) => { const item = navigable[idx]; if (item) choose(item); },
+    onUseNext: onUseNext ? (idx) => { const item = navigable[idx]; if (item) useNext(item); } : undefined,
+    onClear,
+  });
+  const openActiveMenuRef = useRef<() => void>(() => {});
+  openActiveMenuRef.current = () => {
+    if (activeIndex < 0) return;
+    const rowEl = listRef.current?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`) ?? null;
+    const anchor = rowEl ?? inputRef.current;
+    const rect = anchor?.getBoundingClientRect();
+    if (rect) rowMenu.openRow(activeIndex, rect.left, rect.bottom + 2, rowEl ?? inputRef.current);
+  };
+
   const toggleQuick = (id: string) => {
     if (multiQuick) setQuickIds((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
     else setQuickIds((prev) => (prev.includes(id) ? [] : [id]));
@@ -1641,25 +1844,49 @@ function GenericPickerBody({
   }, [activeIndex, scrollRootRef]);
 
   // Root-level keyboard navigation: arrows work from search, filters, chips and rows.
+  // Enter = Use highlighted row, Alt+Enter = Use & next (when the view supports it),
+  // ↑↓/PgUp/PgDn move, Home/End jump (Home/End move the caret while searching).
   useEffect(() => {
     const root = scrollRootRef.current;
     if (!root) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (ownsArrowKeys(ev.target)) return;
-      if (ev.key === 'ArrowDown') {
+      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey) return;
+      const input = inputRef.current;
+      if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
+        const target = ev.target instanceof Element ? ev.target : null;
+        const onRow = target?.closest('.dp-row');
+        if (target === input || onRow || !ownsArrowKeys(target, input)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openActiveMenuRef.current();
+        }
+        return;
+      }
+      if (ev.altKey && ev.key !== 'Enter') return;
+      if (ownsArrowKeys(ev.target, input)) return;
+      if (isPickerNavKey(ev.key)) {
+        if ((ev.key === 'Home' || ev.key === 'End') && ev.target === input) return;
         ev.preventDefault();
-        moveCursor(activeIndex + 1);
-      } else if (ev.key === 'ArrowUp') {
+        const next = pickerNavTarget(ev.key, activeIndex, navigable.length, { page: 10 });
+        if (next != null && next !== activeIndex) moveCursor(next);
+        return;
+      }
+      if (ev.key === 'Enter') {
+        if (ev.repeat) return;
+        const interactive = ev.target instanceof Element
+          && !!ev.target.closest('button, a, select, textarea, input');
+        if (interactive && ev.target !== input) return;
+        const pick = activeIndex >= 0 ? navigable[activeIndex] : undefined;
+        if (!pick) return;
         ev.preventDefault();
-        moveCursor(activeIndex - 1);
-      } else if (ev.key === 'Home' && ev.target !== inputRef.current) {
-        ev.preventDefault();
-        moveCursor(0);
-      } else if (ev.key === 'End' && ev.target !== inputRef.current) {
-        ev.preventDefault();
-        moveCursor(navigable.length - 1);
-      } else if (ev.key === 'Escape') {
+        if (ev.altKey) {
+          if (onUseNext) useNext(pick);
+        } else {
+          choose(pick);
+        }
+        return;
+      }
+      if (ev.key === 'Escape') {
         if (hover) {
           // Hover peek closes first; keep the picker open for the next Esc.
           ev.preventDefault();
@@ -1672,17 +1899,17 @@ function GenericPickerBody({
           ev.preventDefault();
           setQuery('');
         }
-      } else if (ev.key === 'Enter' && ev.target === inputRef.current) {
-        // Enter never applies an item: only the Use buttons add/replace.
-        ev.preventDefault();
       }
     };
     root.addEventListener('keydown', onKey);
     return () => root.removeEventListener('keydown', onKey);
   });
 
-  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') e.preventDefault();
+  const onSearchContextMenu = (e: React.MouseEvent<HTMLInputElement>) => {
+    if (e.button === 2) return; // right-click in the search box keeps the native text menu
+    e.preventDefault();
+    e.stopPropagation();
+    openActiveMenuRef.current();
   };
 
   const sortChoices = view.sortOptions && view.sortOptions.length > 0
@@ -1741,7 +1968,6 @@ function GenericPickerBody({
           inputRef={inputRef}
           value={query}
           onChange={setQuery}
-          onKeyDown={onSearchKeyDown}
           placeholder={view.placeholder || 'Search…'}
           ariaLabel={view.placeholder || 'Search'}
           recentQueries={[]}
@@ -1749,6 +1975,8 @@ function GenericPickerBody({
           onClear={() => { setQuery(''); inputRef.current?.focus(); }}
           listId={filtersOpen ? undefined : listId}
           activeDesc={!filtersOpen && activeItem ? rowDomId(activeIndex) : undefined}
+          onSearchContextMenu={onSearchContextMenu}
+          expanded={!filtersOpen}
         />
         <div className="dp-toolrow">
           <button
@@ -1886,6 +2114,8 @@ function GenericPickerBody({
                   why={pickerItemExtra(currentPin).why}
                   onSelect={selectRow}
                   onHover={onHover}
+                  onRowContextMenu={rowMenu.onRowContextMenu}
+                  onRowPointerDown={rowMenu.onRowPointerDown}
                   rowIndex={0}
                   domId={rowDomId(0)}
                 />
@@ -1912,6 +2142,8 @@ function GenericPickerBody({
                       recommended
                       onSelect={selectRow}
                       onHover={onHover}
+                      onRowContextMenu={rowMenu.onRowContextMenu}
+                      onRowPointerDown={rowMenu.onRowPointerDown}
                       rowIndex={rowIndex}
                       domId={rowDomId(rowIndex)}
                     />
@@ -1945,6 +2177,8 @@ function GenericPickerBody({
                     recommended={recommendedIds.has(it.id) || !!pickerItemExtra(it).recommended}
                     onSelect={selectRow}
                     onHover={onHover}
+                    onRowContextMenu={rowMenu.onRowContextMenu}
+                    onRowPointerDown={rowMenu.onRowPointerDown}
                     rowIndex={idx}
                     domId={rowDomId(idx)}
                   />
@@ -1965,7 +2199,9 @@ function GenericPickerBody({
       </div>
 
       <PickerFoot
-        hint="↑↓ preview · Enter selects · Use adds · Esc back"
+        hint={onUseNext
+          ? '↑↓ move · Enter use · Alt+Enter use & next · Esc back'
+          : '↑↓ move · Enter use · Esc back'}
         selectedId={view.selectedId}
         onClear={onClear}
         activeLabel={activeItem?.title ?? null}
@@ -1973,6 +2209,8 @@ function GenericPickerBody({
         onUse={() => { if (activeItem) choose(activeItem); }}
         onUseNext={onUseNext ? () => { if (activeItem) useNext(activeItem); } : undefined}
       />
+
+      {rowMenu.menu}
 
       {hoveredItem && hover ? (
         <PickerPeek

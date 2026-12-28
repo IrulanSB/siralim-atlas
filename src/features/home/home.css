@@ -1326,3 +1326,12 @@ button.hl-name-link { appearance: none; cursor: pointer; }
   .lib-more .btn, .home-empty-actions .btn, .shared-actions .btn, .pending-refresh-btn { height: auto; min-height: 40px; font-size: 11.5px; }
   .vote-actions .btn { height: auto; min-height: 36px; padding: 0 9px; }
 }
+
+/* Saved builds keyboard focus: row-level ↑↓ cursor + focus ring. */
+.hl-saved-row:focus { outline: none; }
+.hl-saved-row:focus-visible,
+.hl-saved-table .hl-saved-row:focus-visible {
+  outline: 2px solid var(--gold-bright, #e0c88f);
+  outline-offset: -2px;
+  background: rgba(192, 162, 92, 0.08);
+}

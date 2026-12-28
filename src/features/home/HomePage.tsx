@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, FileJson, GraduationCap, Inbox,
+  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, Eye, FileJson, GraduationCap, Inbox,
   MoreHorizontal, Pencil, Plus, RefreshCw, Scale, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
   XCircle,
 } from 'lucide-react';
@@ -30,6 +30,9 @@ import { syncReceiptsWithBackend } from '../../lib/communitySync';
 import type { AppData, Build, SharedBuildRecord } from '../../lib/types';
 import { Modal } from '../../components/ui';
 import { Chip } from '../../components/obsidian';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
 import { GameIcon } from '../../components/GameIcon';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
@@ -179,6 +182,9 @@ export interface SavedBuildRowProps {
   onDuplicate: (build: Build) => void;
   onExport: (build: Build) => void;
   onDelete: (build: Build) => void;
+  /** Context-menu Open / Submit navigation (falls back to hash navigation when omitted). */
+  onOpen?: (build: Build) => void;
+  onSubmit?: (build: Build) => void;
 }
 
 /** One Saved builds row: Open + ⋯ menu with Share…, Export JSON, Duplicate build, Submit build…, Delete build…. */
@@ -187,9 +193,35 @@ export function SavedBuildRow({
   isRenaming, menuOpen, renameDraft,
   onRenameDraft, onBeginRename, onCommitRename, onCancelRename,
   onTitleClick, onTitleDoubleClick, onToggleMenu, onCloseMenu, onShare, onDuplicate, onExport, onDelete,
+  onOpen, onSubmit,
 }: SavedBuildRowProps) {
   const filled = b.party.filter((s) => s.creatureId).length;
   const originEmpty = !originInfo.chipLabel && !originInfo.edited;
+  const rowMenu = useContextMenu();
+  const rowTrigger = useContextMenuTrigger(rowMenu, () => {
+    const openBuild = () => {
+      onCloseMenu();
+      if (onOpen) onOpen(b);
+      else if (typeof window !== 'undefined') window.location.hash = `#/build/${b.id}`;
+    };
+    const submit = () => {
+      onCloseMenu();
+      if (onSubmit) onSubmit(b);
+      else if (typeof window !== 'undefined') window.location.hash = `#/build/${b.id}/submit`;
+    };
+    const items: ContextMenuEntry[] = [
+      menuItem('open', 'Open', openBuild, { icon: <Eye size={12} /> }),
+      menuItem('rename', 'Rename', () => { onCloseMenu(); onBeginRename(b); }, { icon: <Pencil size={12} />, shortcut: 'F2' }),
+      menuSeparator('build'),
+      menuItem('duplicate', 'Duplicate', () => { onCloseMenu(); onDuplicate(b); }, { icon: <Copy size={12} /> }),
+      menuItem('share', 'Share…', () => { onCloseMenu(); onShare(b); }, { icon: <Share2 size={12} /> }),
+      menuItem('export', 'Export JSON', () => { onCloseMenu(); onExport(b); }, { icon: <Download size={12} /> }),
+      menuItem('submit', 'Submit…', submit, { icon: <Send size={12} /> }),
+      menuSeparator('danger'),
+      menuItem('delete', 'Delete…', () => { onCloseMenu(); onDelete(b); }, { icon: <Trash2 size={12} />, danger: true }),
+    ];
+    return items;
+  });
   const menu = (
     <div className="card-menu" data-menu-id={b.id} onClick={(e) => e.stopPropagation()}>
       <button
@@ -256,9 +288,15 @@ export function SavedBuildRow({
     <article
       className={`hl-row hl-tr hl-saved-row build-card${menuOpen ? ' is-menu-open' : ''}`}
       role="row"
+      tabIndex={0}
       data-build-id={b.id}
       style={{ '--i': position } as CSSProperties}
+      onContextMenu={rowTrigger.onContextMenu}
+      onPointerDown={rowTrigger.onPointerDown}
+      onClickCapture={rowTrigger.onClickCapture}
+      onKeyDown={rowTrigger.onKeyDown}
     >
+      {rowMenu.menu}
       <div className="hl-cell hl-col-name" role="cell">
         {isRenaming ? (
           <input
@@ -1327,6 +1365,40 @@ export function HomePage() {
     beginRename(build);
   };
 
+  /** Saved builds list keys: ↑↓ moves between rows, Enter opens the build, F2 renames inline. */
+  const handleSavedTableKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (!target) return;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+    const row = target.closest<HTMLElement>('.hl-saved-row[data-build-id]');
+    if (!row || !e.currentTarget.contains(row)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.hl-saved-row[data-build-id]'));
+      const idx = rows.indexOf(row);
+      if (idx < 0) return;
+      const next = Math.max(0, Math.min(rows.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+      if (next === idx) return;
+      e.preventDefault();
+      rows[next].focus();
+      return;
+    }
+    const buildId = row.getAttribute('data-build-id');
+    const b = buildId ? builds.find((x) => x.id === buildId) ?? null : null;
+    if (!b) return;
+    if (e.key === 'F2') {
+      e.preventDefault();
+      beginRename(b);
+      return;
+    }
+    if (e.key === 'Enter') {
+      if (target.closest('a, button')) return; // native link/button activation
+      e.preventDefault();
+      navigate(`/build/${b.id}`);
+    }
+  };
+
   const uniqueBuildName = (base: string): string => {
     const existing = new Set(builds.map((b) => b.name.toLowerCase()));
     if (!existing.has(base.toLowerCase())) return base;
@@ -1915,7 +1987,7 @@ export function HomePage() {
                 <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSavedFilters}>Clear filters</button></div>
               </div>
             ) : (
-              <div className="hl-table hl-saved-table" role="table" aria-label="Builds">
+              <div className="hl-table hl-saved-table" role="table" aria-label="Builds" onKeyDown={handleSavedTableKeyDown}>
                 <SavedTableHead sort={savedSort} onSort={setSavedSort} />
                 <div className="hl-tbody" role="rowgroup">
                   {filteredBuilds.map((b, i) => {
@@ -1952,6 +2024,8 @@ export function HomePage() {
                           setNotice('Build exported as JSON.');
                         }}
                         onDelete={(build) => setDeleteTarget(build)}
+                        onOpen={(build) => navigate(`/build/${build.id}`)}
+                        onSubmit={(build) => navigate(`/build/${build.id}/submit`)}
                       />
                     );
                   })}

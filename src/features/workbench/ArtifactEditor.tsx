@@ -21,6 +21,9 @@ import { Card, SectionIssues, SourceChip } from './Card';
 import { GlossaryTerm, GlossaryText, codexHref } from './glossary';
 import { spellFocus, traitFocus } from './sources';
 import type { MaxPulse, OpenPicker, OpenSources } from './types';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   helmet: HardHat,
@@ -82,12 +85,25 @@ interface ArtSlotRowProps {
 }
 
 function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, warningText, anchor, unseal = false, children }: ArtSlotRowProps) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => {
+    const items: ContextMenuEntry[] = [];
+    if (onChoose) items.push(menuItem('change', hasValue ? 'Change…' : 'Choose…', onChoose));
+    if (onChoose && onClear) items.push(menuSeparator('clear'));
+    if (onClear) items.push(menuItem('clear', 'Clear', onClear, { danger: true, disabled: !hasValue }));
+    return items;
+  });
   return (
     <div
       className={`wb-artslot ${locked ? 'is-locked' : 'is-open'}${hasValue ? ' has-value' : ''}${locked && hasValue ? ' is-warn' : ''}`}
       data-wb-anchor={anchor}
       data-slot-type={rule.type}
+      onContextMenu={trigger.onContextMenu}
+      onPointerDown={trigger.onPointerDown}
+      onClickCapture={trigger.onClickCapture}
+      onKeyDown={trigger.onKeyDown}
     >
+      {menu.menu}
       <div className="wb-artslot-rail">
         <span className="wb-artslot-label">{rule.label}</span>
         <span className={`wb-state ${locked ? 'is-locked' : 'is-open'}${unseal ? ' motion-unseal' : ''}`}>

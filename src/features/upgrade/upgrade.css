@@ -189,6 +189,14 @@
 }
 .up-target-option:hover { border-color: #6a623c; background: #1b211c; color: var(--ink); }
 .up-target-option.is-selected { border-color: #766a3d; background: rgba(192, 162, 92, 0.12); }
+.up-target-option.is-active,
+.up-target-option:focus-visible {
+  outline: 2px solid var(--gold-bright, #e0c88f);
+  outline-offset: -2px;
+  border-color: var(--gold-bright, #e0c88f);
+  background: rgba(192, 162, 92, 0.16);
+  color: var(--ink);
+}
 .up-target-option > svg { flex: none; color: var(--gold-bright); }
 .up-target-option.is-current,
 .up-target-option.is-current:disabled {

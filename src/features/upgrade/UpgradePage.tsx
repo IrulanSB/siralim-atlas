@@ -13,6 +13,7 @@ import { sharedBuildsOf, sharedSpecLabel } from '../../lib/sharedBuilds';
 import type { Build, DataIndexes } from '../../lib/types';
 import { EmptyState, Modal } from '../../components/ui';
 import { Chip } from '../../components/obsidian';
+import { pickerNavTarget } from '../../lib/pickerKeys';
 import { GameIcon } from '../../components/GameIcon';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import {
@@ -207,6 +208,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const [targetPickerOpen, setTargetPickerOpen] = useState(false);
   const [targetTab, setTargetTab] = useState<UpgradeTargetTab>('saved');
   const [targetQuery, setTargetQuery] = useState('');
+  const [targetActiveKey, setTargetActiveKey] = useState<string | null>(null);
   const [recentKeys, setRecentKeys] = useState<string[]>(() => readUpgradeRecentKeys());
   const [pasteInput, setPasteInput] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
@@ -735,6 +737,63 @@ function UpgradeWorkspace({ build }: { build: Build }) {
       : group.entries,
   })).filter((group) => group.visibleEntries.length > 0);
   const targetOptionGroups = targetTab === 'saved' ? savedOptionGroups : sharedOptionGroups;
+  const targetNavItems = useMemo((): { key: string; target: UpgradeTarget }[] => {
+    const groups = targetTab === 'saved' ? savedOptionGroups : targetTab === 'shared' ? sharedOptionGroups : [];
+    const out: { key: string; target: UpgradeTarget }[] = [];
+    for (const g of groups) {
+      for (const o of g.options) out.push({ key: (o as { target: UpgradeTarget }).target.key, target: (o as { target: UpgradeTarget }).target });
+    }
+    return out;
+  }, [targetTab, savedOptionGroups, sharedOptionGroups]);
+  const targetActiveIndex = Math.max(0, targetNavItems.findIndex((i) => i.key === targetActiveKey));
+  const activeTargetItem = targetNavItems.find((i) => i.key === targetActiveKey) ?? targetNavItems[targetActiveIndex] ?? null;
+  const targetOptionDomId = (key: string) => `up-target-opt-${key.replace(/[^a-z0-9_-]/gi, '-')}`;
+
+  // Reset the keyboard cursor when the panel opens or the target list changes.
+  useEffect(() => {
+    if (!targetPickerOpen) return;
+    const selKey = target?.key ?? null;
+    if (selKey && targetNavItems.some((i) => i.key === selKey)) {
+      setTargetActiveKey(selKey);
+      return;
+    }
+    setTargetActiveKey((prev) => (prev && targetNavItems.some((i) => i.key === prev) ? prev : targetNavItems[0]?.key ?? null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetPickerOpen, targetTab, targetQuery, targetNavItems]);
+
+  const moveTargetActive = (key: string, fromIndex?: number): string | null => {
+    if (targetNavItems.length === 0) return null;
+    const next = pickerNavTarget(key, fromIndex ?? targetActiveIndex, targetNavItems.length);
+    if (next == null) return null;
+    const item = targetNavItems[next];
+    if (!item) return null;
+    setTargetActiveKey(item.key);
+    return item.key;
+  };
+
+  const onTargetSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      moveTargetActive(e.key);
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (activeTargetItem) selectTarget(activeTargetItem.target);
+    }
+  };
+
+  const onTargetListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+    const focused = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('.up-target-option[data-target-key]') : null;
+    const curKey = focused?.getAttribute('data-target-key') ?? activeTargetItem?.key ?? null;
+    const curIdx = Math.max(0, targetNavItems.findIndex((i) => i.key === curKey));
+    const nextKey = moveTargetActive(e.key, curIdx);
+    if (!nextKey) return;
+    e.preventDefault();
+    const el = e.currentTarget.querySelector<HTMLElement>(`.up-target-option[data-target-key="${nextKey.replace(/"/g, '\\"')}"]`);
+    el?.focus();
+  };
 
   return (
     <div className="upgrade-page">
@@ -794,8 +853,14 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         <Search size={12} aria-hidden="true" />
                         <input
                           type="search"
+                          role="combobox"
+                          aria-expanded="true"
+                          aria-controls="up-target-listbox"
+                          aria-autocomplete="list"
+                          aria-activedescendant={activeTargetItem ? targetOptionDomId(activeTargetItem.key) : undefined}
                           value={targetQuery}
                           onChange={(e) => setTargetQuery(e.target.value)}
+                          onKeyDown={onTargetSearchKeyDown}
                           placeholder={`Search ${targetTab} builds…`}
                           aria-label={`Search ${targetTab} builds`}
                           autoFocus
@@ -812,7 +877,13 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                           <span>Paste a share code or link instead.</span>
                         </div>
                       ) : (
-                        <div className={`up-target-list${targetTab === 'saved' ? ' is-saved' : ' is-shared'}`} role="listbox" aria-label={`${targetTab} build targets`}>
+                        <div
+                          className={`up-target-list${targetTab === 'saved' ? ' is-saved' : ' is-shared'}`}
+                          id="up-target-listbox"
+                          role="listbox"
+                          aria-label={`${targetTab} build targets`}
+                          onKeyDown={onTargetListKeyDown}
+                        >
                           {targetTab === 'saved' && savedSelfVisible && (
                             <button
                               type="button"
@@ -844,16 +915,20 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                               <div className="up-target-group-label">{group.label}</div>
                               {group.options.map(({ target: optionTarget, specMatched }) => {
                                 const selected = target?.key === optionTarget.key;
+                                const active = activeTargetItem?.key === optionTarget.key;
                                 const spec = targetSpecLabel(optionTarget, index);
                                 return (
                                   <button
                                     key={optionTarget.key}
+                                    id={targetOptionDomId(optionTarget.key)}
                                     type="button"
                                     role="option"
                                     aria-selected={selected}
-                                    className={`up-target-option${selected ? ' is-selected' : ''}`}
+                                    className={`up-target-option${selected ? ' is-selected' : ''}${active ? ' is-active' : ''}`}
+                                    onMouseEnter={() => setTargetActiveKey(optionTarget.key)}
                                     onClick={() => selectTarget(optionTarget)}
                                     data-target-key={optionTarget.key}
+                                    data-active={active ? 'true' : undefined}
                                   >
                                     <span className="up-target-option-main">
                                       <strong>{optionTarget.label}</strong>

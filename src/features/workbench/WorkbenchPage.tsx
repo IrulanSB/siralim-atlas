@@ -31,7 +31,9 @@ import { downloadBuildJson } from '../plan/export';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
 import { describePicker } from './pickerConfig';
 import { Roster } from './Roster';
-import type { RosterFlash } from './Roster';
+import type { RosterContextAction, RosterFlash } from './Roster';
+import { nextFillTarget, supportsUseNext } from '../../lib/pickerFlow';
+import { isTypingTarget } from '../../lib/hotkeys';
 import type { SlotTools } from './SlotMore';
 import { InspectorPanel } from './InspectorPanel';
 import { DockPicker } from './DockPicker';
@@ -373,33 +375,9 @@ function resolveMaxAction(actionId: MaximizeOptionId, build: Build, data: AppDat
   }
 }
 
-function nextUnfilledTargetSlot(party: PartySlot[], kind: 'fusion' | 'creature', current: number): number | null {
-  if (party.length === 0) return null;
-  for (let step = 1; step < party.length; step += 1) {
-    const idx = (current + step) % party.length;
-    const slot = party[idx];
-    if (!slot) continue;
-    if (kind === 'fusion') {
-      if (!!slot.creatureId && (!slot.fusionId || slot.fusionId === slot.creatureId)) return idx;
-    } else if (!slot.creatureId) {
-      return idx;
-    }
-  }
-  return null;
-}
-
 function formatSavedTime(at: number): string {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/** True when a keyboard event originated in a field that owns its own undo/typing shortcuts. */
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  if (target.closest('input, textarea, select')) return true;
-  const editable = target.closest('[contenteditable]');
-  if (editable && editable.getAttribute('contenteditable') !== 'false') return true;
-  return target instanceof HTMLElement && target.isContentEditable;
 }
 
 // ---------------------------------------------------------------------------
@@ -628,6 +606,7 @@ export function WorkbenchPage() {
   const [slotClipboard, setSlotClipboardState] = useState<SlotClipboard | null>(() => loadSlotClipboard());
   const [setupFirstRun, setSetupFirstRun] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [clearSlotConfirm, setClearSlotConfirm] = useState<number | null>(null);
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
   const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
   const [specSealKey, setSpecSealKey] = useState(0);
@@ -842,6 +821,7 @@ export function WorkbenchPage() {
     setActionsOpen(false);
     setNotice(null);
     setDeleteOpen(false);
+    setClearSlotConfirm(null);
     setSetupFirstRun(false);
     setMaxConfirm(null);
     setBulkPulse(null);
@@ -1356,9 +1336,14 @@ export function WorkbenchPage() {
     setMobileDockOpen(false);
   };
 
+  /**
+   * Use & next fill sequence: finish the current slot sideways
+   * (creature → fusion partner → artifact trait), then advance to the next unfilled slot
+   * and repeat, skipping filled slots; close when nothing remains. One Undo step per apply.
+   */
   const handlePickerUseNext = (value: string) => {
     const req = picker;
-    if (!req || !build || (req.kind !== 'fusion' && req.kind !== 'creature')) return;
+    if (!req || !build || !supportsUseNext(req.kind)) return;
     if (req.kind === 'fusion') {
       const slot = build.party[req.slotIndex];
       if (slot && slot.creatureId === value) return; // never self-fuse
@@ -1367,17 +1352,23 @@ export function WorkbenchPage() {
     if (!applied) return;
     flashForPicker(req, true);
     const party = build.party.map((s, i) => (i === req.slotIndex ? applied.slot : s));
-    const nextIdx = nextUnfilledTargetSlot(party, req.kind, req.slotIndex);
-    if (nextIdx != null) {
-      lastSlotRef.current = nextIdx;
-      setActiveSlot(nextIdx);
-      setPicker((prev) => (prev && prev.kind === req.kind ? { ...prev, slotIndex: nextIdx, reason: undefined } : prev));
+    const next = nextFillTarget(party, { slotIndex: req.slotIndex, kind: req.kind });
+    if (next) {
+      lastSlotRef.current = next.slotIndex;
+      setActiveSlot(next.slotIndex);
+      setActiveTrait(next.kind === 'creature' ? 'innate' : next.kind === 'fusion' ? 'fused' : 'artifact');
+      const nextReq: PickerRequest = next.kind === 'creature'
+        ? { kind: 'creature', slotIndex: next.slotIndex }
+        : next.kind === 'fusion'
+          ? { kind: 'fusion', slotIndex: next.slotIndex }
+          : { kind: 'artifactTrait', slotIndex: next.slotIndex };
+      setPicker(nextReq);
       if (isNarrowDock()) setMobileDockOpen(true);
     } else {
       setPicker(null);
       setMobileDockOpen(false);
       if (!applied.message) {
-        showNotice(`Applied to Slot ${pad2(req.slotIndex + 1)} — no unfilled ${req.kind === 'fusion' ? 'fusion partner' : 'creature'} slots remain.`);
+        showNotice(`Applied to Slot ${pad2(req.slotIndex + 1)} — no unfilled slots remain.`);
       }
     }
   };
@@ -1701,6 +1692,28 @@ export function WorkbenchPage() {
     }), `Cleared Slot ${pad2(i + 1)}.`);
   };
 
+  /** Clear one trait tile from its context menu (innate clear also removes the dependent fusion; Undo restores). */
+  const clearTrait = (slotIndex: number, kind: TraitSlotKind) => {
+    if (!build) return;
+    const slotName = `Slot ${pad2(slotIndex + 1)}`;
+    if (kind === 'innate') {
+      runToolUpdate((b) => ({
+        ...b,
+        party: b.party.map((s, k) => (k === slotIndex ? { ...s, creatureId: null, fusionId: null } : s)),
+      }), `Cleared the creature in ${slotName}.`);
+    } else if (kind === 'fused') {
+      runToolUpdate((b) => ({
+        ...b,
+        party: b.party.map((s, k) => (k === slotIndex ? { ...s, fusionId: null } : s)),
+      }), `Cleared the fusion partner in ${slotName}.`);
+    } else {
+      runToolUpdate((b) => ({
+        ...b,
+        party: b.party.map((s, k) => (k === slotIndex ? { ...s, artifactTraitId: null } : s)),
+      }), `Cleared the artifact trait in ${slotName}.`);
+    }
+  };
+
   const copyGearToSlot = (from: number, to: number) => {
     if (from === to || !build) return;
     const slot = build.party[from];
@@ -1757,6 +1770,31 @@ export function WorkbenchPage() {
         return syncGemSlots(next, data, index, false, b, k);
       }),
     }), `Cleared Artifact, Nether blueprint and Spell Gems in Slot ${pad2(i + 1)}.`);
+  };
+
+  // Roster context-menu actions (stable dispatcher for the memoized Roster; latest handlers via ref).
+  const rosterActionRef = useRef<(action: RosterContextAction) => void>(() => {});
+  rosterActionRef.current = (action) => {
+    switch (action.type) {
+      case 'copy-slot': copySlot(action.slotIndex); break;
+      case 'paste-slot': pasteSlot(action.slotIndex); break;
+      case 'copy-gear': copyGear(action.slotIndex); break;
+      case 'paste-gear': pasteGear(action.slotIndex); break;
+      case 'copy-gear-to': copyGearToSlot(action.from, action.to); break;
+      case 'swap-gear': swapGear(action.from, action.to); break;
+      case 'clear-slot': setClearSlotConfirm(action.slotIndex); break;
+      case 'clear-trait': clearTrait(action.slotIndex, action.kind); break;
+      default: break;
+    }
+  };
+  const handleRosterAction = useCallback((action: RosterContextAction) => {
+    rosterActionRef.current(action);
+  }, []);
+  const confirmClearSlot = () => {
+    if (clearSlotConfirm == null) return;
+    const idx = clearSlotConfirm;
+    setClearSlotConfirm(null);
+    clearSlot(idx);
   };
 
   const applyArtifactToEmpty = (from: number) => {
@@ -2320,7 +2358,7 @@ export function WorkbenchPage() {
   useEffect(() => {
     if (!buildId) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (picker || shareOpen || maxConfirm || deleteOpen) return;
+      if (picker || shareOpen || maxConfirm || deleteOpen || clearSlotConfirm != null) return;
       if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
       const shortcut = matchWorkbenchShortcut(ev);
       if (!shortcut) return;
@@ -2354,7 +2392,7 @@ export function WorkbenchPage() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [
-    buildId, picker, shareOpen, maxConfirm, deleteOpen, build, slotClipboard,
+    buildId, picker, shareOpen, maxConfirm, deleteOpen, clearSlotConfirm, build, slotClipboard,
     undoAvailable, redoAvailable, undoBuild, redoBuild, selectSlot, selectGearSlot, copyGear, pasteGear, showNotice,
   ]);
 
@@ -2489,7 +2527,7 @@ export function WorkbenchPage() {
     ) : pickerView.contextBanner)
     : undefined;
 
-  const pickerIsCreature = picker && (picker.kind === 'creature' || picker.kind === 'fusion');
+  const pickerSupportsUseNext = !!picker && pickerView?.useNext === true && supportsUseNext(picker.kind);
   const dockPanelLabel = picker && pickerView
     ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Picker')
     : 'Inspector';
@@ -2645,6 +2683,8 @@ export function WorkbenchPage() {
               hasSpec={!!spec}
               onOpenInspector={openInspector}
               inspectorCollapsed={dockCollapsed}
+              onRosterAction={handleRosterAction}
+              clipboard={{ slot: slotClipboard?.kind === 'slot', gear: !!slotClipboard }}
             />
             <div className="wb-team-panel" aria-label="Selected creature categories">
               <TeamWorkspace
@@ -2710,7 +2750,7 @@ export function WorkbenchPage() {
                 onSelect={handlePickerSelect}
                 onClear={handlePickerClear}
                 onClose={closePicker}
-                onUseNext={pickerIsCreature && pickerView.useNext ? handlePickerUseNext : undefined}
+                onUseNext={pickerSupportsUseNext ? handlePickerUseNext : undefined}
               />
             ) : (
               <InspectorPanel
@@ -2806,6 +2846,28 @@ export function WorkbenchPage() {
             “{build.name || 'Untitled build'}” will be removed from Saved builds. This cannot be undone.
           </p>
           <p className="wb-confirm-note">Export JSON first if you want to keep a copy.</p>
+        </div>
+      </Modal>
+
+      <Modal
+        open={clearSlotConfirm != null}
+        onClose={() => setClearSlotConfirm(null)}
+        title="Clear whole slot?"
+        size="sm"
+        footer={(
+          <div className="wb-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setClearSlotConfirm(null)}>Cancel</button>
+            <button type="button" className="btn btn-danger" onClick={confirmClearSlot}>
+              <Trash2 size={13} aria-hidden="true" /> Clear slot
+            </button>
+          </div>
+        )}
+      >
+        <div className="wb-confirm-body">
+          <p className="wb-confirm-summary">
+            Slot {clearSlotConfirm != null ? pad2(clearSlotConfirm + 1) : '01'}: clears the creature, fusion partner, gear and notes in this slot.
+          </p>
+          <p className="wb-confirm-note">Bound Relics become unattuned. Undo restores the slot.</p>
         </div>
       </Modal>
 

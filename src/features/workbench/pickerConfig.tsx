@@ -161,6 +161,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         quickFilters,
         recentKey,
         allowClear: true,
+        useNext: true,
         contextBanner: (
           <div className="wb-pick-context">
             <span>

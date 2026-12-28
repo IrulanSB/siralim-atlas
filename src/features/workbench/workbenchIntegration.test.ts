@@ -161,8 +161,9 @@ function inspectorProps(overrides: Partial<InspectorPanelProps> = {}): Inspector
 describe('Roster (SSR markup)', () => {
   it('renders 6 rows with INNATE / FUSED / ARTIFACT slots side-by-side, cue and no Fusion Board remnants', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Roster Test');
-    build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    // Slot 01 empty (Start here cue), Slot 02 unfused creature (＋ Choose partner), Slot 03 filled fused row.
     build.party[1] = slotWith(AEGIS.id, null);
+    build.party[2] = slotWith(AEGIS.id, SMOKE.id, { artifactTraitId: data.traits[0]!.id });
     const html = renderToStaticMarkup(inRouter(createElement(Roster, {
       build,
       data,
@@ -212,7 +213,10 @@ describe('Roster (SSR markup)', () => {
 
   it('shows a fused cue when all slots have creatures and one has no partner', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Cue Test');
-    build.party = build.party.map((s, i) => slotWith(AEGIS.id, i === 3 ? null : SMOKE.id));
+    const artTrait = data.traits[0]!.id;
+    build.party = build.party.map((s, i) => slotWith(AEGIS.id, i === 3 ? null : SMOKE.id, {
+      artifactTraitId: i === 3 ? null : artTrait,
+    }));
     const html = renderToStaticMarkup(inRouter(createElement(Roster, {
       build, data, index, issues: [], activeSlot: 1, activeTrait: 'innate',
       flash: null, hoverTrait: null,
@@ -221,6 +225,24 @@ describe('Roster (SSR markup)', () => {
     })));
     expect(html).not.toContain('Start here');
     expect(html).toContain('＋ Fusion');
+    expect(html).toContain('NEXT');
+  });
+
+  it('shows the NEXT cue on the artifact trait slot when only artifact traits are missing', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Artifact Cue');
+    const artTrait = data.traits[0]!.id;
+    build.party = build.party.map((s, i) => slotWith(AEGIS.id, SMOKE.id, {
+      artifactTraitId: i === 2 ? null : artTrait,
+    }));
+    const html = renderToStaticMarkup(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate',
+      flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
+      onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(html).not.toContain('Start here');
+    expect(html).not.toContain('＋ Fusion');
+    expect((html.match(/is-artifact is-empty is-cue/g) ?? []).length).toBe(1);
     expect(html).toContain('NEXT');
   });
 
@@ -757,7 +779,7 @@ describe('DockPicker (select-to-preview, explicit Use, no pre-roll FX)', () => {
     expect(html).toContain('Back');
     expect(html).toContain('dp-use');
     expect(html).toContain('Use &amp; next');
-    expect(html).toContain('↑↓ preview · Enter selects · Use adds · Esc back');
+    expect(html).toContain('↑↓ move · Enter use · Alt+Enter use &amp; next · Esc back');
     // No per-row apply chip and no auto-playing FX before the sprite.
     expect(html).not.toContain('dp-row-act');
     expect(html).not.toContain('wb-oneshot-anim');
@@ -787,6 +809,7 @@ describe('DockPicker (select-to-preview, explicit Use, no pre-roll FX)', () => {
     expect(html).toContain('dp-use');
     expect(html).toContain('dp-back');
     expect(html).toContain('Select a row to preview it here');
+    expect(html).toContain('↑↓ move · Enter use · Esc back');
     expect(html).not.toContain('dp-row-act');
     expect(html).not.toContain('wb-oneshot-anim');
   });

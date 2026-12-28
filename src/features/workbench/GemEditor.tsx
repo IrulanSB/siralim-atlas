@@ -12,6 +12,9 @@ import { Card, SectionIssues } from './Card';
 import { GlossaryTerm, GlossaryText } from './glossary';
 import { propFocus, spellFocus } from './sources';
 import type { OpenPicker, OpenSources } from './types';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
+} from '../../components/ContextMenu';
 
 const FALLBACK_PROPERTY_TIERS = [5, 10, 15];
 
@@ -59,8 +62,26 @@ function GemCard({
     .filter((t) => t >= 1 && t <= maxTier)
     .sort((a, b) => a - b);
 
+  const openSpellPicker = () => openPicker({ kind: 'gemSpell', slotIndex, gemIndex: gi });
+  const gemMenu = useContextMenu();
+  const gemTrigger = useContextMenuTrigger(gemMenu, () => [
+    menuItem('change-spell', hasValue ? 'Change spell…' : 'Choose spell…', openSpellPicker),
+    menuItem('clear-spell', 'Clear spell', () => onSpell(gi, null), { disabled: !hasValue }),
+    menuSeparator('gem'),
+    menuItem('reset-gem', 'Reset gem', () => onReset?.(gi), { disabled: !onReset || overCapacity, danger: true }),
+    menuItem('remove-gem', 'Remove gem', () => onRemove?.(gi), { disabled: !canRemove, danger: true }),
+  ]);
+
   return (
-    <article className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}${overCapacity ? ' is-over-capacity' : ''}`} data-gem-index={gi}>
+    <article
+      className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}${overCapacity ? ' is-over-capacity' : ''}`}
+      data-gem-index={gi}
+      onContextMenu={gemTrigger.onContextMenu}
+      onPointerDown={gemTrigger.onPointerDown}
+      onClickCapture={gemTrigger.onClickCapture}
+      onKeyDown={gemTrigger.onKeyDown}
+    >
+      {gemMenu.menu}
       <header className="wb-gem-head">
         <span className="wb-gem-facets-wrap">
           <GemFacets

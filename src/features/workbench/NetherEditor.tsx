@@ -9,6 +9,9 @@ import { SourceChip } from './Card';
 import { GlossaryText } from './glossary';
 import { spellFocus, traitFocus } from './sources';
 import type { OpenPicker, OpenSources } from './types';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
+} from '../../components/ContextMenu';
 
 function clampTier(tier: number, maxTier: number): number {
   const n = Number.isFinite(tier) ? Math.round(tier) : 1;
@@ -28,8 +31,22 @@ interface NetherTileProps {
 
 function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
   const trait = valueId ? dataIndex.traitById.get(valueId) ?? null : null;
+  const change = () => openPicker({ kind: 'netherTrait', slotIndex, index: i });
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => [
+    menuItem('change', valueId ? 'Change…' : 'Choose trait…', change),
+    menuSeparator('clear'),
+    menuItem('clear', 'Clear', onClear, { danger: true, disabled: !valueId }),
+  ]);
   return (
-    <div className={`wb-ntile${valueId ? ' has-value' : ''}`}>
+    <div
+      className={`wb-ntile${valueId ? ' has-value' : ''}`}
+      onContextMenu={trigger.onContextMenu}
+      onPointerDown={trigger.onPointerDown}
+      onClickCapture={trigger.onClickCapture}
+      onKeyDown={trigger.onKeyDown}
+    >
+      {menu.menu}
       <div className="wb-ntile-head">
         <span className="wb-ntile-label">Trait {i + 1}</span>
         <span className="wb-ntile-roll">random roll</span>
@@ -73,8 +90,22 @@ function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
 
 function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
   const spell = valueId ? dataIndex.spellById.get(valueId) ?? null : null;
+  const change = () => openPicker({ kind: 'netherSpell', slotIndex, index: i });
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => [
+    menuItem('change', valueId ? 'Change…' : 'Choose spell…', change),
+    menuSeparator('clear'),
+    menuItem('clear', 'Clear', onClear, { danger: true, disabled: !valueId }),
+  ]);
   return (
-    <div className={`wb-ntile${valueId ? ' has-value' : ''}`}>
+    <div
+      className={`wb-ntile${valueId ? ' has-value' : ''}`}
+      onContextMenu={trigger.onContextMenu}
+      onPointerDown={trigger.onPointerDown}
+      onClickCapture={trigger.onClickCapture}
+      onKeyDown={trigger.onKeyDown}
+    >
+      {menu.menu}
       <div className="wb-ntile-head">
         <span className="wb-ntile-label">Spell {i + 1}</span>
         <span className="wb-ntile-roll">random trigger</span>

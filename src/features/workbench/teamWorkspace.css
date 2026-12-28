@@ -888,3 +888,9 @@
 .wb-dock .obs-section-head { flex-wrap: wrap; }
 .wb-dock .obs-section-actions { flex-wrap: wrap; max-width: 100%; }
 .wb-dock .wb-card-head-actions, .wb-dock .wb-card-head { flex-wrap: wrap; }
+
+/* Box grid keyboard focus: highlight the card whose Open-in-Inspector button has focus. */
+.wb-box:has(.wb-box-main:focus-visible) {
+  border-color: var(--gold-bright, #e0c88f);
+  box-shadow: 0 0 0 1px rgba(224, 200, 143, 0.35), 0 0 0 3px rgba(224, 200, 143, 0.08);
+}

@@ -27,6 +27,15 @@ workstream notes and plans are shorter-lived pointers that never override these 
 Never change these willy-nilly, and never reintroduce removed features/patterns:
 
 - **Tooltips:** `InfoTip` only — no native `title` tooltips on UI elements.
+- **Context menus & shortcuts:** use the shared `ContextMenu` primitive (portal, `role=menu`,
+  viewport-clamped, Shift+F10/ContextMenu key, arrows, submenu, Esc restores focus, mobile
+  long-press ~500ms) on roster rows, trait tiles, picker rows, gear rows, box grid and saved
+  builds; no browser context menu there. `?` opens the shortcuts overlay (Global, Workbench,
+  Pickers, Lists) only when not typing and no dialog/picker is open; Alt+R and single-key
+  Workbench keys ignore typing/dialogs/pickers while Ctrl/⌘ combos stay global. Use & next
+  (creature/fusion/artifactTrait pickers) and roster `Start here`/`NEXT` cues share
+  `nextFillTarget`: creature → fusion → artifact trait, then the next unfilled slot skipping
+  filled slots; one Undo step per applied pick.
 - **Notes:** inline `NoteField` writes `Build.itemNotes` (stable refs) + mirrors legacy `party[].notes`/`nether.note`; Submit pulls those same fields; no Slot Notes/Build Notes tabs or overlay-only notes.
 - **Density/type:** density never increases; 11px is the UI floor, 12px is body text.
 - **Assets:** real game assets only — no fake or generated art for in-game content.

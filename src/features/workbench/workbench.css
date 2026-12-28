@@ -2175,3 +2175,6 @@
 /* No-stack local peer note styling (Checks/Advisor own the full warning). */
 .wb-insp-nostack-note { margin: 0; display: flex; align-items: flex-start; gap: 4px; color: #e0c88f; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .wb-insp-nostack-note svg { flex: none; margin-top: 1px; }
+
+/* Roster keyboard focus: reflect the focused row alongside the active-slot highlight. */
+.wb-row:has(.wb-row-creature:focus-visible) { box-shadow: inset 2px 0 0 var(--gold-bright); }

@@ -15,8 +15,8 @@ export function ShortcutsSection() {
         icon={<Keyboard size={14} />}
         title="Shortcuts"
         titleId="settings-shortcuts-heading"
-        helper="Keyboard shortcuts in the app."
-        tip="Global shortcuts work anywhere. Workbench bindings ignore text fields and open dialogs; Codex and Replay bindings apply when their panel has focus."
+        helper="Keyboard shortcuts in the app — press ? outside text fields to open the quick overlay."
+        tip="Ctrl/⌘ combos stay global across text fields and open pickers; Alt+R, ? and Workbench keys are ignored while typing or in a dialog/picker. Codex and Replay bindings apply when their panel has focus."
       />
       <div className="settings-shortcut-groups">
         {SHORTCUT_GROUPS.map((group) => (

@@ -205,7 +205,8 @@
 .topbar-tools .topbar-tool:active { background: #202720; }
 .topbar-tools .topbar-tool:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px 0 7px; }
-.topbar-tools .topbar-tool.topbar-settings { width: 28px; padding: 0; }
+.topbar-tools .topbar-tool.topbar-settings,
+.topbar-tools .topbar-tool.topbar-shortcuts { width: 28px; padding: 0; }
 .topbar-tools .topbar-tool.topbar-settings.is-active {
   color: var(--gold-bright);
   background: #1b211c;
@@ -382,6 +383,7 @@
   .topbar-tools .cmdk-trigger-hint { display: none; }
   .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
   .topbar-tools .topbar-tool.riddle-trigger { width: 40px; padding: 0; }
+  .topbar-tools .topbar-tool.topbar-shortcuts { width: 40px; padding: 0; }
   .cmdk-trigger-label { font-size: 11.5px; }
   .topbar-tools .cmdk-trigger-hint .kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 11px; }
 
@@ -452,6 +454,8 @@
 @media (max-width: 600px) {
   .topbar-meta { display: none; }
   .topbar-tools { margin-left: auto; }
+  /* Keyboard-only affordance: hide on phones to keep the topbar within 390px. */
+  .topbar-tools .topbar-tool.topbar-shortcuts { display: none; }
 }
 
 @media (max-width: 380px) {

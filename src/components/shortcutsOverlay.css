@@ -1,0 +1,96 @@
+.shortcuts-overlay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--ink, #e6e4d8);
+}
+
+.shortcuts-overlay-intro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #9aa08e);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.shortcuts-overlay-intro svg { color: var(--gold, #c0a25c); flex: none; }
+
+.shortcuts-overlay-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.shortcuts-overlay-group {
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #121612;
+  padding: 8px 9px;
+  border-radius: var(--radius-sm, 4px);
+  min-width: 0;
+}
+
+.shortcuts-overlay-head h3 {
+  margin: 0 0 2px;
+  font-family: var(--font-display, inherit);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  color: var(--gold-bright, #e0c88f);
+}
+
+.shortcuts-overlay-head p {
+  margin: 0 0 6px;
+  color: var(--faint, #7a8172);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.shortcuts-overlay-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.shortcuts-overlay-table td {
+  vertical-align: top;
+  padding: 3px 0;
+  border-top: 1px solid rgba(43, 48, 38, 0.7);
+}
+
+.shortcuts-overlay-table tr:first-child td { border-top: 0; }
+
+.shortcuts-overlay-keys {
+  width: 44%;
+  padding-right: 6px !important;
+}
+
+.shortcuts-overlay-combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 4px 2px 0;
+}
+
+.shortcuts-overlay-or {
+  color: var(--faint, #7a8172);
+  font-size: 11px;
+}
+
+.shortcuts-overlay-desc {
+  color: var(--ink-soft, #c9c7b8);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.shortcuts-overlay-foot {
+  margin: 0;
+  color: var(--faint, #7a8172);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+@media (max-width: 720px) {
+  .shortcuts-overlay-grid { grid-template-columns: 1fr; }
+  .shortcuts-overlay-keys { width: 42%; }
+}
