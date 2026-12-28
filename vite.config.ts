@@ -43,7 +43,7 @@ export default defineConfig({
             name: 'Saved & Shared builds',
             short_name: 'Builds',
             description: 'Open saved and owner-approved Shared builds',
-            url: './#/',
+            url: './#/builds',
             icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }]
           },
           {
@@ -68,7 +68,6 @@ export default defineConfig({
         globIgnores: [
           'sprites/**',
           'anim/**',
-          'media/tutorial/**',
           '404.html',
           'og-image.png',
           'social-preview.png',

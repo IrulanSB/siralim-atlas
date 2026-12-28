@@ -1446,13 +1446,6 @@ export function buildSlug(build: Pick<Build, 'name'>): string {
   return build.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'siralim-build';
 }
 
-export interface DownloadJsonOptions {
-  /** Include the current Playbook config + snapshot metadata in a `.playbook.json` envelope. */
-  includeConfig?: boolean;
-  config?: PlaybookConfig;
-  snapshotMeta?: unknown;
-}
-
 export interface PlaybookJsonExport {
   format: 'siralim-atlas-playbook-json';
   version: 1;
@@ -1478,15 +1471,11 @@ export function buildPlaybookJsonPayload(
   };
 }
 
-/** Download the build as `.atlas.json`, or a Playbook JSON envelope with optional config. */
-export function downloadBuildJson(build: Build, options?: DownloadJsonOptions): void {
+/** Download the Playbook JSON bundle (build + Playbook config + snapshot metadata). */
+export function downloadPlaybookBundle(build: Build, config: PlaybookConfig, snapshotMeta?: unknown): void {
   const slug = buildSlug(build);
-  if (options?.includeConfig && options.config) {
-    const payload = buildPlaybookJsonPayload(build, options.config, options.snapshotMeta);
-    downloadText(`${slug}.playbook.json`, JSON.stringify(payload, null, 2), 'application/json');
-    return;
-  }
-  downloadText(`${slug}.atlas.json`, JSON.stringify(build, null, 2), 'application/json');
+  const payload = buildPlaybookJsonPayload(build, config, snapshotMeta);
+  downloadText(`${slug}.playbook.json`, JSON.stringify(payload, null, 2), 'application/json');
 }
 
 /** Download the Playbook Markdown export. */

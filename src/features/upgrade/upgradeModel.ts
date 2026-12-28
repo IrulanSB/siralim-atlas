@@ -4,8 +4,8 @@
  * selection with prerequisite expansion, quick presets, slot filtering, grouped cost totals and
  * cost chip formatting.
  *
- * Upgrade targets are Saved builds, Shared builds, or a pasted share code / import link / exported
- * build JSON. Atlas guide targets were retired from this page.
+ * Upgrade targets are Saved builds, Shared builds, or a pasted share code / import link / Playbook
+ * bundle. Atlas guide targets were retired from this page.
  */
 import type { AppData, Build, DataIndexes, SharedBuildRecord, ValidationIssue } from '../../lib/types';
 import { validateBuild } from '../../lib/build';
@@ -96,11 +96,11 @@ export function buildPastedTarget(build: Build, label?: string | null): PastedUp
     key: `pasted:${keyPart}`,
     build,
     label: name,
-    sublabel: 'Pasted share code / JSON',
+    sublabel: 'Pasted share code / link',
   };
 }
 
-export type UpgradePasteSourceFormat = 'share-code' | 'share-link' | 'build-json' | 'playbook-json';
+export type UpgradePasteSourceFormat = 'share-code' | 'share-link' | 'playbook-json';
 
 export interface ParsedUpgradeTargetResult {
   target: PastedUpgradeTarget | null;
@@ -129,7 +129,6 @@ function looksLikeBuildJson(value: Record<string, unknown>): boolean {
  * Parse pasted input as an upgrade target. Accepts:
  *  - a share code (`SA1…`),
  *  - a share/import link containing `#/import/SA1…` (or `?code=SA1…`),
- *  - exported build JSON (`{ … }`, Atlas `.atlas.json`),
  *  - a `.playbook.json` bundle (`siralim-atlas-playbook-json`, build + optional playbook config).
  * Uses the shared codec + legacy migration helpers. Returns a clear inline error when invalid.
  */
@@ -140,11 +139,11 @@ export function parseUpgradeTargetPaste(
 ): ParsedUpgradeTargetResult {
   const raw = (rawInput ?? '').trim();
   if (!raw) {
-    return { target: null, error: 'Paste a share code, import link, or build JSON first.' };
+    return { target: null, error: 'Paste a share code, import link, or Playbook bundle first.' };
   }
   let sourceFormat: UpgradePasteSourceFormat = raw.includes('#/import/') || /[?&]code=SA1/i.test(raw)
     ? 'share-link'
-    : raw.startsWith('{') ? 'build-json' : 'share-code';
+    : 'share-code';
   let decodeInput = raw;
   let playbookConfig: PlaybookConfig | null = null;
   if (raw.startsWith('{')) {
@@ -154,25 +153,25 @@ export function parseUpgradeTargetPaste(
     } catch {
       return { target: null, error: 'That JSON could not be parsed. Check for missing quotes or braces.' };
     }
-    let buildCandidate: unknown = parsed;
-    if (isPlainObject(parsed) && parsed.format === 'siralim-atlas-playbook-json') {
-      if (!isPlainObject(parsed.build)) {
-        return { target: null, error: 'This Playbook JSON bundle is missing its build.' };
-      }
-      sourceFormat = 'playbook-json';
-      buildCandidate = parsed.build;
-      if (parsed.playbookConfig != null) {
-        try {
-          playbookConfig = normalizePlaybookConfig(parsed.playbookConfig);
-        } catch {
-          playbookConfig = null;
-        }
-      }
-      decodeInput = JSON.stringify(parsed.build);
+    if (!isPlainObject(parsed) || parsed.format !== 'siralim-atlas-playbook-json') {
+      return { target: null, error: 'Only Playbook bundle (.playbook.json) JSON is accepted. Paste a share code or link instead.' };
     }
-    if (!isPlainObject(buildCandidate) || !looksLikeBuildJson(buildCandidate)) {
-      return { target: null, error: 'This JSON does not look like a Siralim Atlas build.' };
+    if (!isPlainObject(parsed.build)) {
+      return { target: null, error: 'This Playbook JSON bundle is missing its build.' };
     }
+    sourceFormat = 'playbook-json';
+    const buildCandidate = parsed.build;
+    if (!looksLikeBuildJson(buildCandidate)) {
+      return { target: null, error: 'This Playbook bundle does not contain a Siralim Atlas build.' };
+    }
+    if (parsed.playbookConfig != null) {
+      try {
+        playbookConfig = normalizePlaybookConfig(parsed.playbookConfig);
+      } catch {
+        playbookConfig = null;
+      }
+    }
+    decodeInput = JSON.stringify(buildCandidate);
   }
   let decoded: ReturnType<typeof decodeBuild>;
   try {

@@ -289,10 +289,10 @@ describe('Playbook, advisor and compare defaults', () => {
     const toggled = setPlaybookDefaultSection(moved, 'notes', true);
     const saved = writePlaybookDefaults({
       ...toggled, pageSize: 'letter', margins: 'narrow', colorMode: 'ink', hideCompleted: true,
-      includeConfigInJson: true, detail: { ...toggled.detail, printTicks: true },
+      detail: { ...toggled.detail, printTicks: true },
     }, storage);
     expect(saved).toMatchObject({
-      pageSize: 'letter', margins: 'narrow', colorMode: 'ink', hideCompleted: true, includeConfigInJson: true,
+      pageSize: 'letter', margins: 'narrow', colorMode: 'ink', hideCompleted: true,
       detail: { ...saved.detail, printTicks: true },
     });
     expect(saved.sections).toContain('notes');

@@ -953,7 +953,7 @@ export function validateSubmissionDraft(
   let creatures = 0;
 
   if (!draft.build) {
-    addBlocker('build', 'Choose a saved build or load an Atlas share code, link, or JSON export.');
+    addBlocker('build', 'Choose a saved build or load an Atlas share code or link.');
   } else {
     const rawParty = Array.isArray(draft.build.party) ? draft.build.party : [];
     const overlay = Array.isArray(draft.slotNotes) ? draft.slotNotes : null;
@@ -1285,9 +1285,9 @@ export function buildSubmissionPacket(
 }
 
 // ---------------------------------------------------------------------------
-// Source input resolution (Saved build share codes / links / JSON; no Planner decode)
+// Source input resolution (Saved build share codes / links; no Planner decode)
 // ---------------------------------------------------------------------------
-export type SubmissionSourceKind = 'json' | 'share-code' | 'share-link' | 'unknown';
+export type SubmissionSourceKind = 'share-code' | 'share-link' | 'unknown';
 
 export interface SubmissionSourceResult {
   build: Build | null;
@@ -1297,26 +1297,31 @@ export interface SubmissionSourceResult {
 
 export function resolveSubmissionSource(input: string, data?: AppData, index?: DataIndexes): SubmissionSourceResult {
   const raw = (input || '').trim();
-  if (!raw) return { build: null, kind: 'unknown', error: 'Paste an Atlas share code, share link, or JSON export first.' };
-  const kind: SubmissionSourceKind = raw.startsWith('{')
-    ? 'json'
-    : /#\/import\//.test(raw) || /[?&]code=/.test(raw)
-      ? 'share-link'
-      : /^SA1/.test(raw)
-        ? 'share-code'
-        : 'unknown';
+  if (!raw) return { build: null, kind: 'unknown', error: 'Paste an Atlas share code or share link first.' };
+  const kind: SubmissionSourceKind = /#\/import\//.test(raw) || /[?&]code=/.test(raw)
+    ? 'share-link'
+    : /^SA1/.test(raw)
+      ? 'share-code'
+      : 'unknown';
+  if (raw.startsWith('{')) {
+    return {
+      build: null,
+      kind: 'unknown',
+      error: 'Build JSON is no longer accepted. Paste an Atlas share code or share link.',
+    };
+  }
   if (/^https?:\/\//i.test(raw) && /siralim-planner/i.test(raw)) {
     return {
       build: null,
       kind: 'unknown',
-      error: 'Siralim Planner links are accepted only as provenance in the Planner link field. Paste an Atlas share code, Atlas share link, or Atlas JSON export here.',
+      error: 'Siralim Planner links are accepted only as provenance in the Planner link field. Paste an Atlas share code or Atlas share link here.',
     };
   }
   if (/^https?:\/\//i.test(raw) && kind === 'unknown') {
     return {
       build: null,
       kind: 'unknown',
-      error: 'That link is not an Atlas share link. Paste an Atlas SA1… link, share code, or JSON export; Planner or source links belong in the provenance fields.',
+      error: 'That link is not an Atlas share link. Paste an Atlas SA1… link or share code; Planner or source links belong in the provenance fields.',
     };
   }
   const result = decodeBuild(raw, data, index);

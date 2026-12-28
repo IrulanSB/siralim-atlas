@@ -49,10 +49,10 @@ function sanitizePerkOrderInput(value: unknown): string[] | undefined {
   return out;
 }
 
-/** Defensive parsing of an imported build code or raw export JSON. */
+/** Defensive parsing of an imported build share code/link (or raw build snapshot JSON). */
 export function decodeBuild(input: string, data?: AppData, index?: DataIndexes): DecodeResult {
   const raw = (input || '').trim();
-  if (!raw) return { build: null, error: 'Paste a build code or JSON export first.' };
+  if (!raw) return { build: null, error: 'Paste a build share code or link first.' };
   let jsonText: string | null = null;
   try {
     if (raw.startsWith('{')) {

@@ -1,11 +1,11 @@
 /**
  * Playbook export sheet definitions.
  *
- * One Export sheet exposes four consistent downloads: standalone HTML, Markdown,
- * Build JSON (`.atlas.json`) and the Playbook bundle (`.playbook.json`). Markdown
+ * One Export sheet exposes three consistent downloads: standalone HTML, Markdown
+ * and the Playbook bundle (`.playbook.json`). Markdown
  * preview lives in its own modal with copy-only actions (no duplicate downloads).
  */
-export type PlaybookExportOptionId = 'html' | 'markdown' | 'build-json' | 'playbook-bundle';
+export type PlaybookExportOptionId = 'html' | 'markdown' | 'playbook-bundle';
 
 export interface PlaybookExportOptionDef {
   id: PlaybookExportOptionId;
@@ -29,13 +29,6 @@ export const PLAYBOOK_EXPORT_OPTIONS: readonly PlaybookExportOptionDef[] = [
     description: 'Portable Markdown for notes, forums or printing.',
     extension: '.playbook.md',
     actionLabel: 'Download Markdown',
-  },
-  {
-    id: 'build-json',
-    label: 'Build JSON',
-    description: 'Build snapshot only.',
-    extension: '.atlas.json',
-    actionLabel: 'Download Build JSON',
   },
   {
     id: 'playbook-bundle',

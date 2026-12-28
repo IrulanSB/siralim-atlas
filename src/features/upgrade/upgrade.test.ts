@@ -170,7 +170,7 @@ describe('upgrade targets, parsing, selection and groups', () => {
     expect(finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), buildPastedTarget({ ...current, id: 'pasted_plain', name: 'Pasted plain' })).originSharedId).toBeUndefined();
   });
 
-  it('parses SA1 share codes, import links, build JSON and playbook bundles and reports clear errors', () => {
+  it('parses SA1 share codes, import links and playbook bundles and rejects build JSON with clear errors', () => {
     const parseTarget = makeTargetBuild(core);
     parseTarget.name = 'Pasted Share Target';
     const code = encodeBuild(parseTarget);
@@ -184,10 +184,13 @@ describe('upgrade targets, parsing, selection and groups', () => {
     expect(parseUpgradeTargetPaste(`https://atlas.example.test/#/import/${code}`, core.data, core.index).target?.label).toBe('Pasted Share Target');
 
     const jsonRes = parseUpgradeTargetPaste(JSON.stringify(parseTarget), core.data, core.index);
-    expect(jsonRes).toMatchObject({ error: null, sourceFormat: 'build-json' });
-    expect(jsonRes.target?.label).toBe('Pasted Share Target');
-    const legacy = JSON.stringify({ ...parseTarget, originCommunityId: 'community:old', notes: 'My own note.' });
-    const legacyRes = parseUpgradeTargetPaste(legacy, core.data, core.index);
+    expect(jsonRes.target).toBeNull();
+    expect(jsonRes.error).toMatch(/playbook bundle/i);
+    const legacy = {
+      format: 'siralim-atlas-playbook-json', version: 1, exportedAt: '2026-12-22T12:00:00.000Z',
+      snapshot: null, build: { ...parseTarget, originCommunityId: 'community:old', notes: 'My own note.' },
+    };
+    const legacyRes = parseUpgradeTargetPaste(JSON.stringify(legacy), core.data, core.index);
     expect(legacyRes.error).toBeNull();
     expect((legacyRes.target?.build as (Build & { originCommunityId?: string })).originCommunityId).toBeUndefined();
     expect(legacyRes.target?.build.notes).toBe('My own note.');
@@ -199,7 +202,7 @@ describe('upgrade targets, parsing, selection and groups', () => {
         version: 2, preset: 'compact', sections: ['summary', 'slots'], pageSize: 'a4', margins: 'standard',
         colorMode: 'color', assumptions: 'summary',
         detail: { slots: 'compact', coverage: 'brief', sources: 'index', turnLog: false, printTicks: false },
-        hideCompleted: false, includeConfigInJson: false,
+        hideCompleted: false,
       },
       build: parseTarget,
     };
@@ -210,12 +213,15 @@ describe('upgrade targets, parsing, selection and groups', () => {
     const missingBuild = parseUpgradeTargetPaste(JSON.stringify({ ...bundle, build: undefined }), core.data, core.index);
     expect(missingBuild.target).toBeNull();
     expect(missingBuild.error).toMatch(/missing its build/i);
+    const badBuild = parseUpgradeTargetPaste(JSON.stringify({ ...bundle, build: { foo: 1 } }), core.data, core.index);
+    expect(badBuild.target).toBeNull();
+    expect(badBuild.error).toMatch(/does not contain a Siralim Atlas build/i);
 
     expect(parseUpgradeTargetPaste('', core.data, core.index).target).toBeNull();
     expect(parseUpgradeTargetPaste('   ', core.data, core.index).error).toMatch(/Paste a share code/);
     expect(parseUpgradeTargetPaste('SA1not-a-real-code', core.data, core.index).error).toMatch(/could not be decoded|incomplete/i);
     expect(parseUpgradeTargetPaste('{not json', core.data, core.index).error).toMatch(/JSON could not be parsed/);
-    expect(parseUpgradeTargetPaste('{"foo":1}', core.data, core.index).error).toMatch(/does not look like a Siralim Atlas build/);
+    expect(parseUpgradeTargetPaste('{"foo":1}', core.data, core.index).error).toMatch(/Only Playbook bundle/i);
     expect(parseUpgradeTargetPaste('https://example.test/nope', core.data, core.index).target).toBeNull();
     expect(parseUpgradeTargetPaste('https://example.test/nope', core.data, core.index).error).toBeTruthy();
   });

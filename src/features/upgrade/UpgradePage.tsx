@@ -949,8 +949,8 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                       <div className="up-paste-row">
                         <input
                           className={`obs-field obs-field-sm up-paste-input${pasteErrorMessage ? ' is-invalid' : ''}`}
-                          aria-label="Paste share code, import link, or build JSON"
-                          placeholder="Share code, link, or .atlas.json / .playbook.json"
+                          aria-label="Paste share code, import link, or Playbook bundle"
+                          placeholder="Share code, link, or .playbook.json"
                           value={pasteInput}
                           onChange={(e) => {
                             setPasteInput(e.target.value);
@@ -979,14 +979,14 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                       <label className="up-paste-file">
                         <input
                           type="file"
-                          accept=".json,.atlas.json,.playbook.json,application/json"
+                          accept=".playbook.json,application/json"
                           onChange={(e) => {
                             void handlePasteFile(e.target.files?.[0]);
                             e.currentTarget.value = '';
                           }}
                           data-testid="upgrade-paste-file"
                         />
-                        <span>Or choose a .atlas.json / .playbook.json file</span>
+                        <span>Or choose a .playbook.json file</span>
                       </label>
                       {pasteErrorMessage && (
                         <div className="up-paste-error" role="alert" data-testid="upgrade-paste-error">
@@ -1016,7 +1016,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         </div>
                       )}
                       {!pasteInput.trim() && (
-                        <p className="up-paste-hint">Accepts share code, share link, .atlas.json, or .playbook.json.</p>
+                        <p className="up-paste-hint">Accepts share code, share link, or .playbook.json.</p>
                       )}
                     </div>
                   )}

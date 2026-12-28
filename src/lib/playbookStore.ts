@@ -105,8 +105,6 @@ export interface PlaybookConfig {
   detail: PlaybookDetailConfig;
   /** On-screen preference: hide checked route/shopping rows. */
   hideCompleted: boolean;
-  /** Download the Playbook config alongside build JSON. */
-  includeConfigInJson: boolean;
 }
 
 export interface PlaybookPresetDef {
@@ -146,7 +144,6 @@ export function defaultPlaybookConfig(): PlaybookConfig {
     assumptions: preset.assumptions,
     detail: { ...preset.detail, printTicks: false },
     hideCompleted: false,
-    includeConfigInJson: false,
   };
 }
 
@@ -187,7 +184,6 @@ export function normalizePlaybookConfig(input: unknown, base: PlaybookConfig = d
     assumptions,
     detail: { slots, coverage, sources, turnLog, printTicks },
     hideCompleted: typeof input.hideCompleted === 'boolean' ? input.hideCompleted : base.hideCompleted,
-    includeConfigInJson: typeof input.includeConfigInJson === 'boolean' ? input.includeConfigInJson : base.includeConfigInJson,
   };
 }
 

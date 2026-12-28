@@ -442,7 +442,7 @@ describe('submission draft validation and packets', () => {
 });
 
 describe('sources, backend payloads, slugs and receipts', () => {
-  it('resolves share codes/links/JSON and builds lean backend payloads and slugs', () => {
+  it('resolves share codes/links, rejects build JSON and builds lean backend payloads and slugs', () => {
     const build = sixCreatureBuild('Resolved Build');
     const code = encodeBuild(build);
     const fromCode = resolveSubmissionSource(code, data, index);
@@ -456,8 +456,8 @@ describe('sources, backend payloads, slugs and receipts', () => {
     expect(fromQuery).toMatchObject({ kind: 'share-link' });
     expect(fromQuery.build?.specializationId).toBe('spec:cleric');
     const fromJson = resolveSubmissionSource(JSON.stringify(build), data, index);
-    expect(fromJson).toMatchObject({ kind: 'json' });
-    expect(fromJson.build?.name).toBe('Resolved Build');
+    expect(fromJson).toMatchObject({ kind: 'unknown', build: null });
+    expect(fromJson.error).toMatch(/Build JSON is no longer accepted/);
     expect(resolveSubmissionSource('', data, index)).toMatchObject({ build: null, kind: 'unknown' });
     for (const bad of ['  \n', 'not a build', '{bad json']) expect(resolveSubmissionSource(bad, data, index).error).toBeTruthy();
     expect(resolveSubmissionSource('https://berated-bert.github.io/siralim-planner/#abc', data, index).error).toMatch(/Planner link field/);

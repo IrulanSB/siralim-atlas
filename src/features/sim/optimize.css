@@ -881,37 +881,6 @@
 .opt-actions-row .btn svg { width: 13px; height: 13px; }
 .opt-pin-toggle.is-pinned { color: var(--gold-bright); border-color: var(--obs-gold-line-strong); background: rgba(192, 162, 92, 0.16); }
 .opt-pin-toggle.is-pinned:hover { color: var(--gold-bright); }
-.opt-export-menu { position: relative; }
-.opt-export-pop {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 20;
-  min-width: 180px;
-  display: flex;
-  flex-direction: column;
-  padding: 4px;
-  border: 1px solid var(--obs-gold-line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel-2);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-}
-.opt-export-pop button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 4px 7px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ink-soft);
-  font-size: 11.5px;
-  text-align: left;
-  white-space: nowrap;
-}
-.opt-export-pop button:hover,
-.opt-export-pop button:focus-visible { background: rgba(192, 162, 92, 0.14); color: var(--gold-bright); outline: none; }
 .opt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; font-size: 11px; color: var(--muted); line-height: 1.4; }
 .opt-meta strong { color: var(--ink-soft); font-family: var(--font-mono); font-weight: 700; }
 .opt-actions-note { margin: 0; font-size: 11.5px; color: var(--gold-bright); line-height: 1.4; overflow-wrap: anywhere; }
@@ -2062,12 +2031,8 @@
   .opt-head-title { font-size: 17px; }
   .opt-head-chips { gap: 3px; }
   .opt-actions-row { width: 100%; }
-  .opt-actions-row > .btn, .opt-actions-row > .opt-export-menu { flex: 1 1 140px; }
-  .opt-actions-row > .opt-export-menu > .btn { width: 100%; }
+  .opt-actions-row > .btn { flex: 1 1 140px; }
   .opt-actions-row .btn { height: 36px; min-height: 36px; font-size: 12px; padding: 0 9px; justify-content: center; }
-  .opt-export-menu { position: static; }
-  .opt-export-pop { left: 0; right: 0; top: calc(100% + 4px); min-width: 0; }
-  .opt-export-pop button { min-height: 36px; font-size: 12px; }
 
   .opt-live-panel.opt-progress.opt-orb-panel { gap: 7px; padding: 7px 8px 8px; }
   .opt-progress-phase { font-size: 12.5px; }

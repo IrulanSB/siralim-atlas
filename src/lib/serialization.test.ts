@@ -321,7 +321,7 @@ describe('decodeBuild input formats, defaults and error handling', () => {
       expect(res.error).toBeTruthy();
       return res.error!;
     };
-    for (const input of ['', '   ', '\n\t']) expect(expectError(input)).toBe('Paste a build code or JSON export first.');
+    for (const input of ['', '   ', '\n\t']) expect(expectError(input)).toBe('Paste a build share code or link first.');
     for (const input of ['{"name": "x",', '{not json}', '{"a":}', '{ "name": "x" ']) expect(expectError(input)).toBe('The decoded data is not valid JSON.');
     const valid = encodeBuild(populatedBuild());
     for (const n of [3, 4, 10, 25, 50, Math.floor(valid.length / 4), Math.floor(valid.length / 2), valid.length - 20, valid.length - 5]) {

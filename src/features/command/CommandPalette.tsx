@@ -3,7 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, BarChart3, BookOpen, Clock, Command, Compass, Database, Download, FileText, FlaskConical,
-  Gem, GraduationCap, Hammer, HardDrive, History, House, Keyboard, Layers, Lightbulb, Library, PawPrint, Plus, Puzzle, RefreshCw,
+  Gem, Hammer, HardDrive, History, Keyboard, Layers, Lightbulb, Library, PawPrint, Plus, Puzzle, RefreshCw,
   Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Swords, Upload, Wand2, Wrench, X,
   type LucideIcon,
 } from 'lucide-react';
@@ -30,7 +30,6 @@ import './commandPalette.css';
 const LUCIDE_ICONS: Record<LucideIconName, LucideIcon> = {
   compass: Compass,
   command: Command,
-  home: House,
   hammer: Hammer,
   scale: Scale,
   library: Library,
@@ -53,7 +52,6 @@ const LUCIDE_ICONS: Record<LucideIconName, LucideIcon> = {
   wrench: Wrench,
   puzzle: Puzzle,
   database: Database,
-  cap: GraduationCap,
   history: History,
   flask: FlaskConical,
   lightbulb: Lightbulb,

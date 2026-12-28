@@ -15,7 +15,7 @@ import {
   normalizeSectionOrder, readBuildConfig, readGlobalConfig, readPlaybookProgress, reconcilePlaybookProgress,
   saveBuildConfig, saveGlobalConfig, type PlaybookConfig, type PlaybookProgress, type StorageLike,
 } from '../../lib/playbookStore';
-import { buildToMarkdown, buildPlaybookJsonPayload, collectSourceItems, downloadBuildJson } from '../plan/export';
+import { buildToMarkdown, buildPlaybookJsonPayload, collectSourceItems, downloadPlaybookBundle } from '../plan/export';
 import { CompactSlotCard, CompactTeamSummary, PartySlotCard, TeamCardsPanel, TeamGuildsPanel, TeamMacrosPanel, TeamRelicsPanel } from './PlaybookSheets';
 import { buildPlaybookAssumptions } from './playbookAssumptions';
 import { buildStandalonePlaybookHtml } from './playbookHtml';
@@ -112,23 +112,22 @@ describe('Playbook config defaults, persistence and progress reconciliation', ()
       preset: 'compact', sections: ['numbers', 'bogus', 'route', 'numbers', 'summary'],
       pageSize: 'letter', margins: 'narrow', colorMode: 'ink', assumptions: 'none',
       detail: { slots: 'full', coverage: 'full', sources: 'off', turnLog: true, printTicks: true },
-      hideCompleted: true, includeConfigInJson: true,
+      hideCompleted: true,
     });
     expect(custom.sections).toEqual(['numbers', 'route', 'summary']);
     expect(custom).toMatchObject({
       preset: 'compact', pageSize: 'letter', margins: 'narrow', colorMode: 'ink', assumptions: 'none',
-      hideCompleted: true, includeConfigInJson: true,
+      hideCompleted: true,
     });
     expect(custom.detail).toEqual({ slots: 'full', coverage: 'full', sources: 'off', turnLog: true, printTicks: true });
     expect(normalizePlaybookConfig({ preset: 'nope', pageSize: 'tabloid', margins: 'huge', colorMode: 'neon', assumptions: 'x' }, custom))
       .toMatchObject({ preset: 'compact', pageSize: 'letter', margins: 'narrow', colorMode: 'ink', assumptions: 'none' });
     expect(normalizeSectionOrder(['slots', 'slots', 'unknown', 5, 'summary'])).toEqual(['slots', 'summary']);
-    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.id)).toEqual(['html', 'markdown', 'build-json', 'playbook-bundle']);
-    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.label)).toEqual(['HTML', 'Markdown', 'Build JSON', 'Playbook bundle']);
-    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.actionLabel)).toEqual(['Download HTML', 'Download Markdown', 'Download Build JSON', 'Download bundle']);
+    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.id)).toEqual(['html', 'markdown', 'playbook-bundle']);
+    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.label)).toEqual(['HTML', 'Markdown', 'Playbook bundle']);
+    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.actionLabel)).toEqual(['Download HTML', 'Download Markdown', 'Download bundle']);
     expect(playbookExportFilename('my-build', 'html')).toBe('my-build.playbook.html');
     expect(playbookExportFilename('my-build', 'markdown')).toBe('my-build.playbook.md');
-    expect(playbookExportFilename('my-build', 'build-json')).toBe('my-build.atlas.json');
     expect(playbookExportFilename('my-build', 'playbook-bundle')).toBe('my-build.playbook.json');
   });
 
@@ -274,7 +273,7 @@ describe('Playbook shared origin, notes, snapshots, attribution and assumptions'
       version: 2 as const, preset: 'full' as const, sections: ['summary' as const, 'slots' as const, 'numbers' as const],
       pageSize: 'a4' as const, margins: 'standard' as const, colorMode: 'color' as const, assumptions: 'summary' as const,
       detail: { slots: 'full' as const, coverage: 'brief' as const, sources: 'index' as const, turnLog: false, printTicks: false },
-      hideCompleted: false, includeConfigInJson: false,
+      hideCompleted: false,
     };
     const simOptions = { ...DEFAULT_SIM_OPTIONS, horizon: 20, gearMode: 'max' as const };
     const resolved = resolveSimScenario(simOptions, testData, testIndex);
@@ -490,7 +489,7 @@ describe('Playbook Markdown, JSON, sheets, item notes and macros', () => {
     const legacyMd = buildToMarkdown(build, testData, testIndex, simIssues);
     for (const text of ['## Party slots', '## Team & rules', '## Sources', 'Keep my note.']) expect(legacyMd).toContain(text);
     expect(legacyMd).not.toMatch(/does not calculate damage|not a combat simulation/);
-    expect(typeof downloadBuildJson).toBe('function');
+    expect(typeof downloadPlaybookBundle).toBe('function');
   });
 
   it('exports author commentary, ordered perks, annotations and JSON envelope with Playbook config', () => {

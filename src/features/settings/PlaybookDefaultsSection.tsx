@@ -198,10 +198,6 @@ export function PlaybookDefaultsSection({ refreshKey, onNotify }: PlaybookDefaul
             <input type="checkbox" checked={config.hideCompleted} onChange={(e) => commit({ ...config, hideCompleted: e.target.checked })} />
             <span>Hide completed rows</span>
           </label>
-          <label className="settings-check">
-            <input type="checkbox" checked={config.includeConfigInJson} onChange={(e) => commit({ ...config, includeConfigInJson: e.target.checked })} />
-            <span>Include config in JSON export</span>
-          </label>
         </div>
       </div>
 

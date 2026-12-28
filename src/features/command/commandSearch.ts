@@ -54,7 +54,6 @@ export type ResultTypeFilter = 'all' | CommandGroupId;
 export type LucideIconName =
   | 'compass'
   | 'command'
-  | 'home'
   | 'hammer'
   | 'scale'
   | 'library'
@@ -77,7 +76,6 @@ export type LucideIconName =
   | 'wrench'
   | 'puzzle'
   | 'database'
-  | 'cap'
   | 'history'
   | 'flask'
   | 'lightbulb'

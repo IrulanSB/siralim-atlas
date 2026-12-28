@@ -50,7 +50,6 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
     { id: 'turn-log', label: 'Turn log appendix', keywords: ['turn log', 'appendix'] },
     { id: 'print-ticks', label: 'Print current ticks', keywords: ['ticks', 'checklist'] },
     { id: 'hide-completed', label: 'Hide completed rows', keywords: ['completed', 'checklist'] },
-    { id: 'config-json', label: 'Include config in JSON export', keywords: ['json', 'export'] },
     { id: 'sections', label: 'Default sections & order', keywords: ['sections', 'order', 'page order'] },
   ],
   advisor: [

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Copy, Crown, Dna, Download, Flame,
+  AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Crown, Dna, Flame,
   Gem, GitMerge, Hammer, Info, Landmark, Layers, Loader2, Play, Save, Scale, Sparkles, Star, Swords, Users,
 } from 'lucide-react';
 import { useAppData } from '../../../lib/data';
@@ -39,8 +39,6 @@ export interface OptimizeResultPanelProps {
   onSelect: (candidate: OptimizerCandidateResultV2 | null) => void;
   onRunAgain: () => void;
   onSave: (candidate: OptimizerCandidateResultV2) => void;
-  onExport: (candidate: OptimizerCandidateResultV2) => void;
-  onCopyJson: (candidate: OptimizerCandidateResultV2) => void;
   onSaveAndCompare: (candidate: OptimizerCandidateResultV2, made: MadeBuildOption) => void;
   onTogglePin: (sig: string) => void;
   onOpenPool: (tab: 'pool' | 'constraints' | 'locks') => void;
@@ -62,7 +60,7 @@ function turnText(n: number | null | undefined, fallback: string): string {
 /* -------------------------------------------------------------------------- */
 
 function ResultHeader({
-  snapshot, view, made, pins, onTogglePin, onSave, onExport, onCopyJson, onSaveAndCompare,
+  snapshot, view, made, pins, onTogglePin, onSave, onSaveAndCompare,
 }: {
   snapshot: ResultSnapshot;
   view: OptimizerCandidateResultV2;
@@ -70,13 +68,9 @@ function ResultHeader({
   pins: Set<string>;
   onTogglePin: (sig: string) => void;
   onSave: (candidate: OptimizerCandidateResultV2) => void;
-  onExport: (candidate: OptimizerCandidateResultV2) => void;
-  onCopyJson: (candidate: OptimizerCandidateResultV2) => void;
   onSaveAndCompare: (candidate: OptimizerCandidateResultV2, made: MadeBuildOption) => void;
 }) {
   const { result, request } = snapshot;
-  const [exportOpen, setExportOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const isPinned = pins.has(view.signature);
   const rawChanges = view.changes.filter((c) => c.trim().length > 0 && !/^Fusions:\s*$/i.test(c.trim()));
   const isNoChange = rawChanges.length === 0 || rawChanges.every((c) => /^No changes\b/i.test(c.trim()));
@@ -100,22 +94,6 @@ function ResultHeader({
       )
       : null,
   ].filter(Boolean);
-
-  useEffect(() => {
-    if (!exportOpen) return undefined;
-    const onDown = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setExportOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExportOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [exportOpen]);
 
   return (
     <section className="opt-result-head" aria-label="Optimizer results">
@@ -151,35 +129,6 @@ function ResultHeader({
           >
             <Scale size={14} aria-hidden="true" /> Save &amp; Compare
           </button>
-          <div className="opt-export-menu" ref={menuRef}>
-            <button
-              type="button"
-              className="btn"
-              aria-haspopup="menu"
-              aria-expanded={exportOpen}
-              onClick={() => setExportOpen((v) => !v)}
-            >
-              <Download size={14} aria-hidden="true" /> Export <ChevronDown size={12} aria-hidden="true" />
-            </button>
-            {exportOpen && (
-              <div className="opt-export-pop" role="menu" aria-label="Export optimized copy">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => { setExportOpen(false); onExport(view); }}
-                >
-                  <Download size={13} aria-hidden="true" /> Download JSON file
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => { setExportOpen(false); onCopyJson(view); }}
-                >
-                  <Copy size={13} aria-hidden="true" /> Copy JSON
-                </button>
-              </div>
-            )}
-          </div>
           <button
             type="button"
             className={`btn opt-pin-toggle${isPinned ? ' btn-gold is-pinned' : ''}`}
@@ -503,7 +452,7 @@ function TopChangesPanel({ rows, isNoChange }: { rows: ChangeRow[]; isNoChange: 
 /* -------------------------------------------------------------------------- */
 
 function AlternativesPanel({
-  rows, frontier, view, pins, onSelect, onTogglePin, onSave, onExport, hasAlternatives,
+  rows, frontier, view, pins, onSelect, onTogglePin, onSave, hasAlternatives,
 }: {
   rows: OptimizerCandidateResultV2[];
   frontier: Set<OptimizerCandidateResultV2>;
@@ -512,7 +461,6 @@ function AlternativesPanel({
   onSelect: (candidate: OptimizerCandidateResultV2 | null) => void;
   onTogglePin: (sig: string) => void;
   onSave: (candidate: OptimizerCandidateResultV2) => void;
-  onExport: (candidate: OptimizerCandidateResultV2) => void;
   hasAlternatives: boolean;
 }) {
   const [altsExpanded, setAltsExpanded] = useState(false);
@@ -587,14 +535,6 @@ function AlternativesPanel({
                   onClick={() => onSave(r)}
                 >
                   <Save size={13} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm opt-row-icon"
-                  aria-label={`Export candidate ${idx + 1} JSON`}
-                  onClick={() => onExport(r)}
-                >
-                  <Download size={13} aria-hidden="true" />
                 </button>
               </div>
             </article>
@@ -910,7 +850,7 @@ function NextStepsBlock({
 /* -------------------------------------------------------------------------- */
 
 export function OptimizeResultPanel({
-  snapshot, view, stale, running, pins, onSelect, onRunAgain, onSave, onExport, onCopyJson, onSaveAndCompare,
+  snapshot, view, stale, running, pins, onSelect, onRunAgain, onSave, onSaveAndCompare,
   onTogglePin, onOpenPool, onRequestReplay, replayBusy,
 }: OptimizeResultPanelProps) {
   const { data, index } = useAppData();
@@ -1102,8 +1042,6 @@ export function OptimizeResultPanel({
         pins={pins}
         onTogglePin={onTogglePin}
         onSave={onSave}
-        onExport={onExport}
-        onCopyJson={onCopyJson}
         onSaveAndCompare={onSaveAndCompare}
       />
 
@@ -1129,7 +1067,6 @@ export function OptimizeResultPanel({
         onSelect={onSelect}
         onTogglePin={onTogglePin}
         onSave={onSave}
-        onExport={onExport}
         hasAlternatives={result.alternatives.length > 0}
       />
 

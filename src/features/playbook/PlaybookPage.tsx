@@ -14,7 +14,7 @@ import { buildAcquisitionGuide, type BuildGuide, type GuideOrigin, type GuideSte
 import { buildShareUrl, encodeBuild } from '../../lib/codec';
 import { getItemNote, slotNoteKey } from '../../lib/itemNotes';
 import {
-  buildToMarkdown, collectSourceItems, downloadBuildJson, downloadPlaybookHtml, downloadPlaybookMarkdown, slotIsEmpty,
+  buildToMarkdown, collectSourceItems, downloadPlaybookBundle, downloadPlaybookHtml, downloadPlaybookMarkdown, slotIsEmpty,
   type BuildSourceGroups, type SourceItem,
 } from '../plan/export';
 import {
@@ -2209,23 +2209,11 @@ export function PlaybookPage() {
     }
   };
 
-  const exportJsonFile = () => {
-    if (!build) return;
-    captureSnapshot('json');
-    const exportBuild = prunePerkOrderForSpec(build, data);
-    downloadBuildJson(exportBuild);
-    setNotice('Build JSON downloaded (.atlas.json).');
-  };
-
   const exportPlaybookBundleFile = () => {
     if (!build) return;
     const captured = captureSnapshot('json');
     const exportBuild = prunePerkOrderForSpec(build, data);
-    downloadBuildJson(exportBuild, {
-      includeConfig: true,
-      config: effectiveConfig,
-      snapshotMeta: captured?.meta ?? snapshotMetaForExport('json'),
-    });
+    downloadPlaybookBundle(exportBuild, effectiveConfig, captured?.meta ?? snapshotMetaForExport('json'));
     setNotice('Playbook bundle downloaded (.playbook.json).');
   };
 
@@ -2238,11 +2226,6 @@ export function PlaybookPage() {
     if (optionId === 'html') {
       setExportSheetOpen(false);
       void exportHtmlFile();
-      return;
-    }
-    if (optionId === 'build-json') {
-      exportJsonFile();
-      setExportSheetOpen(false);
       return;
     }
     exportPlaybookBundleFile();

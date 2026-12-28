@@ -869,39 +869,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setNotice(`Saved “${created.name}” to Saved builds — original untouched.`);
   };
 
-  const downloadJson = (candidate: OptimizerCandidateResultV2) => {
-    if (!snapshot) return;
-    const copy = buildOptimizedCopy(candidate, snapshot);
-    const blob = new Blob([JSON.stringify(copy, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${copy.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.atlas.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    setNotice('Optimized build exported as JSON.');
-  };
-
-  const copyJson = (candidate: OptimizerCandidateResultV2) => {
-    if (!snapshot) return;
-    try {
-      const copy = buildOptimizedCopy(candidate, snapshot);
-      const text = JSON.stringify(copy, null, 2);
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).then(
-          () => setNotice('Copied optimized build JSON.'),
-          () => setNotice('Could not copy JSON — use Export → Download JSON file.'),
-        );
-      } else {
-        setNotice('Clipboard unavailable — use Export → Download JSON file.');
-      }
-    } catch (err) {
-      setNotice(`Could not copy JSON: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-
   const saveAndCompare = (candidate: OptimizerCandidateResultV2, made: MadeBuildOption) => {
     if (!snapshot) return;
     const copy = buildOptimizedCopy(candidate, snapshot, made);
@@ -1690,8 +1657,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 onSelect={setSelected}
                 onRunAgain={run}
                 onSave={saveCopy}
-                onExport={downloadJson}
-                onCopyJson={copyJson}
                 onSaveAndCompare={saveAndCompare}
                 onTogglePin={(sig) => setPins((prev) => {
                   const next = new Set(prev);
