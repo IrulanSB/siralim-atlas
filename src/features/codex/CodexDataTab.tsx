@@ -182,8 +182,7 @@ export function CodexDataTab({
                 <Info size={13} aria-hidden="true" /> About
               </summary>
               <p>
-                Every record lists a Game, Wiki, Game + Wiki or Unknown source. This view shows the snapshot,
-                source coverage, game-file text matches and open gaps.
+                Snapshot, source coverage, text matches and open gaps.
               </p>
             </details>
           </div>

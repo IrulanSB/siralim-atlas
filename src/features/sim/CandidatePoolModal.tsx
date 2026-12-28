@@ -569,7 +569,7 @@ function CandidatePoolModalInner({
       open
       onClose={onClose}
       title="Creature pool, locks & rules"
-      subtitle="Choose which creatures the optimizer may use, require or ban items, and lock slots or items. Changes apply immediately."
+      subtitle="Pool scope, item rules and slot locks. Changes apply immediately."
       size="xl"
       className="cnp-modal"
       bodyClassName="cnp-body"
@@ -639,9 +639,8 @@ function CandidatePoolModalInner({
             </div>
             <p className="cnp-note">
               {activeIsTheme
-                ? 'Theme pools selected: tag-driven from IR + data tags. Trait selection is scoped to these themes (required traits are always allowed).'
-                : 'Multi-select pools combine with OR (any selected pool matches). Trait pool stays global unless every selected pool is a theme.'}
-              {' '}Fine-grained class / family / origin filters apply after pool matching. Counts reflect the hard RD filter, filters and banned creatures; required creatures outside the pool are added by the optimizer.
+                ? 'Theme pools: tag-driven; trait pool scoped.'
+                : 'Multi-select = OR.'}
             </p>
 
             <div className="cnp-active-filters" role="group" aria-label="Fine-grained pool filters" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
@@ -812,7 +811,7 @@ function CandidatePoolModalInner({
                         {selectedModes.includes('custom') && <span className="cnp-selected-tag">Selected</span>}
                       </span>
                       <span className="cnp-row-desc">
-                        Pick any creatures with base stats from the checklist. Starts from the current build when empty; required creatures are added even if outside the pool.
+                        Empty starts from current build.
                       </span>
                     </span>
                     <span className={`cnp-count${customEligible === 0 ? ' is-zero' : ''}`}>
@@ -921,7 +920,7 @@ function CandidatePoolModalInner({
                         )}
                       </div>
                       <p className="cnp-note">
-                        Duplicates are allowed in the optimizer: the same creature can fill multiple slots and appear as a fusion partner, but a creature cannot fuse with itself.
+                        Duplicates allowed; no self-fusion.
                       </p>
                     </div>
                   )}
@@ -934,8 +933,7 @@ function CandidatePoolModalInner({
         {tab === 'constraints' && (
           <>
             <p className="cnp-note">
-              Required items are forced into the party/loadout; banned items are excluded from search. An item can be required or banned — choosing one removes it from the other.
-              Infeasible combinations return an explicit “No candidate satisfies requirements” state instead of a silent fallback.
+              Required or banned (exclusive).
             </p>
 
             <div className="cnp-active-groups">
@@ -1102,10 +1100,7 @@ function CandidatePoolModalInner({
             </section>
 
             <p className="cnp-note">
-              Per-slot locks pin a slot during search. <strong>Creature</strong> locks the primary, <strong>Fusion</strong> the partner,
-              <strong> Position</strong> prevents order swaps involving the slot, and <strong>Keep gear</strong> preserves Artifact, Nether,
-              Spell Gems, traits and Relic on the slot. Finer Artifact / Spell Gems / Traits locks only lock that category.
-              Disabled move toggles always preserve existing items regardless of policy.
+              Position blocks swaps; Keep gear locks loadout.
             </p>
 
             <div className="cnp-locks-wrap">
@@ -1177,11 +1172,11 @@ function CandidatePoolModalInner({
                 <ShieldCheck size={13} aria-hidden="true" /> Clear all slot locks
               </button>
               <span className="sim-muted">
-                {lockCount > 0 ? `${lockCount} lock${lockCount === 1 ? '' : 's'} active · pinned slots keep their current assignment.` : 'No slot locks active — every slot is searchable.'}
+                {lockCount > 0 ? `${lockCount} lock${lockCount === 1 ? '' : 's'} active.` : 'No slot locks.'}
               </span>
             </div>
             <p className="cnp-note">
-              <Star size={11} aria-hidden="true" /> Pinned results refer to saved candidates on the results table, not to search locks.
+              <Star size={11} aria-hidden="true" /> Pinned results refer to the results table, not search locks.
             </p>
           </>
         )}

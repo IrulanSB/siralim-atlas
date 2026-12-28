@@ -3,6 +3,7 @@ import {
 } from 'lucide-react';
 import type { ResolvedCompareScenarioPick } from '../../../lib/sim/compareScenarios';
 import { COMPARE_MAX_SCENARIO_PICKS } from '../../../lib/sim/compareScenarios';
+import { InfoTip } from '../../../components/InfoTip';
 import { scenarioPolicyLabel } from './arenaModel';
 
 export function ScenarioSetEditor({
@@ -24,8 +25,12 @@ export function ScenarioSetEditor({
       <div className="compare-set-editor-bar">
         <p className="compare-set-editor-summary">
           <Info size={12} aria-hidden="true" /> {picks.length}/{COMPARE_MAX_SCENARIO_PICKS} benchmark scenarios ·{' '}
-          {mode === 'auto' ? 'Auto-picked' : 'Custom set'} · Gate D{gateDifficulty}. Scenario picks use documented levels
-          (Gate: Ally Lv 100 + difficulty table; realm/master: base hero level); RD is metadata only.
+          {mode === 'auto' ? 'Auto-picked' : 'Custom set'} · Gate D{gateDifficulty}.
+          <InfoTip
+            plain
+            content="Scenario picks use documented levels (Gate: Ally Lv 100 + difficulty table; realm/master: base hero level); RD is metadata only."
+            label="Scenario level details"
+          />
         </p>
         <div className="compare-set-editor-actions">
           <button type="button" className="btn btn-sm" onClick={onRepick} aria-label="Reset scenarios to auto-picked benchmarks">

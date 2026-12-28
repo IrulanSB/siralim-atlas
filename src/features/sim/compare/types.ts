@@ -16,11 +16,6 @@ export interface ScenarioPanelData {
 
 export type CompareDetailsSection = 'why' | 'fairness' | 'lineup' | 'upgrades' | 'build';
 
-export type CompareDrawerState =
-  | { kind: 'scenarios' }
-  | { kind: 'details'; section: CompareDetailsSection; buildIndex?: number }
-  | null;
-
 export interface ReplayLoadingState {
   /** `${pickKey}|${entryKey}` */
   key: string;

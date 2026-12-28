@@ -20,7 +20,10 @@ import {
 import {
   applyEntryParams, entryFromString, entryShareUrl, parseCodexUrl, tabForDetailTab, writeCodexFilters,
 } from './codexUrl';
-import { isFavoriteIn, parseFavorites, parseRecents, recordRecentIn, toggleFavoriteIn } from './codexPrefs';
+import {
+  RAIL_COLLAPSED_KEY, isFavoriteIn, parseFavorites, parseRailCollapsed, parseRecents, readRailCollapsed,
+  recordRecentIn, toggleFavoriteIn, writeRailCollapsed,
+} from './codexPrefs';
 import {
   MATERIAL_ACQUISITION_FILTERS, MATERIAL_ACQUISITION_LABELS, SCENARIO_CATEGORIES, SCENARIO_CATEGORY_LABELS,
   SCENARIO_POLICY_LABELS, compareScenarioSort, isScenarioSimulatable, matchesSourceToneFilter, materialAcquisition,
@@ -244,6 +247,8 @@ describe('codex search, sorting and pagination', () => {
     const counts: Record<ClassFilter, number> = { All: 10, Chaos: 2, Death: 0, Life: 1, Nature: 0, Sorcery: 0, Other: 7 };
     expect(visibleClassFilters(counts, 'All', 'creatures')).toEqual(['All', 'Chaos', 'Life', 'Other']);
     expect(visibleClassFilters(counts, 'All', 'traits')).toContain('Other');
+    const fullCounts: Record<ClassFilter, number> = { All: 1362, Chaos: 260, Death: 259, Life: 226, Nature: 301, Sorcery: 316, Other: 0 };
+    expect(visibleClassFilters(fullCounts, 'All', 'creatures')).toEqual(['All', 'Chaos', 'Death', 'Life', 'Nature', 'Sorcery']);
     expect(artifactModGroup({ category: 'stat' })).toBe('stat');
     expect(artifactModGroup({ category: 'trick' })).toBe('trick');
     expect(artifactModGroup({ category: 'trait' })).toBe('slot');
@@ -509,6 +514,36 @@ describe('codex tabs, URL state and preferences', () => {
       { tab: 'ingredients', id: 'material:x', at: 2 },
       { tab: 'scenarios', id: 'scenario:gate:4080:d1', at: 1 },
     ]);
+  });
+
+  it('persists the Codex details rail collapse state (default expanded)', () => {
+    expect(parseRailCollapsed(null)).toBe(false);
+    expect(parseRailCollapsed('0')).toBe(false);
+    expect(parseRailCollapsed('1')).toBe(true);
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+      removeItem: (key: string) => { store.delete(key); },
+      clear: () => store.clear(),
+      key: (index: number) => Array.from(store.keys())[index] ?? null,
+      get length() { return store.size; },
+    } as Storage;
+    const scope = globalThis as unknown as { window?: { localStorage: Storage } };
+    const previous = scope.window;
+    scope.window = { localStorage: fakeStorage };
+    try {
+      expect(readRailCollapsed()).toBe(false);
+      writeRailCollapsed(true);
+      expect(store.get(RAIL_COLLAPSED_KEY)).toBe('1');
+      expect(readRailCollapsed()).toBe(true);
+      writeRailCollapsed(false);
+      expect(store.get(RAIL_COLLAPSED_KEY)).toBe('0');
+      expect(readRailCollapsed()).toBe(false);
+    } finally {
+      if (previous === undefined) delete scope.window;
+      else scope.window = previous;
+    }
   });
 });
 

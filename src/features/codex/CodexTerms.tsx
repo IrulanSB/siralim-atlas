@@ -125,10 +125,6 @@ export function CodexTerms({
           <BookOpen size={15} aria-hidden="true" />
           <h2>Glossary &amp; mechanics</h2>
         </div>
-        <p className="codex-terms-sub">
-          Plain definitions with their source labels. Game text keeps its exact wording; click any term for the full
-          entry, where to get it and related links.
-        </p>
       </header>
 
       <div className="codex-terms-bar">
@@ -166,8 +162,8 @@ export function CodexTerms({
           icon={<SearchX size={19} />}
           title="No glossary terms match"
           line={trimmed
-            ? `Nothing in ${category === 'all' ? 'the glossary' : activeCategory.label.toLowerCase()} matches “${trimmed}”. Try an alias like “Blinded” or a category like “currency”.`
-            : `No terms are listed in ${activeCategory.label.toLowerCase()} yet.`}
+            ? `Nothing in ${category === 'all' ? 'the glossary' : activeCategory.label.toLowerCase()} matches “${trimmed}”.`
+            : `No terms listed in ${activeCategory.label.toLowerCase()} yet.`}
           slots={3}
           actions={trimmed ? (
             <Button variant="gold" size="sm" onClick={onClearSearch}>

@@ -7,8 +7,8 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Anvil, BookOpen, Calculator, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Crown, Database, Dna, FlaskConical,
-  Gem, Landmark, Layers, Map as MapIcon, Medal, RotateCcw, Search, SearchX, SlidersHorizontal, Sparkles,
-  Star, Swords, X,
+  Gem, Landmark, Layers, Map as MapIcon, Medal, PanelRightClose, PanelRightOpen, RotateCcw, Search, SearchX,
+  SlidersHorizontal, Sparkles, Star, Swords, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAppData } from '../../lib/data';
@@ -64,7 +64,10 @@ import { buildCodexDocs, type CodexDocs } from './codexDocs';
 import {
   createQueryMatcher, creatureHasStats, firstLetter, type PreparedDoc, type QueryMatcher,
 } from './codexSearch';
-import { useCodexPrefs, type RecentEntry } from './codexPrefs';
+import { InfoTip } from '../../components/InfoTip';
+import {
+  readRailCollapsed, useCodexPrefs, writeRailCollapsed, type RecentEntry,
+} from './codexPrefs';
 import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
   SPELL_SORT_OPTIONS, compareSpellFacts, spellFacetCountsForFacts, spellMatchesFacetSelection,
@@ -407,6 +410,7 @@ export function CodexPage() {
 
   const [statlessOpen, setStatlessOpen] = useState(true);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readRailCollapsed());
   const [history, setHistory] = useState<DetailRef[]>([]);
   const [collapsedFamilies, setCollapsedFamilies] = useState<Set<string>>(() => new Set());
   const activeCategory = categoryForCodexTab(tab);
@@ -699,15 +703,22 @@ export function CodexPage() {
     recordRecent(detail.tab, detail.id);
   }, [detail, recordRecent]);
 
+  /* Persist the details rail state; any selection (click, arrows, prev/next, deep link) expands it. */
+  useEffect(() => { writeRailCollapsed(railCollapsed); }, [railCollapsed]);
+  const detailKey = detail ? `${detail.tab}:${detail.id}` : '';
+  useEffect(() => {
+    if (detailKey) setRailCollapsed(false);
+  }, [detailKey]);
+
   /* Mobile: the right rail stacks under the browse list; bring the selected detail into view. */
   useEffect(() => {
-    if (!detail || typeof window === 'undefined') return undefined;
+    if (!detail || railCollapsed || typeof window === 'undefined') return undefined;
     if (!window.matchMedia('(max-width: 1023px)').matches) return undefined;
     const frame = window.requestAnimationFrame(() => {
       railRef.current?.scrollIntoView({ block: 'start' });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [detail?.tab, detail?.id]);
+  }, [detail?.tab, detail?.id, railCollapsed]);
 
   /* Keep the active sub-tab visible in the scrolling strip (deep links like ?tab=perks on phones). */
   useEffect(() => {
@@ -2296,8 +2307,8 @@ export function CodexPage() {
         icon={<SearchX size={19} />}
         title="Nothing in the archive matches"
         line={trimmed
-          ? `No ${noun[1]} match “${trimmed}” with the current filters. Try a shorter phrase or another tab.`
-          : `No ${noun[1]} match the current filters. Clear them to see the full archive again.`}
+          ? `No ${noun[1]} match “${trimmed}” with current filters.`
+          : `No ${noun[1]} match the current filters.`}
         slots={3}
         actions={(
           <Button variant="gold" size="sm" onClick={clearSearchAndFilters}>
@@ -2490,7 +2501,7 @@ export function CodexPage() {
               />
             </div>
           ) : (
-            <div className="codex-master">
+            <div className={`codex-master${railCollapsed ? ' is-rail-collapsed' : ''}`}>
               <section className="codex-browse-pane" aria-label={`${meta.label} browse`}>
                 {!isReference && !isTerms && !isFormulas && (
                   <section
@@ -2653,21 +2664,56 @@ export function CodexPage() {
                 </div>
               </section>
 
-              <div ref={railRef} className="codex-rail-pane">
-                <CodexDetail
-                  detail={detail}
-                  historyLength={history.length}
-                  favorited={!!detail && isFavorite(detail.tab, detail.id)}
-                  canPrev={canPrev}
-                  canNext={canNext}
-                  positionLabel={positionLabel}
-                  onClose={closeDetail}
-                  onBack={backDetail}
-                  onPrev={() => goSibling(-1)}
-                  onNext={() => goSibling(1)}
-                  onFollow={followDetail}
-                  onToggleFavorite={(ref) => toggleFavorite(ref.tab, ref.id)}
-                />
+              <div ref={railRef} className={`codex-rail-pane${railCollapsed ? ' is-collapsed' : ''}`}>
+                {railCollapsed ? (
+                  <div className="codex-rail-collapsed">
+                    <button
+                      type="button"
+                      className="codex-rail-expand"
+                      onClick={() => setRailCollapsed(false)}
+                      aria-label="Show details rail"
+                      aria-expanded={false}
+                      aria-controls="codex-rail-detail"
+                    >
+                      <PanelRightOpen size={14} aria-hidden="true" />
+                      <span>Details</span>
+                    </button>
+                    <InfoTip content="Show the details rail" label="Details rail help" />
+                  </div>
+                ) : (
+                  <>
+                    <div className="codex-rail-bar">
+                      <span className="codex-rail-bar-label">Details</span>
+                      <InfoTip content="Hide the details rail. Selecting an entry opens it again." label="Details rail help" />
+                      <button
+                        type="button"
+                        className="icon-btn codex-rail-toggle"
+                        onClick={() => setRailCollapsed(true)}
+                        aria-label="Hide details rail"
+                        aria-expanded={true}
+                        aria-controls="codex-rail-detail"
+                      >
+                        <PanelRightClose size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div id="codex-rail-detail">
+                      <CodexDetail
+                        detail={detail}
+                        historyLength={history.length}
+                        favorited={!!detail && isFavorite(detail.tab, detail.id)}
+                        canPrev={canPrev}
+                        canNext={canNext}
+                        positionLabel={positionLabel}
+                        onClose={closeDetail}
+                        onBack={backDetail}
+                        onPrev={() => goSibling(-1)}
+                        onNext={() => goSibling(1)}
+                        onFollow={followDetail}
+                        onToggleFavorite={(ref) => toggleFavorite(ref.tab, ref.id)}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}

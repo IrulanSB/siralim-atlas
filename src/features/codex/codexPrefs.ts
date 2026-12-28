@@ -6,6 +6,7 @@ import { isDetailTab } from './codexUtils';
 
 export const FAVORITES_KEY = 'siralim-atlas.codex.favorites.v1';
 export const RECENTS_KEY = 'siralim-atlas.codex.recents.v1';
+export const RAIL_COLLAPSED_KEY = 'siralim.atlas.codex.railCollapsed';
 
 export interface RecentEntry {
   tab: DetailTab;
@@ -119,6 +120,19 @@ function writeRaw(key: string, value: string): void {
   } catch {
     /* storage can be full or blocked; preferences stay in memory for this session */
   }
+}
+
+/** Persisted Codex details rail state ('1' = collapsed, default expanded). */
+export function parseRailCollapsed(raw: string | null): boolean {
+  return raw === '1';
+}
+
+export function readRailCollapsed(): boolean {
+  return parseRailCollapsed(readRaw(RAIL_COLLAPSED_KEY));
+}
+
+export function writeRailCollapsed(collapsed: boolean): void {
+  writeRaw(RAIL_COLLAPSED_KEY, collapsed ? '1' : '0');
 }
 
 export interface CodexPrefs {

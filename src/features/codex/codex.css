@@ -5977,19 +5977,20 @@ body .codex-trait-preview.obs-ornate::before { display: none; }
 }
 
 .codex-page.codex-root .codex-quickchips {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  gap: 4px;
+  overflow: visible;
+  white-space: normal;
 }
-.codex-page.codex-root .codex-quickchips::-webkit-scrollbar { display: none; }
-.codex-page.codex-root .codex-quickchips .codex-chipgroup { flex-wrap: nowrap; }
+.codex-page.codex-root .codex-quickchips .codex-chipgroup {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
 
 .codex-page.codex-root .codex-shelf-tools {
   flex: none;
@@ -6949,7 +6950,6 @@ body .codex-trait-preview .codex-preview-actions { display: none !important; }
 
 /* ===== v4.2.2 mobile scroll: horizontal strips own x-drags only; vertical pans chain to the page ===== */
 .codex-page.codex-root .codex-tabs,
-.codex-page.codex-root .codex-quickchips,
 .codex-page.codex-root .codex-creature-grid { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
 
 /* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */

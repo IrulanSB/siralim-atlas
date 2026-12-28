@@ -322,21 +322,21 @@ const PRESET_DEFS: { id: PresetId; name: string; sub: string; desc: string; tag:
     id: 'auto',
     name: 'Real realm encounter (auto)',
     sub: 'Real data-backed realm pack · nearest to your depth · default',
-    desc: 'Automatically picks the nearest real data-backed Realm encounter to your Realm Depth and uses your party highest creature unlock depth when available. Real creatures with innate traits, modeled artifacts and class-legal Spell Gems.',
+    desc: 'Nearest real Realm encounter to your depth, with real traits, artifacts and class-legal Spell Gems.',
     tag: 'Default',
   },
   {
     id: 'boss',
     name: 'Real boss check',
     sub: 'Nearest Nether Boss template (or Gate / False God template)',
-    desc: 'Picks the nearest simulatable real boss encounter to your Realm Depth: Nether Boss template first, then a Gate of the Gods god template, then a False God template. Labeled proxies stay clearly marked.',
+    desc: 'Nearest real boss: Nether Boss, then Gate god, then False God. Proxies stay labeled.',
     tag: 'Real boss',
   },
   {
     id: 'dummy',
     name: 'Training dummy (test tool)',
     sub: 'No enemy turns · optional damage test',
-    desc: 'Measures raw damage output over the turn horizon against a configurable or benchmark dummy. Enemy level, Realm Depth and Realm Instability are not used.',
+    desc: 'Raw damage over the turn horizon; ignores Enemy level, RD and Instability.',
     tag: 'Tool',
   },
 ];
@@ -628,7 +628,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
       open
       onClose={onClose}
       title="Scenario"
-      subtitle="Pick a real encounter. Depth, Realm Instability (0–5) and Gate difficulty live here; ally/enemy level stays in Run overrides."
+      subtitle="Pick a real encounter."
       size="xl"
       className={`scn-modal scn-modal-${tab}`}
       bodyClassName="scn-modal-body"
@@ -689,7 +689,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
               plain
               placement="top"
               label="About Realm Instability"
-              content="The game's real name is Realm Instability (some players call it insanity): 0 = off, 1–5 after the RD 33 story boss. Enemies can be Fused; model: approx 15% fusion chance per level for eligible non-boss enemies. Realm Properties are counted (2 per level) but their effects are not simulated; no flat stat multiplier is applied."
+              content="0 = off, 1–5 after the RD 33 story boss. Approx 15% fusion chance per level for eligible non-boss enemies; Realm Properties counted, not simulated."
             />
           </span>
           <select
@@ -764,8 +764,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
             <div className="scn-empty-icon"><Info size={18} aria-hidden="true" /></div>
             <h3>Scenario library isn’t loaded</h3>
             <p>
-              This data snapshot has no scenario library shard, so only the optional Training Dummy tool and the Custom encounter builder are available.
-              Saved library selections fall back to the training dummy with a warning.
+              No scenario library shard in this snapshot. Training Dummy and Custom encounter still work; saved picks fall back to the dummy.
             </p>
             <button type="button" className="btn btn-sm btn-gold" onClick={() => switchTab('presets')}>Use quick presets</button>
           </div>
@@ -879,7 +878,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
                   {category === 'gate' && gateGroup !== ALL ? ` · ${gateGroup}` : ''}
                 </span>
                 {category === 'gate' && (
-                  <span className="scn-lib-hint">{gateGroups.length} god{gateGroups.length === 1 ? '' : 's'} × D1–D10 — filter by god/realm or difficulty to narrow.</span>
+                  <span className="scn-lib-hint">{gateGroups.length} god{gateGroups.length === 1 ? '' : 's'} · D1–D10</span>
                 )}
                 {hasActiveFilters && (
                   <button type="button" className="link-btn scn-clear-filters" onClick={clearFilters}>Clear filters</button>
@@ -920,7 +919,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
 
             <div className="scn-list">
               {filteredDefs.length === 0 && (
-                <div className="scn-empty">No scenarios match these filters. Try a different search or clear the filters.</div>
+                <div className="scn-empty">No scenarios match these filters.</div>
               )}
               {filteredDefs.slice(0, limit).map((def) => (
                 <ScenarioCard
@@ -945,14 +944,18 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
         {tab === 'custom' && (
           <>
             <p className="scn-panel-note">
-              Build an encounter from real statted creatures and bosses. Enemies use the simulator's enemy level unless a per-enemy override is set.
-              Set Realm depth, Realm Instability (0–5) and Gate difficulty in the Scenario context row above. Enemies without explicit Spell Gems receive the modeled fair loadout (class artifact scaled by depth + up to 3 class-legal property-less tier-15 gems).
+              Build from real creatures and bosses.
+              <InfoTip
+                plain
+                content="Context comes from the row above. Enemies use the simulator enemy level unless overridden; unset Spell Gems get the modeled fair loadout (class artifact scaled by depth + up to 3 class-legal tier-15 gems)."
+                label="Custom encounter rules"
+              />
             </p>
             <EncounterBuilder value={encounter} onChange={setEncounter} />
             <p className="scn-panel-note scn-custom-summary">
               {countEncounterValid(encounter).validEnemies > 0
                 ? `${countEncounterValid(encounter).validWaves} wave${countEncounterValid(encounter).validWaves === 1 ? '' : 's'} · ${countEncounterValid(encounter).validEnemies} enem${countEncounterValid(encounter).validEnemies === 1 ? 'y' : 'ies'} ready to apply.`
-                : 'Add at least one creature to Apply. Empty slots and rows without a spell are ignored.'}
+                : 'Add at least one creature to apply.'}
             </p>
           </>
         )}
@@ -1343,7 +1346,12 @@ function ScenarioCard({
             <div className="scn-card-extra-block">
               <span className="scn-card-extra-label">Realm Instability {instabilityLevel}</span>
               <p className="scn-profile-text">
-                {describeInstability(instabilityLevel)}. Eligible non-boss enemies have a deterministic approx {instabilityFusionChancePct(instabilityLevel)}% chance to fuse with another real creature in their wave; Realm Property effects and cross-realm spawns are not simulated.
+                Approx {instabilityFusionChancePct(instabilityLevel)}% fusion chance for eligible non-boss enemies.
+                <InfoTip
+                  plain
+                  content={`${describeInstability(instabilityLevel)}. Realm Property effects and cross-realm spawns are not simulated.`}
+                  label="Instability modeling details"
+                />
               </p>
             </div>
           )}

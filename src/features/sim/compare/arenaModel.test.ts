@@ -9,6 +9,9 @@ import {
   activeScenarioLeader, buildArenaInsights, formatMetricRawText, leaderRawForRow, metricBarForCell,
   numbersHandoffForPick, replayCacheKey, scenarioPolicyLabel, scenarioReplayOptions, selectHeadlineMetricRows,
 } from './arenaModel';
+import {
+  COMPARE_RAIL_COLLAPSED_KEY, parseCompareRailCollapsed, readCompareRailCollapsed, writeCompareRailCollapsed,
+} from './compareRail';
 
 function cell(raw: number | null, text: string, delta: MetricRow['cells'][number]['delta'] = null) {
   return { raw, text, delta };
@@ -245,5 +248,36 @@ describe('arena insights and replay/Numbers handoff', () => {
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D', libraryDef: { statsPolicy: 'proxy' } as ResolvedCompareScenarioPick['libraryDef'] }))).toBe('Proxy stats');
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D' }))).toBeNull();
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D', isProxy: true }))).toBe('Proxy template');
+  });
+});
+
+describe('compare details rail persistence', () => {
+  it('defaults expanded, persists collapse across reloads and tolerates bad storage', () => {
+    expect(parseCompareRailCollapsed(null)).toBe(false);
+    expect(parseCompareRailCollapsed('0')).toBe(false);
+    expect(parseCompareRailCollapsed('1')).toBe(true);
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+      removeItem: (key: string) => { store.delete(key); },
+      clear: () => store.clear(),
+      key: (index: number) => Array.from(store.keys())[index] ?? null,
+      get length() { return store.size; },
+    } as Storage;
+    const scope = globalThis as unknown as { window?: { localStorage: Storage } };
+    const previous = scope.window;
+    scope.window = { localStorage: fakeStorage };
+    try {
+      expect(readCompareRailCollapsed()).toBe(false);
+      writeCompareRailCollapsed(true);
+      expect(store.get(COMPARE_RAIL_COLLAPSED_KEY)).toBe('1');
+      expect(readCompareRailCollapsed()).toBe(true);
+      writeCompareRailCollapsed(false);
+      expect(readCompareRailCollapsed()).toBe(false);
+    } finally {
+      if (previous === undefined) delete scope.window;
+      else scope.window = previous;
+    }
   });
 });

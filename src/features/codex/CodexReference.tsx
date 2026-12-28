@@ -61,7 +61,7 @@ export function CodexReference({
           <strong>Reference sources</strong>
           <CodexSourceChip label="Game + Wiki" tone="both" />
         </span>
-        <p>Installed 2.0 game data and the Siralim Ultimate Wiki. Wiki pages can lag behind the live game.</p>
+        <p>Installed 2.0 data + Wiki.</p>
         <div className="codex-ref-links">
           <a href="https://siralimultimate.wiki.gg/" target="_blank" rel="noreferrer noopener">
             Siralim Ultimate Wiki <ExternalLink size={11} aria-hidden="true" />
@@ -96,8 +96,8 @@ export function CodexReference({
           icon={<SearchX size={19} />}
           title="No reference rows match"
           line={trimmed
-            ? `Nothing in the reference tables matches “${trimmed}”. Try a god, realm, status, guild, avatar, False God or rank number.`
-            : 'Nothing in the reference tables matched the current filter.'}
+            ? `Nothing matches “${trimmed}”.`
+            : 'Nothing matches the current filter.'}
           slots={3}
           actions={(
             <Button variant="gold" size="sm" onClick={onClearSearch}>

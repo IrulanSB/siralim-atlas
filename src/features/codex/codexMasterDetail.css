@@ -27,6 +27,78 @@
   min-width: 0;
 }
 
+.codex-page.codex-root .codex-master.is-rail-collapsed {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.codex-page.codex-root .codex-rail-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-bottom: 6px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.codex-page.codex-root .codex-rail-bar-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.codex-page.codex-root .codex-rail-bar .info-tip {
+  margin-right: auto;
+}
+
+.codex-page.codex-root .codex-rail-toggle {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.codex-page.codex-root .codex-rail-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.codex-page.codex-root .codex-rail-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  writing-mode: vertical-rl;
+}
+
+.codex-page.codex-root .codex-rail-expand:hover {
+  color: var(--gold-bright);
+  background: rgba(192, 162, 92, 0.08);
+}
+
+.codex-page.codex-root .codex-rail-expand:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+
 /* The rail reuses the detail sheet inner styles via .codex-drawer, but is in-flow,
    never a modal: no backdrop, no fixed positioning, no body scroll lock. */
 .codex-page.codex-root .codex-drawer.codex-rail {
@@ -36,7 +108,7 @@
   flex-direction: column;
   width: auto;
   height: auto;
-  max-height: calc(100vh - var(--header-h) - var(--codex-index-h, 104px) - 20px);
+  max-height: calc(100vh - var(--header-h) - var(--codex-index-h, 104px) - 58px);
   margin: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
@@ -315,13 +387,23 @@
 }
 
 @media (max-width: 1023px) {
-  .codex-page.codex-root .codex-master {
+  .codex-page.codex-root .codex-master,
+  .codex-page.codex-root .codex-master.is-rail-collapsed {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
   .codex-page.codex-root .codex-rail-pane {
     position: static;
     top: auto;
+  }
+  .codex-page.codex-root .codex-rail-collapsed {
+    flex-direction: row;
+    justify-content: center;
+  }
+  .codex-page.codex-root .codex-rail-expand {
+    flex-direction: row;
+    writing-mode: horizontal-tb;
+    padding: 8px 10px;
   }
   .codex-page.codex-root .codex-drawer.codex-rail {
     max-height: none;

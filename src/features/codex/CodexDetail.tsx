@@ -156,7 +156,7 @@ export function CodexDetail({
         <div className="codex-drawer-body codex-rail-placeholder">
           <span className="codex-rail-placeholder-icon" aria-hidden="true"><BookOpen size={20} /></span>
           <h2>Select an entry</h2>
-          <p>Choose a row or card on the left to read its full entry, sources and related links here. Every entry has a shareable deep link.</p>
+          <p>Choose an entry.</p>
         </div>
       </section>
     );
@@ -193,8 +193,7 @@ export function CodexDetail({
           <span className="codex-rail-placeholder-icon" aria-hidden="true"><SearchX size={20} /></span>
           <h3>No entry matches this ID</h3>
           <p>
-            The committed 2.0 snapshot does not contain <code>{detail.id}</code>. The link may be mistyped,
-            or the entry may not exist in the loaded data.
+            Not in the 2.0 snapshot: <code>{detail.id}</code>.
           </p>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
             <X size={13} aria-hidden="true" /> Clear selection
@@ -892,13 +891,13 @@ function buildGem(g: GemProp, buildLabel: string, onFollow: FollowFn): ResolvedD
           <p className="codex-note">
             <Info size={14} aria-hidden="true" />
             <span>
-              Game effect text (verbatim from the installed 2.0 game strings). Property rolls scale with Spell Gem tier.
+              Game text, installed 2.0. Rolls scale with Spell Gem tier.
             </span>
           </p>
         ) : (
           <p className="codex-note is-warn">
             <Info size={14} aria-hidden="true" />
-            <span>No effect description is documented for this property in the captured game text. Source: Unknown.</span>
+            <span>No effect text documented. Source: Unknown.</span>
           </p>
         )}
       </section>
@@ -1104,10 +1103,7 @@ function buildPerk(p: Perk, buildLabel: string, onFollow: FollowFn): ResolvedDet
       {p.anointmentExcludedBy2_0 && (
         <p className="codex-note is-warn">
           <Info size={14} aria-hidden="true" />
-          <span>
-            2.0 excludes this perk from Anointments. It remains in the {p.specName} perk tree but is not
-            Anointment-eligible under the 2.0 ruleset.
-          </span>
+          <span>Not Anointment-eligible in 2.0.</span>
         </p>
       )}
 
@@ -1869,7 +1865,7 @@ function buildReference(
         ) : (
           <p className="codex-note">
             <Info size={14} aria-hidden="true" />
-            <span>No direct wiki page is recorded for this entry in the snapshot. Source label: {entry.source}.</span>
+            <span>No wiki page recorded. Source: {entry.source}.</span>
           </p>
         )}
       </section>

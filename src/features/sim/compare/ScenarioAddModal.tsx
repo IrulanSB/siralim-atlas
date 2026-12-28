@@ -107,7 +107,7 @@ export function ScenarioAddModal({
       open
       onClose={onClose}
       title={mode === 'replace' ? `Change scenario${replaceLabel ? ` — ${replaceLabel}` : ''}` : 'Add benchmark scenario'}
-      subtitle="Choose a simulatable scenario. Profile-only entries cannot be simulated and legacy synthetic presets are not offered."
+      subtitle="Choose a simulatable scenario."
       size="lg"
       className="compare-scenario-modal"
       bodyClassName="compare-scenario-modal-body"
