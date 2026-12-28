@@ -321,7 +321,7 @@ export const STEP_TUTORIALS: readonly TutorialGuide[] = [
     image: 'step-compare.jpg',
     imageAlt: 'Compare arena board with three saved builds, verdict banner and metrics',
     steps: [
-      { text: 'Open Compare from the top navigation. Build workspace tabs are Sheet · Numbers · Optimize · Upgrade · Playbook; Submit lives in the build ⋯ menu. Saved builds auto-fill as contenders.' },
+      { text: 'Open Builds, then the Compare tab (Builds · Shared · Compare). Build workspace tabs are Sheet · Numbers · Optimize · Upgrade · Playbook; Submit lives in the build ⋯ menu. Saved builds auto-fill as contenders.' },
       { text: 'Read the verdict banner and arena columns, then scroll to arena charts: HP curves, worst→best ranges, damage per turn, heatmap, radar, benchmark ladder and lead share.' },
       { text: 'Use Details for the Why cards, fairness checks, coverage and build details; Scenarios edits picks and base settings.' },
       { text: 'Use Share or Export for a comparison report, or Print for a PDF.' },

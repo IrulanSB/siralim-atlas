@@ -3,7 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, BarChart3, BookOpen, Clock, Command, Compass, Database, Download, FileText, FlaskConical,
-  Gem, GraduationCap, Hammer, HardDrive, History, Keyboard, Layers, Lightbulb, Library, PawPrint, Plus, RefreshCw,
+  Gem, GraduationCap, Hammer, HardDrive, History, House, Keyboard, Layers, Lightbulb, Library, PawPrint, Plus, Puzzle, RefreshCw,
   Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Swords, Upload, Wand2, Wrench, X,
   type LucideIcon,
 } from 'lucide-react';
@@ -29,6 +29,7 @@ import './commandPalette.css';
 const LUCIDE_ICONS: Record<LucideIconName, LucideIcon> = {
   compass: Compass,
   command: Command,
+  home: House,
   hammer: Hammer,
   scale: Scale,
   library: Library,
@@ -49,6 +50,7 @@ const LUCIDE_ICONS: Record<LucideIconName, LucideIcon> = {
   share: Share2,
   send: Send,
   wrench: Wrench,
+  puzzle: Puzzle,
   database: Database,
   cap: GraduationCap,
   history: History,
@@ -117,6 +119,7 @@ function scrollActiveIntoView(box: HTMLElement | null, id: string) {
 export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  onOpenRiddle?: () => void;
 }
 
 const PALETTE_SCENARIO_SHARDS = ['scenarios'] as const;
@@ -127,7 +130,7 @@ const PALETTE_NO_SHARDS: readonly [] = [];
  * router; owns its closing transition, combobox/listbox keyboard model, typed result tabs,
  * recent-use history, current-build tool targeting and the in-palette build picker.
  */
-export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPaletteProps) {
   const { data, index: dataIndex } = useAppData();
   const navigate = useNavigate();
   const location = useLocation();
@@ -404,6 +407,11 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           // Storage can be unavailable; the palette simply closes without a download.
         }
         return;
+      case 'open-riddle':
+        recordRecent(item.id);
+        onClose();
+        onOpenRiddle?.();
+        return;
       case 'check-updates': {
         if (updateChecking) return;
         recordRecent(item.id);
@@ -436,7 +444,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       default:
         return;
     }
-  }, [builds, createBuild, focusInput, navigate, onClose, pendingTool, performBuildTool, query, recordRecent, scope, type, updateChecking]);
+  }, [builds, createBuild, focusInput, navigate, onClose, onOpenRiddle, pendingTool, performBuildTool, query, recordRecent, scope, type, updateChecking]);
 
   const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {

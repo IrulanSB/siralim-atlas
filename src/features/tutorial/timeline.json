@@ -54,7 +54,7 @@
       "title": "Compare builds",
       "start": 34.9,
       "end": 40.6,
-      "summary": "Arena board across auto-picked scenarios, verdict banner, comparison details drawer and topbar Compare.",
+      "summary": "Arena board across auto-picked scenarios, verdict banner, comparison details drawer and the Builds page Compare tab.",
       "route": "/compare",
       "linkLabel": "Open Compare"
     },
@@ -209,7 +209,7 @@
         {
           "start": 34.9,
           "end": 36.414,
-          "text": "Compare lives in the top bar and scores saved builds across auto-picked scenarios."
+          "text": "Compare lives in the Builds page Compare tab and scores saved builds across auto-picked scenarios."
         },
         {
           "start": 36.414,

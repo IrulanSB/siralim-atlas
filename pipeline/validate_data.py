@@ -285,6 +285,48 @@ else:
 
 SHARED_PERSONALITY_IDS = personality_id_set(rules)
 
+# Riddle Dwarf templates (rules.riddleTemplates): exact installed 2.0 dialog strings.
+RIDDLE_TEMPLATE_SPECS = [
+    ("L_D_RIDDLE1", "creature-class", "creature", "What class does the {1} belong to?"),
+    ("L_D_RIDDLE2", "god-realm", "god", "{1} rules over which Realm?"),
+    ("L_D_RIDDLE3", "realm-god", "realm", "Which god rules over {1}?"),
+    ("L_D_RIDDLE4", "spell-class", "spell", "What class does the {1} spell belong to?"),
+]
+riddle_templates = rules.get("riddleTemplates")
+if not isinstance(riddle_templates, list):
+    err("riddleTemplates: rules.riddleTemplates must be a list of the 4 Riddle Dwarf templates")
+else:
+    if len(riddle_templates) != len(RIDDLE_TEMPLATE_SPECS):
+        err(f"riddleTemplates: expected {len(RIDDLE_TEMPLATE_SPECS)} entries, got {len(riddle_templates)}")
+    seen_riddle_ids: set[str] = set()
+    seen_riddle_kinds: set[str] = set()
+    for i, entry in enumerate(riddle_templates):
+        label = f"riddleTemplates[{i + 1}]"
+        if not isinstance(entry, dict):
+            err(f"{label}: must be an object")
+            continue
+        extra = set(entry.keys()) - {"id", "kind", "subject", "text", "source"}
+        if extra:
+            err(f"{label}: unexpected keys {sorted(extra)}")
+        if i >= len(RIDDLE_TEMPLATE_SPECS):
+            continue
+        expected = RIDDLE_TEMPLATE_SPECS[i]
+        actual = (entry.get("id"), entry.get("kind"), entry.get("subject"), entry.get("text"))
+        if actual != expected:
+            err(f"{label}: expected {expected}, got {actual}")
+        if entry.get("source") != "game-files":
+            err(f"{label}: source must be game-files")
+        rid = entry.get("id")
+        if isinstance(rid, str):
+            if rid in seen_riddle_ids:
+                err(f"{label}: duplicate id {rid!r}")
+            seen_riddle_ids.add(rid)
+        kind = entry.get("kind")
+        if isinstance(kind, str):
+            if kind in seen_riddle_kinds:
+                err(f"{label}: duplicate kind {kind!r}")
+            seen_riddle_kinds.add(kind)
+
 SHOP_COST_RE = re.compile(r"^Favor Rank (\d+) \u00b7 10 Emblems$")
 god_shop_mat_count = 0
 god_shop_mat_claims = 0

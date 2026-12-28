@@ -28,6 +28,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     hint: 'Works from anywhere in the app.',
     rows: [
       { keys: ['Ctrl/⌘+K'], description: 'Open or close the command palette' },
+      { keys: ['Alt+R'], description: 'Open the Riddle solver' },
       { keys: ['Ctrl/⌘+,'], description: 'Open Settings' },
       { keys: ['Esc'], description: 'Close the open dialog, palette, picker or drawer' },
       { keys: ['↑', '↓'], description: 'Move the highlighted row in pickers and lists' },

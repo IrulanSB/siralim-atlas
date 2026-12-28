@@ -54,6 +54,7 @@ export type ResultTypeFilter = 'all' | CommandGroupId;
 export type LucideIconName =
   | 'compass'
   | 'command'
+  | 'home'
   | 'hammer'
   | 'scale'
   | 'library'
@@ -74,6 +75,7 @@ export type LucideIconName =
   | 'share'
   | 'send'
   | 'wrench'
+  | 'puzzle'
   | 'database'
   | 'cap'
   | 'history'
@@ -99,6 +101,7 @@ export type PaletteAction =
   | { type: 'new-build' }
   | { type: 'export-backup' }
   | { type: 'check-updates' }
+  | { type: 'open-riddle' }
   | { type: 'build-tool'; tool: BuildToolId; buildId: string | null }
   | { type: 'show-type'; resultType: CommandType };
 
@@ -296,8 +299,9 @@ interface PlaceDef {
 }
 
 const PLACE_DEFS: readonly PlaceDef[] = [
-  { id: 'builds', label: 'Builds', sublabel: 'Saved and shared builds', to: '/', icon: 'hammer', keywords: 'saved home library shared builds' },
-  { id: 'compare', label: 'Compare', sublabel: 'Compare builds side by side', to: '/compare', icon: 'scale', keywords: 'compare versus arena builds' },
+  { id: 'home', label: 'Home', sublabel: 'Builds, shared builds and compare tabs', to: '/', icon: 'home', keywords: 'home root saved library shared compare builds' },
+  { id: 'builds', label: 'Builds', sublabel: 'Saved builds, shared builds and compare', to: '/builds', icon: 'hammer', keywords: 'saved library shared builds compare' },
+  { id: 'compare', label: 'Compare', sublabel: 'Builds → Compare tab', to: '/builds?tab=compare', icon: 'scale', keywords: 'compare versus arena builds' },
   { id: 'codex', label: 'Codex', sublabel: 'Creatures, traits, spells, relics, perks, reference', to: '/codex', icon: 'library', keywords: 'codex creatures traits spells relics perks reference' },
   { id: 'data', label: 'Data', sublabel: 'Coverage, sources, scenarios, materials', to: '/codex?tab=data', icon: 'database', keywords: 'data explorer coverage sources trust scenarios materials records' },
   { id: 'tutorial', label: 'Tutorial', sublabel: 'Walkthrough video and step-by-step tutorials', to: '/tutorial', icon: 'cap', keywords: 'tutorial help guide learn walkthrough video steps' },
@@ -348,6 +352,15 @@ const ACTION_DEFS: readonly ActionDef[] = [
     icon: 'upload',
     action: { type: 'navigate', to: '/?import=1' },
     keywords: 'import load paste share code json file build',
+  },
+  {
+    id: 'open-riddle',
+    label: 'Riddle solver',
+    sublabel: 'Answer Riddle Dwarf riddles or look up a creature, spell, god or realm',
+    icon: 'puzzle',
+    action: { type: 'open-riddle' },
+    shortcut: ['Alt', 'R'],
+    keywords: 'riddle solver stoyakoff dwarf creature spell class god realm lookup quiz',
   },
   {
     id: 'export-backup',

@@ -7,6 +7,27 @@
 
 .home { padding: 0 0 26px; }
 .home .page-wrap { padding-top: 10px; }
+
+/* Compare tab lives inside the Builds page so tabs stay aligned with the shell gutter. */
+.home.is-compare .compare-panel { min-width: 0; }
+.home.is-compare .compare-page { min-height: 0; overflow-x: clip; }
+.home.is-compare .compare-page .compare-shell { max-width: none; padding-left: 0; padding-right: 0; padding-bottom: 8px; }
+.home-compare-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 9px 10px;
+  border: 1px solid rgba(217, 169, 92, 0.4);
+  border-left: 2px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background: rgba(217, 169, 92, 0.07);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.home-compare-state > svg { flex: none; margin-top: 1px; color: var(--warning); }
+.home-compare-state strong { display: block; color: var(--ink); }
+.home-compare-state p { margin: 2px 0 6px; color: var(--muted); overflow-wrap: anywhere; }
 .home button, .home select, .home input, .home textarea { font-family: inherit; }
 
 /* ==========================================================================

@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, FileJson, GraduationCap, Inbox,
-  MoreHorizontal, Pencil, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
+  MoreHorizontal, Pencil, Plus, RefreshCw, Scale, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
   XCircle,
 } from 'lucide-react';
-import { useAppData } from '../../lib/data';
+import { useAppData, useEnsureAppDataShards, type DeferredShard } from '../../lib/data';
+import { RouteFallback } from '../../components/RouteFallback';
+import { homeTabFromParam, homeTabParam, type HomeTab } from './homeTabs';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { decodeBuild } from '../../lib/codec';
@@ -49,12 +51,15 @@ import './home.css';
 import './shared.css';
 
 export { MiniParty, savedPartyTiles, sharedPartyTiles } from './PartyStrip';
+export type { HomeTab } from './homeTabs';
 
-type HomeTab = 'saved' | 'shared';
 export type SavedSubmissionStatus = 'In review' | 'Approved' | 'Needs changes' | 'Declined';
 export type { SharedSegment, SharedSort } from './communityHelpers';
 
 const LIB_PAGE = 30;
+const COMPARE_SHARDS: readonly DeferredShard[] = ['scenarios'];
+const NO_SHARDS: readonly DeferredShard[] = [];
+const ComparePage = lazy(() => import('../sim/ComparePage').then((m) => ({ default: m.ComparePage })));
 
 function shortUpdated(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -593,9 +598,8 @@ export function HomePage() {
   const submissionStatuses = useMemo(() => savedSubmissionStatuses(data, builds, receipts), [data, builds, receipts]);
 
   const [tab, setTab] = useState<HomeTab>(() => {
-    const explicit = searchParams.get('tab');
-    if (explicit === 'shared') return 'shared';
-    if (explicit === 'saved' || explicit === 'guides') return 'saved';
+    const explicit = homeTabFromParam(searchParams.get('tab'));
+    if (explicit) return explicit;
     if (builds.length === 0 && shared.length > 0) return 'shared';
     return 'saved';
   });
@@ -643,6 +647,7 @@ export function HomePage() {
   const receiptsSyncedRef = useRef('');
 
   const activeTab: HomeTab = tab;
+  const compareShards = useEnsureAppDataShards(activeTab === 'compare' ? COMPARE_SHARDS : NO_SHARDS);
   const apiEnabled = !!apiBase;
   const activeSegment: SharedSegment = apiEnabled ? sharedSegment : 'approved';
 
@@ -653,7 +658,8 @@ export function HomePage() {
   const setTabParam = (next: HomeTab) => {
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
-      if (next === 'shared') params.set('tab', 'shared');
+      const param = homeTabParam(next);
+      if (param) params.set('tab', param);
       else params.delete('tab');
       return params;
     }, { replace: true });
@@ -685,11 +691,23 @@ export function HomePage() {
     }, { replace: true });
   };
 
-  // Deep link: /?tab=shared (Builds remains the default; legacy ?tab=guides falls back to Builds).
+  // Deep link: ?tab=shared|compare (Builds is the default; legacy ?tab=guides falls back to Builds).
   const tabParam = searchParams.get('tab');
   useEffect(() => {
-    if (tabParam === 'shared') setTab('shared');
-    else if (tabParam === 'saved' || tabParam === 'guides') setTab('saved');
+    const fromParam = homeTabFromParam(tabParam);
+    if (fromParam) {
+      setTab(fromParam);
+      return;
+    }
+    if (tabParam == null) {
+      setTab((prev) => (
+        prev === 'compare' || prev === 'shared'
+          ? (builds.length === 0 && shared.length > 0 ? 'shared' : 'saved')
+          : prev
+      ));
+    }
+    // builds/shared lengths only select the first-visit default when a tab param is removed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabParam]);
 
   // Deep link: /?tab=shared&status=declined|needs_changes|in_review|all (Approved is the default).
@@ -1327,8 +1345,9 @@ export function HomePage() {
   const searchLabel = activeTab === 'shared' ? 'Search shared builds' : 'Search builds';
   const filtersLabel = activeTab === 'shared' ? 'Filter shared builds' : 'Filter builds';
 
-  const hasAnyBuildData = builds.length > 0
-    || (activeTab === 'shared' && (approvedCount > 0 || apiEnabled || receipts.length > 0));
+  const hasAnyBuildData = activeTab !== 'compare' && (
+    builds.length > 0 || (activeTab === 'shared' && (approvedCount > 0 || apiEnabled || receipts.length > 0))
+  );
   const submissionsCount = receipts.length;
 
   const segmentCount = (segment: SharedSegment): number => {
@@ -1536,12 +1555,12 @@ export function HomePage() {
   };
 
   return (
-    <div className="home">
+    <div className={`home${activeTab === 'compare' ? ' is-compare' : ''}`}>
       <div className="page-wrap">
         <header className="home-head">
           <h1 className="sr-only">Builds</h1>
           <div className="home-tb-row home-tb-row1">
-            <div className="home-tabs" role="tablist" aria-label="Builds and shared builds">
+            <div className="home-tabs" role="tablist" aria-label="Builds, shared builds and compare">
               <button
                 type="button"
                 role="tab"
@@ -1559,6 +1578,15 @@ export function HomePage() {
                 onClick={() => selectTab('shared')}
               >
                 <ShieldCheck size={12} aria-hidden="true" /> Shared <span className="home-tab-count">{formatNumber(sharedBadgeCount)}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'compare'}
+                className={`home-tab home-tab-compare${activeTab === 'compare' ? ' is-active' : ''}`}
+                onClick={() => selectTab('compare')}
+              >
+                <Scale size={12} aria-hidden="true" /> Compare
               </button>
             </div>
             <HomeHeadActions onImport={openImport} onNew={startNewBuild} />
@@ -1707,7 +1735,26 @@ export function HomePage() {
           )}
         </header>
 
-        {activeTab === 'shared' ? (
+        {activeTab === 'compare' ? (
+          <main className="compare-panel" role="tabpanel" aria-label="Compare">
+            {compareShards.error ? (
+              <div className="home-compare-state" role="alert">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <div>
+                  <strong>Compare data could not be loaded.</strong>
+                  <p>{compareShards.error}</p>
+                  <button type="button" className="btn btn-sm btn-gold" onClick={compareShards.retry}>Retry</button>
+                </div>
+              </div>
+            ) : !compareShards.ready ? (
+              <RouteFallback />
+            ) : (
+              <Suspense fallback={<RouteFallback />}>
+                <ComparePage embedded />
+              </Suspense>
+            )}
+          </main>
+        ) : activeTab === 'shared' ? (
           <main className="lib-panel shared-panel" role="tabpanel" aria-label="Shared">
             {renderSharedToolbarSegments()}
             {activeSegment === 'approved' ? (

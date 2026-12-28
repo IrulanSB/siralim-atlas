@@ -150,6 +150,12 @@
     { "id": "personality:shy", "name": "Shy", "boostStat": "speed", "penaltyStat": "intelligence" },
     { "id": "personality:timid", "name": "Timid", "boostStat": "speed", "penaltyStat": "defense" }
   ],
+  "riddleTemplates": [
+    { "id": "L_D_RIDDLE1", "kind": "creature-class", "subject": "creature", "text": "What class does the {1} belong to?", "source": "game-files" },
+    { "id": "L_D_RIDDLE2", "kind": "god-realm", "subject": "god", "text": "{1} rules over which Realm?", "source": "game-files" },
+    { "id": "L_D_RIDDLE3", "kind": "realm-god", "subject": "realm", "text": "Which god rules over {1}?", "source": "game-files" },
+    { "id": "L_D_RIDDLE4", "kind": "spell-class", "subject": "spell", "text": "What class does the {1} spell belong to?", "source": "game-files" }
+  ],
   "traitRules": {
     "sources": ["Innate trait of a creature", "Fused trait inherited from the fusion partner", "Artifact Trait Slot using the trait's material", "Nether Stone random trait roll"],
     "fusion": "Fusing two creatures passes both parents' innate traits to the offspring: the primary parent's trait stays Innate and the secondary partner's trait becomes Fused. The offspring inherits the primary parent's race and personality and the secondary parent's class, with base stats averaged (rounded down). In the workbench, the secondary partner's class is therefore the creature's effective class for Spell Gem class checks.",

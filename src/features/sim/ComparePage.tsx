@@ -747,6 +747,21 @@ function Portal({ children }: { children: ReactNode }) {
   return createPortal(children, document.body);
 }
 
+/** Embedded Compare keeps/forces the Builds page `tab=compare` param when it rewrites its own query. */
+function withStickyTab(nextSearch: string, currentSearch: string, embedded = false): string {
+  const currentTab = new URLSearchParams(currentSearch).get('tab');
+  const stickyTab = embedded ? 'compare' : currentTab;
+  if (!stickyTab) return nextSearch;
+  const nextParams = new URLSearchParams(nextSearch);
+  if (nextParams.get('tab') === stickyTab) return nextSearch;
+  nextParams.delete('tab');
+  const out = new URLSearchParams();
+  out.set('tab', stickyTab);
+  for (const [key, value] of nextParams) out.append(key, value);
+  const qs = out.toString();
+  return qs ? `?${qs}` : '';
+}
+
 function downloadTextFile(filename: string, content: string, mime: string) {
   try {
     const blob = new Blob([content], { type: mime });
@@ -830,7 +845,7 @@ function buildScenarioPanelsFromOutcomes(
 // Page
 // ---------------------------------------------------------------------------
 
-export function ComparePage() {
+export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
   const { id } = useParams<{ id?: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -1209,7 +1224,11 @@ export function ComparePage() {
       embedded: referenced.length ? referenced : null,
     });
     const nextScenarioKey = resolveActiveCompareScenario(location.search, nextKeys, null);
-    const nextSearch = setSearchParam(nextBaseSearch, 'scenario', nextScenarioKey || null);
+    const nextSearch = withStickyTab(
+      setSearchParam(nextBaseSearch, 'scenario', nextScenarioKey || null),
+      location.search,
+      embedded,
+    );
     if (location.search !== nextSearch) {
       lastObservedSearchRef.current = nextSearch;
       navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
@@ -1259,7 +1278,11 @@ export function ComparePage() {
       scenarioSet: scenarioSetForUrl,
       embedded: referencedEmbedded.length > 0 ? referencedEmbedded : null,
     });
-    const nextSearch = setSearchParam(nextBaseSearch, 'scenario', effectiveActiveKeyRef.current || null);
+    const nextSearch = withStickyTab(
+      setSearchParam(nextBaseSearch, 'scenario', effectiveActiveKeyRef.current || null),
+      location.search,
+      embedded,
+    );
     if (location.search !== nextSearch) {
       lastObservedSearchRef.current = nextSearch;
       navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
@@ -1271,9 +1294,13 @@ export function ComparePage() {
   useEffect(() => {
     if (!effectiveActiveKey) return;
     if (readSearchParam(location.search, 'scenario') === effectiveActiveKey) return;
-    const nextSearch = setSearchParam(location.search, 'scenario', effectiveActiveKey);
+    const nextSearch = withStickyTab(
+      setSearchParam(location.search, 'scenario', effectiveActiveKey),
+      location.search,
+      embedded,
+    );
     lastObservedSearchRef.current = nextSearch;
-    navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
+    if (nextSearch !== location.search) navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
   }, [effectiveActiveKey, location.search, location.pathname, navigate]);
 
   // -------------------------------------------------------------------------
@@ -2528,19 +2555,19 @@ export function ComparePage() {
           ? 'No builds selected for comparison.'
           : `${entries.length} build${entries.length === 1 ? '' : 's'} selected: ${entries.map((entry) => entry.name).join(', ')}.`}
       </div>
-      {isAnchorRoute && anchorBuild ? (
+      {!embedded && (isAnchorRoute && anchorBuild ? (
         <BuildWorkspaceNav build={anchorBuild} />
       ) : (
         <header className="compare-topbar">
           <div className="compare-topbar-inner">
-            <Link to="/" className="btn btn-sm btn-ghost"><ArrowLeft size={14} aria-hidden="true" /> Builds</Link>
+            <Link to="/builds" className="btn btn-sm btn-ghost"><ArrowLeft size={14} aria-hidden="true" /> Builds</Link>
             <span className="compare-topbar-title">Compare</span>
             <span className="compare-topbar-note">
               {builds.length} saved · {sharedRecords.length} shared
             </span>
           </div>
         </header>
-      )}
+      ))}
       <div className="sim-page compare-shell">
         <header className="compare-header-line">
           <div className="compare-header-title">

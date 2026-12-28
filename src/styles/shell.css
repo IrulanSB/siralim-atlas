@@ -181,7 +181,7 @@
   flex: none;
 }
 
-/* Topbar tools: Search + OS-aware Ctrl/⌘ K trigger shown at all widths, plus Settings gear. */
+/* Topbar tools: Jobs, Riddle, Search + OS-aware Ctrl/⌘ K trigger, Account and Settings gear. */
 .topbar-tools { display: flex; align-items: center; gap: 3px; flex: none; }
 .topbar-tools .topbar-tool {
   display: inline-flex;
@@ -211,17 +211,17 @@
   background: #1b211c;
   border-color: var(--obs-gold-line-strong);
 }
-/* In-build Compare shortcut for phones: the primary topnav is hidden ≤720px, so the
-   topbar keeps exactly one Compare entry (this compact 44px link) on build routes. */
-.topbar-tools .topbar-tool.topbar-compare {
-  display: none;
-  width: 44px;
-  padding: 0;
+/* Riddle solver toolbar trigger: always visible (desktop label, compact icon on narrow screens). */
+.topbar-tools .topbar-tool.riddle-trigger { padding: 0 6px; }
+.riddle-trigger-label {
+  font: 600 11px/1 var(--font-sans);
+  letter-spacing: 0.02em;
+  color: inherit;
+  white-space: nowrap;
 }
-.topbar-tools .topbar-tool.topbar-compare.is-active {
-  color: var(--gold-bright);
-  background: #1b211c;
-  border-color: var(--obs-gold-line-strong);
+@media (max-width: 1100px) {
+  .riddle-trigger-label { display: none; }
+  .topbar-tools .topbar-tool.riddle-trigger { width: 28px; padding: 0; }
 }
 .cmdk-trigger-label {
   font: 600 11px/1 var(--font-sans);
@@ -381,12 +381,7 @@
   /* Touch topbars do not show keyboard shortcut hints; keeps room for jobs/search/settings. */
   .topbar-tools .cmdk-trigger-hint { display: none; }
   .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
-  .topbar.is-build .topbar-tools .topbar-tool.topbar-compare {
-    display: inline-flex;
-    height: 44px;
-    min-width: 44px;
-    padding: 0;
-  }
+  .topbar-tools .topbar-tool.riddle-trigger { width: 40px; padding: 0; }
   .cmdk-trigger-label { font-size: 11.5px; }
   .topbar-tools .cmdk-trigger-hint .kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 11px; }
 

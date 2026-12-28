@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { HashRouter, Link, NavLink, Navigate, Route, Routes, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Hammer, Library, Scale, Search, Settings } from 'lucide-react';
+import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Hammer, House, Library, Puzzle, Search, Settings } from 'lucide-react';
 import { DataProvider, useAppData, useEnsureAppDataShards, type DeferredShard } from './lib/data';
-import { BuildsProvider, useHasBuild } from './lib/store';
+import { BuildsProvider } from './lib/store';
 import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
 import { InfoTip } from './components/InfoTip';
@@ -12,6 +12,8 @@ import { EXTERNAL_LINKS } from './lib/externalLinks';
 import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
 import { CloudSyncProvider } from './features/account/CloudSyncProvider';
 import { AccountMenu } from './features/account/AccountMenu';
+import { RiddleSolverModal } from './features/riddles/RiddleSolverModal';
+import { compareRedirectSearch } from './features/home/homeTabs';
 
 // Route-level code splitting: the shell, Workbench route helpers and Home each load on
 // demand. Workbox precaches all built JS chunks, so offline navigation still works.
@@ -54,10 +56,16 @@ function FusionRedirect() {
   return <Navigate to={`/build/${id ?? ''}${slot != null ? `?slot=${slot}` : ''}`} replace />;
 }
 
-/** Keyed Compare wrapper so picks/state never bleed between /compare and /build/:id/compare (or between builds). */
+/** Keyed Compare wrapper so picks/state never bleed between /build/:id/compare and builds. */
 function CompareRoute() {
   const { id } = useParams<{ id?: string }>();
   return <ComparePage key={id ? `build:${id}` : 'global'} />;
+}
+
+/** Legacy `/compare?b=…` links canonicalize onto the Builds page Compare tab. */
+function CompareRedirect() {
+  const { search, hash, state } = useLocation();
+  return <Navigate to={{ pathname: '/builds', search: compareRedirectSearch(search), hash }} replace state={state} />;
 }
 
 /**
@@ -148,26 +156,6 @@ function BrandMark() {
   );
 }
 
-/**
- * Primary nav Compare target: inside a live build route (`/build/:id` and subroutes) it points
- * to that build's Compare page; outside builds (or when the build is missing) it points to
- * global `/compare`. `active` mirrors NavLink's prefix matching for the resolved target.
- */
-function compareNavTarget(pathname: string, hasBuild: boolean): { to: string; active: boolean } {
-  const buildMatch = matchPath('/build/:id/*', pathname);
-  const buildId = buildMatch?.params.id;
-  const to = buildId && hasBuild ? `/build/${buildId}/compare` : '/compare';
-  const active = matchPath({ path: to, end: false }, pathname) != null;
-  return { to, active };
-}
-
-/** Shell-safe compare target: subscribes only to build-id membership, not build content. */
-function useCompareNavTarget(pathname: string): { to: string; active: boolean } {
-  const buildMatch = matchPath('/build/:id/*', pathname);
-  const hasBuild = useHasBuild(buildMatch?.params.id);
-  return compareNavTarget(pathname, hasBuild);
-}
-
 const SCENARIO_SHARDS: readonly DeferredShard[] = ['scenarios'];
 const CODEX_SHARDS: readonly DeferredShard[] = ['materials', 'scenarios'];
 
@@ -195,20 +183,25 @@ function detectModKey(platform = '', userAgent = ''): '⌘' | 'Ctrl' {
   return /Mac|iPhone|iPad|iPod/i.test(haystack) ? '⌘' : 'Ctrl';
 }
 
+function isBuildsSectionPath(pathname: string): boolean {
+  return pathname === '/builds' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
+}
+
 function Topbar({
-  inBuild, buildsSection, settingsRoute, modKey, onOpenPalette, onOpenSettings,
+  inBuild, settingsRoute, modKey, onOpenPalette, onOpenSettings, onOpenRiddle,
 }: {
   inBuild: boolean;
-  buildsSection: boolean;
   settingsRoute: boolean;
   modKey: '⌘' | 'Ctrl';
   onOpenPalette: () => void;
   onOpenSettings: () => void;
+  onOpenRiddle: () => void;
 }) {
   const { data } = useAppData();
   const { pathname } = useLocation();
-  const compare = useCompareNavTarget(pathname);
-  const glider = useSlidingGlider('.topnav-link.is-active', [pathname, buildsSection, compare.to, compare.active], 'bottom', 10);
+  const homeActive = pathname === '/';
+  const buildsActive = isBuildsSectionPath(pathname);
+  const glider = useSlidingGlider('.topnav-link.is-active', [pathname], 'bottom', 10);
   const paletteShortcutLabel = modKey === '⌘' ? '⌘K' : 'Ctrl+K';
   const settingsShortcutLabel = modKey === '⌘' ? '⌘,' : 'Ctrl+,';
   return (
@@ -221,13 +214,13 @@ function Topbar({
           </span>
         </NavLink>
         <nav ref={glider.ref} className="topnav" aria-label="Primary">
-          <NavLink to="/" end className={({ isActive }) => `topnav-link${isActive || (buildsSection && !compare.active) ? ' is-active' : ''}`}>
+          <NavLink to="/" end className={() => `topnav-link${homeActive ? ' is-active' : ''}`}>
+            <House size={15} aria-hidden="true" /> <span>Home</span>
+          </NavLink>
+          <NavLink to="/builds" className={() => `topnav-link${buildsActive ? ' is-active' : ''}`}>
             <Hammer size={15} aria-hidden="true" /> <span>Builds</span>
           </NavLink>
-          <NavLink to={compare.to} className={({ isActive }) => `topnav-link${isActive || compare.active ? ' is-active' : ''}`}>
-            <Scale size={15} aria-hidden="true" /> <span>Compare</span>
-          </NavLink>
-          <NavLink to="/codex" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
+          <NavLink to="/codex" className={() => `topnav-link${pathname.startsWith('/codex') ? ' is-active' : ''}`}>
             <Library size={15} aria-hidden="true" /> <span>Codex</span>
           </NavLink>
           <span className="topnav-glider" aria-hidden="true" style={glider.style} />
@@ -244,16 +237,18 @@ function Topbar({
           </InfoTip>
         </div>
         <div className="topbar-tools">
-          {inBuild && (
-            <NavLink
-              to={compare.to}
-              className={({ isActive }) => `topbar-tool topbar-compare${isActive || compare.active ? ' is-active' : ''}`}
-              aria-label="Compare"
-            >
-              <Scale size={17} aria-hidden="true" />
-            </NavLink>
-          )}
           <TopbarJobs />
+          <button
+            type="button"
+            className="topbar-tool riddle-trigger"
+            aria-label="Riddle solver (Alt+R)"
+            aria-keyshortcuts="Alt+R"
+            aria-haspopup="dialog"
+            onClick={onOpenRiddle}
+          >
+            <Puzzle size={15} aria-hidden="true" />
+            <span className="riddle-trigger-label">Riddle</span>
+          </button>
           <button
             type="button"
             className="topbar-tool cmdk-trigger"
@@ -284,18 +279,18 @@ function Topbar({
 
 function MobileNav() {
   const { pathname } = useLocation();
-  const compare = useCompareNavTarget(pathname);
-  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
-  const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname, buildsSection, compare.to, compare.active], 'top', 12);
+  const homeActive = pathname === '/';
+  const buildsActive = isBuildsSectionPath(pathname);
+  const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname], 'top', 12);
   return (
     <nav ref={glider.ref} className="mobile-nav" aria-label="Primary mobile">
-      <NavLink to="/" end className={({ isActive }) => `mobile-nav-link${isActive || (buildsSection && !compare.active) ? ' is-active' : ''}`}>
+      <NavLink to="/" end className={() => `mobile-nav-link${homeActive ? ' is-active' : ''}`}>
+        <House size={18} aria-hidden="true" /><span>Home</span>
+      </NavLink>
+      <NavLink to="/builds" className={() => `mobile-nav-link${buildsActive ? ' is-active' : ''}`}>
         <Hammer size={18} aria-hidden="true" /><span>Builds</span>
       </NavLink>
-      <NavLink to={compare.to} className={({ isActive }) => `mobile-nav-link${isActive || compare.active ? ' is-active' : ''}`}>
-        <Scale size={18} aria-hidden="true" /><span>Compare</span>
-      </NavLink>
-      <NavLink to="/codex" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
+      <NavLink to="/codex" className={() => `mobile-nav-link${pathname.startsWith('/codex') ? ' is-active' : ''}`}>
         <Library size={18} aria-hidden="true" /><span>Codex</span>
       </NavLink>
       <span className="mobile-nav-glider" aria-hidden="true" style={glider.style} />
@@ -334,10 +329,10 @@ function RoutedApp() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const inBuild = pathname.startsWith('/build/');
-  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
   const settingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
+  const [riddleOpen, setRiddleOpen] = useState(false);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   useEffect(() => {
@@ -351,13 +346,21 @@ function RoutedApp() {
     return detectModKey(platform, nav.userAgent || '');
   }, []);
 
-  // Global shortcuts: Ctrl/Cmd+K toggles the palette; Ctrl/Cmd+, closes the palette and goes to
-  // /settings (deduped when already there). Ignored while a foundation Modal owns the keyboard.
+  // Global shortcuts: Alt+R opens the Riddle solver; Ctrl/Cmd+K toggles the palette;
+  // Ctrl/Cmd+, closes the palette and goes to /settings (deduped when already there).
+  // Ignored while a foundation Modal owns the keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return;
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && key === 'r') {
+        if (document.querySelector('.modal-layer')) return;
+        e.preventDefault();
+        setPaletteOpen(false);
+        setRiddleOpen(true);
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (key !== 'k' && key !== ',') return;
       if (document.querySelector('.modal-layer')) return;
       e.preventDefault();
@@ -378,23 +381,29 @@ function RoutedApp() {
     setPaletteOpen(false);
     if (pathnameRef.current !== '/settings') navigate('/settings');
   }, [navigate]);
+  const openRiddle = useCallback(() => {
+    setPaletteOpen(false);
+    setRiddleOpen(true);
+  }, []);
+  const closeRiddle = useCallback(() => { setRiddleOpen(false); }, []);
 
   return (
     <div className={`app-shell${inBuild ? ' is-build' : ''}`}>
       <ScrollToTop />
       <Topbar
         inBuild={inBuild}
-        buildsSection={buildsSection}
         settingsRoute={settingsRoute}
         modKey={modKey}
         onOpenPalette={openPalette}
         onOpenSettings={openSettings}
+        onOpenRiddle={openRiddle}
       />
       <div className={`app-main${inBuild ? ' is-build' : ''}`}>
         <Suspense fallback={<RouteFallback />}>
           <div key={pathname} className="route-stage page-enter">
             <Routes>
               <Route path="/" element={<HomePage />} />
+              <Route path="/builds" element={<HomePage />} />
               <Route path="/guides" element={<Navigate to="/" replace />} />
               <Route path="/guides/:slug" element={<Navigate to="/" replace />} />
               <Route path="/guides/:slug/:stageId" element={<Navigate to="/" replace />} />
@@ -407,10 +416,11 @@ function RoutedApp() {
               <Route path="/build/:id/playbook" element={<ShardGate shards={SCENARIO_SHARDS}><PlaybookPage /></ShardGate>} />
               <Route path="/build/:id/acquisition" element={<AcquisitionPage />} />
               <Route path="/build/:id/compare" element={<ShardGate shards={SCENARIO_SHARDS}><CompareRoute /></ShardGate>} />
+              <Route path="/builds/compare" element={<Navigate to={{ pathname: '/builds', search: '?tab=compare' }} replace />} />
               <Route path="/build/:id/replay" element={<ShardGate shards={SCENARIO_SHARDS}><ReplayPage /></ShardGate>} />
               <Route path="/build/:id/plan" element={<PlaybookRedirect />} />
               <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
-              <Route path="/compare" element={<ShardGate shards={SCENARIO_SHARDS}><CompareRoute /></ShardGate>} />
+              <Route path="/compare" element={<CompareRedirect />} />
               <Route path="/codex" element={<ShardGate shards={CODEX_SHARDS}><CodexPage /></ShardGate>} />
               <Route path="/data" element={<Navigate to="/codex?tab=data" replace />} />
               <Route path="/submit" element={<Navigate to="/" replace />} />
@@ -430,9 +440,10 @@ function RoutedApp() {
       {!inBuild && <MobileNav />}
       {paletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette open={paletteOpen} onClose={closePalette} />
+          <CommandPalette open={paletteOpen} onClose={closePalette} onOpenRiddle={openRiddle} />
         </Suspense>
       )}
+      <RiddleSolverModal open={riddleOpen} onClose={closeRiddle} />
     </div>
   );
 }
