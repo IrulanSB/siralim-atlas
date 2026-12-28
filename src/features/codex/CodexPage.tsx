@@ -34,13 +34,17 @@ import {
   CODEX_CATEGORIES, CREATURE_SORTS, CREATURE_SORT_LABELS, MATERIAL_FILTERS, PAGE_SIZE,
   REALM_BANDS, REALM_BAND_LABELS, artifactModGroup, categoryForCodexTab, categoryTabs, clampPage,
   classFilterLabel, codexCategoryDef, codexTabForDetailTab, compareText, creatureStatMax,
-  detailTabForCodexTab, filterReference, firstTabForCategory, hasArtifactSlot, isCodexTab,
+  detailTabForCodexTab, firstTabForCategory, hasArtifactSlot, isCodexTab,
   matchesClass, matchesRealmBand, orderByRelevance, orderCreatures, orderTraits, paginationRange,
-  realmBandForDepth, realmBandLabel, referenceMatchTotal, referenceRowTotal, visibleClassFilters,
+  realmBandForDepth, realmBandLabel, visibleClassFilters,
   MATERIAL_GROUP_ORDER,
   type ClassFilter, type CodexCategory, type CodexTab, type CreatureSort, type CreatureStatMax,
-  type DetailRef, type FilteredReference, type MaterialCat, type RealmBandFilter, type Scored,
+  type DetailRef, type MaterialCat, type RealmBandFilter, type Scored,
 } from './codexUtils';
+import {
+  filterReferenceEntries, referenceEntries, type ReferenceEntry,
+} from '../../lib/referenceEntries';
+import { dataSectionToView } from '../data/dataSections';
 import {
   MATERIAL_ACQUISITION_FILTERS, MATERIAL_ACQUISITION_LABELS, MATERIAL_SOURCE_FILTERS,
   SCENARIO_CATEGORIES, SCENARIO_POLICY_FILTERS, SCENARIO_POLICY_LABELS,
@@ -65,6 +69,7 @@ import {
 } from '../../lib/spellFilters';
 import { SpellFacetChips, countSpellFacetSelection } from '../../components/SpellFilterBar';
 import './codex.css';
+import './codexMasterDetail.css';
 
 /* ------------------------------------------------------------------ */
 /* Static tab metadata                                                  */
@@ -144,6 +149,7 @@ const CATEGORY_ICONS: Record<CodexCategory, LucideIcon> = {
   creatures: Swords,
   equipment: Anvil,
   world: MapIcon,
+  data: Database,
 };
 
 const CLASS_ICON_FILTERS: ReadonlySet<ClassFilter> = new Set<ClassFilter>([
@@ -205,7 +211,7 @@ interface TabData {
   cards: ScoredTab<CardSet>;
   materials: ScoredTab<Material>;
   scenarios: ScoredTab<ScenarioDef>;
-  reference: FilteredReference;
+  reference: ReferenceEntry[];
   facets: Facets;
 }
 
@@ -380,6 +386,7 @@ export function CodexPage() {
     traitClass, traitNoStack, traitArtifactOnly,
     spellClass, spellNewOnly, spellFacets, spellSort, materialCat,
     materialSource, materialAcquisition, scenarioCategory, scenarioPolicy, scenarioSort, dataView,
+    dataSection,
     specFilter, perkSpec, perkAnointOnly, sort, view, termCat,
     page: rawPage, entry: detail,
   } = state;
@@ -418,6 +425,7 @@ export function CodexPage() {
   const filtersBtnRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const indexbarRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef<string | null>(null);
   const prevNavKeyRef = useRef<string | null>(null);
   /* Optimistic URL params so two quick updates (tab click then typing) never read a stale location. */
@@ -436,6 +444,7 @@ export function CodexPage() {
   const matcher = useMemo<QueryMatcher>(() => createQueryMatcher(query), [query]);
   const searching = matcher.active;
   const tokens = matcher.tokens;
+  const allReferenceEntries = useMemo(() => referenceEntries(data.reference), [data.reference]);
 
   const perkSpecNames = useMemo(
     () => Array.from(new Set(data.perks.map((perk) => perk.specName).filter(Boolean)))
@@ -463,10 +472,10 @@ export function CodexPage() {
     cards: data.cards.length,
     materials: data.materials.length,
     scenarios: data.scenarios.scenarios.length,
-    reference: referenceRowTotal(data.reference),
+    reference: allReferenceEntries.length,
     terms: GLOSSARY_ENTRIES.length,
     data: indexedTotal,
-  }), [data, indexedTotal]);
+  }), [data, indexedTotal, allReferenceEntries]);
 
   /* Glossary Terms tab: alias/category search over src/data/glossary. */
   const termMatches = useMemo(() => searchGlossary(query, termCat), [query, termCat]);
@@ -655,6 +664,16 @@ export function CodexPage() {
     recordRecent(detail.tab, detail.id);
   }, [detail, recordRecent]);
 
+  /* Mobile: the right rail stacks under the browse list; bring the selected detail into view. */
+  useEffect(() => {
+    if (!detail || typeof window === 'undefined') return undefined;
+    if (!window.matchMedia('(max-width: 1023px)').matches) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      railRef.current?.scrollIntoView({ block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [detail?.tab, detail?.id]);
+
   /* Keep the active sub-tab visible in the scrolling strip (deep links like ?tab=perks on phones). */
   useEffect(() => {
     if (tab === 'data') return undefined;
@@ -670,9 +689,9 @@ export function CodexPage() {
     return () => window.cancelAnimationFrame(frame);
   }, [tab, displayCategory]);
 
-  /* Remember the last category so the sub-tab strip stays stable while Data is active. */
+  /* Remember the last content category so the sub-tab strip stays stable while Data is active. */
   useEffect(() => {
-    if (activeCategory) setLastCategory(activeCategory);
+    if (activeCategory && activeCategory !== 'data') setLastCategory(activeCategory);
   }, [activeCategory]);
 
   /* Normalise an unknown ?tab= value to the default category. */
@@ -1000,7 +1019,7 @@ export function CodexPage() {
       perks,
       cards,
       scenarios,
-      reference: filterReference(data.reference, tokens),
+      reference: filterReferenceEntries(allReferenceEntries, tokens),
       facets: {
         creatureClass: creatureClassFacet,
         creatureNew,
@@ -1025,7 +1044,7 @@ export function CodexPage() {
       },
     };
   }, [
-    data, docs, matcher, tokens, view, favoriteSets, recentsByTab,
+    data, docs, matcher, tokens, allReferenceEntries, view, favoriteSets, recentsByTab,
     creatureClass, creatureNewOnly, creatureFamily, creatureRace, realmBand, creatureSource,
     traitClass, traitNoStack, traitArtifactOnly,
     spellClass, spellNewOnly, spellFacetsKey, materialCat,
@@ -1045,7 +1064,7 @@ export function CodexPage() {
     cards: tabData.cards.length,
     materials: tabData.materials.length,
     scenarios: tabData.scenarios.length,
-    reference: referenceMatchTotal(tabData.reference),
+    reference: tabData.reference.length,
     terms: termMatches.length,
     data: indexedTotal,
   }), [tabData, indexedTotal, termMatches]);
@@ -1326,6 +1345,10 @@ export function CodexPage() {
       const termList = tab === 'terms' ? termMatches : searchGlossary('', 'all');
       return termList.map((entry) => entry.id);
     }
+    if (detail.tab === 'reference') {
+      const list = tab === 'reference' ? tabData.reference : allReferenceEntries;
+      return list.map((entry) => entry.id);
+    }
     const detailCodexTab = codexTabForDetailTab(detail.tab);
     let list: unknown[];
     if (detailCodexTab === tab) {
@@ -1337,7 +1360,7 @@ export function CodexPage() {
       }
     }
     return (list as Array<{ id: string }>).map((item) => item.id);
-  }, [detail, tab, activeItemsView, tabData, sort, searching, view, recentsByTab, spellSort, scenarioSort, statlessOpen, termMatches]);
+  }, [detail, tab, activeItemsView, tabData, allReferenceEntries, sort, searching, view, recentsByTab, spellSort, scenarioSort, statlessOpen, termMatches]);
 
   const detailIndex = detail && detailOrderedIds ? detailOrderedIds.indexOf(detail.id) : -1;
   const canPrev = detailIndex > 0;
@@ -2244,7 +2267,7 @@ export function CodexPage() {
   /* ---------------- derived render values ---------------- */
 
   const meta = TAB_META[tab];
-  const referenceMatched = referenceMatchTotal(tabData.reference);
+  const referenceMatched = tabData.reference.length;
   const searchCount = isReference ? referenceMatched : isTerms ? termMatches.length : totalCount;
   const searchCountWord = isReference
     ? 'rows'
@@ -2321,93 +2344,105 @@ export function CodexPage() {
               {CODEX_CATEGORIES.map((category) => {
                 const CatIcon = CATEGORY_ICONS[category.id];
                 const active = activeCategory === category.id;
+                const isDataCategory = category.id === 'data';
                 return (
                   <button
                     key={category.id}
+                    id={isDataCategory ? 'codex-cat-data' : undefined}
                     type="button"
-                    className={`codex-cat${active ? ' is-active' : ''}`}
+                    className={`codex-cat${active ? ' is-active' : ''}${isDataCategory ? ' codex-cat-data' : ''}`}
                     aria-pressed={active}
+                    aria-label={isDataCategory ? `Data, ${formatNumber(tabCounts.data)} indexed records` : undefined}
                     onClick={() => selectCategory(category.id)}
                   >
                     <CatIcon size={13} aria-hidden="true" />
                     <span>{category.label}</span>
+                    {isDataCategory && <span className="codex-cat-count">{formatNumber(tabCounts.data)}</span>}
                   </button>
                 );
               })}
             </div>
 
-            <div
-              ref={tabsRef}
-              className="codex-tabs"
-              role="tablist"
-              aria-label={`${codexCategoryDef(displayCategory).label} tabs`}
-              onKeyDown={handleTabKeyDown}
-            >
-              {displayTabs.map((key) => {
-                const tabMeta = TAB_META[key];
-                const TabIconForTab = tabMeta.icon;
-                const active = key === tab;
-                return (
-                  <button
-                    key={key}
-                    id={`codex-tab-${key}`}
-                    ref={(el) => { tabRefs.current[key] = el; }}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-controls="codex-panel"
-                    tabIndex={active ? 0 : -1}
-                    className={`codex-tab${active ? ' is-active' : ''}`}
-                    aria-label={`${tabMeta.label}, ${formatNumber(tabCounts[key])} ${searching ? 'matches' : 'entries'}`}
-                    onClick={() => { if (!active) selectTab(key); }}
-                  >
-                    <span className="codex-tab-label">
-                      <TabIconForTab size={14} aria-hidden="true" />
-                      {tabMeta.label}
-                    </span>
-                    <span className="codex-tab-count">{formatNumber(tabCounts[key])}</span>
-                  </button>
-                );
-              })}
-              <span
-                className="codex-tab-glider"
-                aria-hidden="true"
-                style={{
-                  transform: `translateX(${tabGlider.x}px)`,
-                  width: `${tabGlider.w}px`,
-                  opacity: tabGlider.ready ? 1 : 0,
-                }}
-              />
-            </div>
-
-            <button
-              id="codex-tab-data"
-              type="button"
-              role="tab"
-              aria-selected={isData}
-              aria-controls="codex-panel"
-              tabIndex={isData ? 0 : -1}
-              className={`codex-tab codex-data-pin${isData ? ' is-active' : ''}`}
-              aria-label={`Data, ${formatNumber(tabCounts.data)} indexed records`}
-              onClick={() => { if (!isData) selectTab('data'); }}
-            >
-              <span className="codex-tab-label">
-                <span className="codex-data-glyph" aria-hidden="true">{'\u25c8'}</span>
-                Data
-              </span>
-              <span className="codex-tab-count">{formatNumber(tabCounts.data)}</span>
-            </button>
+            {displayTabs.length > 0 && (
+              <div
+                ref={tabsRef}
+                className="codex-tabs"
+                role="tablist"
+                aria-label={`${codexCategoryDef(displayCategory).label} tabs`}
+                onKeyDown={handleTabKeyDown}
+              >
+                {displayTabs.map((key) => {
+                  const tabMeta = TAB_META[key];
+                  const TabIconForTab = tabMeta.icon;
+                  const active = key === tab;
+                  return (
+                    <button
+                      key={key}
+                      id={`codex-tab-${key}`}
+                      ref={(el) => { tabRefs.current[key] = el; }}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls="codex-panel"
+                      tabIndex={active ? 0 : -1}
+                      className={`codex-tab${active ? ' is-active' : ''}`}
+                      aria-label={`${tabMeta.label}, ${formatNumber(tabCounts[key])} ${searching ? 'matches' : 'entries'}`}
+                      onClick={() => { if (!active) selectTab(key); }}
+                    >
+                      <span className="codex-tab-label">
+                        <TabIconForTab size={14} aria-hidden="true" />
+                        {tabMeta.label}
+                      </span>
+                      <span className="codex-tab-count">{formatNumber(tabCounts[key])}</span>
+                    </button>
+                  );
+                })}
+                <span
+                  className="codex-tab-glider"
+                  aria-hidden="true"
+                  style={{
+                    transform: `translateX(${tabGlider.x}px)`,
+                    width: `${tabGlider.w}px`,
+                    opacity: tabGlider.ready ? 1 : 0,
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
 
       <div className="page-wrap">
-        <div id="codex-panel" className="codex-panel" role="tabpanel" aria-labelledby={`codex-tab-${tab}`}>
-          {!isReference && !isTerms && !isData && (
-            <section
-              className={`codex-shelf${filtersOpen ? ' is-open' : ''}`}
-              aria-label={`${meta.label} filters and result summary`}
-            >
+        <div
+          id="codex-panel"
+          className="codex-panel"
+          role="tabpanel"
+          aria-labelledby={isData ? 'codex-cat-data' : `codex-tab-${tab}`}
+        >
+          {isData ? (
+            <div className="codex-stage codex-stage-data">
+              <CodexDataTab
+                data={data}
+                dataView={dataView}
+                dataSection={dataSection}
+                onDataViewChange={(nextView: DataView) => patchState({
+                  dataView: nextView,
+                  dataSection: nextView === 'overview' ? 'overview' : 'explorer:all',
+                })}
+                onDataSectionChange={(nextSection) => patchState({
+                  dataSection: nextSection,
+                  dataView: dataSectionToView(nextSection),
+                })}
+              />
+            </div>
+          ) : (
+            <div className="codex-master">
+              <section className="codex-browse-pane" aria-label={`${meta.label} browse`}>
+                {!isReference && !isTerms && (
+                  <section
+                    className={`codex-shelf${filtersOpen ? ' is-open' : ''}`}
+                    aria-label={`${meta.label} filters and result summary`}
+                  >
               <div className="codex-shelf-row">
                 <div className="codex-quickchips">
                   {renderQuickChips()}
@@ -2505,74 +2540,75 @@ export function CodexPage() {
                   </div>
                 </div>
               )}
-            </section>
-          )}
-
-          <div className={`codex-stage${isData ? ' codex-stage-data' : ''}`}>
-            {isData ? (
-              <CodexDataTab
-                data={data}
-                dataView={dataView}
-                onDataViewChange={(nextView: DataView) => patchState({ dataView: nextView })}
-              />
-            ) : isReference ? (
-              <CodexReference
-                data={data}
-                filtered={tabData.reference}
-                query={query}
-                onClearSearch={clearQuery}
-              />
-            ) : isTerms ? (
-              <CodexTerms
-                entries={termMatches}
-                query={query}
-                category={termCat}
-                counts={termCounts}
-                onCategoryChange={(nextCategory) => setFilter({ termCat: nextCategory })}
-                onOpen={openDetail}
-                onClearSearch={clearQuery}
-              />
-            ) : totalCount === 0 ? (
-              renderEmptyState()
-            ) : (
-              <>
-                {showAzRail && (
-                  <nav className="codex-azrail" aria-label="Jump to creatures by name">
-                    {azLetters.map((letter) => (
-                      <button
-                        key={letter}
-                        type="button"
-                        className="codex-azrail-btn"
-                        onClick={() => jumpToLetter(letter)}
-                        aria-label={`Jump to creatures starting with ${letter}`}
-                      >
-                        {letter}
-                      </button>
-                    ))}
-                  </nav>
+                  </section>
                 )}
-                {renderResults()}
-                {renderPagination()}
-              </>
-            )}
-          </div>
+
+                <div className="codex-stage">
+                  {isReference ? (
+                    <CodexReference
+                      entries={tabData.reference}
+                      query={query}
+                      tokens={tokens}
+                      onOpen={openDetail}
+                      onClearSearch={clearQuery}
+                      selectedId={detail?.tab === 'reference' ? detail.id : null}
+                    />
+                  ) : isTerms ? (
+                    <CodexTerms
+                      entries={termMatches}
+                      query={query}
+                      category={termCat}
+                      counts={termCounts}
+                      onCategoryChange={(nextCategory) => setFilter({ termCat: nextCategory })}
+                      onOpen={openDetail}
+                      onClearSearch={clearQuery}
+                    />
+                  ) : totalCount === 0 ? (
+                    renderEmptyState()
+                  ) : (
+                    <>
+                      {showAzRail && (
+                        <nav className="codex-azrail" aria-label="Jump to creatures by name">
+                          {azLetters.map((letter) => (
+                            <button
+                              key={letter}
+                              type="button"
+                              className="codex-azrail-btn"
+                              onClick={() => jumpToLetter(letter)}
+                              aria-label={`Jump to creatures starting with ${letter}`}
+                            >
+                              {letter}
+                            </button>
+                          ))}
+                        </nav>
+                      )}
+                      {renderResults()}
+                      {renderPagination()}
+                    </>
+                  )}
+                </div>
+              </section>
+
+              <div ref={railRef} className="codex-rail-pane">
+                <CodexDetail
+                  detail={detail}
+                  historyLength={history.length}
+                  favorited={!!detail && isFavorite(detail.tab, detail.id)}
+                  canPrev={canPrev}
+                  canNext={canNext}
+                  positionLabel={positionLabel}
+                  onClose={closeDetail}
+                  onBack={backDetail}
+                  onPrev={() => goSibling(-1)}
+                  onNext={() => goSibling(1)}
+                  onFollow={followDetail}
+                  onToggleFavorite={(ref) => toggleFavorite(ref.tab, ref.id)}
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
-
-      <CodexDetail
-        detail={detail}
-        historyLength={history.length}
-        favorited={!!detail && isFavorite(detail.tab, detail.id)}
-        canPrev={canPrev}
-        canNext={canNext}
-        positionLabel={positionLabel}
-        onClose={closeDetail}
-        onBack={backDetail}
-        onPrev={() => goSibling(-1)}
-        onNext={() => goSibling(1)}
-        onFollow={followDetail}
-        onToggleFavorite={(ref) => toggleFavorite(ref.tab, ref.id)}
-      />
     </div>
   );
 }

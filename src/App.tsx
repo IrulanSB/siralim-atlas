@@ -14,6 +14,7 @@ import { CloudSyncProvider } from './features/account/CloudSyncProvider';
 import { AccountMenu } from './features/account/AccountMenu';
 import { RiddleSolverModal } from './features/riddles/RiddleSolverModal';
 import { compareRedirectSearch } from './features/home/homeTabs';
+import { dataRedirectTarget } from './features/data/dataSections';
 
 // Route-level code splitting: the shell, Workbench route helpers and Home each load on
 // demand. Workbox precaches all built JS chunks, so offline navigation still works.
@@ -66,6 +67,20 @@ function CompareRoute() {
 function CompareRedirect() {
   const { search, hash, state } = useLocation();
   return <Navigate to={{ pathname: '/builds', search: compareRedirectSearch(search), hash }} replace state={state} />;
+}
+
+/** Legacy `/data` (bookmarks/links) redirects into the Codex Data section, keeping its query state. */
+function DataRedirect() {
+  const { search, hash, state } = useLocation();
+  const target = dataRedirectTarget(search);
+  const queryIndex = target.indexOf('?');
+  return (
+    <Navigate
+      to={{ pathname: target.slice(0, queryIndex), search: target.slice(queryIndex), hash }}
+      replace
+      state={state}
+    />
+  );
 }
 
 /**
@@ -422,7 +437,7 @@ function RoutedApp() {
               <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
               <Route path="/compare" element={<CompareRedirect />} />
               <Route path="/codex" element={<ShardGate shards={CODEX_SHARDS}><CodexPage /></ShardGate>} />
-              <Route path="/data" element={<Navigate to="/codex?tab=data" replace />} />
+              <Route path="/data" element={<DataRedirect />} />
               <Route path="/submit" element={<Navigate to="/" replace />} />
               <Route path="/tutorial" element={<TutorialPage />} />
               <Route path="/settings" element={<SettingsPage />} />

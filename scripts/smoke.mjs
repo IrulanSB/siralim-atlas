@@ -1203,14 +1203,16 @@ try {
     await shot(page, '03-codex-desktop');
     assert((await page.locator('.codex-page.is-compact').count()) === 1, 'Codex renders compact layout');
     const cats = (await page.locator('.codex-cats .codex-cat').allInnerTexts()).map(norm);
-    assert(cats.join('|') === 'Creatures|Equipment|World', `Codex categories Creatures/Equipment/World: ${cats.join(' | ')}`);
+    assert(cats.join('|') === 'Creatures|Equipment|World|Data 7,612', `Codex categories Creatures/Equipment/World/Data 7,612: ${cats.join(' | ')}`);
     assert((await page.locator('.codex-cats .codex-cat.is-active').innerText()).trim() === 'Creatures', 'Creatures category active by default');
     const tabTexts = (await page.locator('.codex-tabs .codex-tab').allInnerTexts()).map((t) => norm(t));
     for (const expected of [/^Creatures 1,362$/, /^Traits 1,780$/, /^Spells 747$/, /^Relics 31$/, /^Specializations 43$/, /^Perks 661$/]) {
       assert(tabTexts.some((t) => expected.test(t)), `Creatures category tab ${expected} present: ${tabTexts.join(' | ')}`);
     }
-    const pinText = norm(await page.locator('#codex-tab-data').innerText());
-    assert(/Data 7,612$/.test(pinText) && (await page.locator('#codex-tab-data').getAttribute('aria-label')) === 'Data, 7,612 indexed records', `pinned Data tab shows 7,612 indexed records: ${pinText}`);
+    const dataCat = page.locator('#codex-cat-data');
+    assert(norm(await dataCat.innerText()) === 'Data 7,612' && (await dataCat.getAttribute('aria-label')) === 'Data, 7,612 indexed records', `Data category shows 7,612 indexed records: ${norm(await dataCat.innerText())}`);
+    assert((await page.locator('.codex-master').count()) === 1 && (await page.locator('.codex-rail-pane .codex-rail.is-empty').count()) === 1, 'Codex renders master list + persistent detail rail');
+    assert((await page.locator('.codex-drawer-layer, .codex-modal, .codex-trait-preview').count()) === 0, 'Codex has no modal drawer layer or hover preview overlay');
     assert(/Showing 1\u201330 of 1,362 creatures . Page 1 of 46/.test(norm(await page.locator('.codex-shelf-summary').innerText())), `creature pagination summary: ${norm(await page.locator('.codex-shelf-summary').innerText())}`);
     assert((await page.locator('.codex-creature-grid').count()) === 1 && (await page.locator('.codex-creature-row').count()) === 30, 'visual creature stat grid renders 30 rows');
     const headCols = (await page.locator('.codex-grid-head [role="columnheader"]').allInnerTexts()).map((t) => norm(t).toUpperCase());
@@ -1221,38 +1223,14 @@ try {
     const rowIcons = await iconImagesLoaded(firstCreatureRow, 1);
     assert(rowIcons.ok, `Codex creature row icons load: ${JSON.stringify(rowIcons)}`);
 
-    // Passive trait hover preview: whole-row anchored tooltip, no overlap, pointer-events none, no controls, no native titles.
+    // No hover preview overlay: hovering never opens a popup over the list; clicking swaps the rail in place.
     await assertNoNativeTitles(page, 'Codex');
     const traitTrigger = firstCreatureRow.locator('.codex-trait-trigger');
     await traitTrigger.hover();
-    const previewCard = page.locator('.codex-trait-preview');
-    await previewCard.waitFor({ timeout: 4000 });
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(350);
+    assert((await page.locator('.codex-trait-preview').count()) === 0, 'hovering the row never opens a preview overlay');
     const fleshTrait = TRAITS.find((t) => t.name === 'Flesh Rot');
-    assert(!!fleshTrait && norm(await previewCard.innerText()).includes(norm(fleshTrait.text).slice(0, 40)), 'hover preview renders full trait text');
-    const hoverInfo = await page.evaluate(() => {
-      const row = document.querySelector('.codex-creature-row');
-      const card = document.querySelector('.codex-trait-preview');
-      if (!row || !card) return null;
-      const rr = row.getBoundingClientRect();
-      const cr = card.getBoundingClientRect();
-      const cs = getComputedStyle(card);
-      return {
-        role: card.getAttribute('role'),
-        pointerEvents: cs.pointerEvents,
-        buttons: card.querySelectorAll('button, a, input, select, textarea').length,
-        row: { top: rr.top, bottom: rr.bottom },
-        card: { top: cr.top, bottom: cr.bottom, left: cr.left, right: cr.right },
-        titles: card.querySelectorAll('[title]').length,
-      };
-    });
-    assert(hoverInfo && hoverInfo.role === 'tooltip', 'trait preview is a passive tooltip (not a dialog)');
-    assert(hoverInfo.pointerEvents === 'none', `trait preview card ignores pointers: ${hoverInfo?.pointerEvents}`);
-    assert(hoverInfo.buttons === 0 && hoverInfo.titles === 0, 'trait preview has no buttons/links or native titles');
-    assert(hoverInfo.card.top >= hoverInfo.row.bottom - 0.5 || hoverInfo.card.bottom <= hoverInfo.row.top + 0.5, `trait preview never overlaps hovered row: row=${JSON.stringify(hoverInfo.row)} card=${JSON.stringify(hoverInfo.card)}`);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-    assert((await page.locator('.codex-trait-preview').count()) === 0, 'Escape closes trait preview');
+    assert(!!fleshTrait && (await firstCreatureRow.innerText()).includes('Flesh Rot'), 'creature row shows its trait name');
 
     // Filters panel + quick chips.
     const filtersBtn = page.locator('.codex-shelf-tools .codex-chip', { hasText: 'Filters' });
@@ -1272,33 +1250,36 @@ try {
     const sortSelect = page.locator('select[aria-label="Sort creatures"]');
     assert((await sortSelect.inputValue()) === 'family', 'creatures default sort is Family A-Z');
 
-    // Detail drawer: favorite, next entry, Escape clears deep link.
+    // In-place right rail: favorite, next entry, header Close clears deep link; list stays beside it.
     await firstCreatureRow.locator('.codex-creature-open').click();
-    const dialog = page.locator('.codex-drawer.codex-modal');
-    await dialog.waitFor();
+    const railDetail = page.locator('.codex-rail-pane .codex-drawer.codex-rail');
+    await railDetail.waitFor();
     await page.waitForTimeout(300);
-    assert(/Abomination Brute/.test(norm(await dialog.innerText())) && (await dialog.getAttribute('role')) === 'dialog', 'creature detail drawer opens');
-    const drawerWidth = Math.round((await dialog.boundingBox()).width);
-    assert(drawerWidth === 560, `Codex drawer is the lean 560px width: ${drawerWidth}px`);
-    const drawerText = norm(await dialog.innerText());
-    assert(!/Back to results/i.test(drawerText) && (await dialog.locator('.codex-drawer-foot button', { hasText: /^Close$/ }).count()) === 0, 'Codex drawer has no Back to results or footer Close');
-    assert((await dialog.locator('button[aria-label="Close entry"]').count()) === 1 && await dialog.locator('button[aria-label="Close entry"]').evaluate((el) => document.activeElement === el), 'Codex drawer focuses Close and uses header X only');
-    assert((await dialog.locator('details.codex-more-details').count()) <= 1, 'Codex drawer keeps at most one More details disclosure');
-    await assertNoNativeTitles(page, 'Codex drawer');
+    assert(/Abomination Brute/.test(norm(await railDetail.innerText())) && (await railDetail.getAttribute('role')) === 'region', 'creature detail opens in the right rail');
+    assert((await page.locator('.codex-browse-pane .codex-creature-row').count()) === 30 && (await page.locator('.codex-drawer-layer, .codex-modal').count()) === 0, 'master list stays visible; no modal overlay');
+    const drawerText = norm(await railDetail.innerText());
+    assert(!/Back to results/i.test(drawerText) && (await railDetail.locator('.codex-drawer-foot button', { hasText: /^Close$/ }).count()) === 0, 'Codex detail has no Back to results or footer Close');
+    assert((await railDetail.locator('button[aria-label="Close entry"]').count()) === 1, 'Codex detail uses header X only');
+    assert((await railDetail.locator('details.codex-more-details').count()) <= 1, 'Codex detail keeps at most one More details disclosure');
+    await assertNoNativeTitles(page, 'Codex rail');
     assert(/entry=/.test(page.url()) && /entryTab=/.test(page.url()), 'detail persists in URL');
-    const favBtn = dialog.locator('button', { hasText: /^(Favorite|Favorited)$/ }).first();
+    const favBtn = railDetail.locator('button', { hasText: /^(Favorite|Favorited)$/ }).first();
     assert((await favBtn.count()) === 1, 'creature detail has Favorite toggle');
     await favBtn.click();
     await page.waitForTimeout(200);
     assert(/Favorited/.test(norm(await favBtn.innerText())), 'Favorite toggle switches to Favorited');
-    const nextBtn = dialog.locator('button[aria-label="Next entry"]').first();
-    assert((await nextBtn.count()) === 1 && !(await nextBtn.isDisabled()), 'drawer exposes Next entry');
+    const nextBtn = railDetail.locator('button[aria-label="Next entry"]').first();
+    assert((await nextBtn.count()) === 1 && !(await nextBtn.isDisabled()), 'rail exposes Next entry');
     await nextBtn.click();
     await page.waitForTimeout(250);
     assert(/entry=/.test(page.url()), 'Next entry navigates');
-    await page.keyboard.press('Escape');
+    // Trait shortcut swaps the rail to the trait entry (never a hover popup).
+    await firstCreatureRow.locator('.codex-trait-trigger').click();
+    await page.waitForSelector('.codex-rail-pane .codex-drawer[data-entry-tab="traits"]');
+    assert(/entryTab=traits/.test(page.url()) && /Flesh Rot/.test(norm(await page.locator('.codex-rail-pane').innerText())), 'trait shortcut swaps rail to trait detail');
+    await page.locator('.codex-rail-pane button[aria-label="Close entry"]').click();
     await page.waitForTimeout(250);
-    assert((await page.locator('.codex-drawer').count()) === 0 && !/entryTab=|&entry=/.test(page.url()), 'closing clears entry params');
+    assert((await page.locator('.codex-rail-pane .codex-rail.is-empty').count()) === 1 && !/entryTab=|&entry=/.test(page.url()), 'closing clears entry params and restores rail placeholder');
 
     // Persistent search across tabs.
     await page.locator('#codex-tab-traits').click();
@@ -1351,7 +1332,7 @@ try {
     await page.locator('.codex-cats .codex-cat', { hasText: 'World' }).click();
     await page.waitForTimeout(350);
     const worldTabs = (await page.locator('.codex-tabs .codex-tab').allInnerTexts()).map((t) => norm(t));
-    assert(worldTabs.some((t) => /^Scenarios 1,003$/.test(t)) && worldTabs.some((t) => /^Reference 324$/.test(t)), `World tabs Scenarios 1,003 + Reference 324: ${worldTabs.join(' | ')}`);
+    assert(worldTabs.some((t) => /^Scenarios 1,003$/.test(t)) && worldTabs.some((t) => /^Reference 354$/.test(t)), `World tabs Scenarios 1,003 + Reference 354: ${worldTabs.join(' | ')}`);
     await page.locator('#codex-tab-scenarios').click();
     await page.waitForTimeout(400);
     assert(/Showing 1\u201330 of 1,003 scenarios . Page 1 of 34/.test(norm(await page.locator('.codex-shelf-summary').innerText())), `Scenarios 1,003 paginated: ${norm(await page.locator('.codex-shelf-summary').innerText())}`);
@@ -1368,10 +1349,10 @@ try {
     await page.locator('.codex-filters-close').click();
     const firstScenario = page.locator('.codex-scenario-row').first();
     await firstScenario.locator('.codex-row-open').click();
-    await page.waitForSelector('.codex-drawer.codex-modal');
+    await page.waitForSelector('.codex-rail-pane .codex-drawer.codex-rail[data-entry-tab="scenarios"]');
     await page.waitForTimeout(250);
-    assert((await page.locator('.codex-drawer .codex-simulate-btn').count()) === 1, 'scenario drawer exposes Simulate control');
-    await page.keyboard.press('Escape');
+    assert((await page.locator('.codex-rail-pane .codex-drawer .codex-simulate-btn').count()) === 1, 'scenario detail rail exposes Simulate control');
+    await page.locator('.codex-rail-pane button[aria-label="Close entry"]').click();
     await page.waitForTimeout(200);
     await page.locator('.codex-chip-reset').click();
     await page.waitForTimeout(250);
@@ -1387,19 +1368,21 @@ try {
     const termHead = norm(await page.locator('.codex-terms-count').innerText());
     assert(/of 134 terms match/.test(termHead) && (await page.locator('.codex-term-card', { hasText: 'Stardust' }).count()) >= 1, `Terms search finds Stardust: ${termHead}`);
     await page.locator('.codex-term-card', { hasText: 'Stardust' }).first().click();
-    await page.waitForSelector('.codex-drawer.codex-modal');
+    await page.waitForSelector('.codex-rail-pane .codex-drawer.codex-rail[data-entry-tab="terms"]');
     await page.waitForTimeout(250);
-    assert(/entryTab=terms/.test(page.url()) && /entry=term%3Astardust/i.test(page.url()) && /Stardust/.test(norm(await page.locator('.codex-drawer').innerText())), `Term card opens deep-linked detail drawer: ${page.url().split('#')[1]}`);
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('.codex-drawer', { state: 'detached' });
+    assert(/entryTab=terms/.test(page.url()) && /entry=term%3Astardust/i.test(page.url()) && /Stardust/.test(norm(await page.locator('.codex-rail-pane .codex-drawer').innerText())), `Term card opens deep-linked detail rail: ${page.url().split('#')[1]}`);
+    await page.locator('.codex-rail-pane button[aria-label="Close entry"]').click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.codex-rail-pane .codex-rail.is-empty').count()) === 1, 'closing term detail restores rail placeholder');
     await page.locator('.codex-search-clear').click();
     await page.waitForTimeout(200);
 
-    // Pinned Data tab: explorer + Overview trust counts.
-    await page.locator('#codex-tab-data').click();
+    // Folded Data category: section list + explorer + Overview trust counts.
+    await page.locator('#codex-cat-data').click();
     await page.waitForSelector('.codex-data');
     await page.waitForTimeout(450);
-    assert((await page.locator('.codex-title').innerText()) === 'Data', 'pinned Data tab renders Data heading');
+    assert((await page.locator('.codex-title').innerText()) === 'Data', 'Data category renders Data heading');
+    assert((await page.locator('.data-md-nav .data-md-item').count()) >= 20, 'Data section list shows overview tables + explorer categories');
     const dataToolbar = norm(await page.locator('.codex-data-toolbar').innerText());
     assert(/Overview/.test(dataToolbar) && /Data explorer/.test(dataToolbar) && /7,612/.test(dataToolbar), `Data views + 7,612 count: ${dataToolbar}`);
     const explorerText = norm(await page.locator('.codex-data').innerText());
@@ -1427,7 +1410,7 @@ try {
     await assertNoNativeTitles(page, 'Codex');
     await assertFontFloor(page, 'Codex');
     await shot(page, '03b-codex-data-overview', false);
-    ok('Codex v4.2: 3 categories + per-category sub-tabs + pinned Data 7,612, Terms tab (134 glossary entries/categories/search/deep-linked drawer), visual creature stat grid (30/page), passive whole-row trait hover tooltip (no overlap/controls/pointer-events/native titles), lean 560px detail drawer with focused Close + no Back/Close footer, favorite/next/Esc, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + drawer Simulate, Data explorer + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
+    ok('Codex v4.2.4 Workstream F: 3 content categories + Data 7,612 folded at end, master list + persistent right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail), visual creature stat grid (30/page), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, folded Data section list + explorer/record rail + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
     await context.close();
   }
 

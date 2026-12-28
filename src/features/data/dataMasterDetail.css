@@ -1,0 +1,317 @@
+/* ==========================================================================
+   Data section master-detail inside Codex (Workstream F)
+   Left: Overview/table + Data explorer section list. Right: selected table or
+   explorer results with an in-place record detail rail (never a modal overlay).
+   ========================================================================== */
+
+.codex-data .data-md {
+  display: grid;
+  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.codex-data .data-md-nav {
+  position: sticky;
+  top: calc(var(--header-h) + var(--codex-index-h, 104px) + 8px);
+  max-height: calc(100vh - var(--header-h) - var(--codex-index-h, 104px) - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.codex-data .data-md-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.codex-data .data-md-group-title {
+  padding: 2px 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.codex-data .data-md-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.codex-data .data-md-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-soft);
+  text-align: left;
+  cursor: pointer;
+}
+
+.codex-data .data-md-item:hover {
+  color: var(--ink);
+  border-color: var(--border);
+  background: var(--panel-2);
+}
+
+.codex-data .data-md-item:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+
+.codex-data .data-md-item.is-active {
+  color: var(--gold-bright);
+  border-color: var(--border-strong);
+  background: rgba(192, 162, 92, 0.12);
+  box-shadow: inset 2px 0 0 var(--gold-bright);
+}
+
+.codex-data .data-md-item.is-reference { border-style: dashed; }
+.codex-data .data-md-item.is-reference.is-active { border-style: solid; }
+
+.codex-data .data-md-item-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--faint);
+}
+
+.codex-data .data-md-item.is-active .data-md-item-icon { color: var(--gold-bright); }
+
+.codex-data .data-md-item-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.codex-data .data-md-item-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.codex-data .data-md-item-kicker {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+.codex-data .data-md-item-count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.codex-data .data-md-item.is-active .data-md-item-count { color: var(--gold-bright); }
+
+.codex-data .data-md-content {
+  min-width: 0;
+}
+
+.codex-data .data-md-current {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codex-data .codex-data-toolbar {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+
+.codex-data .data-tab-panel {
+  min-width: 0;
+}
+
+/* Data explorer record list + in-place detail rail */
+.codex-data .data-explorer-md {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.8fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.codex-data .data-explorer-browse {
+  min-width: 0;
+}
+
+.codex-data .data-explorer-rail {
+  position: sticky;
+  top: calc(var(--header-h) + var(--codex-index-h, 104px) + 8px);
+  min-width: 0;
+}
+
+.codex-data .data-record-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: calc(100vh - var(--header-h) - var(--codex-index-h, 104px) - 20px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.codex-data .data-record-panel .data-drawer-head {
+  flex: none;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.codex-data .data-record-panel .data-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 9px 11px 14px;
+}
+
+.codex-data .data-rail-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  min-height: 180px;
+  padding: 22px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+}
+
+.codex-data .data-rail-placeholder-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  color: var(--gold);
+}
+
+.codex-data .data-rail-placeholder h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.codex-data .data-rail-placeholder p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.codex-data .data-explorer-row.is-selected {
+  background: rgba(192, 162, 92, 0.12);
+  box-shadow: inset 2px 0 0 var(--gold-bright);
+}
+
+@media (max-width: 1180px) {
+  .codex-data .data-md {
+    grid-template-columns: minmax(190px, 220px) minmax(0, 1fr);
+  }
+  .codex-data .data-explorer-md {
+    grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  }
+}
+
+@media (max-width: 1023px) {
+  .codex-data .data-md {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .codex-data .data-md-nav {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+  .codex-data .data-md-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+    gap: 3px;
+  }
+  .codex-data .data-explorer-md {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .codex-data .data-explorer-rail {
+    position: static;
+    top: auto;
+  }
+  .codex-data .data-record-panel {
+    max-height: none;
+  }
+  .codex-data .data-record-panel .data-drawer-body {
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .codex-data .data-md-current {
+    display: none;
+  }
+  .codex-data .data-md-nav {
+    padding: 5px;
+  }
+  .codex-data .data-md-group-title {
+    padding: 1px 4px;
+  }
+  .codex-data .data-md-item {
+    padding: 5px 6px;
+  }
+  .codex-data .data-md-item-kicker {
+    display: none;
+  }
+  .codex-data .data-md-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .codex-data .data-record-panel {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+}

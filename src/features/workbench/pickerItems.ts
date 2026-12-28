@@ -11,6 +11,7 @@ import {
 import { spellPickerItem } from './spellPicker';
 import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
 import type { CreatureSearchIndex } from '../../lib/pickerUtils';
+import { gemPropertyDescription } from '../../data/propertyDescriptions';
 
 /** Searchable text built from an item's source claims: kinds, labels, locations and costs. */
 function claimSearch(claims: SourceClaim[] | undefined): string {
@@ -124,7 +125,8 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
     .map(({ prop: p, family }) => {
       const jewel = isUnknownMaterial(p.materialName) ? 'Jewel not documented' : p.materialName;
       const god = p.god ? `God: ${p.god}` : 'God not documented';
-      const effectText = p.text || p.name;
+      /* Full game description (verified from codex.json) instead of the bare keyword roll line. */
+      const effectText = gemPropertyDescription(p).text;
       return {
         id: p.id,
         title: p.name,
@@ -134,7 +136,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
         icon: hasGameIcon('material', p.materialName) ? { kind: 'material', id: p.materialName } : undefined,
         badges: isUnknownMaterial(p.materialName) ? [{ label: 'Unknown jewel', tone: 'neutral' }] : undefined,
         group: family,
-        searchText: `${p.name} ${effectText} ${p.materialName} ${p.god} ${p.key} ${family} ${claimSearch(p.acquisition)}`,
+        searchText: `${p.name} ${effectText} ${p.text} ${p.materialName} ${p.god} ${p.key} ${family} ${claimSearch(p.acquisition)}`,
       };
     });
 

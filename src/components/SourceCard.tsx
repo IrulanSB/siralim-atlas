@@ -7,6 +7,7 @@ import { EVIDENCE_KINDS } from '../lib/format';
 import {
   confidenceLabel, formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel, sourceTone,
 } from '../lib/sourceLabels';
+import { resolveClaimEvidenceUrl } from '../lib/wikiLinks';
 
 function KindIcon({ kind }: { kind: string }) {
   switch (kind) {
@@ -68,7 +69,7 @@ export function ClaimCard({
   const { data } = useAppData();
   const registry = formatSourceRegistry(data.meta.sourceRegistry ?? data.rules.sourceRegistry ?? []);
   const evidence = registry.find((s) => s.id === claim.evidence);
-  const evidenceUrl = safeSourceUrl(claim.evidenceUrl) ?? evidence?.url;
+  const evidenceUrl = resolveClaimEvidenceUrl(claim) ?? safeSourceUrl(evidence?.url);
   const kindLabel = neutralizeWording(EVIDENCE_KINDS[claim.kind] ?? claim.kind);
   const sourceInput = claim.evidence && claim.evidence !== 'none' ? claim.evidence : (claim.evidence === 'none' ? 'none' : claim.confidence);
   const label = sourceLabel(sourceInput);

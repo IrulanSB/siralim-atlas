@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "snapshot": "2026-12-19",
+    "gameTable": "data/snapshots/2026-12-19/game/codex.json",
+    "note": "Verbatim installed 2.0 Spell Gem property descriptions (L_SPMOD_<KEY>). In-game placeholder tokens such as {STAT_charge} are rendered as words by the Atlas; raw game text is kept here unchanged."
+  },
+  "gemProperties": {
+    "CASCADING": {
+      "key": "CASCADING",
+      "name": "Cascading",
+      "text": "The spell's potency is increased by 5% for each {STAT_charge} the Spell Gem is missing.",
+      "sourceTag": "L_SPMOD_CASCADING"
+    },
+    "CASTSONEXTRAENEMY": {
+      "key": "CASTSONEXTRAENEMY",
+      "name": "Casts on Extra Target",
+      "text": "The spell is cast on an additional creature.",
+      "sourceTag": "L_SPMOD_CASTSONEXTRAENEMY"
+    },
+    "ATTACKAFTER": {
+      "key": "ATTACKAFTER",
+      "name": "Chance to Attack",
+      "text": "Creature has a chance to {ACTION_attack} a random enemy after it casts the spell.",
+      "sourceTag": "L_SPMOD_ATTACKAFTER"
+    },
+    "CASTONATTACK": {
+      "key": "CASTONATTACK",
+      "name": "Chance to Cast After Attack",
+      "text": "Creature has a chance to cast the spell after it {ACTION_attacks}.",
+      "sourceTag": "L_SPMOD_CASTONATTACK"
+    },
+    "CASTONDEFEND": {
+      "key": "CASTONDEFEND",
+      "name": "Chance to Cast After Defend",
+      "text": "Creature has a chance to cast the spell after it {ACTION_defends}.",
+      "sourceTag": "L_SPMOD_CASTONDEFEND"
+    },
+    "CASTONHEAL": {
+      "key": "CASTONHEAL",
+      "name": "Chance to Cast After Healing",
+      "text": "Creature has a chance to cast the spell after it heals a creature.",
+      "sourceTag": "L_SPMOD_CASTONHEAL"
+    },
+    "CASTONPROVOKE": {
+      "key": "CASTONPROVOKE",
+      "name": "Chance to Cast After Provoke",
+      "text": "Creature has a chance to cast the spell after it {ACTION_provokes}.",
+      "sourceTag": "L_SPMOD_CASTONPROVOKE"
+    },
+    "CASTSTWICE": {
+      "key": "CASTSTWICE",
+      "name": "Chance to Cast Twice",
+      "text": "Creature has a chance to cast the spell an additional time.",
+      "sourceTag": "L_SPMOD_CASTSTWICE"
+    },
+    "DEFENDAFTER": {
+      "key": "DEFENDAFTER",
+      "name": "Chance to Defend",
+      "text": "Creature has a chance to {ACTION_defend} after it casts the spell.",
+      "sourceTag": "L_SPMOD_DEFENDAFTER"
+    },
+    "PROVOKEAFTER": {
+      "key": "PROVOKEAFTER",
+      "name": "Chance to Provoke",
+      "text": "Creature has a chance to {ACTION_provoke} after it casts the spell.",
+      "sourceTag": "L_SPMOD_PROVOKEAFTER"
+    },
+    "SWAPCHAOS": {
+      "key": "SWAPCHAOS",
+      "name": "Class Swap: Chaos",
+      "text": "The Spell Gem's class is changed to {CLASS_Chaos}.",
+      "sourceTag": "L_SPMOD_SWAPCHAOS"
+    },
+    "SWAPDEATH": {
+      "key": "SWAPDEATH",
+      "name": "Class Swap: Death",
+      "text": "The Spell Gem's class is changed to {CLASS_Death}.",
+      "sourceTag": "L_SPMOD_SWAPDEATH"
+    },
+    "SWAPLIFE": {
+      "key": "SWAPLIFE",
+      "name": "Class Swap: Life",
+      "text": "The Spell Gem's class is changed to {CLASS_Life}.",
+      "sourceTag": "L_SPMOD_SWAPLIFE"
+    },
+    "SWAPNATURE": {
+      "key": "SWAPNATURE",
+      "name": "Class Swap: Nature",
+      "text": "The Spell Gem's class is changed to {CLASS_Nature}.",
+      "sourceTag": "L_SPMOD_SWAPNATURE"
+    },
+    "SWAPSORCERY": {
+      "key": "SWAPSORCERY",
+      "name": "Class Swap: Sorcery",
+      "text": "The Spell Gem's class is changed to {CLASS_Sorcery}.",
+      "sourceTag": "L_SPMOD_SWAPSORCERY"
+    },
+    "DEFENSEPENETRATION": {
+      "key": "DEFENSEPENETRATION",
+      "name": "Defense Penetration",
+      "text": "The spell ignores some of the target's {STAT_defense} when determining the damage dealt.",
+      "sourceTag": "L_SPMOD_DEFENSEPENETRATION"
+    },
+    "SHARED": {
+      "key": "SHARED",
+      "name": "Generous (Shared)",
+      "text": "At the start of battle, your other creatures gain an [temporary]Ethereal copy of the Spell Gem, but it has only 1 {STAT_charge}.",
+      "sourceTag": "L_SPMOD_SHARED"
+    },
+    "INCREASEDDAMAGE": {
+      "key": "INCREASEDDAMAGE",
+      "name": "Increased Damage",
+      "text": "The spell deals additional damage.",
+      "sourceTag": "L_SPMOD_INCREASEDDAMAGE"
+    },
+    "DURATION": {
+      "key": "DURATION",
+      "name": "Increased Duration",
+      "text": "Increases the duration of buffs granted and debuffs afflicted by the Spell Gem.",
+      "sourceTag": "L_SPMOD_DURATION"
+    },
+    "INCREASEDHEALING": {
+      "key": "INCREASEDHEALING",
+      "name": "Increased Healing",
+      "text": "The spell heals for a greater amount.",
+      "sourceTag": "L_SPMOD_INCREASEDHEALING"
+    },
+    "STATPOTENCY": {
+      "key": "STATPOTENCY",
+      "name": "Increased Stat Potency",
+      "text": "The spell increases and decreases stats by a greater amount.",
+      "sourceTag": "L_SPMOD_STATPOTENCY"
+    },
+    "MAGNETIC": {
+      "key": "MAGNETIC",
+      "name": "Magnetic",
+      "text": "The spell's potency is increased by 15% for each of the same Spell Gem equipped by your party.",
+      "sourceTag": "L_SPMOD_MAGNETIC"
+    },
+    "MORECHARGES": {
+      "key": "MORECHARGES",
+      "name": "More Charges",
+      "text": "The Spell Gem has additional {STAT_charges}.",
+      "sourceTag": "L_SPMOD_MORECHARGES"
+    },
+    "POTENCYATTACK": {
+      "key": "POTENCYATTACK",
+      "name": "Potency Based on Attack",
+      "text": "Part of the spell's potency is based on the caster's {STAT_attack} instead of {STAT_intelligence}.",
+      "sourceTag": "L_SPMOD_POTENCYATTACK"
+    },
+    "POTENCYHEALTH": {
+      "key": "POTENCYHEALTH",
+      "name": "Potency Based on Current Health",
+      "text": "Part of the spell's potency is based on the caster's Current {STAT_health} instead of {STAT_intelligence}.",
+      "sourceTag": "L_SPMOD_POTENCYHEALTH"
+    },
+    "POTENCYDEFENSE": {
+      "key": "POTENCYDEFENSE",
+      "name": "Potency Based on Defense",
+      "text": "Part of the spell's potency is based on the caster's {STAT_defense} instead of {STAT_intelligence}.",
+      "sourceTag": "L_SPMOD_POTENCYDEFENSE"
+    },
+    "POTENCYSPEED": {
+      "key": "POTENCYSPEED",
+      "name": "Potency Based on Speed",
+      "text": "Part of the spell's potency is based on the caster's {STAT_speed} instead of {STAT_intelligence}.",
+      "sourceTag": "L_SPMOD_POTENCYSPEED"
+    },
+    "SINGULAR": {
+      "key": "SINGULAR",
+      "name": "Singular",
+      "text": "The spell's potency is increased by 50% for each empty Spell Gem slot the creature has.",
+      "sourceTag": "L_SPMOD_SINGULAR"
+    }
+  },
+  "unknowns": []
+}

@@ -13,7 +13,7 @@ export function isCodexTab(value: string | null | undefined): value is CodexTab 
   return value != null && (CODEX_TABS as readonly string[]).includes(value);
 }
 
-/** Locked v4 navigation: category switcher + active-category sub-tabs + pinned Data. */
+/** Locked v4 navigation: category switcher with Data folded in as the final section. */
 export const CODEX_CATEGORIES = [
   {
     id: 'creatures',
@@ -29,6 +29,11 @@ export const CODEX_CATEGORIES = [
     id: 'world',
     label: 'World',
     tabs: ['scenarios', 'reference', 'terms'],
+  },
+  {
+    id: 'data',
+    label: 'Data',
+    tabs: [],
   },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; tabs: readonly CodexTab[] }>;
 
@@ -49,11 +54,14 @@ export function categoryTabs(category: CodexCategory): readonly CodexTab[] {
 }
 
 export function firstTabForCategory(category: CodexCategory): CodexTab {
-  return codexCategoryDef(category).tabs[0];
+  const tabs = codexCategoryDef(category).tabs;
+  if (tabs.length > 0) return tabs[0] as CodexTab;
+  return 'data';
 }
 
-/** Category that owns a tab, or null for the pinned Data tab. */
+/** Category that owns a tab ('data' owns the folded Data section). */
 export function categoryForCodexTab(tab: CodexTab): CodexCategory | null {
+  if (tab === 'data') return 'data';
   for (const category of CODEX_CATEGORIES) {
     if ((category.tabs as readonly string[]).includes(tab)) return category.id;
   }
@@ -105,12 +113,12 @@ export function matchesRealmBand(depth: number | null | undefined, band: RealmBa
 }
 
 /** Tabs that hold Codex entries other than the trait-material Materials tab (opened via `ingredients`). */
-export type CodexEntryTab = Exclude<CodexTab, 'reference' | 'data' | 'materials'>;
+export type CodexEntryTab = Exclude<CodexTab, 'data' | 'materials'>;
 /** Trait materials keep the legacy `ingredients` detail sheet; artifact properties use `artifacts`. */
 export type DetailTab = CodexEntryTab | 'ingredients';
 export const DETAIL_TABS: readonly DetailTab[] = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'ingredients', 'scenarios', 'terms',
+  'ingredients', 'scenarios', 'reference', 'terms',
 ];
 
 export function isDetailTab(value: string | null | undefined): value is DetailTab {
@@ -125,9 +133,9 @@ export function normalizeDetailTab(value: string | null | undefined, id?: string
   return null;
 }
 
-/** The detail-sheet category (and prefs key) used by a Codex tab. */
+/** The detail category (and prefs key) used by a Codex tab. */
 export function detailTabForCodexTab(tab: CodexTab): DetailTab | null {
-  if (tab === 'reference' || tab === 'data') return null;
+  if (tab === 'data') return null;
   return tab === 'materials' ? 'ingredients' : tab;
 }
 

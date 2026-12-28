@@ -6,8 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Crown, Gem, Info,
-  MapPin, Medal, ScrollText, Sparkles, Star, X,
+  ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Crown, ExternalLink,
+  Gem, Info, MapPin, Medal, ScrollText, SearchX, Sparkles, Star, X,
 } from 'lucide-react';
 import { CodexGameIcon } from './CodexBits';
 import { SourceList } from '../../components/SourceCard';
@@ -41,6 +41,9 @@ import {
   sourceLabelForTone, statsPolicyLabel, summarizeScenarioEnemy,
 } from './codexCollections';
 import { entryShareUrl } from './codexUrl';
+import { gemPropertyDescription } from '../../data/propertyDescriptions';
+import { referenceEntryById, type ReferenceEntry, type ReferenceRelated } from '../../lib/referenceEntries';
+import { resolveClaimEvidenceUrl } from '../../lib/wikiLinks';
 
 type FollowFn = (ref: DetailRef) => void;
 
@@ -97,17 +100,8 @@ export function CodexDetail({
   const { builds } = useBuilds();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const drawerRef = useRef<HTMLElement>(null);
-  const layerRef = useRef<HTMLDivElement>(null);
 
   const resolved = detail ? resolveDetail(detail, data, index, onFollow) : null;
-  const open = !!resolved;
-  const missing = !!detail && !resolved;
-
-  useEffect(() => {
-    if (missing) onClose();
-  }, [missing, onClose]);
 
   useEffect(() => {
     setCopied(false);
@@ -117,85 +111,11 @@ export function CodexDetail({
     }
   }, [detail?.tab, detail?.id]);
 
-  /* Following a cross-link (e.g., specialization -> perk) reuses the same drawer; start at the top. */
+  /* Following a cross-link (e.g., specialization -> perk) reuses the same rail; start at the top. */
   useLayoutEffect(() => {
-    const body = document.querySelector<HTMLElement>('.codex-drawer-body');
+    const body = document.querySelector<HTMLElement>('.codex-rail .codex-drawer-body');
     if (body) body.scrollTop = 0;
   }, [detail?.tab, detail?.id]);
-
-  /* Modal behavior: body scroll lock, background inert, focus starts on Close, Tab/Shift+Tab
-     cycle inside the drawer, Escape closes, and focus returns to the opener on close. */
-  useEffect(() => {
-    if (!open) return undefined;
-    const previous = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const previousOverflow = typeof document !== 'undefined' ? document.body.style.overflow : '';
-    if (typeof document !== 'undefined') document.body.style.overflow = 'hidden';
-    const drawer = drawerRef.current;
-    const layer = layerRef.current;
-    const inerted: Element[] = [];
-    if (layer) {
-      let node: Element | null = layer;
-      while (node && node.parentElement && node !== document.body) {
-        const parent: Element = node.parentElement;
-        const siblings = Array.from(parent.children) as Element[];
-        for (const sibling of siblings) {
-          if (sibling === node) continue;
-          const tag = sibling.tagName;
-          if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK') continue;
-          if (sibling.hasAttribute('inert')) continue;
-          sibling.setAttribute('inert', '');
-          inerted.push(sibling);
-        }
-        node = parent;
-      }
-    }
-    const getFocusable = (): HTMLElement[] => {
-      if (!drawer) return [];
-      return Array.from(drawer.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      )).filter((el) => el.getClientRects().length > 0 && !el.hasAttribute('hidden') && !el.closest('[inert]'));
-    };
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const list = getFocusable();
-      if (!list.length) {
-        event.preventDefault();
-        return;
-      }
-      const active = document.activeElement as HTMLElement | null;
-      const idx = active ? list.indexOf(active) : -1;
-      if (event.shiftKey) {
-        if (idx <= 0) {
-          event.preventDefault();
-          list[list.length - 1].focus();
-        }
-      } else if (idx === -1 || idx === list.length - 1) {
-        event.preventDefault();
-        list[0].focus();
-      }
-    };
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target as Node | null;
-      if (!drawer || !target) return;
-      if (drawer.contains(target)) return;
-      (closeRef.current ?? getFocusable()[0] ?? drawer).focus();
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('focusin', onFocusIn);
-      for (const el of inerted) el.removeAttribute('inert');
-      if (typeof document !== 'undefined') document.body.style.overflow = previousOverflow;
-      previous?.focus?.();
-    };
-  }, [open, onClose]);
 
   useEffect(() => () => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -225,116 +145,164 @@ export function CodexDetail({
     ? 'Profile-only or no waves \u2014 not simulatable'
     : 'Create a build first to simulate';
 
-  if (!resolved) return null;
+  if (!detail) {
+    return (
+      <section className="codex-drawer codex-rail is-empty" role="region" aria-label="Entry details">
+        <div className="codex-drawer-body codex-rail-placeholder">
+          <span className="codex-rail-placeholder-icon" aria-hidden="true"><BookOpen size={20} /></span>
+          <h2>Select an entry</h2>
+          <p>Choose a row or card on the left to read its full entry, sources and related links here. Every entry has a shareable deep link.</p>
+        </div>
+      </section>
+    );
+  }
 
-  return (
-    <div ref={layerRef} className="codex-drawer-layer">
-      <div className="codex-drawer-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside
-        ref={drawerRef}
-        className="codex-drawer codex-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="codex-drawer-title"
-      >
+  if (!resolved) {
+    return (
+      <section className="codex-drawer codex-rail is-missing" role="region" aria-label="Entry not found">
         <header className="modal-head codex-drawer-head">
           <div className="modal-title-wrap">
-            <span className="obs-kicker codex-drawer-kicker">{resolved.subtitle}</span>
-            <h2 id="codex-drawer-title" className="modal-title">{resolved.title}</h2>
-            <div className="codex-drawer-ident">{resolved.identity}</div>
+            <span className="obs-kicker codex-drawer-kicker">Entry not found</span>
+            <h2 id="codex-rail-title" className="modal-title">This entry isn&rsquo;t in the snapshot</h2>
+            <div className="codex-drawer-ident">
+              <span className="codex-ident-item">
+                <span className="codex-ident-k">Entry id</span>
+                <span className="codex-ident-v"><code>{detail.id}</code></span>
+              </span>
+              <span className="codex-ident-item">
+                <span className="codex-ident-k">Category</span>
+                <span className="codex-ident-v">{detail.tab}</span>
+              </span>
+            </div>
           </div>
           <button
-            ref={closeRef}
             type="button"
             className="icon-btn codex-drawer-x"
             onClick={onClose}
-            aria-label="Close entry"
+            aria-label="Clear selection"
           >
             <X size={16} aria-hidden="true" />
           </button>
         </header>
-        <div key={detail ? `${detail.tab}:${detail.id}` : 'empty'} className="modal-body codex-drawer-body">
-          {resolved.body}
+        <div className="codex-drawer-body codex-rail-placeholder">
+          <span className="codex-rail-placeholder-icon" aria-hidden="true"><SearchX size={20} /></span>
+          <h3>No entry matches this ID</h3>
+          <p>
+            The committed 2.0 snapshot does not contain <code>{detail.id}</code>. The link may be mistyped,
+            or the entry may not exist in the loaded data.
+          </p>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+            <X size={13} aria-hidden="true" /> Clear selection
+          </button>
         </div>
-        <footer className="modal-foot codex-drawer-foot">
-          <div className="codex-modal-foot">
-            <div className="codex-modal-foot-left">
-              {historyLength > 0 && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
-                  <ArrowLeft size={14} aria-hidden="true" /> Previous entry
-                </button>
-              )}
-              <div className="codex-pager" role="group" aria-label="Browse entries in this list">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm codex-pager-btn"
-                  onClick={onPrev}
-                  disabled={!canPrev}
-                  aria-label="Previous entry"
-                >
-                  <ChevronLeft size={15} aria-hidden="true" />
-                </button>
-                {positionLabel && <span className="codex-pager-pos">{positionLabel}</span>}
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm codex-pager-btn"
-                  onClick={onNext}
-                  disabled={!canNext}
-                  aria-label="Next entry"
-                >
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-            <div className="codex-modal-foot-right">
-              {scenarioDef && (simulateHref ? (
-                <Link
-                  to={simulateHref}
-                  className="btn btn-gold btn-sm codex-simulate-btn"
-                  onClick={onClose}
-                >
-                  Simulate <span aria-hidden="true">&rarr;</span>
-                </Link>
-              ) : (
-                <span
-                  className="btn btn-sm codex-simulate-btn is-disabled"
-                  aria-disabled="true"
-                  aria-label={`Simulate \u2014 ${simulateDisabledReason}`}
-                >
-                  Simulate <span aria-hidden="true">&rarr;</span>
-                </span>
-              ))}
-              {resolved.primaryAction && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm codex-primary-action"
-                  onClick={resolved.primaryAction.onClick}
-                >
-                  {resolved.primaryAction.label} <ArrowUpRight size={13} aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="button"
-                className={`btn btn-sm ${favorited ? 'btn-gold' : 'btn-secondary'}`}
-                onClick={handleFavorite}
-                aria-pressed={favorited}
-              >
-                <Star size={14} fill={favorited ? 'currentColor' : 'none'} aria-hidden="true" />
-                {favorited ? 'Favorited' : 'Favorite'}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      className="codex-drawer codex-rail"
+      role="region"
+      aria-label={`Entry details: ${resolved.title}`}
+      data-entry-tab={detail.tab}
+      data-entry-id={detail.id}
+    >
+      <header className="modal-head codex-drawer-head">
+        <div className="modal-title-wrap">
+          <span className="obs-kicker codex-drawer-kicker">{resolved.subtitle}</span>
+          <h2 id="codex-rail-title" className="modal-title">{resolved.title}</h2>
+          <div className="codex-drawer-ident">{resolved.identity}</div>
+        </div>
+        <button
+          type="button"
+          className="icon-btn codex-drawer-x"
+          onClick={onClose}
+          aria-label="Close entry"
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </header>
+      <div key={`${detail.tab}:${detail.id}`} className="modal-body codex-drawer-body">
+        {resolved.body}
+      </div>
+      <footer className="modal-foot codex-drawer-foot">
+        <div className="codex-modal-foot">
+          <div className="codex-modal-foot-left">
+            {historyLength > 0 && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
+                <ArrowLeft size={14} aria-hidden="true" /> Previous entry
               </button>
+            )}
+            <div className="codex-pager" role="group" aria-label="Browse entries in this list">
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleCopy}
+                className="btn btn-ghost btn-sm codex-pager-btn"
+                onClick={onPrev}
+                disabled={!canPrev}
+                aria-label="Previous entry"
               >
-                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                {copied ? 'Link copied' : 'Copy link'}
+                <ChevronLeft size={15} aria-hidden="true" />
+              </button>
+              {positionLabel && <span className="codex-pager-pos">{positionLabel}</span>}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm codex-pager-btn"
+                onClick={onNext}
+                disabled={!canNext}
+                aria-label="Next entry"
+              >
+                <ChevronRight size={15} aria-hidden="true" />
               </button>
             </div>
           </div>
-        </footer>
-      </aside>
-    </div>
+          <div className="codex-modal-foot-right">
+            {scenarioDef && (simulateHref ? (
+              <Link
+                to={simulateHref}
+                className="btn btn-gold btn-sm codex-simulate-btn"
+                onClick={onClose}
+              >
+                Simulate <span aria-hidden="true">&rarr;</span>
+              </Link>
+            ) : (
+              <span
+                className="btn btn-sm codex-simulate-btn is-disabled"
+                aria-disabled="true"
+                aria-label={`Simulate \u2014 ${simulateDisabledReason}`}
+              >
+                Simulate <span aria-hidden="true">&rarr;</span>
+              </span>
+            ))}
+            {resolved.primaryAction && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm codex-primary-action"
+                onClick={resolved.primaryAction.onClick}
+              >
+                {resolved.primaryAction.label} <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm ${favorited ? 'btn-gold' : 'btn-secondary'}`}
+              onClick={handleFavorite}
+              aria-pressed={favorited}
+            >
+              <Star size={14} fill={favorited ? 'currentColor' : 'none'} aria-hidden="true" />
+              {favorited ? 'Favorited' : 'Favorite'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleCopy}
+            >
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {copied ? 'Link copied' : 'Copy link'}
+            </button>
+          </div>
+        </div>
+      </footer>
+    </section>
   );
 }
 
@@ -392,6 +360,10 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
     case 'terms': {
       const entry = resolveGlossaryEntry(ref.id);
       return entry ? buildTerm(entry, onFollow) : null;
+    }
+    case 'reference': {
+      const entry = referenceEntryById(data.reference, ref.id);
+      return entry ? buildReference(entry, data, index, onFollow) : null;
     }
   }
 }
@@ -892,20 +864,37 @@ function buildArtifact(m: ArtifactMod, data: AppData, buildLabel: string, onFoll
 
 function buildGem(g: GemProp, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const hue = hashHue(g.materialName || g.name);
+  const effect = gemPropertyDescription(g);
+  const rollDiffers = !isDuplicateEffectText(effect.text, g.text)
+    && g.text.trim().length > 0
+    && g.text.trim().toLowerCase() !== g.name.trim().toLowerCase();
   const identity = identityItems([
     { key: 'material', label: 'Jewel material', value: g.materialName || 'Not documented' },
     { key: 'god', label: 'God', value: g.god || 'Not documented' },
+    rollDiffers ? { key: 'roll', label: 'Base roll text', value: g.text } : null,
+    { key: 'effectSource', label: 'Effect source', value: <CodexSourceChip label={effect.source} tone={effect.source === 'Game' ? 'game' : 'unknown'} /> },
   ]);
   const body = (
     <div className="codex-detail" style={{ '--gem-hue': hue } as CSSProperties}>
-      {!isDuplicateEffectText(g.name, g.text) && (
-        <section className="codex-detail-section">
-          <DetailLabel icon={<Gem size={14} aria-hidden="true" />}>Effect</DetailLabel>
-          <p className="codex-reading">{renderCodexStatusText(g.text)}</p>
-        </section>
-      )}
+      <section className="codex-detail-section">
+        <DetailLabel icon={<Gem size={14} aria-hidden="true" />}>Effect</DetailLabel>
+        <p className="codex-reading">{renderCodexStatusText(effect.text)}</p>
+        {effect.known ? (
+          <p className="codex-note">
+            <Info size={14} aria-hidden="true" />
+            <span>
+              Game effect text (verbatim from the installed 2.0 game strings). Property rolls scale with Spell Gem tier.
+            </span>
+          </p>
+        ) : (
+          <p className="codex-note is-warn">
+            <Info size={14} aria-hidden="true" />
+            <span>No effect description is documented for this property in the captured game text. Source: Unknown.</span>
+          </p>
+        )}
+      </section>
 
-      <RelatedTerms entries={termsFor(g.text)} onOpen={onFollow} limit={6} />
+      <RelatedTerms entries={termsFor(effect.text)} onOpen={onFollow} limit={6} />
 
       <SourceGroups claims={getClaims(g)} buildLabel={buildLabel} />
     </div>
@@ -1368,14 +1357,22 @@ function buildScenario(s: ScenarioDef, index: DataIndexes, onFollow: FollowFn, b
   const categoryTone = SCENARIO_CATEGORY_TONES[s.category] ?? '';
   const policyTone = SCENARIO_POLICY_TONES[s.statsPolicy] ?? '';
   const sourceTone = scenarioSourceTone(s);
-  const claims: SourceClaim[] = (s.provenance ?? []).map((claim) => ({
-    kind: claim.kind,
-    label: neutralizeWording(claim.label),
-    detail: claim.detail ? neutralizeWording(claim.detail) : undefined,
-    evidence: claim.evidence,
-    confidence: claim.confidence as SourceClaim['confidence'],
-    ...(claim.sourceUrl ? { evidenceUrl: claim.sourceUrl } : {}),
-  }));
+  const claims: SourceClaim[] = (s.provenance ?? []).map((claim) => {
+    const evidenceUrl = resolveClaimEvidenceUrl({
+      kind: claim.kind,
+      label: claim.label,
+      detail: claim.detail,
+      evidenceUrl: claim.sourceUrl,
+    });
+    return {
+      kind: claim.kind,
+      label: neutralizeWording(claim.label),
+      detail: claim.detail ? neutralizeWording(claim.detail) : undefined,
+      evidence: claim.evidence,
+      confidence: claim.confidence as SourceClaim['confidence'],
+      ...(evidenceUrl ? { evidenceUrl } : {}),
+    };
+  });
   const normalized = normalizeCodexClaims(claims);
   const hasText = (value: string | null | undefined): value is string => !!value && value.trim().length > 0;
   const tags = s.tags ?? [];
@@ -1649,6 +1646,140 @@ function buildTerm(entry: GlossaryEntry, onFollow: FollowFn): ResolvedDetail {
     title: entry.title,
     subtitle: `Glossary · ${categoryLabel}`,
     copyText: entry.title,
+    identity,
+    body,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Reference rows (Gods & realms, Avatars, Guilds, False Gods, etc.)    */
+/* ------------------------------------------------------------------ */
+
+function referenceRelatedRef(
+  rel: ReferenceRelated,
+  data: AppData,
+  index: DataIndexes,
+): DetailRef | null {
+  switch (rel.kind) {
+    case 'creature': {
+      const byName = index.creatureByName.get(normName(rel.target));
+      if (byName) return { tab: 'creatures', id: byName.id };
+      return index.creatureById.has(rel.target) ? { tab: 'creatures', id: rel.target } : null;
+    }
+    case 'spec': {
+      const spec = data.specs.find((item) => item.name === rel.target || item.id === rel.target);
+      return spec ? { tab: 'specs', id: spec.id } : null;
+    }
+    case 'spell': {
+      const spell = index.spellByName.get(normName(rel.target));
+      return spell ? { tab: 'spells', id: spell.id } : null;
+    }
+    case 'term': {
+      const term = resolveGlossaryEntry(rel.target);
+      return term ? { tab: 'terms', id: term.id } : null;
+    }
+    case 'reference': {
+      const target = referenceEntryById(data.reference, rel.target);
+      return target ? { tab: 'reference', id: target.id } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function buildReference(
+  entry: ReferenceEntry,
+  data: AppData,
+  index: DataIndexes,
+  onFollow: FollowFn,
+): ResolvedDetail {
+  const relatedLinks = entry.related
+    .map((rel) => ({ rel, ref: referenceRelatedRef(rel, data, index) }))
+    .filter((item): item is { rel: ReferenceRelated; ref: DetailRef } => item.ref != null);
+  const identity = identityItems([
+    { key: 'table', label: 'Table', value: entry.sectionLabel },
+    { key: 'source', label: 'Source', value: <CodexSourceChip label={entry.source} tone={entry.tone} /> },
+    { key: 'id', label: 'Entry id', value: <code>{entry.id}</code> },
+  ]);
+  const hasText = entry.text.trim().length > 0;
+  const body = (
+    <div className="codex-detail codex-reference-detail">
+      <div className="codex-badges codex-badges-lead">
+        {entry.badges.map((badge) => <span className="mini-tag" key={badge}>{badge}</span>)}
+        <CodexSourceChip label={entry.source} tone={entry.tone} />
+      </div>
+
+      {hasText && (
+        <section className="codex-detail-section">
+          <DetailLabel>{entry.section === 'statuses' ? 'Effect' : 'Description'}</DetailLabel>
+          <p className="codex-reading">{renderCodexStatusText(entry.text)}</p>
+        </section>
+      )}
+
+      {entry.fields.length > 0 && (
+        <section className="codex-detail-section">
+          <DetailLabel>Details</DetailLabel>
+          <div className="codex-metagrid">
+            {entry.fields.map((field) => (
+              <MetaCell key={field.label} label={field.label} value={field.value} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {relatedLinks.length > 0 && (
+        <section className="codex-detail-section">
+          <DetailLabel>Related entries</DetailLabel>
+          <div className="codex-linkchips">
+            {relatedLinks.map(({ rel, ref }) => (
+              <button
+                key={`${rel.kind}:${rel.target}`}
+                type="button"
+                className="codex-linkchip"
+                onClick={() => onFollow(ref)}
+                aria-label={`Open ${rel.label}`}
+              >
+                {rel.label} <ArrowUpRight size={11} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="codex-detail-section codex-reference-sources">
+        <DetailLabel icon={<ExternalLink size={14} aria-hidden="true" />}>Wiki sources</DetailLabel>
+        {entry.wikiUrls.length > 0 ? (
+          <ul className="codex-wiki-links">
+            {entry.wikiUrls.map((link) => (
+              <li key={link.url}>
+                <a
+                  className="codex-wiki-link"
+                  href={link.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  <span>{link.label}</span>
+                  <code>{link.url.replace(/^https?:\/\//, '')}</code>
+                  <ExternalLink size={11} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="codex-note">
+            <Info size={14} aria-hidden="true" />
+            <span>No direct wiki page is recorded for this entry in the snapshot. Source label: {entry.source}.</span>
+          </p>
+        )}
+      </section>
+
+      <RecordLine id={entry.id} />
+    </div>
+  );
+  return {
+    title: entry.name,
+    subtitle: `Reference · ${entry.sectionLabel}`,
+    copyText: entry.name,
     identity,
     body,
   };

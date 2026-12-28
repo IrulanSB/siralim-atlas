@@ -1,26 +1,23 @@
 /* Result lists and grids for each Codex category.
-   Lists keep one primary keyboard-reachable open target per entry; creature rows add a
-   separate trait-preview trigger in the right column and trait rows preview on row
-   hover/keyboard focus. Group headers are plain non-interactive elements. */
-import { memo, useRef, type CSSProperties } from 'react';
+   Master-detail: every row/card selects the entry shown in the persistent right rail.
+   Clicking never opens a hover overlay; creature rows keep a separate trait shortcut
+   that swaps the rail to the trait entry. Group headers are non-interactive. */
+import { memo, type CSSProperties } from 'react';
 import { Anvil, ChevronRight, Compass, Gem, Star } from 'lucide-react';
 import { CreatureSprite } from '../../components/ui';
 import { classColor, formatNumber } from '../../lib/format';
 import { hasGameIcon } from '../../lib/gameIcons';
 import type { ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell, Trait } from '../../lib/types';
 import { creatureHasStats, firstLetter } from './codexSearch';
-import { traitPreviewSource } from './codexTraitPreview';
 import {
   CodexClassBadge, CodexGameIcon, CodexSourceCount, Highlight, PerkBadges, SlotTags,
 } from './CodexBits';
-import {
-  TraitPreviewCard, TraitPreviewPortal, useTraitPreview,
-} from './CodexTraitPreviewView';
 import { spellFacts } from '../../lib/sim/effectTaxonomy';
 import { spellCoverageBadge, spellKindBadge, spellRoleBadges } from '../../lib/spellFilters';
+import { gemPropertyDescription } from '../../data/propertyDescriptions';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, formatTraitOwnerCell, hashHue, humanizeTag,
-  isDuplicateEffectText, perkRankLabel, specStamp, statBarPct, tierLabel, traitOwnerInfo,
+  perkRankLabel, specStamp, statBarPct, tierLabel, traitOwnerInfo,
   type ArtifactGroup, type CreatureStatMax, type DetailRef,
 } from './codexUtils';
 
@@ -146,8 +143,6 @@ function CreatureGridHead() {
 }
 
 function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen }: CreatureRowProps) {
-  const preview = useTraitPreview();
-  const rowRef = useRef<HTMLDivElement>(null);
   const stats = creatureHasStats(creature) ? creature.baseStats : null;
   const accent = creature.klass ? classColor(creature.klass) : 'var(--gold)';
   const traitName = creature.traitName || trait?.name || '';
@@ -155,24 +150,17 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
   const materialName = creature.materialName || trait?.materialName || '';
   const materialId = creature.materialId || trait?.materialId || '';
   const showMaterialIcon = materialName.length > 0 && hasGameIcon('material', materialId || materialName);
-  const source = trait
-    ? traitPreviewSource(trait)
-    : { label: 'Unknown' as const, tone: 'unknown' as const };
   const openCreature = () => {
-    preview.close();
     onOpen({ tab: 'creatures', id: creature.id });
   };
   const openTrait = () => {
-    preview.close();
     if (trait) onOpen({ tab: 'traits', id: trait.id });
     else onOpen({ tab: 'creatures', id: creature.id });
   };
-  const traitTrigger = preview.triggerHandlers(() => rowRef.current);
 
   return (
     <>
       <div
-        ref={rowRef}
         data-letter={firstLetter(creature.name)}
         className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}${favorite ? ' is-favorite' : ''}`}
         style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
@@ -250,12 +238,10 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
         <button
           type="button"
           className="codex-creature-trait codex-trait-trigger"
-          aria-label={`Trait preview for ${displayTraitName} on ${creature.name}`}
-          aria-haspopup="dialog"
-          aria-expanded={preview.anchor != null}
-          aria-controls={preview.anchor ? preview.cardId : undefined}
+          aria-label={trait
+            ? `Open trait entry ${displayTraitName} for ${creature.name}`
+            : `Open creature entry ${creature.name}`}
           onClick={openTrait}
-          {...traitTrigger}
         >
           <span className="codex-cg-trait-name">
             <Highlight text={displayTraitName} tokens={tokens} />
@@ -270,19 +256,6 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
           </span>
         </button>
       </div>
-
-      {preview.anchor ? (
-        <TraitPreviewPortal controller={preview} ariaLabel={`Trait preview: ${displayTraitName}`}>
-          <TraitPreviewCard
-            traitName={displayTraitName}
-            traitText={trait?.text}
-            creature={creature}
-            materialName={materialName}
-            materialId={materialId}
-            source={source}
-          />
-        </TraitPreviewPortal>
-      ) : null}
     </>
   );
 }
@@ -364,18 +337,14 @@ interface TraitRowProps {
 }
 
 function TraitRow({
-  trait, index, tokens, favorite, isKnownCreature, ownerCreature, onOpen,
+  trait, index, tokens, favorite, isKnownCreature, onOpen,
 }: TraitRowProps) {
-  const preview = useTraitPreview();
   const owner = traitOwnerInfo(trait.creature, isKnownCreature);
-  const source = traitPreviewSource(trait);
   const materialId = trait.materialId || trait.materialName || '';
   const showMaterialIcon = trait.materialName.length > 0 && hasGameIcon('material', materialId);
   const openTrait = () => {
-    preview.close();
     onOpen({ tab: 'traits', id: trait.id });
   };
-  const triggerHandlers = preview.triggerHandlers();
 
   return (
     <>
@@ -385,10 +354,6 @@ function TraitRow({
         style={{ ...stagger(index), '--row-accent': trait.class ? classColor(trait.class) : 'var(--faint)' } as CSSProperties}
         onClick={openTrait}
         aria-label={`Open trait entry for ${trait.name}`}
-        aria-haspopup="dialog"
-        aria-expanded={preview.anchor != null}
-        aria-controls={preview.anchor ? preview.cardId : undefined}
-        {...triggerHandlers}
       >
         <span className="codex-row-top">
           <span className="codex-row-title">
@@ -420,18 +385,6 @@ function TraitRow({
           </span>
         </span>
       </button>
-
-      {preview.anchor ? (
-        <TraitPreviewPortal controller={preview} ariaLabel={`Trait preview: ${trait.name}`}>
-          <TraitPreviewCard
-            traitName={trait.name}
-            traitText={trait.text}
-            materialName={trait.materialName}
-            materialId={trait.materialId}
-            source={source}
-          />
-        </TraitPreviewPortal>
-      ) : null}
     </>
   );
 }
@@ -612,41 +565,42 @@ export const MaterialResults = ArtifactResults;
 function GemResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<GemProp>) {
   return (
     <div className="codex-card-grid codex-gem-grid">
-      {items.map((gem, index) => (
-        <button
-          key={gem.id}
-          type="button"
-          className="codex-card codex-gem-card"
-          style={{ ...stagger(index), '--gem-hue': hashHue(gem.materialName || gem.name) } as CSSProperties}
-          onClick={() => onOpen({ tab: 'gems', id: gem.id })}
-          aria-label={`Open gem property ${gem.name}`}
-        >
-          <span className="codex-card-top">
-            <span className="codex-card-top-left">
-              <span className="codex-gem-emblem" aria-hidden="true"><Gem size={14} /></span>
-              <span className="codex-gem-stone">
-                {gem.materialName || 'Material not documented'}
-                {gem.god ? (
-                  <>
-                    {' · '}
-                    <CodexGameIcon kind="emblem" id={gem.god} size={14} label={gem.god} animate="hover" className="codex-inline-gi" />
-                    {gem.god}
-                  </>
-                ) : ''}
+      {items.map((gem, index) => {
+        const effect = gemPropertyDescription(gem);
+        return (
+          <button
+            key={gem.id}
+            type="button"
+            className="codex-card codex-gem-card"
+            style={{ ...stagger(index), '--gem-hue': hashHue(gem.materialName || gem.name) } as CSSProperties}
+            onClick={() => onOpen({ tab: 'gems', id: gem.id })}
+            aria-label={`Open gem property ${gem.name}`}
+          >
+            <span className="codex-card-top">
+              <span className="codex-card-top-left">
+                <span className="codex-gem-emblem" aria-hidden="true"><Gem size={14} /></span>
+                <span className="codex-gem-stone">
+                  {gem.materialName || 'Material not documented'}
+                  {gem.god ? (
+                    <>
+                      {' · '}
+                      <CodexGameIcon kind="emblem" id={gem.god} size={14} label={gem.god} animate="hover" className="codex-inline-gi" />
+                      {gem.god}
+                    </>
+                  ) : ''}
+                </span>
               </span>
+              {favorites.has(gem.id) && <FavMark />}
             </span>
-            {favorites.has(gem.id) && <FavMark />}
-          </span>
-          <span className="codex-card-title"><Highlight text={gem.name} tokens={tokens} /></span>
-          {!isDuplicateEffectText(gem.name, gem.text) && (
-            <span className="codex-card-text"><Highlight text={gem.text} tokens={tokens} /></span>
-          )}
-          <span className="codex-card-foot">
-            <CodexSourceCount claims={gem.acquisition} />
-            <span className="codex-card-more">Where to get it <ChevronRight size={13} className="codex-chev" aria-hidden="true" /></span>
-          </span>
-        </button>
-      ))}
+            <span className="codex-card-title"><Highlight text={gem.name} tokens={tokens} /></span>
+            <span className="codex-card-text"><Highlight text={effect.text} tokens={tokens} /></span>
+            <span className="codex-card-foot">
+              <CodexSourceCount claims={gem.acquisition} />
+              <span className="codex-card-more">Where to get it <ChevronRight size={13} className="codex-chev" aria-hidden="true" /></span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

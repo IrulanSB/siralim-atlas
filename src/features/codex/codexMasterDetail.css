@@ -1,0 +1,347 @@
+/* ==========================================================================
+   Codex master-detail (Workstream F)
+   Main left browse list/grid + persistent right detail rail. Scoped to
+   .codex-page.codex-root so it layers over the base Codex stylesheet.
+   ========================================================================== */
+
+.codex-page.codex-root .codex-master {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.95fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-browse-pane,
+.codex-page.codex-root .codex-rail-pane {
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-browse-pane > .codex-shelf {
+  margin-top: 0;
+}
+
+.codex-page.codex-root .codex-rail-pane {
+  position: sticky;
+  top: calc(var(--header-h) + var(--codex-index-h, 104px) + 8px);
+  min-width: 0;
+}
+
+/* The rail reuses the detail sheet inner styles via .codex-drawer, but is in-flow,
+   never a modal: no backdrop, no fixed positioning, no body scroll lock. */
+.codex-page.codex-root .codex-drawer.codex-rail {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  height: auto;
+  max-height: calc(100vh - var(--header-h) - var(--codex-index-h, 104px) - 20px);
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: none;
+  overflow: hidden;
+  min-width: 0;
+  animation: none;
+}
+
+.codex-page.codex-root .codex-drawer.codex-rail .codex-drawer-head {
+  padding: 10px 12px 8px;
+}
+
+.codex-page.codex-root .codex-drawer.codex-rail .codex-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 12px 14px;
+}
+
+.codex-page.codex-root .codex-drawer.codex-rail .codex-drawer-foot {
+  padding: 7px 10px;
+}
+
+.codex-page.codex-root .codex-drawer.codex-rail .codex-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.codex-page.codex-root .codex-drawer.codex-rail .codex-modal-foot-left,
+.codex-page.codex-root .codex-drawer.codex-rail .codex-modal-foot-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-rail-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 7px;
+  min-height: 190px;
+  padding: 24px 18px;
+  color: var(--muted);
+}
+
+.codex-page.codex-root .codex-rail-placeholder-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  color: var(--gold);
+}
+
+.codex-page.codex-root .codex-rail-placeholder h2,
+.codex-page.codex-root .codex-rail-placeholder h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.codex-page.codex-root .codex-rail-placeholder p {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.codex-page.codex-root .codex-rail-placeholder code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* Selected rail entry cross-links inside reference detail */
+.codex-page.codex-root .codex-wiki-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.codex-page.codex-root .codex-wiki-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.codex-page.codex-root .codex-wiki-link:hover {
+  border-color: var(--border-strong);
+  color: var(--gold-bright);
+}
+
+.codex-page.codex-root .codex-wiki-link code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+
+/* Reference tab master list */
+.codex-page.codex-root .codex-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-ref-list .codex-ref-overview {
+  margin: 0;
+}
+
+.codex-page.codex-root .codex-ref-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-ref-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-ref-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.codex-page.codex-root .codex-ref-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-page.codex-root .codex-ref-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.codex-page.codex-root .codex-ref-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.codex-page.codex-root .codex-ref-row:last-child { border-bottom: 0; }
+.codex-page.codex-root .codex-ref-row:hover { background: rgba(192, 162, 92, 0.06); }
+.codex-page.codex-root .codex-ref-row:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
+.codex-page.codex-root .codex-ref-row.is-selected {
+  background: rgba(192, 162, 92, 0.12);
+  box-shadow: inset 2px 0 0 var(--gold-bright);
+}
+
+.codex-page.codex-root .codex-ref-row-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--gold);
+}
+
+.codex-page.codex-root .codex-ref-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.codex-page.codex-root .codex-ref-row-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.codex-page.codex-root .codex-ref-row-sub {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.codex-page.codex-root .codex-ref-row-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 42%;
+  color: var(--muted);
+}
+
+.codex-page.codex-root .codex-ref-row-badge {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-page.codex-root .codex-ref-evidence-compact {
+  margin: 0;
+}
+
+.codex-page.codex-root .codex-browse-pane .codex-term-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+}
+
+/* Narrow the Data category button count to fit the category strip. */
+.codex-page.codex-root .codex-cat-count {
+  padding-left: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.codex-page.codex-root .codex-cat.is-active .codex-cat-count { color: var(--gold-bright); }
+
+@media (max-width: 1180px) {
+  .codex-page.codex-root .codex-master {
+    grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .codex-page.codex-root .codex-master {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .codex-page.codex-root .codex-rail-pane {
+    position: static;
+    top: auto;
+  }
+  .codex-page.codex-root .codex-drawer.codex-rail {
+    max-height: none;
+  }
+  .codex-page.codex-root .codex-drawer.codex-rail .codex-drawer-body {
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+  .codex-page.codex-root .codex-drawer.codex-rail.is-empty {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .codex-page.codex-root .codex-ref-row-side .codex-ref-row-badge {
+    display: none;
+  }
+  .codex-page.codex-root .codex-drawer.codex-rail {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+}

@@ -13,6 +13,7 @@ import type {
 import { artifactCost, relicCostTotal } from './build';
 import { selectedPerksInOrder } from './perkOrder';
 import { sharedBuildById } from './sharedBuilds';
+import { gemPropertyDescription } from '../data/propertyDescriptions';
 
 /* --------------------------------------------------------------------------
    Phases
@@ -959,7 +960,7 @@ export function buildAcquisitionGuide(
           where: `${prop.materialName} jewel · ${prop.god} God Shop — ${gemPropFavorLabel(prop)}`,
           gate: `Tier ${propTiers[pi]}`,
           bullets: [
-            `${prop.name}: ${shortText(prop.text, 160)}`,
+            `${prop.name}: ${shortText(gemPropertyDescription(prop).text, 160)}`,
             `Buy the ${prop.materialName} jewel at the ${prop.god} God Shop (${gemPropFavorLabel(prop)}); Experiment Missions can also reward it. Then apply it at Rhea the Enchanter.`,
           ],
           items: v.gems.map((s) => ({ label: s, detail: prop.name })),

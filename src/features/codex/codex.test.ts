@@ -392,31 +392,35 @@ describe('preference helpers', () => {
 });
 
 describe('Stage 3B Codex tabs and URL state', () => {
-  it('groups the 12 content tabs into 3 categories and pins Data separately', () => {
+  it('groups the 13 content tabs into 3 categories and folds Data in as the final section', () => {
     expect(CODEX_CATEGORIES.map((c) => [c.id, c.label])).toEqual([
       ['creatures', 'Creatures'],
       ['equipment', 'Equipment'],
       ['world', 'World'],
+      ['data', 'Data'],
     ]);
     expect(CODEX_CATEGORIES.map((c) => [...c.tabs])).toEqual([
       ['creatures', 'traits', 'spells', 'relics', 'specs', 'perks'],
       ['artifacts', 'gems', 'cards', 'materials'],
       ['scenarios', 'reference', 'terms'],
+      [],
     ]);
     const covered = CODEX_CATEGORIES.flatMap((c) => [...c.tabs]);
     expect(new Set(covered).size).toBe(covered.length);
     expect([...covered].sort()).toEqual(CODEX_TABS.filter((tab) => tab !== 'data').sort());
     expect(isCodexCategory('equipment')).toBe(true);
-    expect(isCodexCategory('data')).toBe(false);
+    expect(isCodexCategory('data')).toBe(true);
     expect(categoryForCodexTab('creatures')).toBe('creatures');
     expect(categoryForCodexTab('materials')).toBe('equipment');
     expect(categoryForCodexTab('reference')).toBe('world');
     expect(categoryForCodexTab('terms')).toBe('world');
-    expect(categoryForCodexTab('data')).toBeNull();
+    expect(categoryForCodexTab('data')).toBe('data');
     expect(categoryTabs('equipment')).toEqual(['artifacts', 'gems', 'cards', 'materials']);
+    expect(categoryTabs('data')).toEqual([]);
     expect(firstTabForCategory('creatures')).toBe('creatures');
     expect(firstTabForCategory('equipment')).toBe('artifacts');
     expect(firstTabForCategory('world')).toBe('scenarios');
+    expect(firstTabForCategory('data')).toBe('data');
   });
 
   it('has 14 tabs including Materials, Scenarios, Terms and Data with artifacts under its own id', () => {
@@ -434,6 +438,7 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(isDetailTab('artifacts')).toBe(true);
     expect(isDetailTab('scenarios')).toBe(true);
     expect(isDetailTab('terms')).toBe(true);
+    expect(isDetailTab('reference')).toBe(true);
     expect(isDetailTab('ingredients')).toBe(true);
     expect(isDetailTab('materials')).toBe(false);
     expect(isDetailTab('data')).toBe(false);
@@ -444,12 +449,13 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(detailTabForCodexTab('materials')).toBe('ingredients');
     expect(detailTabForCodexTab('scenarios')).toBe('scenarios');
     expect(detailTabForCodexTab('terms')).toBe('terms');
-    expect(detailTabForCodexTab('reference')).toBeNull();
+    expect(detailTabForCodexTab('reference')).toBe('reference');
     expect(detailTabForCodexTab('data')).toBeNull();
     expect(codexTabForDetailTab('ingredients')).toBe('materials');
     expect(codexTabForDetailTab('artifacts')).toBe('artifacts');
     expect(codexTabForDetailTab('scenarios')).toBe('scenarios');
     expect(codexTabForDetailTab('terms')).toBe('terms');
+    expect(codexTabForDetailTab('reference')).toBe('reference');
     expect(tabForDetailTab('ingredients')).toBe('materials');
     expect(normalizeDetailTab('materials', 'artmod:attackdamage')).toBe('artifacts');
     expect(normalizeDetailTab('materials', 'material:brute-stitches')).toBe('ingredients');
@@ -474,12 +480,27 @@ describe('Stage 3B Codex tabs and URL state', () => {
     const data = parseCodexUrl(new URLSearchParams('tab=data&dataView=explorer'));
     expect(data.tab).toBe('data');
     expect(data.dataView).toBe('explorer');
+    expect(data.dataSection).toBe('explorer:all');
+
+    const dataOverview = parseCodexUrl(new URLSearchParams('tab=data&dataView=overview'));
+    expect(dataOverview.dataView).toBe('overview');
+    expect(dataOverview.dataSection).toBe('overview');
+
+    const coverage = parseCodexUrl(new URLSearchParams('tab=data&dataSection=coverage'));
+    expect(coverage.tab).toBe('data');
+    expect(coverage.dataView).toBe('overview');
+    expect(coverage.dataSection).toBe('coverage');
+
+    const reference = parseCodexUrl(new URLSearchParams('entry=god%3Aaeolian'));
+    expect(reference.tab).toBe('reference');
+    expect(reference.entry).toEqual({ tab: 'reference', id: 'god:aeolian' });
 
     const filters = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=both&mAcq=godShop'));
     expect(filters.materialSource).toBe('both');
     expect(filters.materialAcquisition).toBe('godShop');
 
-    const bad = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=game+wiki&mAcq=x&scCat=x&scPolicy=x&scSort=x&dataView=x&rdBand=x&cSrc=x'));
+    const bad = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=game+wiki&mAcq=x&scCat=x&scPolicy=x&scSort=x&dataView=x&dataSection=x&rdBand=x&cSrc=x'));
+    expect(bad.dataSection).toBe('explorer:all');
     expect(bad.materialSource).toBe('all');
     expect(bad.materialAcquisition).toBe('all');
     expect(bad.scenarioCategory).toBe('all');

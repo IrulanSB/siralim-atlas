@@ -17,6 +17,10 @@ import {
   type SpellFacetGroupId, type SpellFacetSelection, type SpellSortId,
 } from '../../lib/spellFilters';
 import { isGlossaryCategory, type GlossaryCategory } from '../../data/glossary';
+import {
+  defaultDataSection, isDataSectionId, parseDataSection,
+  type DataSectionId,
+} from '../data/dataSections';
 
 export type TermCategoryFilter = GlossaryCategory | 'all';
 export const TERM_CATEGORIES: readonly TermCategoryFilter[] = ['all', 'status', 'stat', 'combat', 'mechanic', 'currency'];
@@ -112,6 +116,8 @@ export interface CodexUrlState {
   sort: CreatureSort;
   view: CodexView;
   dataView: DataView;
+  /** Selected section inside the folded Data section (overview table or explorer category). */
+  dataSection: DataSectionId;
   /** Glossary category filter on the Terms tab. */
   termCat: TermCategoryFilter;
   page: number;
@@ -173,6 +179,17 @@ export function inferDetailTabFromId(id: string | null | undefined): DetailTab |
     case 'master':
     case 'falsegod':
       return 'scenarios';
+    case 'god':
+    case 'realmref':
+    case 'avatar':
+    case 'guild':
+    case 'falsegodref':
+    case 'status':
+    case 'minion':
+    case 'realmprop':
+    case 'nemesis':
+    case 'favorrank':
+      return 'reference';
     default: return null;
   }
 }
@@ -206,6 +223,8 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
   const spec = params.get('spec');
   const sort = params.get('sort');
   const view = params.get('view');
+  /* Locked v4 rule: /data and /codex?tab=data open the Data explorer unless dataView=overview (or an overview dataSection is given). */
+  const dataState = parseDataSection(params.get('dataSection'), params.get('dataView'));
   return {
     tab,
     query: params.get('q') ?? '',
@@ -233,8 +252,8 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     perkAnointOnly: flag(params, 'pAnoint'),
     sort: isCreatureSort(sort) ? sort : 'family',
     view: isCodexView(view) ? view : 'all',
-    /* Locked v4 rule: /codex?tab=data and /data open the Data explorer unless dataView=overview. */
-    dataView: isDataView(params.get('dataView')) ? params.get('dataView') as DataView : 'explorer',
+    dataView: dataState.dataView,
+    dataSection: dataState.dataSection,
     termCat: isTermCategoryFilter(params.get('termCat')) ? params.get('termCat') as TermCategoryFilter : 'all',
     page: positiveInt(params.get('page')),
     entry,
@@ -245,7 +264,7 @@ const FILTER_KEYS = [
   'q', 'cClass', 'cNew', 'family', 'race', 'rdBand', 'cSrc', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
   ...SPELL_FILTER_URL_KEYS,
   'mCat', 'mSrc', 'mAcq', 'scCat', 'scPolicy', 'scSort', 'spec', 'pSpec', 'pAnoint', 'termCat',
-  'sort', 'view', 'dataView', 'page',
+  'sort', 'view', 'dataView', 'dataSection', 'page',
 ] as const;
 
 function setOrDelete(params: URLSearchParams, key: string, value: string | null): void {
@@ -287,6 +306,8 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   if (state.view !== 'all') params.set('view', state.view);
   if (state.dataView === 'overview') params.set('dataView', 'overview');
   else if (keepExplorerParam) params.set('dataView', 'explorer');
+  const section = isDataSectionId(state.dataSection) ? state.dataSection : defaultDataSection(state.dataView);
+  if (section !== defaultDataSection(state.dataView)) params.set('dataSection', section);
   if (state.page > 1) params.set('page', String(state.page));
 }
 

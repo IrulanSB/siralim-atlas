@@ -20,6 +20,7 @@ import {
 } from '../../lib/sourceLabels';
 import type { AppData } from '../../lib/types';
 import { explorerReferenceCounts } from './explorer';
+import type { DataOverviewSectionId } from './dataSections';
 
 const COVERAGE_LABELS: Record<string, string> = {
   creatures: 'Creatures', traits: 'Traits', materials: 'Trait materials', spells: 'Spells', specs: 'Specializations',
@@ -191,8 +192,10 @@ export function buildTrustSummary(data: AppData): TrustSummary {
   };
 }
 
-export function DataOverview({ data }: { data: AppData }) {
+export function DataOverview({ data, section }: { data: AppData; section?: DataOverviewSectionId }) {
   const { meta, rules } = data;
+  const showTiles = !section || section === 'overview';
+  const showBlock = (key: DataOverviewSectionId) => !section || section === key;
   const coverageMap = (meta.coverage ?? {}) as unknown as Record<string, CoverageExtra>;
   const coverageRows = Object.entries(coverageMap).map(([key, raw]) => ({
     key,
@@ -255,6 +258,7 @@ export function DataOverview({ data }: { data: AppData }) {
 
   return (
     <div className="data-overview">
+      {showTiles && (
       <section className="data-stats data-dash" aria-label="Data trust summary">
         <article className="data-trust-tile is-sourced">
           <div className="data-trust-head">
@@ -356,9 +360,12 @@ export function DataOverview({ data }: { data: AppData }) {
           </p>
         </article>
       </section>
+      )}
 
+      {(section == null || section !== 'overview') && (
       <div className="data-detail-stack">
-        <details className="data-details data-detail-block">
+        {showBlock('coverage') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><Layers size={14} aria-hidden="true" /> Coverage by record type</span>
             <span className="data-detail-meta">{formatNumber(totals.total)} indexed records</span>
@@ -458,8 +465,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </div>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('sources') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><Info size={14} aria-hidden="true" /> How sources are counted</span>
             <span className="data-detail-meta">Game · Wiki · Game + Wiki · Unknown</span>
@@ -483,8 +492,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </p>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('matches') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><FileCheck2 size={14} aria-hidden="true" /> Game-file text matches</span>
             <span className="data-detail-meta">{formatNumber(matchedTexts)} / {formatNumber(totalTexts)} matched · {matchedPct}%</span>
@@ -508,8 +519,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </Panel>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('gaps') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><AlertTriangle size={14} aria-hidden="true" /> Open gaps</span>
             <span className="data-detail-meta">{gaps.length} tracked gaps</span>
@@ -529,8 +542,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </div>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('rules') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><ShieldCheck size={14} aria-hidden="true" /> System rules &amp; footnotes</span>
             <span className="data-detail-meta">Ruleset 2.0</span>
@@ -599,8 +614,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </div>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('registry') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><BookOpen size={14} aria-hidden="true" /> Where the data comes from</span>
             <span className="data-detail-meta">Source registry</span>
@@ -626,8 +643,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </div>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('shared') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><Users size={14} aria-hidden="true" /> Shared builds</span>
             <span className="data-detail-meta">{formatNumber(sharedBuilds.length)} approved</span>
@@ -654,8 +673,10 @@ export function DataOverview({ data }: { data: AppData }) {
             </div>
           </div>
         </details>
+        )}
 
-        <details className="data-details data-detail-block">
+        {showBlock('snapshot') && (
+        <details className="data-details data-detail-block" open={!!section}>
           <summary>
             <span className="data-detail-title"><FileCheck2 size={14} aria-hidden="true" /> Snapshot details</span>
             <span className="data-detail-meta">{formatNumber(snapshotNotes.length)} notes · {formatNumber(gameTables.length)} tables</span>
@@ -692,7 +713,9 @@ export function DataOverview({ data }: { data: AppData }) {
             </details>
           </div>
         </details>
+        )}
       </div>
+      )}
 
       {coverageRows.length === 0 && <EmptyState icon={<Database size={18} aria-hidden="true" />} title="No data loaded" />}
     </div>

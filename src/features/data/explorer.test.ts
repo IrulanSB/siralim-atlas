@@ -192,17 +192,22 @@ describe('Data explorer record builder', () => {
     const scenarioRecords = records.filter((r) => r.category === 'scenarios');
     for (const record of scenarioRecords) {
       expect(record.details.some((d) => d.label === 'Stats policy')).toBe(true);
-      expect(record.codexHref).toBeNull();
+      expect(record.codexHref).toBe(`/codex?tab=scenarios&entryTab=scenarios&entry=${encodeURIComponent(record.refId)}`);
     }
   });
 
-  it('builds Codex deep links for catalog categories and scenarios, none for reference', () => {
+  it('builds Codex deep links for every catalog category, scenarios and reference rows', () => {
     expect(codexHrefFor('creatures', 'creature:4080')).toBe('/codex?tab=creatures&entryTab=creatures&entry=creature%3A4080');
     expect(codexHrefFor('materials', 'material:brute-stitches')).toBe('/codex?tab=materials&entryTab=ingredients&entry=material%3Abrute-stitches');
     expect(codexHrefFor('artifactMods', 'artmod:x')).toBe('/codex?tab=artifacts&entryTab=artifacts&entry=artmod%3Ax');
     expect(codexHrefFor('gemProps', 'gemprop:x')).toContain('tab=gems');
     expect(codexHrefFor('scenarios', 'scenario:x')).toBe('/codex?tab=scenarios&entryTab=scenarios&entry=scenario%3Ax');
-    expect(codexHrefFor('reference', 'status:buff:agile')).toBeNull();
+    expect(codexHrefFor('reference', 'status:agile')).toBe('/codex?tab=reference&entryTab=reference&entry=status%3Aagile');
+    const referenceRecords = records.filter((record) => record.category === 'reference');
+    expect(referenceRecords.length).toBeGreaterThan(0);
+    for (const record of referenceRecords) {
+      expect(record.codexHref, record.key).toBe(`/codex?tab=reference&entryTab=reference&entry=${encodeURIComponent(record.refId)}`);
+    }
   });
 });
 
@@ -337,9 +342,9 @@ describe('Data explorer search, source filter and sorting', () => {
     expect(statuses).toHaveLength(38);
     const minions = records.filter((r) => r.category === 'reference' && r.key.startsWith('reference:minion:'));
     expect(minions).toHaveLength(27);
-    const realmProps = records.filter((r) => r.category === 'reference' && r.key.startsWith('reference:realmProperty:'));
+    const realmProps = records.filter((r) => r.category === 'reference' && r.key.startsWith('reference:realmprop:'));
     expect(realmProps).toHaveLength(67);
-    const favorRanks = records.filter((r) => r.category === 'reference' && r.key.startsWith('reference:favorRank:'));
+    const favorRanks = records.filter((r) => r.category === 'reference' && r.key.startsWith('reference:favorrank:'));
     expect(favorRanks).toHaveLength(100);
   });
 });

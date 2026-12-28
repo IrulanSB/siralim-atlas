@@ -14,6 +14,9 @@ import {
   type SourceLabel, type SourceTone,
 } from '../../lib/sourceLabels';
 import { rankSearch, type SearchFields } from '../../lib/searchText';
+import { gemPropertyDescription } from '../../data/propertyDescriptions';
+import { referenceIdBuilders } from '../../lib/referenceEntries';
+import { resolveClaimEvidenceUrl, type ClaimUrlLike } from '../../lib/wikiLinks';
 
 export type ExplorerCategoryId =
   | 'creatures' | 'traits' | 'materials' | 'spells' | 'specs' | 'perks'
@@ -235,7 +238,7 @@ function buildClaims(claims: readonly RawClaimLike[] | null | undefined): Explor
     if (location) metaParts.push(`Where: ${location}`);
     if (cost) metaParts.push(`Cost: ${cost}`);
     if (prerequisites) metaParts.push(`Requires: ${prerequisites}`);
-    const url = safeHttpUrl(claim.evidenceUrl) ?? safeHttpUrl(claim.sourceUrl);
+    const url = resolveClaimEvidenceUrl(claim as unknown as ClaimUrlLike) ?? safeHttpUrl(claim.evidenceUrl) ?? safeHttpUrl(claim.sourceUrl);
     const detail = neutralizeWording(clean(claim.detail));
     return {
       label: neutralizeWording(clean(claim.label) || clean(claim.kind) || 'Source'),
@@ -302,6 +305,8 @@ export function codexHrefFor(category: ExplorerCategoryId, refId: string): strin
       return `/codex?tab=gems&entryTab=gems&entry=${id}`;
     case 'scenarios':
       return `/codex?tab=scenarios&entryTab=scenarios&entry=${id}`;
+    case 'reference':
+      return `/codex?tab=reference&entryTab=reference&entry=${id}`;
     default:
       return null;
   }
@@ -746,6 +751,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
   for (const g of data.gemProps as GemProp[]) {
     const tone = claimSourceTone(g.acquisition);
     const claims = buildClaims(g.acquisition);
+    const effect = gemPropertyDescription(g);
     add({
       key: `gemProps:${g.id}`,
       category: 'gemProps',
@@ -753,12 +759,14 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
       refId: g.id,
       name: g.name,
       subtitle: `${g.god} · ${g.materialName}`,
-      text: g.text,
+      text: effect.text,
       source: TONE_TO_LABEL[tone],
       sourceTone: tone,
       icon: null,
       badges: [],
       details: fields(
+        field('Effect', effect.text),
+        field('Property roll text', g.text),
         field('Material jewel', g.materialName),
         field('God', g.god),
         field('Favor rank', g.favorRank != null ? String(g.favorRank) : 'Not documented'),
@@ -770,7 +778,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
       raw: g,
       search: {
         primary: [g.name, g.key, g.id],
-        secondary: [g.text, g.materialName, g.god],
+        secondary: [effect.text, g.text, g.materialName, g.god],
         keywords: ['spell gem', 'gem property', ...claims.map((claim) => claim.label)],
       },
     });
@@ -824,7 +832,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
         field('Record id', s.id),
       ),
       claims,
-      codexHref: null,
+      codexHref: codexHrefFor('scenarios', s.id),
       raw: s,
       search: {
         primary: [s.name, s.id],
@@ -867,7 +875,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
         badges: [`Table: ${subtitle.split(' · ')[0]}`, ...(extra.badges ?? [])],
         details: fields(field('Table', subtitle), ...details),
         claims: [],
-        codexHref: null,
+        codexHref: codexHrefFor('reference', keyId),
         raw: extra.raw ?? { name, subtitle, text },
         search: {
           primary: searchParts.primary ?? [name, keyId],
@@ -880,7 +888,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
     for (const s of ref.statuses ?? []) {
       const metaText = Object.entries(s.meta ?? {}).map(([k, v]) => `${k}: ${String(v)}`).join('\n');
       pushReference(
-        `status:${s.id}`,
+        referenceIdBuilders.status(s.name),
         s.name,
         `${s.kind} status`,
         s.text,
@@ -898,7 +906,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
     for (const m of ref.minions ?? []) {
       const metaText = Object.entries(m.meta ?? {}).map(([k, v]) => `${k}: ${String(v)}`).join('\n');
       pushReference(
-        `minion:${m.id}`,
+        referenceIdBuilders.minion(m.name),
         m.name,
         'Minion',
         m.text,
@@ -913,9 +921,8 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
     }
 
     (ref.realmProperties ?? []).forEach((rp, i) => {
-      const id = rp.tag ?? rp.name;
       pushReference(
-        `realmProperty:${i}:${id}`,
+        referenceIdBuilders.realmProperty(rp.name),
         rp.name,
         `${rp.target} realm property`,
         rp.text,
@@ -933,7 +940,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
 
     (ref.nemesisModifiers ?? []).forEach((mod, i) => {
       pushReference(
-        `nemesisModifier:${i}:${mod.name}`,
+        referenceIdBuilders.nemesis(mod.name),
         mod.name,
         'Nemesis modifier',
         mod.text,
@@ -956,7 +963,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
     for (const g of (ref.godsAndRealms ?? []) as GodRealmRow[]) {
       const objectLines = (g.objectEncounters ?? []).map((o) => `${o.race} — ${o.object}`).join('\n');
       pushReference(
-        `godRealm:${g.god}:${g.realm}`,
+        referenceIdBuilders.godRealm(g.god),
         `${g.god} · ${g.realm}`,
         'God & realm',
         '',
@@ -977,7 +984,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
 
     for (const a of ref.avatars ?? []) {
       pushReference(
-        `avatar:${a.avatar}`,
+        referenceIdBuilders.avatar(a.avatar),
         a.avatar,
         `Avatar · ${a.realm}`,
         '',
@@ -996,7 +1003,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
 
     for (const fg of ref.falseGods ?? []) {
       pushReference(
-        `falseGod:${fg.name}`,
+        referenceIdBuilders.falseGod(fg.name),
         fg.name,
         'False God',
         '',
@@ -1013,7 +1020,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
 
     for (const g of ref.guilds ?? []) {
       pushReference(
-        `guild:${g.id}`,
+        referenceIdBuilders.guild(g.id),
         g.name,
         `${g.currency} guild`,
         '',
@@ -1032,7 +1039,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
     for (const r of ref.realms ?? []) {
       const objectLines = (r.objectEncounters ?? []).map((o) => `${o.race} — ${o.object}`).join('\n');
       pushReference(
-        `realm:${r.name}`,
+        referenceIdBuilders.realm(r.name),
         r.name,
         `Realm · ${r.god}`,
         '',
@@ -1051,7 +1058,7 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
     }
 
     for (const fr of ref.favorRanks ?? []) {
-      const keyId = `favorRank:${fr.rank ?? 'unknown'}`;
+      const keyId = referenceIdBuilders.favorRank(fr.rank);
       pushReference(
         keyId,
         `Favor Rank ${fr.rank ?? '—'}`,

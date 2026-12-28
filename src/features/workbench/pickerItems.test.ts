@@ -97,7 +97,7 @@ describe('buildPickerItemSets', () => {
     expect(pickerItemMatches(burningTrick, 'curio burning')).toBe(true);
 
     const cascading = sets.gemProps.find((it) => it.title === 'Cascading') as PickerRowItem;
-    expect(cascading.descriptionText).toBe('Cascading');
+    expect(cascading.descriptionText).toBe("The spell's potency is increased by 5% for each Charge the Spell Gem is missing.");
     expect(cascading.subtitle).toContain('Aquamarine');
     expect(pickerItemMatches(cascading, 'aquamarine')).toBe(true);
     expect(pickerItemMatches(cascading, 'tenebris')).toBe(true);

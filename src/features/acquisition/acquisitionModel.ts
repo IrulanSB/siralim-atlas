@@ -26,6 +26,7 @@ import {
   type SourceLabel,
   type SourceTone,
 } from '../../lib/sourceLabels';
+import { resolveClaimEvidenceUrl } from '../../lib/wikiLinks';
 import { buildGuideKeyIndex } from '../playbook/playbookModel';
 import { acquisitionFingerprint, type AcquisitionProgress } from './acquisitionStore';
 
@@ -69,7 +70,7 @@ export function toAcquisitionClaimViews(
   const labelByUrl = new Map(guideLinks.map((l) => [l.url, l.label]));
   return claims.map((claim) => {
     const input = claimSourceInput(claim);
-    const url = safeSourceUrl(claim.evidenceUrl);
+    const url = resolveClaimEvidenceUrl(claim) ?? safeSourceUrl(claim.evidenceUrl);
     return {
       claim,
       label: sourceLabel(input),

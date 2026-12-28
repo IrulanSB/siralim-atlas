@@ -1,6 +1,7 @@
 /* Precomputed search documents for every Codex entry (built once per data load). */
 import type { AppData, DataIndexes } from '../../lib/types';
 import { neutralizeWording } from '../../lib/sourceLabels';
+import { gemPropertyDescription } from '../../data/propertyDescriptions';
 import { prepareDoc, type PreparedDoc } from './codexSearch';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, claimsText, humanizeTag, orderedSlots,
@@ -117,10 +118,11 @@ export function buildCodexDocs(data: AppData, index: DataIndexes): CodexDocs {
 
   const gems = new Map<string, PreparedDoc>();
   for (const gem of data.gemProps) {
+    const effect = gemPropertyDescription(gem);
     gems.set(gem.id, prepareDoc({
       title: gem.name,
-      body: [gem.text, gem.materialName, gem.god],
-      meta: [claimsText(gem.acquisition), 'gem property jewel'],
+      body: [effect.text, gem.text, gem.materialName, gem.god],
+      meta: [claimsText(gem.acquisition), 'gem property jewel', effect.text],
     }));
   }
 
