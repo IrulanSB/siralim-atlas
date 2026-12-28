@@ -511,7 +511,7 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
     <div className="wbxd-stack wbm" data-macros-detail>
       <p className="wbm-banner" role="note">
         <ScrollText size={13} aria-hidden="true" />
-        <span>Planning reference — recreate these lines in the in-game Macro Editor. Atlas does not run macros.</span>
+        <span>Planning only; Atlas does not run macros.</span>
       </p>
 
       <details className="teamw-details teamw-rules wbm-guide">
@@ -556,7 +556,7 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
           </div>
         </div>
         {macros.length === 0 ? (
-          <p className="wbxd-empty">No macros saved yet. Use Add macro, then Add Line to plan the first line.</p>
+          <p className="wbxd-empty">No macros saved.</p>
         ) : (
           <div className="wbm-macro-list" role="group" aria-label="Saved macros">
             {macros.map((macro) => {

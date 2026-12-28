@@ -926,11 +926,7 @@ const RosterRow = React.memo(function RosterRow({
               placement="top"
               triggerClassName={`wb-marker is-nether${netherOn ? '' : ' is-off'}`}
               label={netherOn ? `Nether blueprint on${netherEntries ? ' — entries planned' : ''}` : 'Nether blueprint off — entries kept'}
-              content={netherOn
-                ? (netherEntries
-                  ? 'Nether rolls are random; planned entries are targets, not guarantees. Open the Nether category below.'
-                  : 'Blueprint on with no traits or spells planned yet. Open the Nether category below.')
-                : 'Planned Nether entries are kept while the blueprint is off. Turn it on in the Nether category below.'}
+              content={netherOn ? 'Blueprint on' : 'Blueprint off'}
             >
               <Sparkles size={12} aria-hidden="true" />
             </InfoTip>
@@ -941,7 +937,7 @@ const RosterRow = React.memo(function RosterRow({
               placement="top"
               triggerClassName="wb-marker is-notes"
               label="Slot note exists"
-              content="Open the Slot Notes category below to read or edit this slot’s note."
+              content="Slot note"
             >
               <FileText size={12} aria-hidden="true" />
             </InfoTip>
@@ -1569,12 +1565,6 @@ function RosterComponent({
           );
         })}
       </div>
-
-      <footer className="wb-roster-foot">
-        <span className="wb-roster-foot-note">
-          Click a creature for details below · ↑↓ selects a slot · Enter inspects · drag traits to swap · Alt+↑↓ · grip reorders.
-        </span>
-      </footer>
 
       {peek && peekSlot && typeof document !== 'undefined'
         ? createPortal(

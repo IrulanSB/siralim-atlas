@@ -749,7 +749,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           </BulkSweep>
           <p className="wb-footnote">
             <Info size={13} aria-hidden="true" />
-            <span>{rules.artifactRules.unsocketing} Lowering the tier keeps slots with a warning until cleared or raised again.</span>
+            <span>{rules.artifactRules.unsocketing}</span>
           </p>
         </Accordion>
       </div>

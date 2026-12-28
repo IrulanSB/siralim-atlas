@@ -96,7 +96,7 @@ function SlotNoteDetail({ build, index, slotIndex, onNote }: {
         rows={8}
         onChange={(next) => onNote(key, next)}
         placeholder="Why this creature is here, swap reminders, off-class gem intent…"
-        hint="Prints in the Playbook slot sheet and is pulled into Submit. Mirrored to legacy slot notes."
+        hint="Playbook + Submit."
       />
     </div>
   );
@@ -256,11 +256,8 @@ function RelicsDetail({ build, data, index, boxFocus, onOpenPicker, onUpdate, on
           </button>
         </div>
       </div>
-      <p className="wbxd-hint">
-        Add Relic opens the rail picker — the chosen Relic pops into the Relics box and creature bearer slots below.
-      </p>
       {build.relics.length === 0 ? (
-        <p className="wbxd-empty">No Relics planned. Add one from the right-rail picker, then pick a bearer and target rank.</p>
+        <p className="wbxd-empty">No Relics planned.</p>
       ) : (
         <div className="wbxd-list">
           {build.relics.map((rp) => {
@@ -428,7 +425,7 @@ function CardsDetail({ build, index, onOpenPicker, onUpdate, onRunMax, onItemNot
         </div>
       </div>
       {cardEntries.length === 0 ? (
-        <p className="wbxd-empty">No card sets targeted. Add a family to choose its tier.</p>
+        <p className="wbxd-empty">No card sets targeted.</p>
       ) : (
         <div className="wbxd-list">
           {cardEntries.map(([cid, rawTier]) => {
@@ -607,7 +604,7 @@ function BuildNotesDetail({ build, onBuildNotes, onFocusBox }: {
         maxLength={2000}
         onChange={onBuildNotes}
         placeholder="Turn order, swap reminders, why a pick bends a rule…"
-        hint="Prints in the Playbook and mirrors the Submit Strategy & game plan field."
+        hint="Playbook + Submit."
       />
       <div className="wbxd-shortcuts" aria-label="Item note boxes">
         <span className="wbxd-kicker">Item notes</span>
@@ -618,7 +615,6 @@ function BuildNotesDetail({ build, onBuildNotes, onFocusBox }: {
             </button>
           ))}
         </div>
-        <p className="wbxd-hint">Each box has its own inline NoteField; Submit pulls those same notes from the build.</p>
       </div>
     </div>
   );

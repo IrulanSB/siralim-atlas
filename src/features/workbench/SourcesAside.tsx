@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { Link } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Info, ShieldCheck, Sparkles, XCircle,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, IssueSeverity, ValidationIssue } from '../../lib/types';
 import { issuePriority, summarizeIssues } from '../../lib/build';
 import { EmptyState } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { SourceCount, SourceList } from '../../components/SourceCard';
 import { buildSlotSourceEntries } from './sources';
 import type { ActiveSlot, AsideTab, SourceFocus } from './types';
@@ -143,9 +143,7 @@ export function ChecksBody({
       </div>
 
       {issues.length === 0 ? (
-        <EmptyState icon={<CheckCircle2 size={18} />} title="No legality issues">
-          Every chosen piece matches the documented 2.0 sheet rules. Combat numbers live on the Numbers tab.
-        </EmptyState>
+        <EmptyState icon={<CheckCircle2 size={18} />} title="No legality issues." />
       ) : shown.length === 0 ? (
         <div className="wb-checks-none">
           <p>No issues match this filter.</p>
@@ -215,10 +213,7 @@ export function ChecksBody({
       )}
 
       <div className="wb-checks-note">
-        <Info size={13} aria-hidden="true" />
-        <p>
-          Checks cover legality and sourcing only. Combat numbers live on the build&apos;s <strong>Numbers</strong> tab; rule footnotes live on the <Link to="/codex?tab=data">Data &amp; sources</Link> page.
-        </p>
+        <InfoTip label="Checks scope" content="Checks: legality + sourcing." />
       </div>
     </div>
   );
@@ -269,29 +264,16 @@ export function SourcesBody({
       </div>
     );
   }
-  if (slotIndex == null) {
-    return (
-      <div className="wb-aside-hint">
-        <span className="wb-aside-hint-icon" aria-hidden="true"><BookOpen size={18} /></span>
-        <h3>Build sources live next to each choice</h3>
-        <p>Specializations, perks, Anointments, Relics, cards and guild targets show source cards inside Build &amp; rules.</p>
-      </div>
-    );
-  }
+  if (slotIndex == null) return null;
   if (entries.length === 0) {
     return (
-      <EmptyState icon={<BookOpen size={18} />} title="Nothing to source yet">
-        Pick a creature or item and its source cards will collect here.
-      </EmptyState>
+      <EmptyState icon={<BookOpen size={18} />} title="No sources yet." />
     );
   }
   return (
     <>
       <div className="wb-sources-top">
         <div className="eyebrow">Slot {String(slotIndex + 1).padStart(2, '0')} · collected sources</div>
-        <p className="wb-sources-lede">
-          {entries.length} selected item{entries.length === 1 ? '' : 's'} in this slot. Open a row for its full source card{entries.length === 1 ? '' : 's'}.
-        </p>
       </div>
       <div className="wb-sources-tools">
         <span className="wb-sources-tools-label">{entries.length} groups</span>

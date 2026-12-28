@@ -123,9 +123,7 @@ export function NetherstoneBuilder({
         <span className="wb-toggle-box" aria-hidden="true"><Check size={13} /></span>
         <span className="wb-toggle-text">
           <span className="wb-toggle-title">Plan a Nether Stone</span>
-          <span className="wb-toggle-sub">
-            Up to {maxTraits} traits, {maxSpells} spells, extra Spell Gem slots and a rarity budget. Rolls are random — record the targets you want.
-          </span>
+          <span className="wb-toggle-sub">Targets only; rolls random.</span>
         </span>
       </label>
 

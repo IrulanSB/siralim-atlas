@@ -1,6 +1,11 @@
-import { AlertTriangle, BookOpen, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, BookOpen, Copy, Gem, Info, Lock, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
 import { propSlotsForTier } from '../../lib/build';
+import { gemPropertyDescription } from '../../data/propertyDescriptions';
+import {
+  GemPropertyCombobox, gemPropertyCapacityHint, nextOpenPropertySlot,
+} from './GemPropertyCombobox';
 import { clampManualGemSlotBonus, creatureGemCapacity, MANUAL_GEM_SLOT_CAP, normalizeManualGemSlotBonus } from '../../lib/gems';
 import { formatNumber } from '../../lib/format';
 import { formulaCodexHref } from '../../lib/formulaCodex';
@@ -28,6 +33,7 @@ interface GemCardProps {
   gi: number;
   totalSlots: number;
   slotIndex: number;
+  slotGems: readonly GemPlan[];
   creatureName: string | null;
   data: AppData;
   index: DataIndexes;
@@ -44,11 +50,14 @@ interface GemCardProps {
 }
 
 function GemCard({
-  gem, gi, totalSlots, slotIndex, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, onRemove, overCapacity = false, openPicker, openSources,
+  gem, gi, totalSlots, slotIndex, slotGems, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, onRemove, overCapacity = false, openPicker, openSources,
 }: GemCardProps) {
+  const [propPicker, setPropPicker] = useState<{ mode: 'add' } | { mode: 'change'; index: number } | null>(null);
   const maxTier = data.rules.spellGemRules.maxTier || 15;
   const tier = Math.max(1, Math.min(maxTier, Math.round(gem.tier || 1)));
   const openProps = propSlotsForTier(tier);
+  const nextOpenProp = nextOpenPropertySlot(gem, openProps);
+  const capacityHint = gemPropertyCapacityHint(openProps, propertyTiers);
   const spell = gem.spellId ? index.spellById.get(gem.spellId) ?? null : null;
   const milestone = (i: number) => propertyTiers[i] ?? FALLBACK_PROPERTY_TIERS[i] ?? (i + 1) * 5;
   const hasValue = !!gem.spellId;
@@ -243,6 +252,54 @@ function GemCard({
             className="wb-gem-props-acc"
             headClassName="wb-gemprops-head"
           >
+            <div className="wb-props-hint-row">
+              <span className="wb-props-hint">{capacityHint}</span>
+              {nextOpenProp < 0 && openProps > 0 ? (
+                <span className="wb-props-hint is-full">All open slots filled</span>
+              ) : null}
+            </div>
+
+            {gem.propertyIds.some(Boolean) ? (
+              <div className="wb-gemp-chips" aria-label={`Selected properties for Gem ${gi + 1}`}>
+                {gem.propertyIds.map((pid, pi) => {
+                  if (!pid) return null;
+                  const chosen = index.gemPropById.get(pid) ?? null;
+                  const locked = pi >= openProps;
+                  return (
+                    <span className={`wb-gemp-chip${locked ? ' is-locked' : ''}`} key={pi} data-prop-slot={pi + 1}>
+                      <span className="wb-gemp-chip-ico" aria-hidden="true">
+                        {chosen ? <GameIcon kind="emblem" id={chosen.god} size={12} decorative /> : <Gem size={12} />}
+                      </span>
+                      <span className="wb-gemp-chip-slot">P{pi + 1}</span>
+                      <span className="wb-gemp-chip-name">{chosen?.name ?? 'Unknown property'}</span>
+                      {locked ? <Lock size={11} aria-hidden="true" /> : null}
+                      <button
+                        type="button"
+                        className="wb-gemp-chip-x"
+                        aria-label={`Remove ${chosen?.name ?? 'property'} from Gem ${gi + 1}`}
+                        onClick={() => onProp(gi, pi, null)}
+                      >
+                        <X size={11} aria-hidden="true" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <GemPropertyCombobox
+              gem={gem}
+              gi={gi}
+              openProps={openProps}
+              propertyTiers={propertyTiers}
+              data={data}
+              mode="add"
+              slotGems={slotGems}
+              open={propPicker?.mode === 'add'}
+              onOpenChange={(next) => setPropPicker(next ? { mode: 'add' } : null)}
+              onPick={(pi, propId) => onProp(gi, pi, propId)}
+            />
+
             <div className="wb-props-list">
               {[0, 1, 2].map((pi) => {
                 const enabled = pi < openProps;
@@ -250,6 +307,7 @@ function GemCard({
                 const propId = gem.propertyIds[pi] ?? null;
                 const prop = propId ? index.gemPropById.get(propId) ?? null : null;
                 const unknown = prop ? isUnknownMaterial(prop.materialName) : false;
+                const effect = prop ? gemPropertyDescription(prop).text : null;
 
                 if (!enabled && !propId) {
                   return (
@@ -262,79 +320,72 @@ function GemCard({
                   );
                 }
 
+                if (!propId) {
+                  return (
+                    <div className="wb-prop-row is-on is-empty" key={pi}>
+                      <div className="wb-prop-head">
+                        <span className="wb-prop-no">P{pi + 1}</span>
+                        <div className="wb-prop-title is-empty">No property chosen</div>
+                      </div>
+                      <div className="wb-prop-foot">
+                        <span className="wb-prop-mat">Open at tier {ms}</span>
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
-                    className={`wb-prop-row ${enabled ? 'is-on' : 'is-locked is-warn'}${propId ? ' has-value' : ' is-empty'}`}
+                    className={`wb-prop-row ${enabled ? 'is-on' : 'is-locked is-warn'} has-value`}
                     key={pi}
                   >
                     <div className="wb-prop-head">
                       <span className="wb-prop-no">P{pi + 1}</span>
-                      {propId ? (
-                        <div className="wb-prop-title">
-                          {prop?.name ?? 'Unknown property'}
-                          {unknown ? <span className="mini-tag">Unknown</span> : null}
-                          {!enabled ? <span className="mini-tag mini-warning">Locked</span> : null}
-                        </div>
-                      ) : (
-                        <div className="wb-prop-title is-empty">No property chosen</div>
-                      )}
-                      {propId ? (
+                      <div className="wb-prop-title">
+                        {prop?.name ?? 'Unknown property'}
+                        {unknown ? <span className="mini-tag">Unknown</span> : null}
+                        {!enabled ? <span className="mini-tag mini-warning">Locked</span> : null}
+                      </div>
+                      {prop ? (
                         <div className="wb-prop-actions">
-                          {prop ? (
-                            <button
-                              type="button"
-                              className="icon-btn wb-iconbtn-sm"
-                              onClick={() => openSources(propFocus(`Gem ${gi + 1} · property ${pi + 1}`, prop))}
-                              aria-label={`Sources for ${prop.name}`}
-                            >
-                              <BookOpen size={14} aria-hidden="true" />
-                            </button>
-                          ) : null}
                           <button
                             type="button"
-                            className="icon-btn wb-iconbtn-sm wb-clear-btn"
-                            onClick={() => onProp(gi, pi, null)}
-                            aria-label={`Clear property ${pi + 1} in Gem ${gi + 1}`}
+                            className="icon-btn wb-iconbtn-sm"
+                            onClick={() => openSources(propFocus(`Gem ${gi + 1} · property ${pi + 1}`, prop))}
+                            aria-label={`Sources for ${prop.name}`}
                           >
-                            <X size={15} aria-hidden="true" />
+                            <BookOpen size={14} aria-hidden="true" />
                           </button>
                         </div>
                       ) : null}
                     </div>
 
-                    {propId ? (
-                      <>
-                        {prop?.text ? <p className="wb-prop-text"><GlossaryText text={prop.text} iconSize={13} /></p> : null}
-                        <div className="wb-prop-foot">
-                          <span className="wb-prop-mat">
-                            {prop ? (prop.materialName || 'Material not documented') : 'Not in this data snapshot'}
-                          </span>
-                          <button
-                            type="button"
-                            className="link-btn wb-prop-change"
-                            onClick={() => openPicker({ kind: 'gemProp', slotIndex, gemIndex: gi, propIndex: pi })}
-                          >
-                            Change
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="wb-prop-foot">
-                        <span className="wb-prop-mat">Opened at tier {ms}</span>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => openPicker({ kind: 'gemProp', slotIndex, gemIndex: gi, propIndex: pi })}
-                        >
-                          <Plus size={13} aria-hidden="true" /> Choose property
-                        </button>
-                      </div>
-                    )}
+                    {effect ? <p className="wb-prop-text">{effect}</p> : null}
+                    <div className="wb-prop-foot">
+                      <span className="wb-prop-mat">
+                        {prop
+                          ? `${prop.materialName || 'Material not documented'}${prop.god ? ` · ${prop.god}` : ''}`
+                          : 'Not in this data snapshot'}
+                      </span>
+                      <GemPropertyCombobox
+                        gem={gem}
+                        gi={gi}
+                        openProps={openProps}
+                        propertyTiers={propertyTiers}
+                        data={data}
+                        mode="change"
+                        changeIndex={pi}
+                        slotGems={slotGems}
+                        open={propPicker?.mode === 'change' && propPicker.index === pi}
+                        onOpenChange={(next) => setPropPicker(next ? { mode: 'change', index: pi } : null)}
+                        onPick={(slot, nextPropId) => onProp(gi, slot, nextPropId)}
+                      />
+                    </div>
 
                     {!enabled && propId ? (
                       <p className="wb-hint is-warn">
                         <AlertTriangle size={12} aria-hidden="true" />
-                        Tier {ms} unlocks this property slot. It stays selected while locked; Checks flags it until the tier is raised or the property is cleared.
+                        Tier {ms} unlocks this property slot; Checks flags it.
                       </p>
                     ) : null}
                   </div>
@@ -536,6 +587,7 @@ export function GemEditor({
               gi={gi}
               totalSlots={total}
               slotIndex={slotIndex}
+              slotGems={gems}
               creatureName={creature?.name ?? null}
               data={data}
               index={index}

@@ -33,6 +33,9 @@ import type { SlotTools } from './SlotMore';
 import { NetherEditor } from './NetherEditor';
 import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
+import {
+  GemPropertyCombobox, filterGemPropertyGroups, gemPropertyCapacityHint, gemPropertyChoices, nextOpenPropertySlot,
+} from './GemPropertyCombobox';
 import { TeamWorkspace } from './TeamWorkspace';
 import type { TeamWorkspaceProps } from './TeamWorkspace';
 import { describePicker } from './pickerConfig';
@@ -40,7 +43,7 @@ import { buildPickerItemSets } from './pickerItems';
 import { DockPicker } from './DockPicker';
 import { InspectorPanel } from './InspectorPanel';
 import type { InspectorPanelProps } from './InspectorPanel';
-import { SourcesAside, ChecksBody } from './SourcesAside';
+import { SourcesAside, ChecksBody, SourcesBody } from './SourcesAside';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { BoxInspector, boxFocusHeader } from './BoxInspector';
 import type { BoxFocus, BoxKind } from './types';
@@ -912,7 +915,8 @@ describe('Roster SSR flows', () => {
     expect(html).not.toContain('clamp-2');
     expect(html).not.toContain('Show Artifact, Nether, Spell Gems and Notes');
     expect(html).toContain('wb-row-fusion-sprite');
-    expect(html).toContain('Click a creature for details below');
+    expect(html).not.toContain('Click a creature for details below');
+    expect(html).not.toContain('wb-roster-foot');
     expect(html).not.toContain('Team → Gear');
     expect(html).not.toContain('wb-roster-legend');
     expect(html).not.toContain('Trait slots: Innate');
@@ -1004,7 +1008,11 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(html).toContain(`1 / 20 lines · If any enemy trait: ${TRAIT_1.name}, defend`);
     expect(html).toContain('aria-label="Add macro — start a new macro in the Inspector"');
     expect(html).toContain('5 boxes');
-    expect(html).toContain('Relics · Cards · Guilds · Macros · Build notes');
+    expect(html).not.toContain('Relics · Cards · Guilds · Macros · Build notes');
+    expect(html).not.toContain('3 groups · boxes visible');
+    expect(html).not.toContain('wb-box-foot');
+    expect(html).not.toContain('wb-box-open');
+    expect(html).not.toContain('Open in Inspector <');
     expect(html).not.toContain('data-macros-detail');
     expect(html).not.toContain('In-game guide (5 pages');
     expect(html).not.toContain('data-team-tab="acquisition"');
@@ -1069,6 +1077,49 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(render(inRouter(createElement(TeamWorkspace, teamProps(relicBuild))))).toContain('Invalid slot (9)');
   });
 
+  it('renders visual box summaries with lean empty states, inline notes and inner add controls', () => {
+    const emptyBuild = createEmptyBuild(data.meta.snapshot, 'Empty Boxes');
+    const emptyHtml = render(inRouter(createElement(TeamWorkspace, teamProps(emptyBuild))));
+    for (const statusLine of [
+      'No specialization', 'No Artifact planned', 'Netherstone off', 'No Spell Gems socketed',
+      'No Relics planned', 'No card sets targeted', 'No Guild targets', 'No macros saved', 'No build notes',
+    ]) expect(emptyHtml, statusLine).toContain(statusLine);
+    for (const helper of [
+      'Specs, perks and Anointments open in the Inspector.',
+      'Choose a type, tier and materials in the Inspector.',
+      'Open the Netherstone builder to set rarity',
+      'open the builder to choose spells',
+      'Open Relics in the Inspector',
+      'Open Cards in the Inspector',
+      'Open Guilds in the Inspector',
+      'Plan verbatim macro lines',
+      'Build strategy, turn order or swap reminders',
+      'Creature &amp; slot commentary',
+      'No slot note yet.',
+      'wb-box-foot', 'wb-box-open', 'teamw-group-hint', 'teamw-box-groups-meta',
+    ]) expect(emptyHtml, helper).not.toContain(helper);
+    expect(emptyHtml).toContain('Choose relic');
+    expect(emptyHtml).toContain('+ Add card set');
+    expect(emptyHtml).toContain('Add macro');
+
+    const rich = richBuild();
+    const richHtml = render(inRouter(createElement(TeamWorkspace, teamProps(rich))));
+    for (const visual of [
+      'wb-box-tiles', 'wb-box-tile-ico', 'wb-box-sprites', 'wb-box-rankbar',
+      'wb-box-tier-chips', 'wb-box-arttype', 'wb-box-note-preview', 'wb-box-rank-pill',
+    ]) expect(richHtml, visual).toContain(visual);
+    expect(richHtml).toContain('sprites/');
+    expect((richHtml.match(/class="wb-box-main"/g) ?? []).length).toBe(10);
+    expect(richHtml).not.toContain('wb-box-foot');
+    // Inner controls live outside the clickable summary button; notes stay inline.
+    const extras = richHtml.match(/class="wb-box-extra"[\s\S]*?<\/div>/g) ?? [];
+    expect(extras.join(' ')).toContain('Choose relic');
+    expect(extras.join(' ')).toContain('+ Add card set');
+    expect(extras.join(' ')).toContain('Add macro');
+    expect((richHtml.match(/class="wb-box-note"/g) ?? []).length).toBe(8);
+    expect((richHtml.match(/class="notefield/g) ?? []).length).toBeGreaterThanOrEqual(8);
+  });
+
   it('maps every box focus to Inspector content, headers and nether/relic detail states', () => {
     const build = richBuild();
     const cases: { box: BoxKind; text: string[] }[] = [
@@ -1083,7 +1134,7 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
       {
         box: 'macros',
         text: [
-          'data-macros-detail', 'Planning reference — recreate these lines in the in-game Macro Editor', 'Atlas does not run macros',
+          'data-macros-detail', 'Planning only; Atlas does not run macros.',
           'In-game guide (5 pages, verbatim)', 'data-guide-page="introduction"', 'A macro is a set of instructions',
           'data-guide-page="using-a-macro"', 'Assign Macro', 'Saved macros', '2 / 24 saved', 'Add macro',
           'Healing Triage', 'Trait Watch', 'data-macro-editor="macro_triage"', 'Edit Macro', '2 / 20 lines',
@@ -1283,6 +1334,100 @@ describe('SlotMore + editors', () => {
     expect(overflow).not.toContain('By default a creature cannot equip duplicate copies');
     expect(overflow).not.toContain('Warnings, not errors');
   });
+
+  it('renders inline gem property chips, curated filled effects, capacity hints and searchable family groups', () => {
+    const choices = gemPropertyChoices(data);
+    expect(choices.length).toBe(data.gemProps.length);
+    expect(new Set(choices.map((choice) => choice.family)).size).toBe(7);
+    const attack = choices.find((choice) => choice.prop.name === 'Chance to Attack')!;
+    expect(attack.effect).toBe('Creature has a chance to attack a random enemy after it casts the spell.');
+    expect(attack.jewel).toBe('Bloodstone');
+    expect(attack.god).toBe('Torun');
+    const damage = choices.find((choice) => choice.prop.name === 'Increased Damage')!;
+    expect(damage.effect).toBe('The spell deals additional damage.');
+    expect(filterGemPropertyGroups(choices, 'chance to attack').flatMap((group) => group.rows).map((row) => row.prop.name)).toContain('Chance to Attack');
+    expect(filterGemPropertyGroups(choices, 'tenebris').flatMap((group) => group.rows).some((row) => row.prop.name === 'Cascading')).toBe(true);
+    expect(filterGemPropertyGroups(choices, 'increased damage').flatMap((group) => group.rows).some((row) => row.prop.name === 'Increased Damage')).toBe(true);
+    expect(filterGemPropertyGroups(choices, 'zzzznotpresent')).toEqual([]);
+    expect(gemPropertyCapacityHint(0, [5, 10, 15])).toBe('Tier 5 opens slot 1');
+    expect(gemPropertyCapacityHint(1, [5, 10, 15])).toBe('Tier 10 opens slot 2');
+    expect(gemPropertyCapacityHint(2, [5, 10, 15])).toBe('Tier 15 opens slot 3');
+    expect(gemPropertyCapacityHint(3, [5, 10, 15])).toBe('All 3 property slots open');
+    const gem: { spellId: string | null; tier: number; propertyIds: (string | null)[] } = { spellId: null, tier: 10, propertyIds: [null, null, null] };
+    expect(nextOpenPropertySlot(gem, 2)).toBe(0);
+    gem.propertyIds[0] = 'gemprop:cascading';
+    expect(nextOpenPropertySlot(gem, 2)).toBe(1);
+    gem.propertyIds[1] = 'gemprop:increaseddamage';
+    expect(nextOpenPropertySlot(gem, 2)).toBe(-1);
+
+    const openHtml = renderToStaticMarkup(createElement(GemPropertyCombobox, {
+      gem: { spellId: FIREBALL.id, tier: 10, propertyIds: [null, null, null] },
+      gi: 0, openProps: 2, propertyTiers: [5, 10, 15], data, mode: 'add', slotGems: [],
+      open: true, onOpenChange: () => {}, onPick: () => {},
+    }));
+    for (const needle of [
+      'role="combobox"', 'role="listbox"', 'aria-autocomplete="list"', 'aria-activedescendant=',
+      'aria-label="Add property to Gem 1"', 'Add property', 'Tier 15 opens slot 3',
+      'Extra casts &amp; targets', 'Cast after actions', 'Follow-up actions', 'Class Swap',
+      'Potency scaling', 'Spell power &amp; charges', 'Targeting &amp; utility',
+      'Chance to Attack', 'Creature has a chance to attack a random enemy after it casts the spell.',
+      'Increased Damage', 'The spell deals additional damage.', 'Bloodstone', 'Torun',
+      'Aquamarine', 'Tenebris',
+    ]) expect(openHtml, needle).toContain(needle);
+    expect(openHtml.match(/role="group"/g)?.length ?? 0).toBeGreaterThanOrEqual(7);
+
+    const dupHtml = renderToStaticMarkup(createElement(GemPropertyCombobox, {
+      gem: { spellId: FIREBALL.id, tier: 5, propertyIds: ['gemprop:cascading', null, null] },
+      gi: 0, openProps: 1, propertyTiers: [5, 10, 15], data, mode: 'add', slotGems: [],
+      open: true, onOpenChange: () => {}, onPick: () => {},
+    }));
+    expect(dupHtml).toContain('In this gem');
+    const dupTag = /<button[^>]*data-prop-id="gemprop:cascading"[^>]*>/.exec(dupHtml)?.[0] ?? '';
+    expect(dupTag).toContain('disabled');
+
+    const noSlotHtml = renderToStaticMarkup(createElement(GemPropertyCombobox, {
+      gem: { spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] },
+      gi: 0, openProps: 0, propertyTiers: [5, 10, 15], data, mode: 'add', slotGems: [],
+      open: true, onOpenChange: () => {}, onPick: () => {},
+    }));
+    expect(noSlotHtml).toContain('No open slot');
+    const noSlotOption = /<button[^>]*data-prop-id="[^"]+"[^>]*>/.exec(noSlotHtml)?.[0] ?? '';
+    expect(noSlotOption).toContain('disabled');
+
+    const changeHtml = renderToStaticMarkup(createElement(GemPropertyCombobox, {
+      gem: { spellId: FIREBALL.id, tier: 5, propertyIds: ['gemprop:increaseddamage', null, null] },
+      gi: 0, openProps: 1, propertyTiers: [5, 10, 15], data, mode: 'change', changeIndex: 0, slotGems: [],
+      open: true, onOpenChange: () => {}, onPick: () => {},
+    }));
+    expect(changeHtml).toContain('aria-label="Change property 1 in Gem 1"');
+    expect(changeHtml).toContain('Current');
+    const currentTag = /<button[^>]*data-prop-id="gemprop:increaseddamage"[^>]*>/.exec(changeHtml)?.[0] ?? '';
+    expect(currentTag).toContain('disabled');
+
+    const build = createEmptyBuild(data.meta.snapshot, 'Gem Property Chips');
+    const slot = slotWith(AEGIS.id);
+    slot.gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: ['gemprop:attackafter', null, null] };
+    build.party[0] = slot;
+    const gemHtml = renderToStaticMarkup(createElement(GemEditor, {
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+    }));
+    for (const needle of [
+      'Tier 10 opens slot 2', 'Add property', 'Change', 'Chance to Attack',
+      'Creature has a chance to attack a random enemy after it casts the spell.',
+      'aria-label="Remove Chance to Attack from Gem 1"', 'wb-gemp-chip', 'wb-gemp-chip-x',
+    ]) expect(gemHtml, needle).toContain(needle);
+    expect(gemHtml).not.toContain('Choose property');
+    expect(gemHtml).not.toContain('1% Chance to Attack</p>');
+
+    slot.gems[0] = { ...slot.gems[0], tier: 1 };
+    const lockedHtml = renderToStaticMarkup(createElement(GemEditor, {
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+    }));
+    expect(lockedHtml).toContain('wb-gemp-chip is-locked');
+    expect(lockedHtml).toContain('Tier 5 opens slot 1');
+    expect(lockedHtml).toContain('Tier 5 unlocks this property slot; Checks flags it.');
+    expect(lockedHtml).toContain('aria-label="Remove Chance to Attack from Gem 1"');
+  });
 });
 
 describe('InspectorPanel + Sources + Checks', () => {
@@ -1429,6 +1574,36 @@ describe('InspectorPanel + Sources + Checks', () => {
     })));
     for (const needle of ['Checks', 'Errors', '1', 'Creature cannot be fused with itself.', 'Clear fusion', 'Go to fusion picker']) expect(checks).toContain(needle);
     expect(checks).not.toContain('Fusion Board');
+  });
+
+  it('uses lean empty copy in Inspector, Checks, Sources and box details', () => {
+    const emptyBuild = createEmptyBuild(data.meta.snapshot, 'Lean Copy');
+    const noCreature = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: emptyBuild, activeSlot: 0, hasSpec: true }))));
+    expect(noCreature).toContain('Pick a creature.');
+    expect(noCreature).not.toContain('Pick the primary creature for this slot.');
+    const checks = render(inRouter(createElement(ChecksBody, {
+      build: emptyBuild, data, index, activeSlot: 0, issues: [], onGoToIssue: () => {},
+    })));
+    expect(checks).toContain('No legality issues.');
+    expect(checks).toContain('aria-label="Checks scope"');
+    expect(checks).not.toContain('Combat numbers live');
+    expect(checks).not.toContain('Checks cover legality');
+    const sources = render(inRouter(createElement(SourcesBody, {
+      build: emptyBuild, data, index, activeSlot: 0, sourceFocus: null, onClearFocus: () => {},
+    })));
+    expect(sources).toContain('No sources yet.');
+    expect(sources).not.toContain('Pick a creature or item');
+    const relicDetail = renderInspectorWithBox(createEmptyBuild(data.meta.snapshot, 'Relic Detail'), { box: 'relics', slotIndex: 0 });
+    expect(relicDetail).toContain('No Relics planned.');
+    expect(relicDetail).not.toContain('the chosen Relic pops into the Relics box');
+    const notesDetail = renderInspectorWithBox(emptyBuild, { box: 'notes', slotIndex: 0 });
+    expect(notesDetail).toContain('Playbook + Submit.');
+    expect(notesDetail).not.toContain('Each box has its own inline NoteField');
+    const slotDetail = renderInspectorWithBox(emptyBuild, { box: 'slot', slotIndex: 0 });
+    expect(slotDetail).toContain('Playbook + Submit.');
+    const cardsDetail = renderInspectorWithBox(emptyBuild, { box: 'cards', slotIndex: 0 });
+    expect(cardsDetail).toContain('No card sets targeted.');
+    expect(cardsDetail).not.toContain('Add a family to choose its tier');
   });
 });
 

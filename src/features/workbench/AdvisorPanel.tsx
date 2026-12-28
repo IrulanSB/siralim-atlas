@@ -36,6 +36,7 @@ import {
   type AdvisorScopeFilter,
 } from '../../lib/advisor/prefs';
 import { measuredAdviceIsStale } from '../../lib/advisor/measured';
+import { InfoTip } from '../../components/InfoTip';
 import './advisor.css';
 
 // ---------------------------------------------------------------------------
@@ -676,7 +677,6 @@ export function AdvisorPanelView({
   };
 
   const visibleCategories = ADVICE_CATEGORY_ORDER.filter((cat) => !hiddenCategories.includes(cat));
-  const hasAnyFilter = modeledOnly || hiddenCategories.length > 0 || scope !== 'all' || highOnly;
   const filledSlots = build.party.filter((s) => !!s.creatureId).length;
   const partySize = report.profile?.partySize ?? 6;
   const specName = report.profile?.spec?.name ?? 'No specialization';
@@ -689,7 +689,7 @@ export function AdvisorPanelView({
           <div className="adv-head-top">
             <span className="eyebrow">Advisor · plan review</span>
           </div>
-          <p className="adv-lede" role="status">Analyzing build… effect text is being parsed on idle so the Sheet stays responsive.</p>
+          <p className="adv-lede" role="status">Analyzing build…</p>
         </div>
       </div>
     );
@@ -703,6 +703,7 @@ export function AdvisorPanelView({
           <span className="adv-count-total" aria-label={`${counts.total} advisor items`}>
             {counts.total}
           </span>
+          <InfoTip label="About coverage" content="Coverage is diagnostic, not strength." />
         </div>
         <div className="adv-context" aria-label="Build and scenario context">
           <span className="adv-context-chip"><em>Party</em><strong>{filledSlots}/{partySize}</strong></span>
@@ -728,9 +729,6 @@ export function AdvisorPanelView({
             </span>
           )}
         </div>
-        <p className="adv-lede">
-          Problem → why → fix, ordered Fix first. Coverage is diagnostic and never a strength; heuristic items are labeled.
-        </p>
       </div>
 
       <div className="adv-stats" aria-label="Advisor item counts by category">
@@ -828,7 +826,7 @@ export function AdvisorPanelView({
           <div className="adv-empty">
             <ShieldCheck size={20} aria-hidden="true" />
             <strong>No Advisor items</strong>
-            <p>No static fixes, improvements or verification notes for this build under the current rules and data snapshot.</p>
+            <p>No advice.</p>
           </div>
         ) : shown.length === 0 ? (
           <div className="adv-empty">
@@ -1010,7 +1008,7 @@ export function AdvisorPanelView({
 
         {dismissedAmongReport > 0 && (
           <div className="adv-dismissed-note">
-            <span>{dismissedAmongReport} dismissed item{dismissedAmongReport === 1 ? '' : 's'} for this build.</span>
+            <span>{dismissedAmongReport} dismissed.</span>
             <button type="button" className="link-btn" onClick={() => hook.clearDismissed()}>Show dismissed</button>
           </div>
         )}
@@ -1018,9 +1016,7 @@ export function AdvisorPanelView({
       <div className="adv-foot">
         <Info size={13} aria-hidden="true" />
         <p>
-          Checks covers legality only; Advisor adds static roles, coverage, upgrade milestones and measured next steps.
-          {' '}<strong>{filledSlots}</strong> filled slot{filledSlots === 1 ? '' : 's'} evaluated
-          {hasAnyFilter ? ' with active filters' : ''}. <span className="adv-defaults-hint">Defaults in Settings</span>
+          <strong>{filledSlots}</strong> slot{filledSlots === 1 ? '' : 's'} evaluated
         </p>
       </div>
     </div>

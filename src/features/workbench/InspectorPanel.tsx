@@ -307,8 +307,8 @@ const InspectorBody = React.memo(function InspectorBody({
           <h3 className="wb-insp-title">{slot.creatureId ? 'Unknown creature' : 'Empty slot'}</h3>
           <p className="wb-insp-sub">
             {slot.creatureId
-              ? 'The creature saved here is not in this data snapshot. Pick a replacement to restore traits and pickers.'
-              : 'Pick the primary creature for this slot. Its innate trait fills the INNATE slot; FUSED and ARTIFACT stay open.'}
+              ? 'Not in this data snapshot. Pick a replacement.'
+              : 'Pick a creature.'}
           </p>
         </header>
         <div className="wb-insp-cta-row">

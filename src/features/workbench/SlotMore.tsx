@@ -417,7 +417,7 @@ export function SlotMore({
                 onChange={(e) => padPatch((s) => ({ ...s, notes: e.target.value }))}
                 spellCheck={false}
               />
-              <p className="wb-gear-note-hint"><CheckCircle2 size={12} aria-hidden="true" /> Slot notes print in the Playbook. Build strategy lives in Build Notes.</p>
+              <p className="wb-gear-note-hint"><CheckCircle2 size={12} aria-hidden="true" /> Playbook.</p>
             </MoreCard>
           </div>
         ) : null}

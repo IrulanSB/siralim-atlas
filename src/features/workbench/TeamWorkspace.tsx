@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ChevronRight, ClipboardPaste, Copy, Eye, Footprints, Gem, HardHat, Hammer, ListChecks, Plus, ScrollText, Shield, Sparkles, Sword, Trash2, Wand2,
+  ClipboardPaste, Copy, Eye, Footprints, Gem, HardHat, Hammer, ListChecks, Plus, ScrollText, Shield, Sparkles, Sword, Trash2, Wand2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
@@ -11,9 +11,11 @@ import {
 } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import {
-  cardNoteKey, getItemNote, guildNoteKey, itemNoteCount, relicNoteKey, setItemNote, slotNoteKey,
+  cardNoteKey, getItemNote, guildNoteKey, relicNoteKey, setItemNote, slotNoteKey,
 } from '../../lib/itemNotes';
 import { GameIcon } from '../../components/GameIcon';
+import { CreatureSprite } from '../../components/ui';
+import { hasGameIcon } from '../../lib/gameIcons';
 import { NoteField } from '../../components/NoteField';
 import { MACRO_LABELS } from '../../data/macroReference';
 import { MACRO_MAX_LINES, addMacro, newMacroId, renderMacroLine } from '../../lib/macros';
@@ -128,9 +130,6 @@ function BoxShell({
           ) : null}
         </span>
         <span className="wb-box-body">{summary}</span>
-        <span className="wb-box-foot">
-          <span className="wb-box-open">Open in Inspector <ChevronRight size={12} aria-hidden="true" /></span>
-        </span>
       </button>
       {children ? <div className="wb-box-extra">{children}</div> : null}
       {footer ? <div className="wb-box-note">{footer}</div> : null}
@@ -163,7 +162,7 @@ function SpecBox({ build, data, index, selected, onFocus, acq }: {
       selected={selected}
       onOpen={onFocus}
       acq={acq}
-      meta={`${points.spent} pts · ${build.anointments.length}/${cap} anointed`}
+      meta={spec ? `${points.spent} pts · ${build.anointments.length}/${cap} anointed` : undefined}
       summary={spec ? (
         <>
           <span className="wb-box-spec">
@@ -187,15 +186,14 @@ function SpecBox({ build, data, index, selected, onFocus, acq }: {
                 {perk.name} <b>{rank}/{perk.ranks}</b>
               </span>
             )) : (
-              <span className="wb-box-chip is-muted">No perks ranked yet — open to choose a specialization</span>
+              <span className="wb-box-chip is-muted">No perks ranked</span>
             )}
             {ranked.length > 4 ? <span className="wb-box-chip is-more">+{ranked.length - 4}</span> : null}
           </span>
         </>
       ) : (
         <span className="wb-box-empty">
-          <strong>Choose a specialization</strong>
-          <span>Specs, perks and Anointments open in the Inspector.</span>
+          <strong>No specialization</strong>
         </span>
       )}
     />
@@ -208,8 +206,10 @@ function SlotNoteBox({ build, index, slotIndex, selected, onFocus, onNote }: {
 }) {
   const slot = build.party[slotIndex];
   const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+  const fusion = slot?.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
   const key = slotNoteKey('slot', slotIndex);
   const value = getItemNote(build, key);
+  const noteText = value.trim();
   return (
     <BoxShell
       box="slot"
@@ -217,12 +217,34 @@ function SlotNoteBox({ build, index, slotIndex, selected, onFocus, onNote }: {
       icon={<GameIcon kind="stat" id="intelligence" size={13} decorative />}
       selected={selected}
       onOpen={onFocus}
-      meta={value.trim() ? `${value.trim().length} chars` : 'No notes'}
+      meta={noteText ? `${noteText.length} chars` : 'No notes'}
       summary={(
         <>
-          <span className="wb-box-lead">{creature?.name ?? (slot?.creatureId ? 'Unknown creature' : 'Empty slot')} <span className="wb-box-sub-inline">· Slot {pad2(slotIndex + 1)}</span></span>
-          <span className="wb-box-sub">Creature &amp; slot commentary — prints in the Playbook and Submit.</span>
-          <span className="wb-box-note-preview">{value.trim() || 'No slot note yet.'}</span>
+          <span className="wb-box-creature">
+            <span className="wb-box-sprites" aria-hidden="true">
+              <span className={`wb-box-sprite${creature ? '' : ' is-empty'}`}>
+                {creature
+                  ? <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="xs" />
+                  : <span className="wb-box-sprite-empty">—</span>}
+              </span>
+              {fusion ? (
+                <>
+                  <span className="wb-box-sprite-plus" aria-hidden="true">+</span>
+                  <span className="wb-box-sprite">
+                    <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                  </span>
+                </>
+              ) : null}
+            </span>
+            <span className="wb-box-spec-id">
+              <span className="wb-box-lead">
+                {creature?.name ?? (slot?.creatureId ? 'Unknown creature' : 'Empty slot')}
+                <span className="wb-box-sub-inline"> · Slot {pad2(slotIndex + 1)}</span>
+              </span>
+              {fusion ? <span className="wb-box-sub">+ {fusion.name}</span> : null}
+            </span>
+          </span>
+          <span className={`wb-box-note-preview${noteText ? '' : ' is-empty'}`}>{noteText || 'No slot note'}</span>
         </>
       )}
       footer={(
@@ -257,14 +279,44 @@ function ArtifactBox({ build, index, data, slotIndex, selected, onFocus, onNote,
   const note = getItemNote(build, key);
   const trait = slot?.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
   const spell = art?.spellSlotId ? index.spellById.get(art.spellSlotId) ?? null : null;
-  const statNames = (art?.statSlots ?? []).map((id) => (id ? index.artModById.get(id)?.name ?? 'Unknown' : null));
-  const trickNames = (art?.trickSlots ?? []).map((id) => (id ? index.artModById.get(id)?.name ?? 'Unknown' : null));
-  const summaryParts = [
-    ...statNames.map((n, i) => (n ? `Stat ${i + 1}: ${n}` : null)),
-    ...trickNames.map((n, i) => (n ? `Trick ${i + 1}: ${n}` : null)),
-    trait ? `Trait: ${trait.name}` : null,
-    spell ? `Spell: ${spell.name}` : null,
-  ].filter(Boolean) as string[];
+  const modIcon = (modId: string | null | undefined) => {
+    const mod = modId ? index.artModById.get(modId) ?? null : null;
+    if (!mod) return null;
+    if (mod.category === 'stat' && mod.stats[0] && hasGameIcon('stat', mod.stats[0])) {
+      return <GameIcon kind="stat" id={mod.stats[0]} size={12} decorative />;
+    }
+    if (mod.materialName && hasGameIcon('material', mod.materialName)) {
+      return <GameIcon kind="material" id={mod.materialName} size={12} decorative />;
+    }
+    return null;
+  };
+  const summaryChips: { key: string; text: string; icon?: React.ReactNode; tone?: string; anchor?: string }[] = [
+    ...(art?.statSlots ?? []).map((id, i) => (id ? {
+      key: `stat-${i}`,
+      text: `Stat ${i + 1}: ${index.artModById.get(id)?.name ?? 'Unknown'}`,
+      icon: modIcon(id),
+    } : null)),
+    ...(art?.trickSlots ?? []).map((id, i) => (id ? {
+      key: `trick-${i}`,
+      text: `Trick ${i + 1}: ${index.artModById.get(id)?.name ?? 'Unknown'}`,
+      icon: modIcon(id),
+    } : null)),
+    trait ? {
+      key: 'trait',
+      text: `Trait: ${trait.name}`,
+      icon: trait.materialName && hasGameIcon('material', trait.materialName)
+        ? <GameIcon kind="material" id={trait.materialName} size={12} decorative />
+        : null,
+      tone: 'violet',
+      anchor: 'artifactTrait',
+    } : null,
+    spell ? {
+      key: 'spell',
+      text: `Spell: ${spell.name}`,
+      icon: <GameIcon kind="class" id={spell.klass || 'unknown'} size={12} decorative />,
+      tone: 'gold',
+    } : null,
+  ].filter(Boolean) as { key: string; text: string; icon?: React.ReactNode; tone?: string; anchor?: string }[];
 
   return (
     <BoxShell
@@ -275,38 +327,37 @@ function ArtifactBox({ build, index, data, slotIndex, selected, onFocus, onNote,
       onOpen={onFocus}
       acq={acq}
       meta={`T${art?.tier ?? 1}${art?.extraUpgrade ? '+' : ''} · ${formatNumber(cost.total)} Brimstone`}
-      summary={artType || summaryParts.length > 0 ? (
+      summary={artType || summaryChips.length > 0 ? (
         <>
           <span className="wb-box-lead-row">
-            <span className="wb-box-lead">{artType?.name ?? 'Artifact'}</span>
+            <span className="wb-box-arttype">
+              <span className="wb-box-arttype-ico" aria-hidden="true"><TypeIcon size={16} /></span>
+              <span className="wb-box-lead">{artType?.name ?? 'Artifact'}</span>
+            </span>
             {artType ? <span className="wb-box-badge is-gold">{artType.proc}% on {artType.trigger.toLowerCase()}</span> : null}
             {art?.extraUpgrade ? <span className="wb-box-badge">post-{tierRules.netherTier}</span> : null}
           </span>
-          <span className="wb-box-sub">
-            Tier {art?.tier ?? 1}{art?.extraUpgrade ? '+' : ''} · {formatNumber(cost.total)} Brimstone
-            {artType ? ` · base ${artType.stat}` : ''}
-          </span>
-          {summaryParts.length > 0 ? (
+          {artType ? <span className="wb-box-sub">base {artType.stat}</span> : null}
+          {summaryChips.length > 0 ? (
             <span className="wb-box-chips">
-              {summaryParts.slice(0, 5).map((part) => (
+              {summaryChips.slice(0, 5).map((chip) => (
                 <span
-                  key={part}
-                  className={`wb-box-chip${part.startsWith('Trait:') ? ' is-violet' : part.startsWith('Spell:') ? ' is-gold' : ''}`}
-                  data-wb-anchor={part.startsWith('Trait:') ? 'artifactTrait' : undefined}
+                  key={chip.key}
+                  className={`wb-box-chip${chip.tone ? ` is-${chip.tone}` : ''}`}
+                  data-wb-anchor={chip.anchor}
                 >
-                  {part}
+                  {chip.icon}{chip.text}
                 </span>
               ))}
-              {summaryParts.length > 5 ? <span className="wb-box-chip is-more">+{summaryParts.length - 5}</span> : null}
+              {summaryChips.length > 5 ? <span className="wb-box-chip is-more">+{summaryChips.length - 5}</span> : null}
             </span>
-          ) : (
-            <span className="wb-box-sub">No stat, trick, trait or spell materials chosen yet.</span>
-          )}
+          ) : artType ? (
+            <span className="wb-box-sub">No materials yet</span>
+          ) : null}
         </>
       ) : (
         <span className="wb-box-empty">
           <strong>No Artifact planned</strong>
-          <span>Choose a type, tier and materials in the Inspector.</span>
         </span>
       )}
       footer={(
@@ -366,13 +417,12 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote, a
       summary={on ? (
         <>
           <span className="wb-box-lead">
-            <span className="wb-box-badge is-gold">Rarity {formatNumber(nether?.rarity ?? 0)}</span>
             {traits.length} trait{traits.length === 1 ? '' : 's'} · {spells.length} spell{spells.length === 1 ? '' : 's'}
           </span>
           {traits.length > 0 ? (
             <span className="wb-box-list">
               {traits.slice(0, 3).map((t, i) => (
-                <span className="wb-box-row" key={`${t!.id}-${i}`}>
+                <span className="wb-box-row is-tile" key={`${t!.id}-${i}`}>
                   <GameIcon kind="material" id={t!.materialId || t!.id} size={12} decorative />
                   <span className="wb-box-row-name">{t!.name}</span>
                   {t!.doesNotStack ? <span className="mini-tag mini-warning">NS</span> : null}
@@ -383,7 +433,7 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote, a
           {spells.length > 0 ? (
             <span className="wb-box-list">
               {spells.slice(0, 3).map((s, i) => (
-                <span className="wb-box-row" key={`${s!.id}-${i}`}>
+                <span className="wb-box-row is-tile" key={`${s!.id}-${i}`}>
                   <GameIcon kind="class" id={s!.klass || 'unknown'} size={12} decorative />
                   <span className="wb-box-row-name">{s!.name}</span>
                   {s!.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
@@ -400,7 +450,6 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote, a
       ) : (
         <span className="wb-box-empty">
           <strong>Netherstone off</strong>
-          <span>Open the Netherstone builder to set rarity, traits, spells and extra gem slots.</span>
         </span>
       )}
       footer={(
@@ -440,35 +489,38 @@ function GemsBox({ build, index, data, slotIndex, selected, onFocus, onNote, acq
       onOpen={onFocus}
       acq={acq}
       meta={`${filled} / ${total}`}
-      summary={filled > 0 ? (
+      summary={(
         <>
-          <span className="wb-box-lead-row">
-            <span className="wb-box-lead">{filled} of {total} Spell Gem slot{total === 1 ? '' : 's'} socketed</span>
-            {gems.length > total ? <span className="wb-box-badge is-warn">+{gems.length - total} overflow</span> : null}
-          </span>
-          <span className="wb-box-list">
-            {rows.map((row) => (
-              <span className="wb-box-row" key={row.gi}>
-                <GameIcon kind="class" id={row.spell?.klass || 'unknown'} size={12} decorative />
-                <span className="wb-box-row-name">{row.spell?.name ?? 'Unknown spell'}</span>
-                <span className="wb-box-row-side">T{row.tier}{row.spell?.isNew2_0 ? ' · 2.0' : ''}</span>
+          {filled > 0 ? (
+            <>
+              <span className="wb-box-lead-row">
+                <span className="wb-box-lead">{filled} of {total} Spell Gem slot{total === 1 ? '' : 's'} socketed</span>
+                {gems.length > total ? <span className="wb-box-badge is-warn">+{gems.length - total} overflow</span> : null}
               </span>
-            ))}
-            {filled > rows.length ? (
-              <span className="wb-box-row wb-box-row-more">+{filled - rows.length} more gem{filled - rows.length === 1 ? '' : 's'}</span>
-            ) : null}
-          </span>
+              <span className="wb-box-list">
+                {rows.map((row) => (
+                  <span className="wb-box-row is-tile" key={row.gi}>
+                    <GameIcon kind="class" id={row.spell?.klass || 'unknown'} size={12} decorative />
+                    <span className="wb-box-row-name">{row.spell?.name ?? 'Unknown spell'}</span>
+                    <span className="wb-box-row-side">T{row.tier}{row.spell?.isNew2_0 ? ' · 2.0' : ''}</span>
+                  </span>
+                ))}
+                {filled > rows.length ? (
+                  <span className="wb-box-row wb-box-row-more">+{filled - rows.length} more gem{filled - rows.length === 1 ? '' : 's'}</span>
+                ) : null}
+              </span>
+            </>
+          ) : (
+            <span className="wb-box-empty">
+              <strong>No Spell Gems socketed</strong>
+            </span>
+          )}
           <span className="wb-box-pips-row">
             <span className="wb-box-kicker">Slots</span>
             <SlotPips count={filled} max={Math.max(total, filled)} />
             <span className="wb-box-pip-count">{filled} / {total}</span>
           </span>
         </>
-      ) : (
-        <span className="wb-box-empty">
-          <strong>No Spell Gems socketed</strong>
-          <span>{total} slot{total === 1 ? '' : 's'} available — open the builder to choose spells, tiers and properties.</span>
-        </span>
       )}
       footer={(
         <NoteField
@@ -496,6 +548,22 @@ function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker
   const planned = build.relics.filter((r) => r.relicId);
   const total = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
   const unchosen = build.relics.filter((r) => !r.relicId);
+  const relicPlanRow = (rp: Build['relics'][number]) => {
+    const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
+    const bearerSlot = rp.bearer != null && rp.bearer >= 0 && rp.bearer < build.party.length ? build.party[rp.bearer] : null;
+    const bearerCreature = bearerSlot?.creatureId ? index.creatureById.get(bearerSlot.creatureId) ?? null : null;
+    const bearerLabel = rp.bearer == null
+      ? 'Unattuned'
+      : rp.bearer < 0 || rp.bearer > 5
+        ? `Invalid slot (${rp.bearer})`
+        : `Slot ${pad2(rp.bearer + 1)} — ${bearerCreature?.name ?? 'Empty'}`;
+    return {
+      relic,
+      bearerCreature,
+      bearerLabel,
+      rank: Math.max(1, Math.min(100, Math.round(rp.rank || 1))),
+    };
+  };
   return (
     <BoxShell
       box="relics"
@@ -508,65 +576,75 @@ function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker
       anchor="relics"
       summary={planned.length > 0 ? (
         <>
-          <span className="wb-box-lead">{planned.length} Relic{planned.length === 1 ? '' : 's'} planned</span>
+          <span className="wb-box-tiles">
+            {planned.slice(0, 3).map((rp) => {
+              const { relic, bearerCreature, bearerLabel, rank } = relicPlanRow(rp);
+              return (
+                <span className="wb-box-tile" key={rp.id}>
+                  <span className="wb-box-tile-ico" aria-hidden="true">
+                    <GameIcon kind="relic" id={relic?.id ?? rp.relicId ?? 'relic'} size={20} />
+                  </span>
+                  <span className="wb-box-tile-main">
+                    <span className="wb-box-tile-name">{relic?.name ?? 'Unknown Relic'}</span>
+                    <span className="wb-box-tile-sub">
+                      <span className="wb-box-rank-pill">R{rank}</span>
+                      <span className="wb-box-bearer">
+                        {bearerCreature ? (
+                          <CreatureSprite
+                            name={bearerCreature.name}
+                            sprite={bearerCreature.sprite}
+                            klass={bearerCreature.klass}
+                            size="xs"
+                          />
+                        ) : null}
+                        <span>{bearerLabel}</span>
+                      </span>
+                    </span>
+                  </span>
+                  <span className="wb-box-tile-side">{formatNumber(relicCostTotal(rp.rank, data).total)} Piety</span>
+                </span>
+              );
+            })}
+            {planned.length > 3 ? <span className="wb-box-row-more">+{planned.length - 3} more</span> : null}
+          </span>
           <span className="wb-box-sub">{formatNumber(total)} Piety total · awaken {formatNumber(data.rules.relicRules.unlockCostPiety)} Piety</span>
         </>
       ) : (
         <span className="wb-box-empty">
           <strong>No Relics planned</strong>
-          <span>Open Relics in the Inspector, add a Relic from the rail picker and assign its bearer.</span>
         </span>
       )}
-      footer={planned.length > 0 || unchosen.length > 0 ? (
+      children={(
+        <span className="wb-box-inline-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onOpenPicker(unchosen.length > 0
+              ? { kind: 'teamRelic', slotIndex: 0, planId: unchosen[0].id }
+              : { kind: 'teamRelic', slotIndex: 0 })}
+          >
+            Choose relic
+          </button>
+        </span>
+      )}
+      footer={planned.length > 0 ? (
         <>
           {planned.slice(0, 3).map((rp) => {
-            const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
-            const bearerSlot = rp.bearer != null && rp.bearer >= 0 && rp.bearer < build.party.length ? build.party[rp.bearer] : null;
-            const bearerCreature = bearerSlot?.creatureId ? index.creatureById.get(bearerSlot.creatureId) ?? null : null;
-            const bearerLabel = rp.bearer == null
-              ? 'Unattuned'
-              : rp.bearer < 0 || rp.bearer > 5
-                ? `Invalid slot (${rp.bearer})`
-                : `Slot ${pad2(rp.bearer + 1)} — ${bearerCreature?.name ?? 'Empty'}`;
-            return (
-              <div className="wb-box-item" key={rp.id}>
-                <span className="wb-box-row">
-                  <span className="wb-box-item-ico" aria-hidden="true">
-                    <GameIcon kind="relic" id={relic?.id ?? rp.relicId ?? 'relic'} size={18} />
-                  </span>
-                  <span className="wb-box-row-main">
-                    <span className="wb-box-row-name">{relic?.name ?? 'Unknown Relic'}</span>
-                    <span className="wb-box-row-sub">R{Math.max(1, Math.min(100, Math.round(rp.rank || 1)))} · {bearerLabel} · {formatNumber(relicCostTotal(rp.rank, data).total)} Piety</span>
-                  </span>
-                </span>
-                {rp.relicId ? (
-                  <NoteField
-                    compact
-                    hideLabel
-                    label={`Relic note — ${relic?.name ?? rp.relicId}`}
-                    value={getItemNote(build, relicNoteKey(rp.relicId))}
-                    onChange={(next) => onNote(relicNoteKey(rp.relicId!), next)}
-                    placeholder="Relic note…"
-                  />
-                ) : null}
+            const { relic } = relicPlanRow(rp);
+            return rp.relicId ? (
+              <div className="wb-box-item is-note" key={rp.id}>
+                <NoteField
+                  compact
+                  hideLabel
+                  label={`Relic note — ${relic?.name ?? rp.relicId}`}
+                  value={getItemNote(build, relicNoteKey(rp.relicId))}
+                  onChange={(next) => onNote(relicNoteKey(rp.relicId!), next)}
+                  placeholder="Relic note…"
+                />
               </div>
-            );
+            ) : null;
           })}
-          {planned.length > 3 ? <span className="wb-box-row wb-box-row-more">+{planned.length - 3} more</span> : null}
-          {unchosen.length > 0 ? (
-            <span className="wb-box-inline-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onOpenPicker({ kind: 'teamRelic', slotIndex: 0, planId: unchosen[0].id })}
-              >
-                Choose relic
-              </button>
-            </span>
-          ) : null}
-          {unchosen.map((rp) => (
-            <span key={rp.id} className="wb-box-sub">Relic slot open — rank {rp.rank || 1}. Use the Inspector to choose a Relic.</span>
-          ))}
+          {planned.length > 3 ? <span className="wb-box-row-more">+{planned.length - 3} more</span> : null}
         </>
       ) : null}
     />
@@ -591,36 +669,48 @@ function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker, acq }
       meta={`${entries.length} set${entries.length === 1 ? '' : 's'}`}
       anchor="cards"
       summary={entries.length > 0 ? (
-        <>
-          <span className="wb-box-lead">{entries.length} card set{entries.length === 1 ? '' : 's'} targeted</span>
-          <span className="wb-box-sub">
-            {entries.slice(0, 2).map(([cid, tier]) => `${index.cardById.get(cid)?.family ?? 'Unknown'} T${ROMAN[tier] ?? tier}`).join(' · ')}
-            {entries.length > 2 ? ` +${entries.length - 2}` : ''}
-          </span>
-        </>
+        <span className="wb-box-tiles">
+          {entries.slice(0, 3).map(([cid, tier]) => {
+            const set = index.cardById.get(cid);
+            const safeTier = Math.max(0, Math.min(3, Math.round(tier ?? 0)));
+            return (
+              <span className="wb-box-tile" key={cid}>
+                <span className="wb-box-tile-ico" aria-hidden="true">
+                  <GameIcon kind="emblem" id="card" size={18} />
+                </span>
+                <span className="wb-box-tile-main">
+                  <span className="wb-box-tile-name">{set?.family ?? 'Unknown card set'}</span>
+                  <span className="wb-box-tile-sub">
+                    Tier {ROMAN[safeTier] ?? safeTier}
+                    {set ? ` · ${set.tiers.map((t) => (t.required > 0 ? t.required : '—')).join('/')} cards` : ''}
+                  </span>
+                </span>
+                <span className="wb-box-tier-chips" aria-hidden="true">
+                  {[1, 2, 3].map((i) => (
+                    <span key={i} className={`wb-box-tier-chip${i <= safeTier ? ' is-on' : ''}`}>{ROMAN[i]}</span>
+                  ))}
+                </span>
+              </span>
+            );
+          })}
+          {entries.length > 3 ? <span className="wb-box-row-more">+{entries.length - 3} more</span> : null}
+        </span>
       ) : (
         <span className="wb-box-empty">
           <strong>No card sets targeted</strong>
-          <span>Open Cards in the Inspector to add a family and choose its tier.</span>
+        </span>
+      )}
+      children={(
+        <span className="wb-box-inline-actions">
+          <button type="button" className="link-btn" onClick={() => onOpenPicker({ kind: 'teamCard', slotIndex: 0 })}>+ Add card set</button>
         </span>
       )}
       footer={entries.length > 0 ? (
         <>
-          {entries.slice(0, 3).map(([cid, tier]) => {
+          {entries.slice(0, 3).map(([cid]) => {
             const set = index.cardById.get(cid);
             return (
-              <div className="wb-box-item" key={cid}>
-                <span className="wb-box-row">
-                  <span className="wb-box-tier-chips" aria-hidden="true">
-                    {[0, 1, 2].map((i) => (
-                      <span key={i} className={`wb-box-tier-chip${i < tier ? ' is-on' : ''}`}>{ROMAN[i + 1]}</span>
-                    ))}
-                  </span>
-                  <span className="wb-box-row-main">
-                    <span className="wb-box-row-name">{set?.family ?? 'Unknown card set'}</span>
-                    <span className="wb-box-row-sub">Tier {ROMAN[tier] ?? tier}{set ? ` · ${set.tiers.map((t) => (t.required > 0 ? t.required : '—')).join('/')} cards` : ''}</span>
-                  </span>
-                </span>
+              <div className="wb-box-item is-note" key={cid}>
                 <NoteField
                   compact
                   hideLabel
@@ -632,10 +722,7 @@ function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker, acq }
               </div>
             );
           })}
-          {entries.length > 3 ? <span className="wb-box-row wb-box-row-more">+{entries.length - 3} more</span> : null}
-          <span className="wb-box-inline-actions">
-            <button type="button" className="link-btn" onClick={() => onOpenPicker({ kind: 'teamCard', slotIndex: 0 })}>+ Add card set</button>
-          </span>
+          {entries.length > 3 ? <span className="wb-box-row-more">+{entries.length - 3} more</span> : null}
         </>
       ) : null}
     />
@@ -659,31 +746,40 @@ function GuildsBox({ build, data, selected, onFocus, onNote, acq }: {
       meta={`${entries.length} / ${data.reference.guilds.length} targeted`}
       anchor="guilds"
       summary={entries.length > 0 ? (
-        <>
-          <span className="wb-box-lead">{entries.length} Guild target{entries.length === 1 ? '' : 's'}</span>
-          <span className="wb-box-sub">Ranks 0–50 · {data.reference.guilds.find((g) => g.id === entries[0][0])?.name ?? entries[0][0]} R{entries[0][1]}</span>
-        </>
+        <span className="wb-box-tiles">
+          {entries.slice(0, 3).map(([gid, rank]) => {
+            const guild = data.reference.guilds.find((g) => g.id === gid);
+            const safeRank = Math.max(0, Math.min(50, Math.round(rank ?? 0)));
+            const currency = (guild?.currency ?? 'chaos').toLowerCase();
+            return (
+              <span className="wb-box-tile" key={gid}>
+                <span className="wb-box-tile-ico" aria-hidden="true">
+                  <GameIcon kind="resource" id={currency} size={18} />
+                </span>
+                <span className="wb-box-tile-main">
+                  <span className="wb-box-tile-name">{guild?.name ?? 'Unknown Guild'}</span>
+                  <span className="wb-box-tile-sub">{guild?.currency ?? '—'} · rank {safeRank} / 50</span>
+                  <span className="wb-box-rankbar" aria-hidden="true">
+                    <i style={{ width: `${(safeRank / 50) * 100}%` }} />
+                  </span>
+                </span>
+                <span className="wb-box-tier-chip is-on">R{safeRank}</span>
+              </span>
+            );
+          })}
+          {entries.length > 3 ? <span className="wb-box-row-more">+{entries.length - 3} more</span> : null}
+        </span>
       ) : (
         <span className="wb-box-empty">
           <strong>No Guild targets</strong>
-          <span>Open Guilds in the Inspector to set target ranks 0–50.</span>
         </span>
       )}
       footer={entries.length > 0 ? (
         <>
-          {entries.slice(0, 3).map(([gid, rank]) => {
+          {entries.slice(0, 3).map(([gid]) => {
             const guild = data.reference.guilds.find((g) => g.id === gid);
             return (
-              <div className="wb-box-item" key={gid}>
-                <span className="wb-box-row">
-                  <span className="wb-box-item-ico" aria-hidden="true">
-                    <GameIcon kind="resource" id={(guild?.currency ?? 'chaos').toLowerCase()} size={16} />
-                  </span>
-                  <span className="wb-box-row-main">
-                    <span className="wb-box-row-name">{guild?.name ?? 'Unknown Guild'}</span>
-                    <span className="wb-box-row-sub">{guild?.currency ?? '—'} · target rank {rank} / 50</span>
-                  </span>
-                </span>
+              <div className="wb-box-item is-note" key={gid}>
                 <NoteField
                   compact
                   hideLabel
@@ -695,7 +791,7 @@ function GuildsBox({ build, data, selected, onFocus, onNote, acq }: {
               </div>
             );
           })}
-          {entries.length > 3 ? <span className="wb-box-row wb-box-row-more">+{entries.length - 3} more</span> : null}
+          {entries.length > 3 ? <span className="wb-box-row-more">+{entries.length - 3} more</span> : null}
         </>
       ) : null}
     />
@@ -727,27 +823,27 @@ function MacrosBox({ build, data, index, selected, onFocus, onAdd }: {
       summary={macros.length > 0 ? (
         <>
           <span className="wb-box-lead">{macros.length} macro{macros.length === 1 ? '' : 's'} saved</span>
-          <span className="wb-box-list">
+          <span className="wb-box-tiles">
             {preview.map((row) => (
-              <span className="wb-box-row wb-box-macro-row" key={row.id}>
-                <span className="wb-box-row-main">
-                  <span className="wb-box-row-name">{row.name}</span>
-                  <span className="wb-box-row-sub">{row.lineCount} / {MACRO_MAX_LINES} lines · {row.preview}</span>
+              <span className="wb-box-tile" key={row.id}>
+                <span className="wb-box-tile-ico" aria-hidden="true"><ScrollText size={14} /></span>
+                <span className="wb-box-tile-main">
+                  <span className="wb-box-tile-name">{row.name}</span>
+                  <span className="wb-box-tile-sub">{row.lineCount} / {MACRO_MAX_LINES} lines · {row.preview}</span>
                 </span>
               </span>
             ))}
             {macros.length > preview.length ? (
-              <span className="wb-box-row wb-box-row-more">+{macros.length - preview.length} more</span>
+              <span className="wb-box-row-more">+{macros.length - preview.length} more</span>
             ) : null}
           </span>
         </>
       ) : (
         <span className="wb-box-empty">
           <strong>No macros saved</strong>
-          <span>Plan verbatim macro lines for the in-game Macro Editor — planning reference only.</span>
         </span>
       )}
-      footer={(
+      children={(
         <span className="wb-box-inline-actions">
           <button
             type="button"
@@ -777,10 +873,7 @@ function BuildNotesBox({ build, selected, onFocus, onNote }: {
       meta={chars > 0 ? `${chars} chars` : 'No notes'}
       anchor="notes"
       summary={(
-        <>
-          <span className="wb-box-sub">Build strategy, turn order or swap reminders — prints in the Playbook and mirrors Submit strategy.</span>
-          <span className="wb-box-note-preview">{build.notes.trim() || 'No build notes yet.'}</span>
-        </>
+        <span className={`wb-box-note-preview${chars > 0 ? '' : ' is-empty'}`}>{build.notes.trim() || 'No build notes'}</span>
       )}
       footer={(
         <NoteField
@@ -849,7 +942,6 @@ function TeamWorkspaceComponent({
     onUpdate((b) => addMacro(b, { id }).build);
     openBox('macros', id);
   };
-  const noteCount = itemNoteCount(build);
   const acqScopes = useMemo(
     () => acquisitionScopesForBuild(build, data, index),
     [build, data, index],
@@ -988,7 +1080,6 @@ function TeamWorkspaceComponent({
               SLOT {pad2(selectedSlotIndex + 1)}
               {selectedCreature ? ` · ${selectedCreature.name}` : selectedSlot?.creatureId ? ' · Unknown creature' : ' · Empty slot'}
             </span>
-            <span className="teamw-box-groups-meta">3 groups · boxes visible · select to edit in Inspector</span>
           </div>
           <div className="wb-gear-actions teamw-box-actions">
             <button
@@ -1018,7 +1109,6 @@ function TeamWorkspaceComponent({
           <header className="teamw-group-head">
             <h3 id="teamw-group-creature">Creature &amp; Spec</h3>
             <span className="teamw-group-count">2 boxes</span>
-            <span className="teamw-group-hint">Specialization · slot note</span>
           </header>
           <div className="teamw-boxes teamw-boxes--creature">
             <SpecBox build={build} data={data} index={index} selected={isSelected('spec')} onFocus={() => openBox('spec')} acq={acqFor('spec')} />
@@ -1039,7 +1129,6 @@ function TeamWorkspaceComponent({
           <header className="teamw-group-head">
             <h3 id="teamw-group-loadout">Loadout</h3>
             <span className="teamw-group-count">3 boxes</span>
-            <span className="teamw-group-hint">Artifact · Netherstone · Spell Gems</span>
           </header>
           <div className="teamw-boxes teamw-boxes--loadout">
             <ArtifactBox
@@ -1079,7 +1168,6 @@ function TeamWorkspaceComponent({
           <header className="teamw-group-head">
             <h3 id="teamw-group-build">Build-wide</h3>
             <span className="teamw-group-count">5 boxes</span>
-            <span className="teamw-group-hint">Relics · Cards · Guilds · Macros · Build notes{noteCount > 0 ? ` · ${noteCount} note${noteCount === 1 ? '' : 's'}` : ''}</span>
           </header>
           <div className="teamw-boxes teamw-boxes--build">
             <RelicsBox
