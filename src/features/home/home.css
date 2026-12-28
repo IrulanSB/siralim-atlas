@@ -316,6 +316,19 @@
   background: rgba(192, 162, 92, 0.075);
   box-shadow: inset 2px 0 0 var(--gold);
 }
+.hl-row.is-selected {
+  background: rgba(192, 162, 92, 0.1);
+  box-shadow: inset 3px 0 0 var(--gold-bright);
+}
+.hl-row.is-selected:hover { background: rgba(192, 162, 92, 0.13); }
+.hl-row.is-selected .hl-name-link, .hl-row.is-selected .build-card-title { color: var(--gold-bright); }
+.hl-row:focus { outline: none; }
+.hl-row:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+  background: rgba(192, 162, 92, 0.08);
+}
+.hl-row.is-selected:focus-visible { background: rgba(192, 162, 92, 0.12); }
 
 .hl-th:first-child, .hl-cell:first-child { padding-left: 9px; }
 .hl-th:last-child, .hl-cell:last-child { padding-right: 8px; }
@@ -331,6 +344,14 @@
 .hl-cell.hl-col-name, .hl-cell.hl-col-spec, .hl-cell.hl-col-party, .hl-cell.hl-col-status,
 .hl-cell.hl-col-origin, .hl-cell.hl-col-byline, .hl-cell.hl-col-stage, .hl-cell.hl-col-stages,
 .hl-cell.hl-col-evidence, .hl-cell.hl-col-main { overflow: hidden; }
+.hl-cell.hl-col-name {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  min-height: 32px;
+  align-content: center;
+}
 .hl-cell.hl-col-actions { justify-content: flex-end; overflow: visible; }
 
 /* Name + tiny inline rename pencil */
@@ -584,21 +605,23 @@ button.hl-name-link { appearance: none; cursor: pointer; }
 .card-menu-sep { height: 1px; margin: 2px 4px; background: var(--line); }
 
 /* ==========================================================================
-   3. Saved builds table specifics
+   3. Saved builds table specifics (name + exceptions, spec, party, updated, actions)
    ========================================================================== */
 .hl-saved-table {
-  --hl-cols: minmax(150px, 1fr) 118px 136px 160px minmax(112px, 204px) 62px auto;
+  --hl-cols: minmax(170px, 1fr) minmax(108px, 132px) 148px 74px auto;
 }
 
 /* ==========================================================================
    4. Shared builds row bits + pills
    ========================================================================== */
 .hl-shared-table {
-  --hl-cols: minmax(190px, 1.2fr) minmax(165px, 1fr) 150px 68px 248px auto;
+  --hl-cols: minmax(170px, 1.25fr) minmax(130px, 0.95fr) 132px 52px minmax(96px, 140px) auto;
 }
 .hl-shared-row .hl-col-name { gap: 5px; }
 .hl-shared-row .hl-col-actions { gap: 4px; }
 .hl-shared-row .hl-actions { gap: 4px; }
+.hl-shared-row .hl-actions .shared-save-copy-btn { padding: 0 6px; }
+.shared-save-copy-label { white-space: nowrap; }
 .hl-col-votes { justify-content: flex-start; gap: 3px; overflow: hidden; }
 .hl-byline-inner {
   display: block;
@@ -1190,33 +1213,23 @@ button.hl-name-link { appearance: none; cursor: pointer; }
    ========================================================================== */
 @media (max-width: 1179px) {
   .hl-saved-table {
-    --hl-cols: minmax(0, 1fr) 108px 130px 150px minmax(104px, 180px) auto;
+    --hl-cols: minmax(0, 1fr) 102px 132px 68px auto;
   }
-  .hl-saved-table .hl-col-updated { display: none; }
-  .hl-actions .home-act-label { display: none; }
-  .hl-actions .home-playbook-link, .hl-actions .home-numbers-link { padding: 0 5px; }
-
   .hl-shared-table {
-    --hl-cols: minmax(170px, 1.2fr) minmax(160px, 1fr) 152px 64px 128px auto;
+    --hl-cols: minmax(0, 1fr) minmax(122px, 0.95fr) 130px 50px auto;
   }
-  .hl-shared-table .shared-tags-inline { display: none; }
+  .hl-shared-table .hl-col-stage { display: none; }
+  .hl-shared-table .hl-byline-stage { display: inline; }
+  .hl-shared-table .shared-save-copy-label { display: none; }
+  .hl-shared-table .hl-actions .shared-save-copy-btn { padding: 0; width: 22px; justify-content: center; }
+  .hl-actions .home-act-label { display: none; }
 }
 
 @media (max-width: 899px) {
   .hl-saved-table {
-    --hl-cols: minmax(0, 1fr) 120px 142px auto;
+    --hl-cols: minmax(0, 1fr) 140px 52px auto;
   }
-  .hl-saved-table .hl-col-spec,
-  .hl-saved-table .hl-col-origin { display: none; }
-
-  .hl-shared-table {
-    --hl-cols: minmax(0, 1.35fr) minmax(120px, 1fr) 148px 62px auto;
-  }
-  .hl-shared-table .hl-col-stage { display: none; }
-  .hl-shared-table .hl-byline-stage { display: inline; }
-  .hl-shared-row .hl-col-name { flex-wrap: wrap; row-gap: 2px; overflow: visible; }
-  .hl-shared-row .hl-col-name .lib-row-name { white-space: normal; overflow: visible; max-width: 100%; }
-
+  .hl-saved-table .hl-col-spec { display: none; }
   .hl-mini, .hl-mini > .sprite { width: 16px; height: 16px; }
   .hl-mini .sprite-fallback { font-size: 11px; }
   .hl-mini.is-empty { font-size: 11px; }
@@ -1252,52 +1265,50 @@ button.hl-name-link { appearance: none; cursor: pointer; }
 
 @media (max-width: 640px) {
   .hl-thead { display: none; }
-  .hl-row { min-height: 0; padding: 5px 0; row-gap: 2px; }
+  .hl-row { min-height: 0; padding: 4px 0; row-gap: 2px; }
+  .hl-cell { padding: 0 4px; }
   .hl-cell:first-child { padding-left: 8px; }
   .hl-cell:last-child { padding-right: 8px; }
+  .hl-cell.hl-col-name { padding-top: 4px; padding-bottom: 2px; min-height: 0; }
+  .hl-actions { flex-wrap: nowrap; }
   .hl-actions .btn { height: 24px; }
   .hl-actions .card-menu-trigger { width: 24px; height: 24px; }
 
-  /* Saved: full-width name / party + status / origin + actions */
+  /* Saved mobile: name + exceptions / party + updated + actions */
   .hl-saved-table .hl-saved-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:
       "name name name"
-      "party status status"
-      "origin origin actions";
+      "party updated actions";
     align-items: center;
-    column-gap: 6px;
+    column-gap: 5px;
+    row-gap: 2px;
   }
   .hl-saved-table .hl-col-name { grid-area: name; }
-  .hl-saved-table .hl-col-party { grid-area: party; justify-content: flex-start; padding-left: 8px; }
-  .hl-saved-table .hl-col-status { grid-area: status; flex-wrap: wrap; justify-content: flex-start; overflow: hidden; }
-  .hl-saved-table .hl-col-origin { grid-area: origin; display: flex; overflow: hidden; padding-left: 8px; }
-  .hl-saved-table .hl-col-actions { grid-area: actions; padding-right: 0; }
-  .hl-saved-table .hl-col-origin.is-empty { display: none; }
-  .hl-origin-local { display: none; }
-  .hl-saved-table .hl-col-origin .obs-chip { max-width: 100%; }
+  .hl-saved-table .hl-col-spec { display: none; }
+  .hl-saved-table .hl-col-party { grid-area: party; justify-content: flex-start; padding-left: 8px; overflow: hidden; }
+  .hl-saved-table .hl-col-updated { grid-area: updated; justify-content: flex-end; }
+  .hl-saved-table .hl-col-actions { grid-area: actions; padding-right: 6px; }
 
-  /* Shared + In review: name + votes / party + actions / byline */
+  /* Shared mobile: name + votes / byline / party + actions */
   .hl-shared-table .hl-shared-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "name votes"
-      "party actions"
-      "byline byline";
+      "byline byline"
+      "party actions";
     align-items: center;
-    column-gap: 6px;
-    row-gap: 3px;
+    column-gap: 5px;
+    row-gap: 2px;
   }
   .hl-shared-table .hl-col-name { grid-area: name; }
   .hl-shared-table .hl-col-votes { grid-area: votes; justify-content: flex-end; padding-right: 8px; }
-  .hl-shared-table .hl-col-party { grid-area: party; justify-content: flex-start; padding-left: 8px; }
-  .hl-shared-table .hl-col-byline { grid-area: byline; overflow: visible; padding-left: 8px; padding-right: 8px; }
-  .hl-shared-table .hl-col-actions { grid-area: actions; padding-right: 0; }
-  .hl-shared-table .hl-byline-inner { white-space: normal; line-height: 1.35; }
-  .hl-shared-table .pending-byline { flex-wrap: wrap; row-gap: 1px; white-space: normal; }
-  .hl-shared-row .hl-col-name { flex-wrap: wrap; row-gap: 2px; overflow: visible; }
+  .hl-shared-table .hl-col-byline { grid-area: byline; overflow: hidden; padding-left: 8px; padding-right: 8px; }
+  .hl-shared-table .hl-col-party { grid-area: party; justify-content: flex-start; padding-left: 8px; overflow: hidden; }
+  .hl-shared-table .hl-col-actions { grid-area: actions; padding-right: 6px; }
+  .hl-shared-table .hl-byline-inner { white-space: nowrap; line-height: 1.3; }
+  .hl-shared-table .shared-save-copy-btn { display: none; }
   .hl-shared-row .hl-col-actions .btn { height: 24px; }
-
 }
 
 @media (max-width: 560px) {

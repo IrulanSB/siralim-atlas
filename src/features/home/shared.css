@@ -49,6 +49,29 @@
   .hl-party-preview, .hl-party-wrap:hover .hl-party-preview, .hl-party-wrap:focus-within .hl-party-preview { animation: none; transition: none; }
 }
 
+/* ---- Shared toolbar (approved builds + local receipts) ---- */
+.shared-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 0;
+  min-width: 0;
+}
+.shared-toolbar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.shared-toolbar-label svg { color: var(--success); flex: none; }
+
 /* ---- Home segments, submissions button, compact empty panels ---- */
 .shared-segments-row {
   display: flex;

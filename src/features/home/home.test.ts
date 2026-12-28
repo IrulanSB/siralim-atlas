@@ -6,29 +6,29 @@ import {
   MiniParty, SavedBuildRow, SharedBuildRow, savedOriginInfo, savedPartyTiles, savedSubmissionStatuses, sharedPartyTiles,
 } from './HomePage';
 import type { Build, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
-import type { AtlasVoteEntry, PendingPreview, PendingSubmission } from '../../lib/iruApi';
+import type { AtlasVoteEntry } from '../../lib/iruApi';
 import type { SubmissionReceipt as Receipt } from '../../lib/submissions';
 import {
-  EvidenceBlock, PendingDetail, PendingRow, PendingTableHead, ReactionBreakdown, RevisionBadge, RevisionDetails,
-  SharedPagination, SortTh, VoteBadge,
+  EvidenceBlock, ReactionBreakdown, RevisionBadge, RevisionDetails, SharedPagination, SortTh, VoteBadge,
 } from './SharedCommunity';
 import { EvidenceCharts } from './EvidenceCharts';
 import { VotingBar } from './VotingBar';
 import { SubmissionsPanel, ReceiptStatusChip, reviewerNoteSnippet } from './SubmissionsPanel';
-import { PartyLineup, pendingPartyTiles } from './PartyStrip';
+import { PartyLineup } from './PartyStrip';
 import {
-  hasRevisionInfo, humanizeVoteError, issueUrlForPending, issueUrlForShared, liveVoteForShared, mergeVoteForRecord,
-  mergedVoteForShared, nextSharedSort, partitionPendingByStatus, pendingCredit, pendingDisplayTitle, pendingKey,
-  pendingOpenHref, pendingRef, pendingSearchText, pendingSpecDisplay, pendingStatus, pendingVoteView,
-  sharedRevisionNumber, sharedSortState, sharedStatusBucket, snapshotVoteForRecord, sortPendingItems,
-  sortSharedRecords, voteBreakdown, voteReactionBreakdown, voteTooltip, type VoteView,
+  backendStatusLabel, hasRevisionInfo, humanizeVoteError, issueUrlForShared, liveVoteForShared, mergeVoteForRecord,
+  mergedVoteForShared, nextSharedSort, sharedCreatureCount, sharedRevisionNumber, sharedSortState, sharedStatusBucket,
+  snapshotVoteForRecord, sortSharedRecords, tagLabel, voteBreakdown, voteReactionBreakdown, voteTooltip, type VoteView,
 } from './communityHelpers';
 import { nextSavedSort, savedSortState, sortSavedBuilds } from './sortHelpers';
 import { SiralimExportPreviewPanel } from './ImportPreviewBits';
 import { draftToBuild, parseSiralimExport } from '../../lib/siralimExport';
-import { findApprovedSharedRecord, findLocalReceiptForRoute } from './SharedBuildPage';
-import type { SubmissionReceipt } from '../../lib/submissions';
+import { findApprovedSharedRecord } from './SharedBuildPage';
 import { compareRedirectPath, compareRedirectSearch, homeTabFromParam, homeTabParam } from './homeTabs';
+import { PreviewRail, SavedBuildPreviewBody, SharedBuildPreviewBody } from './BuildPreviewRail';
+import { BUILDS_RAIL_COLLAPSED_KEY, parseBuildsRailCollapsed } from './buildsRail';
+import { localReceiptView } from '../account/ProfileLocalReceipts';
+import { buildAcquisitionTasks } from '../../lib/acquisition';
 import { dataWithShared, makeTestBuild, makeTestSharedRecord, testData, testIndex } from '../playbook/playbookTestFixtures';
 
 const noop = () => {};
@@ -61,45 +61,99 @@ const evidenceFixture: SharedBuildEvidence = {
   score: 87, assumptionsCount: 14,
 };
 
-function makePendingPreview(overrides: Partial<PendingPreview> = {}): PendingPreview {
-  const creatureA = testData.creatures.find((c) => c.name === 'Aegis Angel') ?? testData.creatures[0];
-  const creatureB = testData.creatures.find((c) => c.id !== creatureA.id) ?? testData.creatures[1];
-  return {
-    formatVersion: 2, submissionId: 'sub_pending01', title: 'Pending Evoker', name: 'Pending Evoker Build',
-    credit: 'Pending Author', author: 'Pending Author', stage: 'story', specializationId: 'spec:animator',
-    specName: 'Animator', rd: 55, testedRd: 55, tags: ['beginner-friendly', 'budget', 'combo'], experimental: false,
-    summary: 'A short pending summary for tests.', strategy: 'Shield up, then burn the boss down.',
-    commentary: { turnOrder: 'Shield first.', macros: 'Cast twice.', contentWarnings: ['Flashing effects.'] },
-    partyCount: 2,
-    party: [
-      { creatureId: creatureA.id, fusionId: creatureB.id }, { creatureId: creatureB.id, fusionId: null },
-      { creatureId: null, fusionId: null }, { creatureId: null, fusionId: null }, { creatureId: null, fusionId: null },
-      { creatureId: null, fusionId: null },
-    ],
-    ...overrides,
-  };
-}
-
-function makePendingItem(overrides: Partial<PendingSubmission> = {}): PendingSubmission {
-  return {
-    id: 'sub_pending01', submissionId: 'sub_pending01', status: 'in_review', title: 'Pending native submission',
-    url: '', htmlUrl: '', author: 'Pending Author', createdAt: '2026-12-20T12:00:00.000Z',
-    updatedAt: '2026-12-21T12:00:00.000Z', labels: [],
-    votes: { id: 'sub_pending01', ...liveVoteFixture, issueNumber: undefined }, preview: makePendingPreview(), ...overrides,
-  };
-}
-
-function makeLegacyPendingItem(overrides: Partial<PendingSubmission> = {}): PendingSubmission {
-  return {
-    id: 'issue:41', issueNumber: 41, title: 'Legacy issue pending', url: 'https://github.com/IrulanSB/siralim-atlas/issues/41',
-    htmlUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/41', author: 'octocat',
-    createdAt: '2026-12-20T12:00:00.000Z', updatedAt: '2026-12-21T12:00:00.000Z', labels: ['submission'],
-    votes: { ...liveVoteFixture, issueNumber: 41 }, preview: makePendingPreview(), ...overrides,
-  };
-}
-
 function makeVoteView(overrides: Partial<VoteView> = {}): VoteView {
   return { ...liveVoteFixture, source: 'live', ...overrides };
+}
+
+interface RichPreviewFixture {
+  build: Build;
+  creatureName: string;
+  fusionName: string;
+  artifactStatName: string;
+  artifactTrickName: string;
+  spellName: string;
+  gemPropName: string;
+  traitName: string;
+  artTraitName: string;
+  relicName: string;
+  cardFamily: string;
+  guildName: string;
+  perkName: string;
+  perkRanks: string;
+  personalityName: string;
+  acqTotal: number;
+}
+
+function makeRichPreviewBuild(): RichPreviewFixture {
+  const base = makeTestBuild({
+    id: 'preview_rich', name: 'Preview Rail Build',
+    notes: 'Keep the wall up and rotate cooldowns.',
+  });
+  const creatureA = testData.creatures.find((c) => c.name === 'Aegis Angel') ?? testData.creatures[0];
+  const creatureB = testData.creatures.find((c) => c.id !== creatureA.id) ?? testData.creatures[1];
+  const trait = testData.traits[0];
+  const artTrait = testData.traits[1] ?? trait;
+  const spell = testData.spells[0];
+  const gemProp = testData.gemProps[0];
+  const statMod = testData.artifactMods.find((m) => m.category === 'stat')!;
+  const trickMod = testData.artifactMods.find((m) => m.category === 'trick')!;
+  const relic = testData.relics[0];
+  const card = testData.cards[0];
+  const guild = testData.reference.guilds[0];
+  const perk = testData.perks.find((p) => p.specId === 'spec:evoker') ?? testData.perks[0];
+  const personality = testData.rules.personalities?.[0];
+  base.party = base.party.map((slot) => ({ ...slot }));
+  base.party[0] = {
+    ...base.party[0],
+    creatureId: creatureA.id,
+    fusionId: creatureB.id,
+    artifactTraitId: artTrait.id,
+    personality: personality?.id ?? null,
+    artifact: {
+      typeId: 'staff',
+      tier: 15,
+      extraUpgrade: true,
+      statSlots: [statMod.id, null, null],
+      trickSlots: [trickMod.id, null],
+      spellSlotId: spell.id,
+    },
+    nether: {
+      enabled: true,
+      rarity: 120,
+      traitIds: [trait.id, null, null],
+      spellIds: [spell.id, null, null],
+      extraGemSlots: 1,
+      note: '',
+    },
+    gems: [{ spellId: spell.id, tier: 10, propertyIds: [gemProp.id] }],
+  };
+  base.party[1] = { ...base.party[1], creatureId: creatureB.id };
+  base.perkRanks = { [perk.id]: 1 };
+  base.perkOrder = [perk.id];
+  base.anointments = [perk.id];
+  base.relics = [{ id: 'relic-plan-1', relicId: relic.id, bearer: 0, rank: 5 }];
+  base.cardTargets = { [card.id]: 2 };
+  base.guildTargets = { [guild.id]: 10 };
+  const tasks = buildAcquisitionTasks(base, testData, testIndex);
+  base.acquisitionDone = tasks[0] ? [tasks[0].id] : [];
+  return {
+    build: base,
+    creatureName: creatureA.name,
+    fusionName: creatureB.name,
+    artifactStatName: statMod.name,
+    artifactTrickName: trickMod.name,
+    spellName: spell.name,
+    gemPropName: gemProp.name,
+    traitName: trait.name,
+    artTraitName: artTrait.name,
+    relicName: relic.name,
+    cardFamily: card.family,
+    guildName: guild.name,
+    perkName: perk.name,
+    perkRanks: `1/${perk.ranks}`,
+    personalityName: personality?.name ?? personality?.id ?? '',
+    acqTotal: tasks.length,
+  };
 }
 
 describe('home saved-build origin, rows and party helpers', () => {
@@ -168,71 +222,89 @@ describe('home saved-build origin, rows and party helpers', () => {
     expect(emptyHtml).not.toContain('hl-party-preview');
   });
 
-  it('renders SavedBuildRow with lean actions, rename and issue chips', () => {
+  it('renders SavedBuildRow as a selectable master row with exception badges, rename and lean menu', () => {
     const rec = makeSharedRecord();
     const data = dataWithShared(rec);
     const b = makeTestBuild({ id: 'saved_fixture', name: 'Fixture Endgame Build', originSharedId: rec.id });
     const originInfo = savedOriginInfo(data, b);
-    const props = {
+    const buildProps = {
       build: b, sum: { error: 0, warning: 0, info: 0 }, originInfo, submissionStatus: 'In review' as const,
       tiles: savedPartyTiles(b, testIndex), specName: 'Evoker', position: 0, isRenaming: false, menuOpen: false,
-      renameDraft: '', onRenameDraft: noop, onBeginRename: noop, onCommitRename: noop, onCancelRename: noop,
-      onTitleClick: noop, onTitleDoubleClick: noop, onToggleMenu: noop, onCloseMenu: noop, onShare: noop,
+      selected: true, renameDraft: '',
+      onRenameDraft: noop, onBeginRename: noop, onCommitRename: noop, onCancelRename: noop,
+      onSelect: noop, onOpen: noop, onToggleMenu: noop, onCloseMenu: noop, onShare: noop,
       onDuplicate: noop, onDelete: noop,
     };
-    const html = inRouter(createElement(SavedBuildRow, props));
-    expect(html).toContain('hl-row hl-tr hl-saved-row');
+    const html = inRouter(createElement(SavedBuildRow, buildProps));
+    expect(html).toContain('hl-row hl-tr hl-saved-row build-card is-selected');
     expect(html).toContain('role="row"');
     expect(html).toContain('data-build-id="saved_fixture"');
+    expect(html).toContain('data-selected="true"');
     expect(html).toContain('Fixture Endgame Build');
-    expect(html).toContain('Legal');
-    expect(html).toContain('1/6 slots');
-    expect(html).toContain('Shared · Fixture Author');
     expect(html).toContain('In review');
     expect(html).toContain('hl-submission-chip');
+    expect(html).toContain('1/6 slots');
+    expect(html).toContain('hl-partial-chip');
+    expect(html).toContain('Shared · Fixture Author');
     expect(html).toContain('hl-spec-inline');
     expect(html).toContain('home-open-link');
     expect(html).toContain('aria-label="More actions for Fixture Endgame Build"');
+    // Redundant columns/chips are dropped unless exceptional.
+    expect(html).not.toContain('hl-col-status');
+    expect(html).not.toContain('hl-col-origin');
+    expect(html).not.toContain('>Legal<');
     for (const stale of ['home-playbook-link', 'home-numbers-link', '/playbook', '/numbers', 'home-submit-link', 'card-menu-pop']) {
       expect(html).not.toContain(stale);
     }
-    const openHtml = inRouter(createElement(SavedBuildRow, { ...props, menuOpen: true }));
+    const openHtml = inRouter(createElement(SavedBuildRow, { ...buildProps, menuOpen: true }));
     expect(openHtml).toContain('card-menu-pop');
     expect(openHtml).toContain('role="menu"');
     expect((openHtml.match(/role="menuitem"/g) ?? []).length).toBe(4);
     for (const item of ['Share…', 'Duplicate build', 'Submit build…', 'Delete build…']) expect(openHtml).toContain(item);
     expect(openHtml).not.toContain('Export JSON');
-    for (const stale of ['Optimize', 'Upgrade plan', 'Compare', 'Playbook', 'Numbers', 'Submit for review', 'Submit, Share, Optimize']) {
-      expect(openHtml).not.toContain(stale);
-    }
     expect(openHtml).toContain('home-submit-link');
     expect(openHtml).toContain('href="/build/saved_fixture/submit"');
     expect(openHtml).not.toContain('/submit?build=');
     expect(openHtml).not.toContain('/build/saved_fixture/upgrade');
     expect(openHtml).not.toContain('/build/saved_fixture/optimize');
     expect(openHtml).not.toContain('/build/saved_fixture/compare');
-    const renamed = inRouter(createElement(SavedBuildRow, { ...props, isRenaming: true, renameDraft: 'Fixture Endgame Build' }));
+    const renamed = inRouter(createElement(SavedBuildRow, { ...buildProps, isRenaming: true, renameDraft: 'Fixture Endgame Build' }));
     expect(renamed).toContain('build-card-title-input');
     expect(renamed).toContain('aria-label="Rename Fixture Endgame Build"');
     const invalid = inRouter(createElement(SavedBuildRow, {
-      ...props, sum: { error: 2, warning: 1, info: 0 }, originInfo: { ...originInfo, edited: true }, submissionStatus: 'Needs changes',
+      ...buildProps, selected: false, sum: { error: 2, warning: 1, info: 0 },
+      originInfo: { ...originInfo, edited: true }, submissionStatus: 'Needs changes',
     }));
     expect(invalid).toContain('2 errors');
     expect(invalid).toContain('1 warning');
     expect(invalid).toContain('Locally edited');
     expect(invalid).toContain('Needs changes');
+    expect(invalid).not.toContain('is-selected');
+    // Full 6/6 parties drop the redundant slot chip.
+    const full = makeTestBuild({ id: 'saved_full', name: 'Full Roster' });
+    full.party = full.party.map((slot, i) => ({ ...slot, creatureId: testData.creatures[i % testData.creatures.length].id }));
+    const fullHtml = inRouter(createElement(SavedBuildRow, {
+      ...buildProps, build: full, tiles: savedPartyTiles(full, testIndex), originInfo: { kind: null, chipLabel: null, tooltip: '', edited: false }, submissionStatus: null,
+    }));
+    expect(fullHtml).not.toContain('hl-partial-chip');
+    expect(fullHtml).not.toContain('6/6 slots');
+    expect(fullHtml).not.toContain('hl-submission-chip');
   });
 
-  it('renders SharedBuildRow with approved/partial states, votes, revisions, party lineup and source credit', () => {
+  it('renders SharedBuildRow with approved-only lean cells, votes, revisions, credit and actions', () => {
     const rec = makeSharedRecord();
     const html = inRouter(createElement(SharedBuildRow, {
       rec, tiles: sharedPartyTiles(rec, testIndex), position: 0, onSaveCopy: noop,
+      selected: true, onSelect: noop, onOpen: noop, onToggleMenu: noop, onCloseMenu: noop,
+      onCopyLink: noop, onCopyCredit: noop,
     }));
-    expect(html).toContain('hl-row hl-tr hl-shared-row shared-row');
+    expect(html).toContain('hl-row hl-tr hl-shared-row shared-row is-selected');
     expect(html).toContain('role="row"');
-    expect(html).toContain('Approved');
+    expect(html).toContain('data-shared-id="shared:fixture-cleric"');
+    expect(html).toContain('data-shared-ref="fixture-cleric"');
+    expect(html).toContain('data-selected="true"');
+    expect(html).not.toContain('approved-badge');
     expect(html).toContain('Fixture Author');
-    expect(html).toContain('Dec 9, 2026');
     expect(html).toContain('<strong>Evoker</strong>');
     expect(html).toContain('Guilds');
     expect(html).toContain('RD 430');
@@ -240,15 +312,24 @@ describe('home saved-build origin, rows and party helpers', () => {
     expect(html).toContain('href="/shared/fixture-cleric"');
     expect(html).toContain('shared-open-link');
     expect(html).toContain('Save a copy');
+    expect(html).toContain('shared-save-copy-btn');
     expect(html).not.toContain('Details');
     expect(html).not.toContain('h-saved-card');
+    // Cards menu + context menu expose Open / Save a copy / Copy link / Copy credit.
+    const menuHtml = inRouter(createElement(SharedBuildRow, {
+      rec, tiles: sharedPartyTiles(rec, testIndex), position: 0, onSaveCopy: noop, menuOpen: true,
+      onToggleMenu: noop, onCloseMenu: noop, onCopyLink: noop, onCopyCredit: noop,
+    }));
+    expect(menuHtml).toContain('card-menu-pop');
+    expect((menuHtml.match(/role="menuitem"/g) ?? []).length).toBe(4);
+    for (const item of ['Open', 'Save a copy', 'Copy link', 'Copy credit']) expect(menuHtml).toContain(item);
 
     const partial = makeSharedRecord({ extras: { ...rec.extras, creatureCount: 4 }, experimental: true });
     const partialHtml = inRouter(createElement(SharedBuildRow, {
       rec: partial, tiles: sharedPartyTiles(partial, testIndex), position: 1, onSaveCopy: noop,
     }));
-    expect(partialHtml).toContain('is-partial');
-    expect(partialHtml).toContain('Partial party · 4/6 creatures');
+    expect(partialHtml).toContain('hl-partial-chip');
+    expect(partialHtml).toContain('4/6');
     expect(partialHtml).toContain('Experimental');
 
     const votedRec = makeSharedRecord({
@@ -291,9 +372,83 @@ describe('home saved-build origin, rows and party helpers', () => {
     expect(lineup).toContain('Aegis Angel');
     expect(lineup).toContain('Empty slot');
   });
+
+  it('renders the rich visual build preview rail for saved and shared builds with real assets', () => {
+    const fixture = makeRichPreviewBuild();
+    const savedHtml = renderToStaticMarkup(createElement(SavedBuildPreviewBody, {
+      build: fixture.build, data: testData, index: testIndex,
+      originInfo: { chipLabel: 'Shared · Fixture Author', edited: false, tooltip: '' },
+      submissionStatus: 'In review',
+    }));
+    for (const text of [
+      'Saved build', 'Preview Rail Build', 'Evoker', 'Updated', 'Shared · Fixture Author', 'In review',
+      'Party', '2/6', fixture.creatureName, fixture.fusionName, 'Innate', fixture.traitName,
+      'Fused', 'Artifact', fixture.artTraitName, fixture.personalityName,
+      'Artifacts', 'Staff', 'T15+', fixture.artifactStatName, fixture.artifactTrickName, fixture.spellName,
+      'Netherstones', 'Rarity 120', '+1 gem slots', 'Trait', 'Spell',
+      'Spell Gems', 'T10', fixture.gemPropName,
+      'Relics', fixture.relicName, 'R5', 'Slot I',
+      'Cards', fixture.cardFamily, 'Tier II',
+      'Guilds', fixture.guildName, 'Rank 10 / 50',
+      'Spec &amp; perks', fixture.perkName, fixture.perkRanks, 'Anointments',
+      'Notes', 'Keep the wall up and rotate cooldowns.',
+      'Checks', 'Acquisition', 'aria-valuenow="1"', `aria-valuemax="${fixture.acqTotal}"`,
+      'bp-party-tile', 'bp-party-fusion', 'bp-item-row', 'bp-gem', 'bp-mini-tile', 'gi-',
+    ]) expect(savedHtml, text).toContain(text);
+    expect(savedHtml).not.toMatch(/\stitle=/);
+    expect(savedHtml).not.toMatch(/Verified|Official/);
+
+    const rec = makeSharedRecord({
+      build: fixture.build,
+      name: 'Preview Rail Build',
+      submissionId: 'sub_preview_rich',
+      publishedRevision: 2,
+      description: 'A short shared summary, verbatim.',
+      setup: 'Open with the wall, then burst.',
+      author: 'Fixture Author',
+      credit: 'Legacy Credit Should Not Win',
+    });
+    const sharedHtml = renderToStaticMarkup(createElement(SharedBuildPreviewBody, {
+      rec, data: testData, index: testIndex, vote: makeVoteView(),
+    }));
+    for (const text of [
+      'Shared build', 'Approved', 'By Fixture Author', 'data-shared-credit="author"', 'Guilds · RD 415+', 'RD 430',
+      'Endgame', 'Boss killer', 'Summary', 'A short shared summary, verbatim.', 'Strategy', 'Open with the wall, then burst.',
+      'vote-badge is-up', 'vote-breakdown', 'Revision', 'Preview Rail Build', 'Party', fixture.creatureName,
+    ]) expect(sharedHtml, text).toContain(text);
+    expect(sharedHtml).not.toContain('Legacy Credit Should Not Win');
+    expect(sharedHtml).not.toMatch(/\stitle=/);
+
+    const collapsed = renderToStaticMarkup(createElement(PreviewRail, {
+      collapsed: true, onExpand: noop, onCollapse: noop, label: 'Build preview', footer: null,
+      children: createElement('p', null, 'Preview body'),
+    }));
+    expect(collapsed).toContain('builds-rail-pane is-collapsed');
+    expect(collapsed).toContain('builds-rail-collapsed');
+    expect(collapsed).toContain('aria-label="Show build preview rail"');
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).not.toContain('Preview body');
+    expect(collapsed).not.toMatch(/\stitle=/);
+    const expanded = renderToStaticMarkup(createElement(PreviewRail, {
+      collapsed: false, onExpand: noop, onCollapse: noop, label: 'Build preview',
+      footer: createElement('button', { type: 'button' }, 'Open build'),
+      children: createElement('p', null, 'Preview body'),
+    }));
+    expect(expanded).toContain('builds-rail-body');
+    expect(expanded).toContain('Preview body');
+    expect(expanded).toContain('builds-rail-foot');
+    expect(expanded).toContain('aria-label="Hide build preview rail"');
+    expect(expanded).toContain('aria-expanded="true"');
+    expect(expanded).not.toMatch(/\stitle=/);
+
+    expect(BUILDS_RAIL_COLLAPSED_KEY).toBe('siralim.atlas.builds.railCollapsed');
+    expect(parseBuildsRailCollapsed('1')).toBe(true);
+    expect(parseBuildsRailCollapsed('0')).toBe(false);
+    expect(parseBuildsRailCollapsed(null)).toBe(false);
+  });
 });
 
-describe('home community votes, evidence, revisions and pending items', () => {
+describe('home community votes, evidence, revisions and submissions', () => {
   it('merges live votes over snapshots, explains tooltips, maps errors and parses legacy issue URLs', () => {
     const rec = makeSharedRecord({ issueNumber: 41, reactions: snapshotReactionsFixture, submissionId: 'sub_fixture' });
     const snapshot = snapshotVoteForRecord(rec);
@@ -332,11 +487,22 @@ describe('home community votes, evidence, revisions and pending items', () => {
     const withSource = makeSharedRecord({ issueNumber: 77, sourceUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/123#issue-1' });
     expect(issueUrlForShared(withSource)).toBe('https://github.com/IrulanSB/siralim-atlas/issues/123#issue-1');
     expect(issueUrlForShared(makeSharedRecord({ sourceUrl: 'https://example.com/video/1' }))).toBeNull();
-    expect(issueUrlForPending(makeLegacyPendingItem())).toBe('https://github.com/IrulanSB/siralim-atlas/issues/41');
-    expect(issueUrlForPending(makePendingItem())).toBeNull();
+
+    expect(backendStatusLabel('pending')).toBe('In review');
+    expect(backendStatusLabel('changes_requested')).toBe('Needs changes');
+    expect(backendStatusLabel('rejected')).toBe('Declined');
+    expect(backendStatusLabel('published')).toBe('Approved');
+    expect(sharedStatusBucket('pending')).toBe('in_review');
+    expect(sharedStatusBucket('changes_requested')).toBe('needs_changes');
+    expect(sharedStatusBucket('rejected')).toBe('declined');
+    expect(sharedStatusBucket('published')).toBe('approved');
+    expect(tagLabel('boss-killer')).toBe('Boss killer');
+    expect(tagLabel('custom-tag')).toBe('custom tag');
+    expect(sharedCreatureCount(makeSharedRecord())).toBe(1);
+    expect(sharedCreatureCount(makeSharedRecord({ extras: { ...makeSharedRecord().extras, creatureCount: 4 } }))).toBe(4);
   });
 
-  it('derives revision badges, pending metadata, legacy/native refs and party tiles', () => {
+  it('derives revision badges and renders vote badges, reaction breakdown, voting bar, evidence and revision components', () => {
     expect(hasRevisionInfo(makeSharedRecord())).toBe(false);
     expect(sharedRevisionNumber(makeSharedRecord())).toBe(1);
     const revised = makeSharedRecord({
@@ -349,34 +515,6 @@ describe('home community votes, evidence, revisions and pending items', () => {
     expect(hasRevisionInfo(revised)).toBe(true);
     expect(sharedRevisionNumber(revised)).toBe(3);
 
-    const pending = makePendingItem();
-    expect(pendingKey(pending)).toBe('sub_pending01');
-    expect(pendingRef(pending)).toBe('sub_pending01');
-    expect(pendingOpenHref(pending)).toBe('#/shared/sub_pending01');
-    expect(pendingDisplayTitle(pending)).toBe('Pending Evoker Build');
-    expect(pendingCredit(pending)).toBe('Pending Author');
-    expect(pendingStatus(pending).label).toBe('In review');
-    expect(pendingSpecDisplay(pending, testIndex)).toMatchObject({ name: 'Animator', iconId: 'spec:animator' });
-    expect(pendingSearchText(pending, testIndex)).toContain('pending evoker build');
-    expect(pendingSearchText(pending, testIndex)).toContain('animator');
-    expect(pendingSearchText(pending, testIndex)).toContain('sub_pending01');
-    expect(pendingVoteView(pending)?.net).toBe(12);
-    expect(pendingVoteView({ ...pending, votes: { ...liveVoteFixture, up: 9, down: 1 } })?.net).toBe(8);
-    const legacy = makeLegacyPendingItem();
-    expect(pendingKey(legacy)).toBe('issue:41');
-    expect(pendingDisplayTitle(legacy)).toBe('Pending Evoker Build');
-    expect(pendingRef(legacy)).toBe('issue:41');
-    expect(pendingSearchText(legacy, testIndex)).toContain('#41');
-    const tiles = pendingPartyTiles(pending.preview, testIndex);
-    expect(tiles).toHaveLength(6);
-    expect(tiles?.[0].name).toBe('Aegis Angel');
-    expect(tiles?.[1].name).toBeTruthy();
-    expect(tiles?.filter((t) => !t.name)).toHaveLength(4);
-    expect(pendingPartyTiles(undefined, testIndex)).toBeNull();
-    expect(pendingPartyTiles(makePendingPreview({ party: [{ creatureId: 'creature:missing', fusionId: null }] }), testIndex)).toBeNull();
-  });
-
-  it('renders vote badges, reaction breakdown, voting bar, evidence and revision components', () => {
     const up = renderToStaticMarkup(createElement(VoteBadge, { vote: makeVoteView() }));
     expect(up).toContain('vote-badge is-up');
     expect(up).toContain('▲ 12');
@@ -401,7 +539,7 @@ describe('home community votes, evidence, revisions and pending items', () => {
     for (const label of ['Up', 'Down', 'Heart', 'Laugh', 'Hooray', 'Confused', 'Rocket', 'Eyes']) expect(breakdown).toContain(label);
     expect(breakdown.match(/role="listitem"/g)).toHaveLength(8);
     const bar = renderToStaticMarkup(createElement(VotingBar, {
-      submissionId: 'sub_pending01', vote: makeVoteView({ up: 14, down: 2, net: 999 }), apiEnabled: true,
+      submissionId: 'sub_fixture', vote: makeVoteView({ up: 14, down: 2, net: 999 }), apiEnabled: true,
       myVote: 'up', myReaction: 'rocket', onVote: noop, onReaction: noop,
     }));
     expect(bar).toContain('Community votes');
@@ -417,7 +555,7 @@ describe('home community votes, evidence, revisions and pending items', () => {
     expect(bar).not.toContain('Vote on GitHub');
     expect(bar).not.toContain('Refresh votes');
     expect(bar).not.toContain('aria-disabled');
-    const offline = renderToStaticMarkup(createElement(VotingBar, { submissionId: 'sub_pending01', vote: makeVoteView({ source: 'snapshot' }), apiEnabled: false }));
+    const offline = renderToStaticMarkup(createElement(VotingBar, { submissionId: 'sub_fixture', vote: makeVoteView({ source: 'snapshot' }), apiEnabled: false }));
     expect(offline).toContain('vote-bar-source is-snapshot');
     expect(offline).toContain('Snapshot');
     expect(offline).toContain('disabled');
@@ -440,17 +578,17 @@ describe('home community votes, evidence, revisions and pending items', () => {
     const base = makeSharedRecord();
     expect(renderToStaticMarkup(createElement(RevisionBadge, { rec: base }))).toBe('');
     expect(renderToStaticMarkup(createElement(RevisionDetails, { rec: base }))).toBe('');
-    const revised = makeSharedRecord({
+    const revisedRec = makeSharedRecord({
       publishedRevision: 2, supersedes: 'shared:previous-build',
       revisionHistory: [
         { revision: 1, title: 'Original cut', approvedAt: '2026-11-01T12:00:00.000Z' },
         { revision: 2, title: 'Balance pass', supersedes: 'shared:previous-build', approvedAt: '2026-11-20T12:00:00.000Z' },
       ],
     });
-    const badge = renderToStaticMarkup(createElement(RevisionBadge, { rec: revised }));
+    const badge = renderToStaticMarkup(createElement(RevisionBadge, { rec: revisedRec }));
     expect(badge).toContain('Revision 2');
     expect(badge).toContain('shared-rev-tag');
-    const details = renderToStaticMarkup(createElement(RevisionDetails, { rec: revised }));
+    const details = renderToStaticMarkup(createElement(RevisionDetails, { rec: revisedRec }));
     for (const text of ['rev-timeline', 'Revision timeline', '<strong>v2</strong>', 'v1', 'Original cut', 'Balance pass', 'is-current', 'supersedes shared:previous-build']) {
       expect(details).toContain(text);
     }
@@ -458,83 +596,12 @@ describe('home community votes, evidence, revisions and pending items', () => {
     expect(renderToStaticMarkup(createElement(RevisionBadge, {
       rec: makeSharedRecord({ publishedRevision: 1, revisionHistory: [{ revision: 2 }] }),
     }))).toContain('Revision 2');
-  });
-
-  it('renders pending rows, parse errors, truthful status buckets, table headers and detail body', () => {
-    const item = makePendingItem();
-    const html = inRouter(createElement(PendingRow, { item, index: testIndex, position: 0, onDetails: noop }));
-    for (const text of [
-      'hl-row hl-tr hl-shared-row hl-pending-row', 'data-pending-id="sub_pending01"', 'Pending Evoker Build', 'In review',
-      'review-badge', 'Animator', 'data-icon-id="spec:animator"', 'Pending Author', 'hl-party', 'Aegis Angel', '2/6',
-      '▲ 12', 'vote-badge is-up', 'Story', 'RD 55', 'Beginner-friendly', 'Budget', '+1', 'href="/shared/sub_pending01"', 'shared-open-link',
-    ]) expect(html).toContain(text);
-    for (const absent of ['Vote on GitHub', 'github.com', 'Save a copy']) expect(html).not.toContain(absent);
-
-    const parseItem = makePendingItem({
-      id: 'sub_parsed01', submissionId: 'sub_parsed01', title: 'Unreadable native submission', preview: undefined,
-      parseError: 'No submission packet JSON found.',
-      votes: { id: 'sub_parsed01', ...liveVoteFixture, issueNumber: undefined, up: 0, down: 0, total: 0, net: 0 },
-    });
-    const parseHtml = inRouter(createElement(PendingRow, { item: parseItem, index: testIndex, position: 0, onDetails: noop }));
-    expect(parseHtml).toContain('Unreadable native submission');
-    expect(parseHtml).toContain('Unreadable packet');
-    expect(parseHtml).toContain('pending-party-empty');
-    expect(parseHtml).not.toContain('hl-party');
-    expect(parseHtml).toContain('vote-badge is-zero');
-    expect(parseHtml).toContain('href="/shared/sub_parsed01"');
-    expect(parseHtml).not.toContain('Vote on GitHub');
-
-    const declined = makePendingItem({ id: 'sub_dec', submissionId: 'sub_dec', status: 'rejected', preview: makePendingPreview({ title: 'Declined Build' }) });
-    const declinedHtml = inRouter(createElement(PendingRow, { item: declined, index: testIndex, position: 0, onDetails: noop }));
-    expect(declinedHtml).toContain('data-pending-status="declined"');
-    expect(declinedHtml).toContain('review-badge is-declined');
-    expect(declinedHtml).toContain('Declined');
-    const changes = makePendingItem({ id: 'sub_chg', submissionId: 'sub_chg', status: 'changes_requested', preview: makePendingPreview({ title: 'Changes Build' }) });
-    const changesHtml = inRouter(createElement(PendingRow, { item: changes, index: testIndex, position: 0, onDetails: noop }));
-    expect(changesHtml).toContain('data-pending-status="needs_changes"');
-    expect(changesHtml).toContain('review-badge is-needs_changes');
-    expect(changesHtml).toContain('Needs changes');
-
-    const head = renderToStaticMarkup(createElement(PendingTableHead));
-    for (const text of ['hl-col-name', 'hl-col-byline', 'hl-col-party', 'hl-col-votes', 'Votes', 'hl-col-stage', 'hl-col-actions']) {
-      expect(head).toContain(text);
-    }
-    expect(head).not.toContain('hl-sort-btn');
-    expect(head).not.toContain('aria-sort');
-    const SortableHead = PendingTableHead as unknown as (props: { sort?: string; onSort?: () => void }) => ReturnType<typeof PendingTableHead>;
-    const asc = renderToStaticMarkup(createElement(SortableHead, { sort: 'rd-asc', onSort: noop }));
-    expect(asc).toContain('aria-sort="ascending"');
-    expect(asc).toContain('↑');
-    expect(asc).toContain('Stage · RD');
-    expect(asc).toContain('Sort by realm depth: descending');
-    const desc = renderToStaticMarkup(createElement(SortableHead, { sort: 'rd-desc', onSort: noop }));
-    expect(desc).toContain('aria-sort="descending"');
-    expect(desc).toContain('↓');
-    expect(desc).toContain('Sort by realm depth: ascending');
     const nameCell = renderToStaticMarkup(createElement(SortTh, { label: 'Name', active: true, dir: 'asc', onSort: noop }));
     expect(nameCell).toContain('aria-sort="ascending"');
     expect(nameCell).toContain('↑');
-
-    const detail = renderToStaticMarkup(createElement(PendingDetail, { item, index: testIndex }));
-    for (const text of [
-      'In review', 'Pending Author', 'sub_pending01', 'A short pending summary for tests.',
-      'Shield up, then burn the boss down.', 'More detail', 'Turn order', 'Shield first.', 'Content notes',
-      'Flashing effects.', 'Party preview', 'Aegis Angel', 'lib-party-list', 'fused with',
-    ]) expect(detail).toContain(text);
-    for (const absent of ['Vote on GitHub', 'Open issue', 'github.com', 'Save a copy']) expect(detail).not.toContain(absent);
-    const badDetail = renderToStaticMarkup(createElement(PendingDetail, {
-      item: makePendingItem({
-        id: 'sub_badparse1', submissionId: 'sub_badparse1', preview: undefined,
-        parseError: 'Submission packet JSON is malformed or truncated.',
-      }),
-      index: testIndex,
-    }));
-    expect(badDetail).toContain('pending-parse-warning');
-    expect(badDetail).toContain('Preview unavailable: Submission packet JSON is malformed or truncated.');
-    expect(badDetail).not.toContain('GitHub');
   });
 
-  it('renders receipts panel states, reviewer note snippets and status chips', () => {
+  it('renders receipts panel states, approved-only live links, reviewer note snippets and status chips', () => {
     const receipt = (overrides: Partial<Receipt> = {}): Receipt => ({
       id: 'sub_receipt01', title: 'Cleric Angel Wall', slugHint: 'cleric-angel-wall',
       createdAt: '2026-12-22T10:00:00.000Z', status: 'in-review',
@@ -554,10 +621,14 @@ describe('home community votes, evidence, revisions and pending items', () => {
     }));
     for (const text of [
       'Cleric Angel Wall', 'In review', 'receipt-chip is-in-review', 'sub_receipt01', 'Revision 2', 'supersedes old-wall',
-      'Reviewer:', 'Please add the artifact tier', 'Saved build deleted', 'href="/shared/sub_receipt01"', 'Copy link', 'Remove',
+      'Reviewer:', 'Please add the artifact tier', 'Saved build deleted', 'Remove',
     ]) expect(html).toContain(text);
     expect(html).not.toContain('Resubmit revision');
     expect(html).not.toContain('Vote on GitHub');
+    // Non-approved receipts never link to the approved-only public shared page.
+    expect(html).not.toContain('href="/shared/sub_receipt01"');
+    expect(html).not.toContain('View live');
+    expect(html).not.toContain('Copy link');
 
     const approved = receipt({ id: 'sub_ok000001', status: 'approved', slug: 'cleric-angel-wall', buildId: 'build_alive', reviewerNote: 'Nice wall.' });
     const needs = receipt({ id: 'sub_changes1', status: 'needs-changes', buildId: 'build_alive', reviewerNote: 'Add tiers.' });
@@ -568,44 +639,19 @@ describe('home community votes, evidence, revisions and pending items', () => {
     }));
     expect(aliveHtml).toContain('Approved');
     expect(aliveHtml).toContain('Needs changes');
-    expect(aliveHtml).toContain('View shared');
+    expect(aliveHtml).toContain('View live');
     expect(aliveHtml).toContain('href="/shared/cleric-angel-wall"');
+    expect(aliveHtml).toContain('Copy link');
     expect(aliveHtml).toContain('Nice wall.');
     expect(aliveHtml).toContain('Add tiers.');
     expect((aliveHtml.match(/receipt-resubmit-btn/g) ?? []).length).toBe(2);
+    expect((aliveHtml.match(/receipt-open-link/g) ?? []).length).toBe(1);
     expect(aliveHtml).not.toContain('Saved build deleted');
     expect(renderToStaticMarkup(createElement(ReceiptStatusChip, { status: 'declined' }))).toContain('Declined');
     expect(renderToStaticMarkup(createElement(SubmissionsPanel, { receipts: [], sharedBuilds: [] }))).toContain('No submissions yet.');
   });
 
-  it('sorts shared/pending/saved records and buckets pending statuses truthfully', () => {
-    expect(sharedStatusBucket('pending')).toBe('in_review');
-    expect(sharedStatusBucket('in_review')).toBe('in_review');
-    expect(sharedStatusBucket('changes_requested')).toBe('needs_changes');
-    expect(sharedStatusBucket('needs-changes')).toBe('needs_changes');
-    expect(sharedStatusBucket('rejected')).toBe('declined');
-    expect(sharedStatusBucket('removed')).toBe('declined');
-    expect(sharedStatusBucket('published')).toBe('approved');
-    expect(sharedStatusBucket(undefined)).toBe('in_review');
-    expect(pendingStatus({ status: 'declined' })).toMatchObject({ id: 'declined', label: 'Declined', bucket: 'declined' });
-    expect(pendingStatus({ status: 'changes_requested' })).toMatchObject({ id: 'needs_changes', label: 'Needs changes', tone: 'ember', bucket: 'needs_changes' });
-    expect(pendingStatus({ status: 'wat' }).bucket).toBe('in_review');
-    const items = [
-      makePendingItem({ id: 'sub_a', submissionId: 'sub_a', title: 'A', status: 'in_review' }),
-      makePendingItem({ id: 'sub_b', submissionId: 'sub_b', title: 'B', status: 'declined' }),
-      makePendingItem({ id: 'sub_c', submissionId: 'sub_c', title: 'C', status: 'needs_changes' }),
-      makePendingItem({ id: 'sub_d', submissionId: 'sub_d', title: 'D', status: 'approved' }),
-      makePendingItem({ id: 'sub_e', submissionId: 'sub_e', title: 'E', status: 'rejected' }),
-      makePendingItem({ id: 'sub_a', submissionId: 'sub_a', title: 'A duplicate', status: 'declined' }),
-    ];
-    const p = partitionPendingByStatus(items);
-    expect(p.in_review.map((i) => i.id)).toEqual(['sub_a']);
-    expect(p.needs_changes.map((i) => i.id)).toEqual(['sub_c']);
-    expect(p.declined.map((i) => i.title)).toEqual(['B', 'E']);
-    expect(p.approved.map((i) => i.id)).toEqual(['sub_d']);
-    expect(p.all.map((i) => i.id)).toEqual(['sub_a', 'sub_b', 'sub_c', 'sub_e']);
-    expect(partitionPendingByStatus(null).all).toEqual([]);
-
+  it('sorts shared/saved records with bidirectional columns', () => {
     const a = makeSharedRecord({
       id: 'shared:a', slug: 'a', name: 'A', issueNumber: 1, rd: 20,
       reactions: { ...snapshotReactionsFixture, up: 1, down: 0, total: 1, net: 1 }, approvedAt: '2026-12-01T00:00:00.000Z',
@@ -641,18 +687,6 @@ describe('home community votes, evidence, revisions and pending items', () => {
     expect(nextSharedSort('date', 'newest')).toBe('oldest');
     expect(sharedSortState('rd-desc')).toEqual({ column: 'rd', dir: 'desc' });
     expect(sharedSortState('default')).toBeNull();
-
-    const p1 = makePendingItem({ id: 'p1', submissionId: 'p1', title: 'P1', preview: makePendingPreview({ title: 'P1', name: 'P1', testedRd: 90, partyCount: 6 }) });
-    const p2 = makePendingItem({ id: 'p2', submissionId: 'p2', title: 'P2', preview: makePendingPreview({ title: 'P2', name: 'P2', testedRd: 30, partyCount: 2 }) });
-    const p3 = makePendingItem({ id: 'p3', submissionId: 'p3', title: 'P3', preview: makePendingPreview({ title: 'P3', name: 'P3', testedRd: null, rd: null, partyCount: 4 }) });
-    expect(sortPendingItems([p1, p2, p3], 'rd-asc', testIndex).map((x) => x.title)).toEqual(['P2', 'P1', 'P3']);
-    expect(sortPendingItems([p1, p2, p3], 'rd-desc', testIndex).map((x) => x.title)).toEqual(['P1', 'P2', 'P3']);
-    expect(sortPendingItems([p1, p2, p3], 'party-desc', testIndex).map((x) => x.title)).toEqual(['P1', 'P3', 'P2']);
-    expect(sortPendingItems([p1, p2, p3], 'party-asc', testIndex).map((x) => x.title)).toEqual(['P2', 'P3', 'P1']);
-    expect(sortPendingItems([p1, p2, p3], 'name-desc', testIndex).map((x) => x.title)).toEqual(['P3', 'P2', 'P1']);
-    const p4 = makePendingItem({ id: 'sub_p1', submissionId: 'sub_p1', title: 'Vote1', votes: { ...liveVoteFixture, issueNumber: undefined, id: 'sub_p1', up: 2, down: 1, total: 3, net: 1 } });
-    const p5 = makePendingItem({ id: 'sub_p2', submissionId: 'sub_p2', title: 'Vote2', votes: { ...liveVoteFixture, issueNumber: undefined, id: 'sub_p2', up: 10, down: 1, total: 12, net: 9 } });
-    expect(sortPendingItems([p4, p5], 'most-upvoted').map((x) => x.title)).toEqual(['Vote2', 'Vote1']);
 
     expect(nextSavedSort('name', 'updated')).toBe('name-asc');
     expect(nextSavedSort('name', 'name-asc')).toBe('name-desc');
@@ -729,7 +763,24 @@ describe('home tabs, import preview and shared page resolvers', () => {
     expect(unknownHtml).not.toMatch(/\stitle=/);
   });
 
-  it('resolves approved shared records and local receipts across route keys', () => {
+  it('derives truthful local profile receipts: approved links live, cached status otherwise', () => {
+    const shared = [{ id: 'shared:cleric-wall', slug: 'cleric-wall', submissionId: 'sub_ok' }];
+    expect(localReceiptView({ id: 'sub_ok', status: 'in-review', slugHint: 'x' }, shared)).toMatchObject({
+      status: 'approved', liveRef: 'cleric-wall',
+    });
+    expect(localReceiptView({ id: 'sub_pending', status: 'in-review', slugHint: 'pending' }, shared)).toMatchObject({
+      status: 'in-review', liveRef: null,
+    });
+    expect(localReceiptView({ id: 'sub_changed', status: 'needs-changes', slugHint: 'changed' }, shared)).toMatchObject({
+      status: 'needs-changes', liveRef: null,
+    });
+    expect(localReceiptView({ id: 'sub_declined', status: 'declined', slugHint: 'declined' }, null)).toMatchObject({
+      status: 'declined', liveRef: null,
+    });
+    expect(localReceiptView({ id: 'sub_slug', status: 'approved', slug: 'cleric-wall', slugHint: 'x' }, null).liveRef).toBe('cleric-wall');
+  });
+
+  it('resolves approved shared records across route keys', () => {
     const record = makeTestSharedRecord(makeTestBuild({ name: 'Shared Page Build' }), {
       id: 'shared:cleric-wall', slug: 'cleric-wall', name: 'Cleric Wall', submissionId: 'sub_approved01',
       author: 'Fixture Author', credit: 'Fixture Author', reviewer: 'Fixture Reviewer', stage: 'post-story',
@@ -744,17 +795,6 @@ describe('home tabs, import preview and shared page resolvers', () => {
     expect(findApprovedSharedRecord(records, 'missing')).toBeNull();
     expect(findApprovedSharedRecord(records, '')).toBeNull();
     expect(findApprovedSharedRecord([], 'cleric-wall')).toBeNull();
-
-    const receipts: SubmissionReceipt[] = [
-      { id: 'sub_approved01', title: 'Cleric Wall', slugHint: 'cleric-wall', slug: 'cleric-wall', createdAt: '2026-12-20T00:00:00.000Z', status: 'approved' },
-      { id: 'sub_pending02', title: 'Pending Wall', slugHint: 'pending-wall', createdAt: '2026-12-21T00:00:00.000Z', status: 'in-review' },
-    ];
-    expect(findLocalReceiptForRoute(receipts, 'cleric-wall', record)?.id).toBe('sub_approved01');
-    expect(findLocalReceiptForRoute(receipts, 'sub_approved01', null)?.id).toBe('sub_approved01');
-    expect(findLocalReceiptForRoute(receipts, 'pending-wall', null)?.id).toBe('sub_pending02');
-    expect(findLocalReceiptForRoute(receipts, 'sub_pending02', null)?.id).toBe('sub_pending02');
-    expect(findLocalReceiptForRoute(receipts, 'nope', null)).toBeNull();
-    expect(findLocalReceiptForRoute([], 'cleric-wall', record)).toBeNull();
   });
 
   it('renders bounded shared pagination controls with current page, ellipses and disabled edges', () => {

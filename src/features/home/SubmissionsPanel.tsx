@@ -66,7 +66,7 @@ export function SubmissionReceiptRow({
   const noteTruncated = !!note && note.endsWith('…') && fullNote.length > note.length;
   const canResubmit = !!onResubmit && hasBuild && !!receipt.buildId
     && (status === 'approved' || status === 'needs-changes' || status === 'declined');
-  const openLabel = status === 'approved' ? 'View shared' : 'Open detail';
+  const openLabel = 'View live';
 
   const copyLink = async () => {
     const ok = await copyTextToClipboard(sharedPageUrl(ref, origin));
@@ -108,17 +108,21 @@ export function SubmissionReceiptRow({
         )}
       </div>
       <div className="receipt-row-actions">
-        <Link
-          to={`/shared/${encodeURIComponent(ref)}`}
-          className="btn btn-sm btn-gold receipt-open-link"
-          aria-label={`${openLabel} for ${receipt.title}`}
-        >
-          <ExternalLink size={12} aria-hidden="true" /> {openLabel}
-        </Link>
-        <button type="button" className="btn btn-sm btn-ghost receipt-copy-link" onClick={() => void copyLink()}>
-          {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-          {copied ? 'Copied' : 'Copy link'}
-        </button>
+        {status === 'approved' ? (
+          <>
+            <Link
+              to={`/shared/${encodeURIComponent(ref)}`}
+              className="btn btn-sm btn-gold receipt-open-link"
+              aria-label={`${openLabel} for ${receipt.title}`}
+            >
+              <ExternalLink size={12} aria-hidden="true" /> {openLabel}
+            </Link>
+            <button type="button" className="btn btn-sm btn-ghost receipt-copy-link" onClick={() => void copyLink()}>
+              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+              {copied ? 'Copied' : 'Copy link'}
+            </button>
+          </>
+        ) : null}
         {canResubmit && (
           <button
             type="button"
@@ -167,11 +171,6 @@ export function SubmissionsPanel({
   );
   return (
     <div className="submissions-panel">
-      <div className="submissions-panel-head">
-        <p className="submissions-panel-note">
-          Stored even if the saved build is deleted.
-        </p>
-      </div>
       {receipts.length === 0 ? (
         <p className="submissions-empty">No submissions yet.</p>
       ) : (

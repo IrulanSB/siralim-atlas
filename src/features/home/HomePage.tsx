@@ -2,8 +2,8 @@ import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useR
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Eye, Inbox,
-  MoreHorizontal, Pencil, Plus, RefreshCw, Scale, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
+  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Eye, Inbox, Link2,
+  MoreHorizontal, Pencil, Plus, RefreshCw, Save, Scale, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
   XCircle,
 } from 'lucide-react';
 import { useAppData, useEnsureAppDataShards, type DeferredShard } from '../../lib/data';
@@ -18,7 +18,7 @@ import {
 } from '../../lib/sharedBuilds';
 import { buildsShareLoadout } from '../../lib/stagePresets';
 import {
-  copyTextToClipboard, loadReceipts, removeReceipt, saveReceipts, sharedBuildsList, sharedBuildRef,
+  copyTextToClipboard, loadReceipts, removeReceipt, saveReceipts, sharedBuildRef, sharedBuildsList, sharedPageUrl,
   submissionStatusForSavedBuild, type SubmissionReceipt,
 } from '../../lib/submissions';
 import { detectImportInput, plannerImportBuildName } from '../../lib/importDetect';
@@ -32,9 +32,9 @@ import { PlannerImportPreviewPanel, SiralimExportPreviewPanel } from './ImportPr
 import { MacroImportPanel } from '../workbench/MacroImportBits';
 import './importPanels.css';
 import {
-  fetchAtlasApprovedSubmissions, fetchAtlasPending, fetchAtlasVotes, fetchAtlasVotesByIds, fetchLiveSharedBuilds,
-  getIruApiBaseUrl, mergeSharedBuilds, readAtlasPendingCache,
-  type AtlasVoteEntry, type PendingSubmission,
+  fetchAtlasApprovedSubmissions, fetchAtlasVotes, fetchAtlasVotesByIds, fetchLiveSharedBuilds,
+  getIruApiBaseUrl, mergeSharedBuilds,
+  type AtlasVoteEntry,
 } from '../../lib/iruApi';
 import { syncReceiptsWithBackend } from '../../lib/communitySync';
 import type { AppData, Build, SharedBuildRecord } from '../../lib/types';
@@ -48,32 +48,32 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
 import { MiniParty, savedPartyTiles, sharedPartyTiles, type SavedTile } from './PartyStrip';
 import {
-  PendingRow, PendingTableHead, RevisionBadge, SharedPagination, SortTh, VoteBadge, sharedSortThProps,
+  RevisionBadge, SharedPagination, SortTh, VoteBadge, sharedSortThProps,
 } from './SharedCommunity';
 import {
   SHARED_PAGE_SIZE, applySharedViewToParams, buildSharedLibraryEntries, filterSharedLibraryEntries,
-  pendingPreviewClasses, readSharedViewParams, sharedClassOptions, sharedPageSlice, sharedRecordCredit,
+  readSharedViewParams, sharedClassOptions, sharedPageSlice, sharedRecordCredit,
   type SharedViewState,
 } from './sharedLibrary';
 import { SubmissionsPanel } from './SubmissionsPanel';
 import {
-  SHARED_SEGMENTS, SHARED_SORT_OPTIONS, compareSharedSortValues, isSharedSegment, mergedVoteForShared,
-  nextSharedSort, partitionPendingByStatus, pendingKey, pendingSearchText, pendingSortValues, pendingSpecDisplay,
-  pendingStage, sharedCreatureCount, sharedRecordSortValues, sharedSortState, sortPendingItems,
-  sortSharedRecords, tagLabel, type PendingStatusPartition, type SharedSegment, type SharedSort,
-  type VoteView,
+  SHARED_SORT_OPTIONS, mergedVoteForShared, nextSharedSort, sharedCreatureCount, sharedSortState,
+  sortSharedRecords, type SharedSort, type VoteView,
 } from './communityHelpers';
 import {
   SAVED_SORT_OPTIONS, nextSavedSort, savedSortState, sortSavedBuilds, type SavedSort, type SavedSortColumn,
 } from './sortHelpers';
+import { PreviewRail, SavedBuildPreviewBody, SharedBuildPreviewBody } from './BuildPreviewRail';
+import { readBuildsRailCollapsed, writeBuildsRailCollapsed } from './buildsRail';
 import './home.css';
 import './shared.css';
+import './buildsRail.css';
 
 export { MiniParty, savedPartyTiles, sharedPartyTiles } from './PartyStrip';
 export type { HomeTab } from './homeTabs';
 
 export type SavedSubmissionStatus = 'In review' | 'Approved' | 'Needs changes' | 'Declined';
-export type { SharedSegment, SharedSort } from './communityHelpers';
+export type { SharedSort } from './communityHelpers';
 
 const COMPARE_SHARDS: readonly DeferredShard[] = ['scenarios'];
 const NO_SHARDS: readonly DeferredShard[] = [];
@@ -158,7 +158,7 @@ function savedSubmissionTone(status: SavedSubmissionStatus): 'success' | 'gold' 
 }
 
 // ---------------------------------------------------------------------------
-// Saved builds row: dense single-line row, Open + one lean 4-item menu
+// Saved builds master row: select to preview, double-click/Enter/Open to edit, F2 rename
 // ---------------------------------------------------------------------------
 
 export interface SavedBuildRowProps {
@@ -171,40 +171,38 @@ export interface SavedBuildRowProps {
   position: number;
   isRenaming: boolean;
   menuOpen: boolean;
+  selected?: boolean;
   renameDraft: string;
   onRenameDraft: (value: string) => void;
   onBeginRename: (build: Build) => void;
   onCommitRename: (build: Build) => void;
   onCancelRename: () => void;
-  onTitleClick: (e: ReactMouseEvent<HTMLAnchorElement>, build: Build) => void;
-  onTitleDoubleClick: (e: ReactMouseEvent<HTMLAnchorElement>, build: Build) => void;
+  onSelect?: (build: Build) => void;
+  onOpen?: (build: Build) => void;
   onToggleMenu: (build: Build) => void;
   onCloseMenu: () => void;
   onShare: (build: Build) => void;
   onDuplicate: (build: Build) => void;
   onDelete: (build: Build) => void;
-  /** Context-menu Open / Submit navigation (falls back to hash navigation when omitted). */
-  onOpen?: (build: Build) => void;
   onSubmit?: (build: Build) => void;
 }
 
-/** One Saved builds row: Open + ⋯ menu with Share…, Duplicate build, Submit build…, Delete build…. */
+/** One Saved builds row: select to preview, Open + ⋯ menu (Share…, Duplicate, Submit…, Delete…). */
 export function SavedBuildRow({
   build: b, sum, originInfo, submissionStatus = null, tiles, specName, position,
-  isRenaming, menuOpen, renameDraft,
+  isRenaming, menuOpen, selected = false, renameDraft,
   onRenameDraft, onBeginRename, onCommitRename, onCancelRename,
-  onTitleClick, onTitleDoubleClick, onToggleMenu, onCloseMenu, onShare, onDuplicate, onDelete,
-  onOpen, onSubmit,
+  onSelect, onOpen, onToggleMenu, onCloseMenu, onShare, onDuplicate, onDelete, onSubmit,
 }: SavedBuildRowProps) {
   const filled = b.party.filter((s) => s.creatureId).length;
-  const originEmpty = !originInfo.chipLabel && !originInfo.edited;
+  const partial = filled < 6;
   const rowMenu = useContextMenu();
+  const openBuild = () => {
+    onCloseMenu();
+    if (onOpen) onOpen(b);
+    else if (typeof window !== 'undefined') window.location.hash = `#/build/${b.id}`;
+  };
   const rowTrigger = useContextMenuTrigger(rowMenu, () => {
-    const openBuild = () => {
-      onCloseMenu();
-      if (onOpen) onOpen(b);
-      else if (typeof window !== 'undefined') window.location.hash = `#/build/${b.id}`;
-    };
     const submit = () => {
       onCloseMenu();
       if (onSubmit) onSubmit(b);
@@ -276,17 +274,32 @@ export function SavedBuildRow({
     </div>
   );
 
+  const activateRow = (e: ReactMouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a, button, input, select, textarea, [role="menu"]')) return;
+    onSelect?.(b);
+  };
+  const openRow = (e: ReactMouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a, button, input, select, textarea, [role="menu"]')) return;
+    openBuild();
+  };
+
   return (
     <article
-      className={`hl-row hl-tr hl-saved-row build-card${menuOpen ? ' is-menu-open' : ''}`}
+      className={`hl-row hl-tr hl-saved-row build-card${selected ? ' is-selected' : ''}${menuOpen ? ' is-menu-open' : ''}`}
       role="row"
       tabIndex={0}
       data-build-id={b.id}
+      data-selected={selected ? 'true' : undefined}
+      aria-current={selected ? 'true' : undefined}
       style={{ '--i': position } as CSSProperties}
       onContextMenu={rowTrigger.onContextMenu}
       onPointerDown={rowTrigger.onPointerDown}
       onClickCapture={rowTrigger.onClickCapture}
       onKeyDown={rowTrigger.onKeyDown}
+      onClick={activateRow}
+      onDoubleClick={openRow}
     >
       {rowMenu.menu}
       <div className="hl-cell hl-col-name" role="cell">
@@ -313,8 +326,12 @@ export function SavedBuildRow({
             <Link
               to={`/build/${b.id}`}
               className="build-card-title hl-name-link"
-              onClick={(e) => onTitleClick(e, b)}
-              onDoubleClick={(e) => onTitleDoubleClick(e, b)}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                onSelect?.(b);
+              }}
+              onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); openBuild(); }}
             >
               {b.name}
             </Link>
@@ -326,6 +343,49 @@ export function SavedBuildRow({
             >
               <Pencil size={11} aria-hidden="true" />
             </button>
+            {sum.error > 0 && (
+              <Chip tone="danger" className="h-badge hl-chip hl-chip-error">
+                <XCircle size={10} aria-hidden="true" /> {sum.error} error{sum.error === 1 ? '' : 's'}
+              </Chip>
+            )}
+            {sum.warning > 0 && (
+              <Chip tone="ember" className="h-badge hl-chip hl-chip-warn">
+                <AlertTriangle size={10} aria-hidden="true" /> {sum.warning} warning{sum.warning === 1 ? '' : 's'}
+              </Chip>
+            )}
+            {submissionStatus && (
+              <Chip
+                tone={savedSubmissionTone(submissionStatus)}
+                className={`h-badge hl-chip hl-submission-chip ${savedSubmissionChipClass(submissionStatus)}`}
+              >
+                <ShieldCheck size={10} aria-hidden="true" /> {submissionStatus}
+                <span className="sr-only">
+                  {submissionStatus === 'Approved'
+                    ? ' — a receipt on this device matches an approved Shared build'
+                    : submissionStatus === 'In review'
+                      ? ' — submitted from this device; awaiting review'
+                      : submissionStatus === 'Needs changes'
+                        ? ' — reviewer requested changes; open Submissions to resubmit a revision'
+                        : ' — submission declined; open Submissions for the reviewer note'}
+                </span>
+              </Chip>
+            )}
+            {originInfo.chipLabel && (
+              <Chip
+                tone="gold"
+                className="h-badge hl-chip hl-origin-chip h-origin"
+                icon={<Sparkles size={9} aria-hidden="true" />}
+              >
+                <span className="hl-chip-label">{originInfo.chipLabel}</span>
+                <span className="sr-only"> — {originInfo.tooltip}</span>
+              </Chip>
+            )}
+            {originInfo.edited && (
+              <Chip tone="ember" className="h-badge hl-chip hl-edited-chip h-edited">
+                <span className="h-dot h-dot-amber" aria-hidden="true" /> Locally edited
+              </Chip>
+            )}
+            {partial && <span className="hl-chip-quiet hl-partial-chip">{filled}/6 slots</span>}
           </>
         )}
       </div>
@@ -339,60 +399,6 @@ export function SavedBuildRow({
 
       <div className="hl-cell hl-col-party" role="cell">
         <MiniParty tiles={tiles} />
-      </div>
-
-      <div className="hl-cell hl-col-status" role="cell">
-        {sum.error > 0 ? (
-          <Chip tone="danger" className="h-badge hl-chip hl-chip-error">
-            <XCircle size={10} aria-hidden="true" /> {sum.error} error{sum.error === 1 ? '' : 's'}
-          </Chip>
-        ) : (
-          <Chip tone="success" className="h-badge hl-chip hl-legal">
-            <span className="h-dot h-dot-ok" aria-hidden="true" /><span className="sr-only">No legality errors </span>Legal
-          </Chip>
-        )}
-        {sum.warning > 0 && (
-          <Chip tone="ember" className="h-badge hl-chip hl-chip-warn">
-            <AlertTriangle size={10} aria-hidden="true" /> {sum.warning} warning{sum.warning === 1 ? '' : 's'}
-          </Chip>
-        )}
-        {submissionStatus && (
-          <Chip
-            tone={savedSubmissionTone(submissionStatus)}
-            className={`h-badge hl-chip hl-submission-chip ${savedSubmissionChipClass(submissionStatus)}`}
-          >
-            <ShieldCheck size={10} aria-hidden="true" /> {submissionStatus}
-            <span className="sr-only">
-              {submissionStatus === 'Approved'
-                ? ' — a receipt on this device matches an approved Shared build'
-                : submissionStatus === 'In review'
-                  ? ' — submitted from this device; awaiting review'
-                  : submissionStatus === 'Needs changes'
-                    ? ' — reviewer requested changes; open Submissions to resubmit a revision'
-                    : ' — submission declined; open Submissions for the reviewer note'}
-            </span>
-          </Chip>
-        )}
-        <span className="hl-chip-quiet h-slots">{filled}/6 slots</span>
-      </div>
-
-      <div className={`hl-cell hl-col-origin${originEmpty ? ' is-empty' : ''}`} role="cell">
-        {originInfo.chipLabel && (
-          <Chip
-            tone="gold"
-            className="h-badge hl-chip hl-origin-chip h-origin"
-            icon={<Sparkles size={9} aria-hidden="true" />}
-          >
-            <span className="hl-chip-label">{originInfo.chipLabel}</span>
-            <span className="sr-only"> — {originInfo.tooltip}</span>
-          </Chip>
-        )}
-        {originInfo.edited && (
-          <Chip tone="ember" className="h-badge hl-chip hl-edited-chip h-edited">
-            <span className="h-dot h-dot-amber" aria-hidden="true" /> Locally edited
-          </Chip>
-        )}
-        {originEmpty && <span className="hl-origin-local">Local</span>}
       </div>
 
       <div className="hl-cell hl-col-updated" role="cell">
@@ -431,53 +437,142 @@ export interface SharedBuildRowProps {
   position: number;
   /** Merged live/snapshot vote view; defaults to the shard snapshot reactions. */
   vote?: VoteView | null;
+  selected?: boolean;
+  menuOpen?: boolean;
+  onSelect?: (rec: SharedBuildRecord) => void;
+  onOpen?: (rec: SharedBuildRecord) => void;
   onSaveCopy: (rec: SharedBuildRecord) => void;
+  onToggleMenu?: (rec: SharedBuildRecord) => void;
+  onCloseMenu?: () => void;
+  onCopyLink?: (rec: SharedBuildRecord) => void;
+  onCopyCredit?: (rec: SharedBuildRecord) => void;
 }
 
-/** One approved Shared builds row: links to the full /shared/:slug page. */
-export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: SharedBuildRowProps) {
+/** One approved Shared builds row: select to preview, Open / Save a copy / ⋯ menu / ContextMenu. */
+export function SharedBuildRow({
+  rec, tiles, position, vote, selected = false, menuOpen = false,
+  onSelect, onOpen, onSaveCopy, onToggleMenu, onCloseMenu, onCopyLink, onCopyCredit,
+}: SharedBuildRowProps) {
   const stageLabel = stageFilterFor(rec.stage).label || rec.stage;
   const creditInfo = sharedRecordCredit(rec);
-  const reviewer = rec.reviewer || 'site owner';
-  const approvedDate = formatDate(rec.approvedAt || rec.reviewedAt);
   const partyBadge = sharedPartyBadge(rec);
   const count = sharedCreatureCount(rec);
   const specLabel = sharedSpecLabel(rec);
   const shownVote = vote !== undefined ? vote : mergedVoteForShared(rec, null);
-  const href = `/shared/${encodeURIComponent(sharedBuildRef(rec))}`;
-  const extraTags = rec.tags.slice(2).map(tagLabel);
+  const ref = sharedBuildRef(rec);
+  const href = `/shared/${encodeURIComponent(ref)}`;
+  const rowMenu = useContextMenu();
+  const openRecord = () => {
+    onCloseMenu?.();
+    if (onOpen) onOpen(rec);
+    else if (typeof window !== 'undefined') window.location.hash = `#${href}`;
+  };
+  const saveCopy = () => { onCloseMenu?.(); onSaveCopy(rec); };
+  const rowTrigger = useContextMenuTrigger(rowMenu, () => {
+    const items: ContextMenuEntry[] = [
+      menuItem('open', 'Open', openRecord, { icon: <Eye size={12} /> }),
+      menuItem('save-copy', 'Save a copy', saveCopy, { icon: <Save size={12} /> }),
+    ];
+    if (onCopyLink) {
+      items.push(menuItem('copy-link', 'Copy link', () => { onCloseMenu?.(); onCopyLink(rec); }, { icon: <Link2 size={12} /> }));
+    }
+    if (onCopyCredit && creditInfo.source !== 'unknown') {
+      items.push(menuItem('copy-credit', 'Copy credit', () => { onCloseMenu?.(); onCopyCredit(rec); }, { icon: <Copy size={12} /> }));
+    }
+    return items;
+  });
+  const menu = onToggleMenu ? (
+    <div className="card-menu" data-menu-id={`shared:${rec.id}`} onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className={`btn btn-sm btn-ghost card-menu-trigger${menuOpen ? ' is-open' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls={`shared-card-menu-${rec.id}`}
+        aria-label={`More actions for ${rec.name}`}
+        onClick={() => onToggleMenu(rec)}
+      >
+        <MoreHorizontal size={14} aria-hidden="true" />
+      </button>
+      {menuOpen && (
+        <div className="card-menu-pop" id={`shared-card-menu-${rec.id}`} role="menu" aria-label={`More actions for ${rec.name}`}>
+          <button type="button" role="menuitem" className="card-menu-item" onClick={openRecord}>
+            <Eye size={12} aria-hidden="true" /><span>Open</span>
+          </button>
+          <button type="button" role="menuitem" className="card-menu-item shared-menu-save-copy" onClick={saveCopy}>
+            <Save size={12} aria-hidden="true" /><span>Save a copy</span>
+          </button>
+          {onCopyLink && (
+            <button type="button" role="menuitem" className="card-menu-item" onClick={() => { onCloseMenu?.(); onCopyLink(rec); }}>
+              <Link2 size={12} aria-hidden="true" /><span>Copy link</span>
+            </button>
+          )}
+          {onCopyCredit && creditInfo.source !== 'unknown' && (
+            <button type="button" role="menuitem" className="card-menu-item" onClick={() => { onCloseMenu?.(); onCopyCredit(rec); }}>
+              <Copy size={12} aria-hidden="true" /><span>Copy credit</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  const activateRow = (e: ReactMouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a, button, input, select, textarea, [role="menu"]')) return;
+    onSelect?.(rec);
+  };
+  const openRow = (e: ReactMouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('a, button, input, select, textarea, [role="menu"]')) return;
+    openRecord();
+  };
+
   return (
     <article
-      className="hl-row hl-tr hl-shared-row shared-row"
+      className={`hl-row hl-tr hl-shared-row shared-row${selected ? ' is-selected' : ''}${menuOpen ? ' is-menu-open' : ''}`}
       role="row"
+      tabIndex={0}
       data-shared-id={rec.id}
+      data-shared-ref={ref}
+      data-selected={selected ? 'true' : undefined}
+      aria-current={selected ? 'true' : undefined}
       style={{ '--i': position } as CSSProperties}
+      onContextMenu={rowTrigger.onContextMenu}
+      onPointerDown={rowTrigger.onPointerDown}
+      onClickCapture={rowTrigger.onClickCapture}
+      onKeyDown={rowTrigger.onKeyDown}
+      onClick={activateRow}
+      onDoubleClick={openRow}
     >
+      {rowMenu.menu}
       <div className="hl-cell hl-col-name" role="cell">
-        <Link to={href} className="lib-row-name hl-name-link">
+        <Link
+          to={href}
+          className="lib-row-name hl-name-link"
+          onClick={(e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            onSelect?.(rec);
+          }}
+          onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); openRecord(); }}
+        >
           {rec.name}
         </Link>
-        <span className="approved-badge">
-          <ShieldCheck size={10} aria-hidden="true" /> Approved
-          <span className="sr-only"> — reviewed and approved by {reviewer}</span>
-        </span>
         <RevisionBadge rec={rec} />
         {rec.experimental && <span className="shared-exp-tag">Experimental</span>}
+        {partyBadge.partial && <span className="hl-chip-quiet hl-partial-chip">{count}/6</span>}
       </div>
 
       <div className="hl-cell hl-col-byline" role="cell">
         <span className="lib-byline hl-byline-inner">
           <strong>{specLabel}</strong><span className="hl-byline-stage"> · {stageLabel}</span> ·{' '}
-          <span className="shared-credit" data-shared-credit={creditInfo.source}>{creditInfo.name}</span> · {approvedDate}
+          <span className="shared-credit" data-shared-credit={creditInfo.source}>{creditInfo.name}</span>
         </span>
       </div>
 
       <div className="hl-cell hl-col-party" role="cell">
         <MiniParty tiles={tiles} />
-        <span className={`shared-party-badge hl-party-count${partyBadge.partial ? ' is-partial' : ' is-full'}`}>
-          {count}/6
-          {partyBadge.partial ? <span className="sr-only"> · {partyBadge.text}</span> : null}
-        </span>
       </div>
 
       <div className="hl-cell hl-col-votes" role="cell">
@@ -489,17 +584,6 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
         {rec.rd != null && (
           <span className="depth-tag"><span className="sr-only">Reported Realm Depth </span>RD {rec.rd}</span>
         )}
-        {rec.tags.length > 0 && (
-          <span className="shared-tags-inline">
-            {rec.tags.slice(0, 2).map((tag) => <span className="shared-tag" key={tag}>{tagLabel(tag)}</span>)}
-            {rec.tags.length > 2 && (
-              <span className="shared-tag shared-tag-more">
-                +{rec.tags.length - 2}
-                {extraTags.length > 0 ? <span className="sr-only"> {extraTags.join(', ')}</span> : null}
-              </span>
-            )}
-          </span>
-        )}
       </div>
 
       <div className="hl-cell hl-col-actions" role="cell">
@@ -507,9 +591,15 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
           <Link to={href} className="btn btn-sm btn-gold shared-open-link" aria-label={`Open ${rec.name}`}>
             Open <ChevronRight size={12} aria-hidden="true" />
           </Link>
-          <button type="button" className="btn btn-sm btn-ghost shared-save-copy-btn" onClick={() => onSaveCopy(rec)}>
-            Save a copy
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost shared-save-copy-btn"
+            onClick={(e) => { e.stopPropagation(); onSaveCopy(rec); }}
+            aria-label={`Save a copy of ${rec.name}`}
+          >
+            <Save size={12} aria-hidden="true" /><span className="shared-save-copy-label">Save a copy</span>
           </button>
+          {menu}
         </div>
       </div>
     </article>
@@ -562,8 +652,6 @@ function SavedTableHead({
         {th('Name', 'name', 'hl-col-name')}
         {th('Spec', 'spec', 'hl-col-spec', 'specialization')}
         {th('Party', 'party', 'hl-col-party', 'party creature count')}
-        <SortTh label="Status" className="hl-col-status" />
-        <SortTh label="Origin" className="hl-col-origin" />
         {th('Updated', 'updated', 'hl-col-updated', 'updated date')}
         <SortTh label="Actions" className="hl-col-actions" />
       </div>
@@ -640,21 +728,11 @@ export function HomePage() {
   const [libStage, setLibStage] = useState(initialSharedView.stage);
   const [libClass, setLibClass] = useState(initialSharedView.klass);
   const [sharedSort, setSharedSort] = useState<SharedSort>(initialSharedView.sort);
-  const [sharedSegment, setSharedSegment] = useState<SharedSegment>(() => {
-    const raw = searchParams.get('status');
-    return isSharedSegment(raw) ? raw : 'approved';
-  });
   const [libPage, setLibPage] = useState(initialSharedView.page);
-  const [pendingPage, setPendingPage] = useState(1);
-  const [allPage, setAllPage] = useState(1);
   const [apiBase, setApiBase] = useState<string | null>(null);
   const [liveSharedStatus, setLiveSharedStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [liveSharedReload, setLiveSharedReload] = useState(0);
   const [liveVotes, setLiveVotes] = useState<Record<string, AtlasVoteEntry>>({});
-  const [pending, setPending] = useState<PendingSubmission[] | null>(null);
-  const [pendingMeta, setPendingMeta] = useState<{ generatedAt: string; stale: boolean } | null>(null);
-  const [pendingStatus, setPendingStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [pendingError, setPendingError] = useState<string | null>(null);
   const [submissionsOpen, setSubmissionsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
@@ -671,20 +749,39 @@ export function HomePage() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readBuildsRailCollapsed());
+  const [selectedBuildId, setSelectedBuildId] = useState<string | null>(null);
+  const [selectedSharedId, setSelectedSharedId] = useState<string | null>(null);
+  const [previewSheetOpen, setPreviewSheetOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const autoImported = useRef(false);
   const renameActiveRef = useRef<string | null>(null);
-  const titleNavTimer = useRef<number | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const sharedPanelRef = useRef<HTMLElement>(null);
   const aliveRef = useRef(true);
-  const pendingReqRef = useRef(0);
   const votesRequestedRef = useRef('');
   const receiptsSyncedRef = useRef('');
 
   const activeTab: HomeTab = tab;
   const compareShards = useEnsureAppDataShards(activeTab === 'compare' ? COMPARE_SHARDS : NO_SHARDS);
   const apiEnabled = !!apiBase;
-  const activeSegment: SharedSegment = apiEnabled ? sharedSegment : 'approved';
+
+  useEffect(() => {
+    writeBuildsRailCollapsed(railCollapsed);
+  }, [railCollapsed]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobile(query.matches);
+    sync();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', sync);
+      return () => query.removeEventListener('change', sync);
+    }
+    query.addListener(sync);
+    return () => query.removeListener(sync);
+  }, []);
 
   const resetImportState = () => {
     setImportOpen(false);
@@ -750,8 +847,6 @@ export function HomePage() {
 
   const resetSharedPages = () => {
     setLibPage(1);
-    setPendingPage(1);
-    setAllPage(1);
   };
 
   const changeSharedQuery = (value: string) => {
@@ -788,21 +883,8 @@ export function HomePage() {
     resetSharedPages();
     setMenuOpenId(null);
     setFiltersOpen(false);
+    setPreviewSheetOpen(false);
     setTabParam(next);
-  };
-
-  const selectSharedSegment = (next: SharedSegment) => {
-    if (next === activeSegment) return;
-    setSharedSegment(next);
-    resetSharedPages();
-    setMenuOpenId(null);
-    setFiltersOpen(false);
-    setSearchParams((prev) => {
-      const params = new URLSearchParams(prev);
-      if (next === 'approved') params.delete('status');
-      else params.set('status', next);
-      return params;
-    }, { replace: true });
   };
 
   // Deep link: ?tab=shared|compare (Builds is the default; legacy ?tab=guides falls back to Builds).
@@ -824,11 +906,16 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabParam]);
 
-  // Deep link: /?tab=shared&status=declined|needs_changes|in_review|all (Approved is the default).
+  // Legacy status deep links are ignored and stripped: the public Shared list is approved-only.
   const statusParam = searchParams.get('status');
   useEffect(() => {
-    if (isSharedSegment(statusParam)) setSharedSegment(statusParam);
-  }, [statusParam]);
+    if (statusParam == null) return;
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      params.delete('status');
+      return params;
+    }, { replace: true });
+  }, [statusParam, setSearchParams]);
 
   // Shared library view state <-> URL params (q/spec/stage/class/sort/page). Replaced in place
   // so filtering never grows browser history; non-Shared tabs keep their URL clean.
@@ -966,8 +1053,8 @@ export function HomePage() {
     const ok = await copyTextToClipboard(formatMacroText(freshMacros, { data, index }));
     setMacroImportError(null);
     setMacroCopyStatus(ok
-      ? 'Copied Copy-Macro text (name + complete lines). Paste it in a build’s Macro builder → Import macro.'
-      : 'Clipboard blocked — copy the macro text manually from the preview.');
+      ? 'Copied Copy-Macro text.'
+      : 'Clipboard blocked — copy from the preview.');
   };
 
   useEffect(() => {
@@ -1061,7 +1148,7 @@ export function HomePage() {
   }, []);
 
   // Load live published builds from the Worker approved feed and merge them ahead of the
-  // bundled static shard (declined/needs-changes rows stay in the pending buckets only).
+  // bundled static shard.
   useEffect(() => {
     if (!apiBase) {
       setLiveSharedStatus('idle');
@@ -1085,71 +1172,11 @@ export function HomePage() {
     return () => { cancelled = true; };
   }, [apiBase, index, activeTab, liveSharedReload]);
 
-  // Reset pending request state when the API base resolves/changes.
   useEffect(() => {
-    pendingReqRef.current += 1;
-    setPending(null);
-    setPendingMeta(null);
-    setPendingError(null);
-    setPendingStatus('idle');
-    if (apiBase === '') setSharedSegment('approved');
     votesRequestedRef.current = '';
   }, [apiBase]);
 
   const q = query.trim().toLowerCase();
-
-  // Pending queue loader. Retry resets request state and bypasses the local cache.
-  const loadPending = useCallback((refresh: boolean) => {
-    if (!apiBase) return;
-    const reqId = ++pendingReqRef.current;
-    setPendingStatus('loading');
-    setPendingError(null);
-    fetchAtlasPending({ apiBaseUrl: apiBase, refresh })
-      .then((res) => {
-        if (!aliveRef.current || reqId !== pendingReqRef.current) return;
-        if (res) {
-          setPending(res.pending);
-          setPendingMeta({ generatedAt: res.generatedAt, stale: res.stale });
-          setPendingStatus('ready');
-          setPendingError(null);
-          return;
-        }
-        // Failure: keep rows already on screen, otherwise fall back to any cached list.
-        setPending((prev) => {
-          if (prev && prev.length > 0) return prev;
-          return readAtlasPendingCache({ apiBaseUrl: apiBase })?.pending ?? prev ?? [];
-        });
-        setPendingStatus('error');
-        setPendingError('Could not load pending submissions.');
-      })
-      .catch(() => {
-        if (!aliveRef.current || reqId !== pendingReqRef.current) return;
-        setPending((prev) => {
-          if (prev && prev.length > 0) return prev;
-          return readAtlasPendingCache({ apiBaseUrl: apiBase })?.pending ?? prev ?? [];
-        });
-        setPendingStatus('error');
-        setPendingError('Could not load pending submissions.');
-      });
-  }, [apiBase]);
-
-  const retryPending = () => {
-    // Reset request state, then re-fetch (bypassing the 1h cache).
-    pendingReqRef.current += 1;
-    setPendingError(null);
-    setPendingStatus('loading');
-    loadPending(true);
-  };
-
-  // Load the in-review queue as soon as the backend config resolves so the Shared badge
-  // includes In review counts. Cache-first fetch makes tab re-entries cheap; after a submit
-  // or vote invalidates the cached pending list, the next mount/visit picks up fresh rows.
-  useEffect(() => {
-    if (!apiBase) return;
-    if (pendingStatus === 'loading') return;
-    loadPending(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiBase, activeTab]);
 
   // Live votes for approved records (id-based primary, legacy issue fallback + approved feed).
   const approvedVoteIds = useMemo(() => {
@@ -1242,46 +1269,27 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, apiBase, receipts.length]);
 
-  // Truthful status buckets: Approved rows come from the shared library; pending-feed rows split
-  // into In review / Needs changes / Declined. Approved rows are never shown under In review.
-  const pendingPartition = useMemo<PendingStatusPartition>(
-    () => (apiEnabled ? partitionPendingByStatus(pending) : partitionPendingByStatus(null)),
-    [apiEnabled, pending],
-  );
   const approvedCount = shared.length;
-  const inReviewCount = pendingPartition.in_review.length;
-  const needsChangesCount = pendingPartition.needs_changes.length;
-  const declinedCount = pendingPartition.declined.length;
-  const pendingAllCount = pendingPartition.all.length;
-  const allSharedCount = approvedCount + pendingAllCount;
-  const sharedBadgeCount = allSharedCount;
+  const sharedBadgeCount = approvedCount;
 
   // Precomputed search text + party classes once per record, so typing stays cheap at scale.
   const sharedEntries = useMemo(() => buildSharedLibraryEntries(shared, index), [shared, index]);
 
-  // Spec + stage filter options include approved builds and every pending status bucket.
+  // Spec/stage/class filter options across approved builds only.
   const specOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rec of shared) {
       const label = sharedSpecLabel(rec);
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    for (const item of pendingPartition.all) {
-      const label = pendingSpecDisplay(item, index).name;
-      counts.set(label, (counts.get(label) ?? 0) + 1);
-    }
     return [...counts.entries()].sort((a, b) => (
       (a[0] === 'Any specialization' ? 1 : 0) - (b[0] === 'Any specialization' ? 1 : 0) || a[0].localeCompare(b[0])
     ));
-  }, [shared, pendingPartition, index]);
+  }, [shared]);
 
   const stageOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rec of shared) counts.set(rec.stage, (counts.get(rec.stage) ?? 0) + 1);
-    for (const item of pendingPartition.all) {
-      const st = pendingStage(item);
-      if (st) counts.set(st.id, (counts.get(st.id) ?? 0) + 1);
-    }
     const order = [...SHARED_STAGE_FILTERS.map((s) => s.id), 'unknown'];
     return [...counts.entries()]
       .sort((a, b) => {
@@ -1294,12 +1302,9 @@ export function HomePage() {
         const label = info.label || id;
         return { id, label: `${label}${info.band ? ` · ${info.band}` : ''}`, count };
       });
-  }, [shared, pendingPartition]);
+  }, [shared]);
 
-  const classOptions = useMemo(
-    () => sharedClassOptions(sharedEntries, pendingPartition.all, index),
-    [sharedEntries, pendingPartition, index],
-  );
+  const classOptions = useMemo(() => sharedClassOptions(sharedEntries), [sharedEntries]);
 
   const filteredShared = useMemo(() => {
     const entries = filterSharedLibraryEntries(sharedEntries, {
@@ -1316,92 +1321,25 @@ export function HomePage() {
     [filteredShared, sharedSort, liveVotes],
   );
 
-  const filteredPendingByBucket = useMemo(() => {
-    const empty = {
-      in_review: [] as PendingSubmission[],
-      needs_changes: [] as PendingSubmission[],
-      declined: [] as PendingSubmission[],
-      all: [] as PendingSubmission[],
-    };
-    if (!apiEnabled) return empty;
-    const keep = (item: PendingSubmission): boolean => {
-      if (libSpec !== 'all' && pendingSpecDisplay(item, index).name !== libSpec) return false;
-      if (libStage !== 'all') {
-        const st = pendingStage(item);
-        if (!st || st.id !== libStage) return false;
-      }
-      if (libClass !== 'all' && !pendingPreviewClasses(item, index).includes(libClass)) return false;
-      if (!q) return true;
-      return pendingSearchText(item, index).includes(q);
-    };
-    return {
-      in_review: pendingPartition.in_review.filter(keep),
-      needs_changes: pendingPartition.needs_changes.filter(keep),
-      declined: pendingPartition.declined.filter(keep),
-      all: pendingPartition.all.filter(keep),
-    };
-  }, [apiEnabled, pendingPartition, libSpec, libStage, libClass, q, index]);
-
-  const sortedPendingByBucket = useMemo(() => {
-    if (!apiEnabled) {
-      return {
-        in_review: [] as PendingSubmission[],
-        needs_changes: [] as PendingSubmission[],
-        declined: [] as PendingSubmission[],
-        all: [] as PendingSubmission[],
-      };
-    }
-    return {
-      in_review: sortPendingItems(filteredPendingByBucket.in_review, sharedSort, index),
-      needs_changes: sortPendingItems(filteredPendingByBucket.needs_changes, sharedSort, index),
-      declined: sortPendingItems(filteredPendingByBucket.declined, sharedSort, index),
-      all: sortPendingItems(filteredPendingByBucket.all, sharedSort, index),
-    };
-  }, [apiEnabled, filteredPendingByBucket, sharedSort, index]);
-
-  // "All" segment: approved + non-approved pending rows sorted together with the same comparator.
-  const allSharedRows = useMemo(() => {
-    const approvedRows = filteredShared.map((rec, order) => ({
-      kind: 'approved' as const,
-      key: `shared:${rec.id}`,
-      rec,
-      values: sharedRecordSortValues(rec, liveVotes),
-      order,
-    }));
-    const pendingRows = filteredPendingByBucket.all.map((item, i) => ({
-      kind: 'pending' as const,
-      key: `pending:${pendingKey(item) || i}`,
-      item,
-      values: pendingSortValues(item, index),
-      order: approvedRows.length + i,
-    }));
-    const rows = [...approvedRows, ...pendingRows];
-    if (sharedSort !== 'default') {
-      rows.sort((a, b) => compareSharedSortValues(a.values, b.values, sharedSort) || (a.order - b.order));
-    }
-    return rows;
-  }, [filteredShared, filteredPendingByBucket.all, sharedSort, liveVotes, index]);
-
   // Bounded page slices: only one page of rows renders, so large libraries stay fast.
   const libPageInfo = useMemo(() => sharedPageSlice(sortedShared, libPage, SHARED_PAGE_SIZE), [sortedShared, libPage]);
-  const allPageInfo = useMemo(() => sharedPageSlice(allSharedRows, allPage, SHARED_PAGE_SIZE), [allSharedRows, allPage]);
-  const activePendingFiltered = useMemo(
-    () => (activeSegment === 'approved' || activeSegment === 'all' ? [] : sortedPendingByBucket[activeSegment]),
-    [activeSegment, sortedPendingByBucket],
-  );
-  const pendingPageInfo = useMemo(
-    () => sharedPageSlice(activePendingFiltered, pendingPage, SHARED_PAGE_SIZE),
-    [activePendingFiltered, pendingPage],
-  );
   useEffect(() => {
     if (libPage !== libPageInfo.page) setLibPage(libPageInfo.page);
   }, [libPage, libPageInfo.page]);
+
+  const selectedShared = useMemo(
+    () => libPageInfo.items.find((rec) => rec.id === selectedSharedId) ?? libPageInfo.items[0] ?? null,
+    [libPageInfo.items, selectedSharedId],
+  );
   useEffect(() => {
-    if (allPage !== allPageInfo.page) setAllPage(allPageInfo.page);
-  }, [allPage, allPageInfo.page]);
-  useEffect(() => {
-    if (pendingPage !== pendingPageInfo.page) setPendingPage(pendingPageInfo.page);
-  }, [pendingPage, pendingPageInfo.page]);
+    if (libPageInfo.items.length === 0) {
+      if (selectedSharedId !== null) setSelectedSharedId(null);
+      return;
+    }
+    if (!selectedSharedId || !libPageInfo.items.some((rec) => rec.id === selectedSharedId)) {
+      setSelectedSharedId(libPageInfo.items[0].id);
+    }
+  }, [libPageInfo.items, selectedSharedId]);
 
   const goToSharedPage = (setter: (page: number) => void) => (page: number) => {
     setter(page);
@@ -1475,6 +1413,20 @@ export function HomePage() {
     });
   }, [builds, savedSpec, savedLegality, savedSort, savedValidation, q, index]);
 
+  const selectedBuild = useMemo(
+    () => filteredBuilds.find((b) => b.id === selectedBuildId) ?? filteredBuilds[0] ?? null,
+    [filteredBuilds, selectedBuildId],
+  );
+  useEffect(() => {
+    if (filteredBuilds.length === 0) {
+      if (selectedBuildId !== null) setSelectedBuildId(null);
+      return;
+    }
+    if (!selectedBuildId || !filteredBuilds.some((b) => b.id === selectedBuildId)) {
+      setSelectedBuildId(filteredBuilds[0].id);
+    }
+  }, [filteredBuilds, selectedBuildId]);
+
   useEffect(() => {
     if (!menuOpenId) return;
     const onDown = (e: MouseEvent) => {
@@ -1515,7 +1467,6 @@ export function HomePage() {
 
   useEffect(() => () => {
     aliveRef.current = false;
-    if (titleNavTimer.current != null) window.clearTimeout(titleNavTimer.current);
   }, []);
 
   const beginRename = (build: Build) => {
@@ -1543,35 +1494,32 @@ export function HomePage() {
     }
   };
 
-  const handleTitleClick = (e: ReactMouseEvent<HTMLAnchorElement>, build: Build) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    if (e.detail > 1) {
-      if (titleNavTimer.current != null) {
-        window.clearTimeout(titleNavTimer.current);
-        titleNavTimer.current = null;
-      }
-      return;
-    }
-    if (titleNavTimer.current != null) window.clearTimeout(titleNavTimer.current);
-    titleNavTimer.current = window.setTimeout(() => {
-      titleNavTimer.current = null;
-      navigate(`/build/${build.id}`);
-    }, 220);
+  const selectSavedBuild = (build: Build) => {
+    setMenuOpenId(null);
+    setSelectedBuildId(build.id);
+    if (isMobile) setPreviewSheetOpen(true);
+    else setRailCollapsed(false);
   };
 
-  const handleTitleDoubleClick = (e: ReactMouseEvent<HTMLAnchorElement>, build: Build) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (titleNavTimer.current != null) {
-      window.clearTimeout(titleNavTimer.current);
-      titleNavTimer.current = null;
-    }
-    beginRename(build);
+  const openSavedBuild = (build: Build) => {
+    setPreviewSheetOpen(false);
+    navigate(`/build/${build.id}`);
   };
 
-  /** Saved builds list keys: ↑↓ moves between rows, Enter opens the build, F2 renames inline. */
-  const handleSavedTableKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const selectSharedBuild = (rec: SharedBuildRecord) => {
+    setMenuOpenId(null);
+    setSelectedSharedId(rec.id);
+    if (isMobile) setPreviewSheetOpen(true);
+    else setRailCollapsed(false);
+  };
+
+  const openSharedBuild = (rec: SharedBuildRecord) => {
+    setPreviewSheetOpen(false);
+    navigate(`/shared/${encodeURIComponent(sharedBuildRef(rec))}`);
+  };
+
+  /** Saved builds list keys: ↑↓ moves selection + focus, Enter opens, F2 renames inline. */
+  const handleSavedTableKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (!target) return;
@@ -1580,12 +1528,16 @@ export function HomePage() {
     const row = target.closest<HTMLElement>('.hl-saved-row[data-build-id]');
     if (!row || !e.currentTarget.contains(row)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
       const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.hl-saved-row[data-build-id]'));
       const idx = rows.indexOf(row);
       if (idx < 0) return;
       const next = Math.max(0, Math.min(rows.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
-      if (next === idx) return;
-      e.preventDefault();
+      const nextId = rows[next].getAttribute('data-build-id');
+      if (nextId) {
+        setSelectedBuildId(nextId);
+        if (!isMobile) setRailCollapsed(false);
+      }
       rows[next].focus();
       return;
     }
@@ -1600,7 +1552,40 @@ export function HomePage() {
     if (e.key === 'Enter') {
       if (target.closest('a, button')) return; // native link/button activation
       e.preventDefault();
-      navigate(`/build/${b.id}`);
+      openSavedBuild(b);
+    }
+  };
+
+  /** Shared approved rows: ↑↓ moves selection + focus and updates the rail, Enter opens. */
+  const handleSharedTableKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (!target) return;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+    const row = target.closest<HTMLElement>('.hl-shared-row[data-shared-id]');
+    if (!row || !e.currentTarget.contains(row)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.hl-shared-row[data-shared-id]'));
+      const idx = rows.indexOf(row);
+      if (idx < 0) return;
+      const next = Math.max(0, Math.min(rows.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+      const nextId = rows[next].getAttribute('data-shared-id');
+      if (nextId) {
+        setSelectedSharedId(nextId);
+        if (!isMobile) setRailCollapsed(false);
+      }
+      rows[next].focus();
+      return;
+    }
+    if (e.key === 'Enter') {
+      if (target.closest('a, button')) return;
+      const id = row.getAttribute('data-shared-id');
+      const rec = id ? shared.find((item) => item.id === id) ?? null : null;
+      if (!rec) return;
+      e.preventDefault();
+      openSharedBuild(rec);
     }
   };
 
@@ -1617,6 +1602,88 @@ export function HomePage() {
     const entry = sharedBuildEntry(record);
     const created = importBuild({ ...entry.build, name: uniqueBuildName(entry.build.name || record.name) });
     setNotice(`Saved “${created.name}” to Builds.`);
+  };
+
+  const copySharedLink = (record: SharedBuildRecord) => {
+    void copyTextToClipboard(sharedPageUrl(sharedBuildRef(record))).then((ok) => {
+      setNotice(ok ? 'Link copied.' : 'Clipboard blocked — copy the address bar URL.');
+    });
+  };
+
+  const copySharedCredit = (record: SharedBuildRecord) => {
+    const credit = sharedRecordCredit(record);
+    if (credit.source === 'unknown') return;
+    void copyTextToClipboard(credit.name).then((ok) => {
+      setNotice(ok ? `Copied credit “${credit.name}”.` : 'Clipboard blocked.');
+    });
+  };
+
+  const savedRailActions = (build: Build, fromSheet = false): ReactNode => {
+    const closeSheet = () => { if (fromSheet) setPreviewSheetOpen(false); };
+    return (
+      <div className="bp-actions">
+        <Link
+          to={`/build/${build.id}`}
+          className="btn btn-sm btn-primary bp-action bp-action-primary"
+          aria-label={`Open ${build.name} in the workbench`}
+          onClick={closeSheet}
+        >
+          <Eye size={12} aria-hidden="true" /> Open build
+        </Link>
+        <button type="button" className="btn btn-sm btn-ghost bp-action" onClick={() => { closeSheet(); setShareTarget(build); }}>
+          <Share2 size={12} aria-hidden="true" /> Share…
+        </button>
+        <Link to={`/build/${build.id}/submit`} className="btn btn-sm btn-ghost bp-action" onClick={closeSheet}>
+          <Send size={12} aria-hidden="true" /> Submit…
+        </Link>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost bp-action"
+          aria-label={`Duplicate ${build.name}`}
+          onClick={() => {
+            closeSheet();
+            const copy = duplicateBuild(build.id);
+            if (copy) {
+              setSelectedBuildId(copy.id);
+              setNotice(`Duplicated as “${copy.name}”.`);
+            }
+          }}
+        >
+          <Copy size={12} aria-hidden="true" /> Duplicate
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost bp-action bp-action-danger"
+          aria-label={`Delete ${build.name}`}
+          onClick={() => { closeSheet(); setDeleteTarget(build); }}
+        >
+          <Trash2 size={12} aria-hidden="true" /> Delete
+        </button>
+      </div>
+    );
+  };
+
+  const sharedRailActions = (rec: SharedBuildRecord, fromSheet = false): ReactNode => {
+    const closeSheet = () => { if (fromSheet) setPreviewSheetOpen(false); };
+    return (
+      <div className="bp-actions">
+        <Link
+          to={`/shared/${encodeURIComponent(sharedBuildRef(rec))}`}
+          className="btn btn-sm btn-primary bp-action bp-action-primary"
+          aria-label={`Open ${rec.name}`}
+          onClick={closeSheet}
+        >
+          <Eye size={12} aria-hidden="true" /> Open build
+        </Link>
+        <button
+          type="button"
+          className="btn btn-sm btn-gold bp-action shared-rail-save-copy"
+          onClick={() => { closeSheet(); copySharedBuild(rec); }}
+        >
+          <Save size={12} aria-hidden="true" /> Save a copy
+        </button>
+      </div>
+    );
   };
 
   const handleRemoveReceipt = (receipt: SubmissionReceipt) => {
@@ -1642,7 +1709,7 @@ export function HomePage() {
   const filterCount = activeTab === 'shared' ? sharedFilterCount : savedFilterCount;
   const filtersPopoverId = 'home-filters-pop';
   const searchPlaceholder = activeTab === 'shared'
-    ? 'Search shared builds, submitters, specs, realm depth…'
+    ? 'Search shared builds, submitters, specs…'
     : 'Search builds, creatures, specs…';
   const searchLabel = activeTab === 'shared' ? 'Search shared builds' : 'Search builds';
   const filtersLabel = activeTab === 'shared' ? 'Filter shared builds' : 'Filter builds';
@@ -1651,37 +1718,6 @@ export function HomePage() {
     builds.length > 0 || (activeTab === 'shared' && (approvedCount > 0 || apiEnabled || receipts.length > 0))
   );
   const submissionsCount = receipts.length;
-
-  const segmentCount = (segment: SharedSegment): number => {
-    switch (segment) {
-      case 'all': return allSharedCount;
-      case 'approved': return approvedCount;
-      case 'in_review': return inReviewCount;
-      case 'needs_changes': return needsChangesCount;
-      case 'declined': return declinedCount;
-      default: return 0;
-    }
-  };
-  const segmentLabel = (segment: SharedSegment): string => (
-    SHARED_SEGMENTS.find((item) => item.id === segment)?.label ?? segment
-  );
-  const segmentMatchNoun: Record<SharedSegment, string> = {
-    all: 'shared builds',
-    approved: 'shared builds',
-    in_review: 'in-review builds',
-    needs_changes: 'needs-changes builds',
-    declined: 'declined builds',
-  };
-  const activePendingRawCount = activeSegment === 'approved' || activeSegment === 'all'
-    ? 0
-    : pendingPartition[activeSegment].length;
-  const activePageInfo = activeSegment === 'approved'
-    ? libPageInfo
-    : activeSegment === 'all'
-      ? allPageInfo
-      : pendingPageInfo;
-  const activeTotal = activePageInfo.total;
-  const pendingLoading = pending === null && pendingStatus === 'loading';
 
   const renderSavedEmpty = (): ReactNode => (
     <div className="home-empty">
@@ -1693,62 +1729,20 @@ export function HomePage() {
     </div>
   );
 
-  const renderSharedEmpty = (segment: SharedSegment = 'approved'): ReactNode => {
-    if (segment === 'in_review') {
-      return (
-        <div className="home-empty">
-          <CompactEmpty
-            icon={<Inbox size={16} />}
-            title="No submissions in review"
-          />
-        </div>
-      );
-    }
-    if (segment === 'needs_changes') {
-      return (
-        <div className="home-empty">
-          <CompactEmpty
-            icon={<AlertTriangle size={16} />}
-            title="No submissions need changes"
-          />
-        </div>
-      );
-    }
-    if (segment === 'declined') {
-      return (
-        <div className="home-empty">
-          <CompactEmpty
-            icon={<XCircle size={16} />}
-            title="No declined submissions"
-          />
-        </div>
-      );
-    }
-    if (segment === 'all') {
-      return (
-        <div className="home-empty">
-          <CompactEmpty
-            icon={<ShieldCheck size={16} />}
-            title="No shared builds yet"
-          />
-        </div>
-      );
-    }
-    return (
-      <div className="home-empty">
-        <CompactEmpty
-          icon={<ShieldCheck size={16} />}
-          title={apiEnabled ? 'No approved builds yet' : 'No shared builds yet'}
-        />
-      </div>
-    );
-  };
+  const renderSharedEmpty = (): ReactNode => (
+    <div className="home-empty">
+      <CompactEmpty
+        icon={<ShieldCheck size={16} />}
+        title={apiEnabled ? 'No approved builds yet' : 'No shared builds yet'}
+      />
+    </div>
+  );
 
-  const renderSharedNoMatches = (segment: SharedSegment): ReactNode => (
+  const renderSharedNoMatches = (): ReactNode => (
     <div className="home-empty">
       <CompactEmpty
         icon={<Search size={16} />}
-        title={`No ${segmentMatchNoun[segment]} match`}
+        title="No shared builds match"
         line="Try another filter or search."
       />
       <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
@@ -1760,7 +1754,6 @@ export function HomePage() {
       <CompactEmpty
         icon={<RefreshCw size={16} className="spin" />}
         title="Loading shared builds"
-        line="Fetching approved community builds."
       />
     </div>
   );
@@ -1770,7 +1763,7 @@ export function HomePage() {
       <CompactEmpty
         icon={<AlertTriangle size={16} />}
         title="Shared builds unavailable"
-        line="Could not load approved community builds. Showing the bundled snapshot if available."
+        line="Could not load live shared builds."
       />
       <div className="home-empty-action">
         <button type="button" className="btn btn-sm btn-gold" onClick={() => setLiveSharedReload((n) => n + 1)}>
@@ -1780,94 +1773,18 @@ export function HomePage() {
     </div>
   );
 
-  const renderPendingLoading = (segment: SharedSegment): ReactNode => (
-    <div className="home-empty">
-      <CompactEmpty
-        icon={<RefreshCw size={16} className="spin" />}
-        title={`Loading ${segmentLabel(segment).toLowerCase()}`}
-        line="Fetching pending submissions."
-      />
+  const renderSharedToolbar = (): ReactNode => (
+    <div className="shared-toolbar">
+      <span className="shared-toolbar-label"><ShieldCheck size={12} aria-hidden="true" /> Approved builds</span>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost home-submissions-btn"
+        onClick={openSubmissions}
+      >
+        <Inbox size={12} aria-hidden="true" /> Submissions{submissionsCount > 0 ? ` (${formatNumber(submissionsCount)})` : ''}
+      </button>
     </div>
   );
-
-  const renderPendingUnavailable = (segment: SharedSegment): ReactNode => (
-    <div className="home-empty">
-      <CompactEmpty
-        icon={<AlertTriangle size={16} />}
-        title={`${segmentLabel(segment)} unavailable`}
-        line="Could not load pending submissions."
-      />
-      <div className="home-empty-action">
-        <button type="button" className="btn btn-sm btn-gold" onClick={retryPending}>
-          <RefreshCw size={12} aria-hidden="true" /> Retry
-        </button>
-      </div>
-    </div>
-  );
-
-  const renderPendingError = (): ReactNode => (
-    pendingError ? (
-      <div className="pending-inline-error" role="alert">
-        <AlertTriangle size={13} aria-hidden="true" />
-        <span>{pendingError}{pending && pending.length > 0 ? ' Showing saved rows.' : ''}</span>
-        <button
-          type="button"
-          className="btn btn-sm btn-gold pending-retry-btn"
-          onClick={retryPending}
-          disabled={pendingStatus === 'loading'}
-        >
-          <RefreshCw size={11} aria-hidden="true" /> {pendingStatus === 'loading' ? 'Retrying…' : 'Retry'}
-        </button>
-      </div>
-    ) : null
-  );
-
-  const renderPendingStale = (): ReactNode => (
-    pendingMeta?.stale ? (
-      <div className="pending-stale-line" role="status">
-        <AlertTriangle size={12} aria-hidden="true" /> Showing the last cached pending list.
-        <button type="button" className="link-btn" onClick={retryPending} disabled={pendingStatus === 'loading'}>Retry</button>
-      </div>
-    ) : null
-  );
-
-  const renderSharedToolbarSegments = (): ReactNode => {
-    const segments = apiEnabled ? SHARED_SEGMENTS : SHARED_SEGMENTS.filter((segment) => segment.id === 'approved');
-    return (
-      <div className="shared-segments-row">
-        <div className="shared-segments" role="tablist" aria-label="Shared build status">
-          {segments.map((segment) => {
-            const active = activeSegment === segment.id;
-            const toneClass = segment.id === 'needs_changes' || segment.id === 'declined' ? ` seg-${segment.id}` : '';
-            return (
-              <button
-                key={segment.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`shared-segment${active ? ' is-active' : ''}${toneClass}`}
-                onClick={() => selectSharedSegment(segment.id)}
-              >
-                {segment.label} <span className="shared-segment-count">{formatNumber(segmentCount(segment.id))}</span>
-                {segment.id === 'in_review' && pendingStatus === 'loading' && (
-                  <RefreshCw size={11} className="spin" aria-hidden="true" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <div className="shared-segments-actions">
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost home-submissions-btn"
-            onClick={openSubmissions}
-          >
-            <Inbox size={12} aria-hidden="true" /> Submissions{submissionsCount > 0 ? ` (${formatNumber(submissionsCount)})` : ''}
-          </button>
-        </div>
-      </div>
-    );
-  };
 
   return (
     <div className={`home${activeTab === 'compare' ? ' is-compare' : ''}`}>
@@ -1970,7 +1887,7 @@ export function HomePage() {
                                 onChange={(e) => changeSharedSpec(e.target.value)}
                                 aria-label="Filter shared builds by specialization"
                               >
-                                <option value="all">All specializations ({formatNumber(allSharedCount)})</option>
+                                <option value="all">All specializations ({formatNumber(approvedCount)})</option>
                                 {specOptions.map(([name, count]) => (
                                   <option key={name} value={name}>{name} ({formatNumber(count)})</option>
                                 ))}
@@ -1984,7 +1901,7 @@ export function HomePage() {
                                 onChange={(e) => changeSharedStage(e.target.value)}
                                 aria-label="Filter shared builds by stage"
                               >
-                                <option value="all">All stages ({formatNumber(allSharedCount)})</option>
+                                <option value="all">All stages ({formatNumber(approvedCount)})</option>
                                 {stageOptions.map((s) => (
                                   <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
                                 ))}
@@ -1998,7 +1915,7 @@ export function HomePage() {
                                 onChange={(e) => changeSharedClass(e.target.value)}
                                 aria-label="Filter shared builds by class"
                               >
-                                <option value="all">All classes ({formatNumber(allSharedCount)})</option>
+                                <option value="all">All classes ({formatNumber(approvedCount)})</option>
                                 {classOptions.map((option) => (
                                   <option key={option.name} value={option.name}>{option.name} ({formatNumber(option.count)})</option>
                                 ))}
@@ -2006,7 +1923,7 @@ export function HomePage() {
                             </label>
                             <div className="home-filters-foot">
                               <span className="lib-count">
-                                Showing <strong>{activeTotal === 0 ? '0' : `${formatNumber(activePageInfo.from)}–${formatNumber(activePageInfo.to)}`}</strong> of <strong>{formatNumber(activeTotal)}</strong>
+                                Showing <strong>{libPageInfo.total === 0 ? '0' : `${formatNumber(libPageInfo.from)}–${formatNumber(libPageInfo.to)}`}</strong> of <strong>{formatNumber(libPageInfo.total)}</strong>
                               </span>
                               {sharedFilterCount > 0 && (
                                 <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
@@ -2062,9 +1979,9 @@ export function HomePage() {
                     <span className="home-res-count home-shared-count" aria-live="polite">
                       Showing{' '}
                       <strong>
-                        {activeTotal === 0 ? '0' : `${formatNumber(activePageInfo.from)}–${formatNumber(activePageInfo.to)}`}
+                        {libPageInfo.total === 0 ? '0' : `${formatNumber(libPageInfo.from)}–${formatNumber(libPageInfo.to)}`}
                       </strong>{' '}
-                      of <strong>{formatNumber(activeTotal)}</strong>
+                      of <strong>{formatNumber(libPageInfo.total)}</strong>
                     </span>
                   )}
                 </div>
@@ -2094,145 +2011,75 @@ export function HomePage() {
           </main>
         ) : activeTab === 'shared' ? (
           <main ref={sharedPanelRef} className="lib-panel shared-panel" role="tabpanel" aria-label="Shared">
-            {renderSharedToolbarSegments()}
-            {activeSegment === 'approved' ? (
-              approvedCount === 0 ? (
-                apiEnabled && liveSharedStatus === 'loading'
-                  ? renderLiveSharedLoading()
-                  : apiEnabled && liveSharedStatus === 'error'
-                    ? renderLiveSharedError()
-                    : renderSharedEmpty('approved')
-              ) : filteredShared.length === 0 ? renderSharedNoMatches('approved') : (
-                <>
-                  <div className="hl-table hl-shared-table" role="table" aria-label="Approved shared builds">
+            {renderSharedToolbar()}
+            {approvedCount === 0 ? (
+              apiEnabled && liveSharedStatus === 'loading'
+                ? renderLiveSharedLoading()
+                : apiEnabled && liveSharedStatus === 'error'
+                  ? renderLiveSharedError()
+                  : renderSharedEmpty()
+            ) : filteredShared.length === 0 ? renderSharedNoMatches() : (
+              <>
+                <div className={`builds-master${selectedShared ? '' : ' is-single'}${railCollapsed ? ' is-rail-collapsed' : ''}`}>
+                  <section
+                    className="hl-table hl-shared-table builds-master-list"
+                    role="table"
+                    aria-label="Approved shared builds"
+                    onKeyDown={handleSharedTableKeyDown}
+                  >
                     <SharedTableHead sort={sharedSort} onSort={changeSharedSort} />
                     <div className="hl-tbody" role="rowgroup">
-                      {libPageInfo.items.map((rec, i) => (
-                        <SharedBuildRow
-                          key={rec.id}
-                          rec={rec}
-                          tiles={sharedPartyTiles(rec, index)}
-                          position={i}
-                          vote={mergedVoteForShared(rec, liveVotes)}
-                          onSaveCopy={copySharedBuild}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <SharedPagination
-                    page={libPageInfo.page}
-                    pageCount={libPageInfo.pageCount}
-                    total={libPageInfo.total}
-                    from={libPageInfo.from}
-                    to={libPageInfo.to}
-                    noun="shared builds"
-                    label="Approved shared builds pagination"
-                    onPage={goToSharedPage(setLibPage)}
-                  />
-                </>
-              )
-            ) : activeSegment === 'all' ? (
-              <>
-                {renderPendingError()}
-                {renderPendingStale()}
-                {allSharedRows.length === 0 ? (
-                  pendingLoading && approvedCount === 0
-                    ? renderPendingLoading('in_review')
-                    : pendingError && approvedCount === 0 && pendingAllCount === 0
-                      ? renderPendingUnavailable('in_review')
-                      : allSharedCount === 0
-                        ? (approvedCount === 0 && apiEnabled && liveSharedStatus === 'loading'
-                          ? renderLiveSharedLoading()
-                          : approvedCount === 0 && apiEnabled && liveSharedStatus === 'error'
-                            ? renderLiveSharedError()
-                            : renderSharedEmpty('all'))
-                        : renderSharedNoMatches('all')
-                ) : (
-                  <>
-                    <div className="hl-table hl-shared-table hl-all-table" role="table" aria-label="All shared builds and submissions">
-                      <SharedTableHead sort={sharedSort} onSort={changeSharedSort} />
-                      <div className="hl-tbody" role="rowgroup">
-                        {allPageInfo.items.map((row, i) => (
-                          row.kind === 'approved' ? (
-                            <SharedBuildRow
-                              key={row.key}
-                              rec={row.rec}
-                              tiles={sharedPartyTiles(row.rec, index)}
-                              position={i}
-                              vote={mergedVoteForShared(row.rec, liveVotes)}
-                              onSaveCopy={copySharedBuild}
-                            />
-                          ) : (
-                            <PendingRow
-                              key={row.key}
-                              item={row.item}
-                              index={index}
-                              position={i}
-                              onDetails={(entry) => navigate(`/shared/${encodeURIComponent(entry.slug || entry.submissionId || (entry.id ?? ''))}`)}
-                            />
-                          )
-                        ))}
-                      </div>
-                    </div>
-                    <SharedPagination
-                      page={allPageInfo.page}
-                      pageCount={allPageInfo.pageCount}
-                      total={allPageInfo.total}
-                      from={allPageInfo.from}
-                      to={allPageInfo.to}
-                      noun="shared builds and submissions"
-                      label="All shared builds pagination"
-                      onPage={goToSharedPage(setAllPage)}
-                    />
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                {renderPendingError()}
-                {renderPendingStale()}
-                {activePendingRawCount === 0 ? (
-                  pendingLoading
-                    ? renderPendingLoading(activeSegment)
-                    : pendingError
-                      ? renderPendingUnavailable(activeSegment)
-                      : renderSharedEmpty(activeSegment)
-                ) : activePendingFiltered.length === 0 ? renderSharedNoMatches(activeSegment) : (
-                  <>
-                    <div
-                      className="hl-table hl-shared-table hl-pending-table"
-                      role="table"
-                      aria-label={activeSegment === 'in_review'
-                        ? 'Submissions in review'
-                        : activeSegment === 'needs_changes'
-                          ? 'Submissions needing changes'
-                          : 'Declined submissions'}
-                    >
-                      <PendingTableHead sort={sharedSort} onSort={changeSharedSort} />
-                      <div className="hl-tbody" role="rowgroup">
-                        {pendingPageInfo.items.map((item, i) => (
-                          <PendingRow
-                            key={item.id ?? item.submissionId ?? item.issueNumber ?? (pendingKey(item) || `${pendingPageInfo.start + i}`)}
-                            item={item}
-                            index={index}
+                      {libPageInfo.items.map((rec, i) => {
+                        const recVote = mergedVoteForShared(rec, liveVotes);
+                        const recMenuId = `shared:${rec.id}`;
+                        return (
+                          <SharedBuildRow
+                            key={rec.id}
+                            rec={rec}
+                            tiles={sharedPartyTiles(rec, index)}
                             position={i}
-                            onDetails={(entry) => navigate(`/shared/${encodeURIComponent(entry.slug || entry.submissionId || (entry.id ?? ''))}`)}
+                            vote={recVote}
+                            selected={selectedShared?.id === rec.id}
+                            menuOpen={menuOpenId === recMenuId}
+                            onSelect={selectSharedBuild}
+                            onOpen={openSharedBuild}
+                            onSaveCopy={copySharedBuild}
+                            onToggleMenu={() => setMenuOpenId((cur) => (cur === recMenuId ? null : recMenuId))}
+                            onCloseMenu={() => setMenuOpenId(null)}
+                            onCopyLink={copySharedLink}
+                            onCopyCredit={copySharedCredit}
                           />
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
-                    <SharedPagination
-                      page={pendingPageInfo.page}
-                      pageCount={pendingPageInfo.pageCount}
-                      total={pendingPageInfo.total}
-                      from={pendingPageInfo.from}
-                      to={pendingPageInfo.to}
-                      noun={segmentMatchNoun[activeSegment]}
-                      label={`${segmentLabel(activeSegment)} pagination`}
-                      onPage={goToSharedPage(setPendingPage)}
-                    />
-                  </>
-                )}
+                  </section>
+                  {selectedShared && !isMobile ? (
+                    <PreviewRail
+                      collapsed={railCollapsed}
+                      onExpand={() => setRailCollapsed(false)}
+                      onCollapse={() => setRailCollapsed(true)}
+                      label="Shared build preview"
+                      footer={sharedRailActions(selectedShared)}
+                    >
+                      <SharedBuildPreviewBody
+                        rec={selectedShared}
+                        data={data}
+                        index={index}
+                        vote={mergedVoteForShared(selectedShared, liveVotes)}
+                      />
+                    </PreviewRail>
+                  ) : null}
+                </div>
+                <SharedPagination
+                  page={libPageInfo.page}
+                  pageCount={libPageInfo.pageCount}
+                  total={libPageInfo.total}
+                  from={libPageInfo.from}
+                  to={libPageInfo.to}
+                  noun="shared builds"
+                  label="Approved shared builds pagination"
+                  onPage={goToSharedPage(setLibPage)}
+                />
               </>
             )}
           </main>
@@ -2244,50 +2091,117 @@ export function HomePage() {
                 <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSavedFilters}>Clear filters</button></div>
               </div>
             ) : (
-              <div className="hl-table hl-saved-table" role="table" aria-label="Builds" onKeyDown={handleSavedTableKeyDown}>
-                <SavedTableHead sort={savedSort} onSort={setSavedSort} />
-                <div className="hl-tbody" role="rowgroup">
-                  {filteredBuilds.map((b, i) => {
-                    const sum = savedValidation.byId.get(b.id) ?? { error: 0, warning: 0, info: 0 };
-                    const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
-                    return (
-                      <SavedBuildRow
-                        key={b.id}
-                        build={b}
-                        sum={sum}
-                        originInfo={savedOriginInfo(data, b)}
-                        submissionStatus={submissionStatuses.get(b.id) ?? null}
-                        tiles={savedPartyTiles(b, index)}
-                        specName={spec?.name ?? 'No specialization'}
-                        position={i}
-                        isRenaming={renamingId === b.id}
-                        menuOpen={menuOpenId === b.id}
-                        renameDraft={renameDraft}
-                        onRenameDraft={setRenameDraft}
-                        onBeginRename={beginRename}
-                        onCommitRename={commitRename}
-                        onCancelRename={cancelRename}
-                        onTitleClick={handleTitleClick}
-                        onTitleDoubleClick={handleTitleDoubleClick}
-                        onToggleMenu={(build) => setMenuOpenId((cur) => (cur === build.id ? null : build.id))}
-                        onCloseMenu={() => setMenuOpenId(null)}
-                        onShare={(build) => setShareTarget(build)}
-                        onDuplicate={(build) => {
-                          const copy = duplicateBuild(build.id);
-                          if (copy) setNotice(`Duplicated as “${copy.name}”.`);
-                        }}
-                        onDelete={(build) => setDeleteTarget(build)}
-                        onOpen={(build) => navigate(`/build/${build.id}`)}
-                        onSubmit={(build) => navigate(`/build/${build.id}/submit`)}
-                      />
-                    );
-                  })}
-                </div>
+              <div className={`builds-master${selectedBuild ? '' : ' is-single'}${railCollapsed ? ' is-rail-collapsed' : ''}`}>
+                <section
+                  className="hl-table hl-saved-table builds-master-list"
+                  role="table"
+                  aria-label="Builds"
+                  onKeyDown={handleSavedTableKeyDown}
+                >
+                  <SavedTableHead sort={savedSort} onSort={setSavedSort} />
+                  <div className="hl-tbody" role="rowgroup">
+                    {filteredBuilds.map((b, i) => {
+                      const sum = savedValidation.byId.get(b.id) ?? { error: 0, warning: 0, info: 0 };
+                      const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
+                      return (
+                        <SavedBuildRow
+                          key={b.id}
+                          build={b}
+                          sum={sum}
+                          originInfo={savedOriginInfo(data, b)}
+                          submissionStatus={submissionStatuses.get(b.id) ?? null}
+                          tiles={savedPartyTiles(b, index)}
+                          specName={spec?.name ?? 'No specialization'}
+                          position={i}
+                          isRenaming={renamingId === b.id}
+                          menuOpen={menuOpenId === b.id}
+                          selected={selectedBuild?.id === b.id}
+                          renameDraft={renameDraft}
+                          onRenameDraft={setRenameDraft}
+                          onBeginRename={beginRename}
+                          onCommitRename={commitRename}
+                          onCancelRename={cancelRename}
+                          onSelect={selectSavedBuild}
+                          onOpen={openSavedBuild}
+                          onToggleMenu={(build) => setMenuOpenId((cur) => (cur === build.id ? null : build.id))}
+                          onCloseMenu={() => setMenuOpenId(null)}
+                          onShare={(build) => setShareTarget(build)}
+                          onDuplicate={(build) => {
+                            const copy = duplicateBuild(build.id);
+                            if (copy) {
+                              setSelectedBuildId(copy.id);
+                              setNotice(`Duplicated as “${copy.name}”.`);
+                            }
+                          }}
+                          onDelete={(build) => setDeleteTarget(build)}
+                          onSubmit={(build) => navigate(`/build/${build.id}/submit`)}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+                {selectedBuild && !isMobile ? (
+                  <PreviewRail
+                    collapsed={railCollapsed}
+                    onExpand={() => setRailCollapsed(false)}
+                    onCollapse={() => setRailCollapsed(true)}
+                    label="Build preview"
+                    footer={savedRailActions(selectedBuild)}
+                  >
+                    <SavedBuildPreviewBody
+                      build={selectedBuild}
+                      data={data}
+                      index={index}
+                      originInfo={savedOriginInfo(data, selectedBuild)}
+                      submissionStatus={submissionStatuses.get(selectedBuild.id) ?? null}
+                    />
+                  </PreviewRail>
+                ) : null}
               </div>
             )}
           </main>
         )}
       </div>
+
+      {/* Mobile preview sheet (rail is desktop / landscape tablet only) */}
+      {activeTab === 'saved' ? (
+        <Modal
+          open={previewSheetOpen && !!selectedBuild}
+          onClose={() => setPreviewSheetOpen(false)}
+          title="Build preview"
+          size="lg"
+          className="builds-preview-modal"
+          footer={selectedBuild ? savedRailActions(selectedBuild, true) : null}
+        >
+          {selectedBuild ? (
+            <SavedBuildPreviewBody
+              build={selectedBuild}
+              data={data}
+              index={index}
+              originInfo={savedOriginInfo(data, selectedBuild)}
+              submissionStatus={submissionStatuses.get(selectedBuild.id) ?? null}
+            />
+          ) : null}
+        </Modal>
+      ) : activeTab === 'shared' ? (
+        <Modal
+          open={previewSheetOpen && !!selectedShared}
+          onClose={() => setPreviewSheetOpen(false)}
+          title="Shared build preview"
+          size="lg"
+          className="builds-preview-modal"
+          footer={selectedShared ? sharedRailActions(selectedShared, true) : null}
+        >
+          {selectedShared ? (
+            <SharedBuildPreviewBody
+              rec={selectedShared}
+              data={data}
+              index={index}
+              vote={mergedVoteForShared(selectedShared, liveVotes)}
+            />
+          ) : null}
+        </Modal>
+      ) : null}
 
       {/* Local submission receipts panel */}
       <Modal
@@ -2319,7 +2233,7 @@ export function HomePage() {
             id="home-import-text"
             className="input import-textarea obs-field"
             rows={6}
-            placeholder="Share link or SA1… code, Siralim Planner link, SAM1… macro, Copy-Macro text, or Siralim in-game export…"
+            placeholder="Share link, SA1… code, Planner link, SAM1… macro, or game export…"
             value={importText}
             onChange={(e) => {
               setImportText(e.target.value);
@@ -2363,7 +2277,7 @@ export function HomePage() {
                 </div>
               ) : (
                 <p className="import-macro-hint">
-                  No local builds yet. Create a build first to add macros, or use Copy macro to copy the text.
+                  No local builds yet — use Copy macro.
                 </p>
               )}
               {macroImportError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {macroImportError}</div>}
@@ -2375,7 +2289,7 @@ export function HomePage() {
           ) : null}
           {isPlannerImport && plannerPreview?.ok && plannerPreview.draft ? (
             <p className="import-target-name">
-              New local build: <strong>{plannerImportBuildName(plannerPreview.preview)}</strong> · artifact details, gems, cards, guilds and personality stay empty.
+              New local build: <strong>{plannerImportBuildName(plannerPreview.preview)}</strong> · artifact, gems, cards, guilds and personality stay empty.
             </p>
           ) : null}
           {!isMacroImport && !isPlannerImport && !isExportImport ? (
@@ -2426,7 +2340,7 @@ export function HomePage() {
         title="Delete this build?"
         size="sm"
       >
-        <p className="muted">“{deleteTarget?.name}” will be removed from Builds. Submission receipts stay. Share a link first to keep a copy.</p>
+        <p className="muted">“{deleteTarget?.name}” will be removed from Builds. Submission receipts stay.</p>
         <div className="row-wrap" style={{ justifyContent: 'flex-end', marginTop: 12, gap: 5 }}>
           <button type="button" className="btn btn-ghost" onClick={() => setDeleteTarget(null)}>Cancel</button>
           <button

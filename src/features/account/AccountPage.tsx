@@ -17,6 +17,7 @@ import { Accordion, InfoTip } from '../../components/obsidian';
 import { useAccountSyncSummary, useCloudSync } from './CloudSyncProvider';
 import { ConflictCard, UploadCandidateList, UploadResultList } from './AccountCards';
 import { MySubmissionsPanel } from './MySubmissionsPanel';
+import { ProfileLocalReceipts } from './ProfileLocalReceipts';
 import './account.css';
 
 type AuthMode = 'login' | 'register' | 'recover';
@@ -184,77 +185,83 @@ function SignedOutView({ apiBase, onRetryConfig }: { apiBase: string; onRetryCon
 
   if (!apiBase) {
     return (
-      <section className="obs-panel account-panel" aria-labelledby="account-offline-title">
-        <header className="account-panel-head">
-          <span className="account-panel-icon" aria-hidden="true"><Cloud size={16} /></span>
-          <div>
-            <h2 id="account-offline-title">Accounts are unavailable</h2>
-            <p className="account-note">
-              Backend not configured — sign-in and cloud sync are off. Local builds, share codes and submissions still work.
-            </p>
+      <div className="account-dashboard">
+        <section className="obs-panel account-panel" aria-labelledby="account-offline-title">
+          <header className="account-panel-head">
+            <span className="account-panel-icon" aria-hidden="true"><Cloud size={16} /></span>
+            <div>
+              <h2 id="account-offline-title">Accounts are unavailable</h2>
+              <p className="account-note">
+                Backend not configured — sign-in and cloud sync are off. Local builds, share codes and submissions still work.
+              </p>
+            </div>
+          </header>
+          <div className="account-actions">
+            <button type="button" className="btn btn-sm" onClick={onRetryConfig}>
+              <RefreshCw size={13} aria-hidden="true" /> Retry connection
+            </button>
           </div>
-        </header>
-        <div className="account-actions">
-          <button type="button" className="btn btn-sm" onClick={onRetryConfig}>
-            <RefreshCw size={13} aria-hidden="true" /> Retry connection
-          </button>
-        </div>
-      </section>
+        </section>
+        <ProfileLocalReceipts apiBase={apiBase} />
+      </div>
     );
   }
 
   return (
-    <div className="account-auth-layout">
-      <section className="obs-panel account-panel account-auth-card" aria-label="Account access">
-        <div className="account-tabs" role="tablist" aria-label="Account mode">
-          <button
-            type="button"
-            role="tab"
-            id="account-tab-login"
-            aria-selected={mode === 'login' || mode === 'recover'}
-            aria-controls="account-auth-panel"
-            className={`account-tab${mode === 'login' || mode === 'recover' ? ' is-active' : ''}`}
-            onClick={() => setMode('login')}
-          >
-            <User size={13} aria-hidden="true" /> Sign in
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="account-tab-register"
-            aria-selected={mode === 'register'}
-            aria-controls="account-auth-panel"
-            className={`account-tab${mode === 'register' ? ' is-active' : ''}`}
-            onClick={() => setMode('register')}
-          >
-            <UserPlus size={13} aria-hidden="true" /> Create account
-          </button>
-        </div>
-        <div id="account-auth-panel" role="tabpanel" aria-labelledby={mode === 'register' ? 'account-tab-register' : 'account-tab-login'}>
-          {mode === 'login' ? (
-            <LoginForm apiBase={apiBase} onRecover={() => setMode('recover')} />
-          ) : mode === 'register' ? (
-            <RegisterForm
-              apiBase={apiBase}
-              onCreated={(payload) => setPendingRecovery(payload)}
-            />
-          ) : (
-            <RecoverForm
-              apiBase={apiBase}
-              onBack={() => setMode('login')}
-              onRecovered={(payload) => setPendingRecovery(payload)}
-            />
-          )}
-        </div>
-      </section>
+    <div className="account-dashboard">
+      <div className="account-auth-layout">
+        <section className="obs-panel account-panel account-auth-card" aria-label="Account access">
+          <div className="account-tabs" role="tablist" aria-label="Account mode">
+            <button
+              type="button"
+              role="tab"
+              id="account-tab-login"
+              aria-selected={mode === 'login' || mode === 'recover'}
+              aria-controls="account-auth-panel"
+              className={`account-tab${mode === 'login' || mode === 'recover' ? ' is-active' : ''}`}
+              onClick={() => setMode('login')}
+            >
+              <User size={13} aria-hidden="true" /> Sign in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="account-tab-register"
+              aria-selected={mode === 'register'}
+              aria-controls="account-auth-panel"
+              className={`account-tab${mode === 'register' ? ' is-active' : ''}`}
+              onClick={() => setMode('register')}
+            >
+              <UserPlus size={13} aria-hidden="true" /> Create account
+            </button>
+          </div>
+          <div id="account-auth-panel" role="tabpanel" aria-labelledby={mode === 'register' ? 'account-tab-register' : 'account-tab-login'}>
+            {mode === 'login' ? (
+              <LoginForm apiBase={apiBase} onRecover={() => setMode('recover')} />
+            ) : mode === 'register' ? (
+              <RegisterForm
+                apiBase={apiBase}
+                onCreated={(payload) => setPendingRecovery(payload)}
+              />
+            ) : (
+              <RecoverForm
+                apiBase={apiBase}
+                onBack={() => setMode('login')}
+                onRecovered={(payload) => setPendingRecovery(payload)}
+              />
+            )}
+          </div>
+        </section>
 
-      <aside className="obs-panel account-panel account-auth-aside" aria-label="Account notes">
-        <h2 className="account-aside-title"><ShieldCheck size={14} aria-hidden="true" /> What an account does</h2>
-        <p className="account-note">Optional sync; recover with 10 one-time codes.</p>
-        <p className="account-hint">
-          Sessions last 30 days; signing out clears the token on this device.
-        </p>
-      </aside>
+        <aside className="obs-panel account-panel account-auth-aside" aria-label="Account notes">
+          <h2 className="account-aside-title"><ShieldCheck size={14} aria-hidden="true" /> What an account does</h2>
+          <p className="account-note">Optional sync; recover with 10 one-time codes.</p>
+          <p className="account-hint">
+            Sessions last 30 days; signing out clears the token on this device.
+          </p>
+        </aside>
+      </div>
+      <ProfileLocalReceipts apiBase={apiBase} />
     </div>
   );
 }

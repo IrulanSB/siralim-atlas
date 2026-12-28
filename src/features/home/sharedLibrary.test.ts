@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SharedBuildRecord } from '../../lib/types';
-import type { PendingSubmission } from '../../lib/iruApi';
 import { sortSharedRecords } from './communityHelpers';
 import {
   SHARED_CLASS_NAMES, SHARED_PAGE_SIZE, applySharedViewToParams, buildSharedLibraryEntries,
-  clampSharedPage, filterSharedLibraryEntries, pendingPreviewClasses, readSharedViewParams,
+  clampSharedPage, filterSharedLibraryEntries, readSharedViewParams,
   sharedClassOptions, sharedLibraryEntry, sharedPageCount, sharedPageNumbers, sharedPageSlice,
   sharedRecordClasses, sharedRecordCredit,
 } from './sharedLibrary';
@@ -47,8 +46,6 @@ describe('shared library credit, classes and filtering', () => {
     const rec = makeTestSharedRecord(build);
     expect(sharedRecordClasses(rec, testIndex)).toEqual(['Chaos', 'Death', 'Life']);
     expect(sharedRecordClasses(rec, null)).toEqual([]);
-    const pending = { preview: { party: [{ creatureId: LIFE.id, fusionId: CHAOS.id }] } } as unknown as PendingSubmission;
-    expect(pendingPreviewClasses(pending, testIndex)).toEqual(['Chaos', 'Life']);
     expect(SHARED_CLASS_NAMES).toEqual(['Chaos', 'Death', 'Life', 'Nature', 'Sorcery']);
   });
 
@@ -90,14 +87,11 @@ describe('shared library credit, classes and filtering', () => {
     expect(filterSharedLibraryEntries(entries, { ...all, spec: 'No Such Spec' })).toHaveLength(0);
   });
 
-  it('counts class options across approved entries and pending previews', () => {
+  it('counts class options across approved entries only', () => {
     const entries = buildSharedLibraryEntries(SYNTHETIC.slice(0, 9), testIndex);
-    const pending = [
-      { id: 'p1', title: 'Pending', preview: { party: [{ creatureId: LIFE.id, fusionId: null }] } },
-    ] as unknown as PendingSubmission[];
-    const options = sharedClassOptions(entries, pending, testIndex);
+    const options = sharedClassOptions(entries);
     expect(options.map((o) => o.name)).toEqual(['Chaos', 'Death', 'Life']);
-    expect(options.find((o) => o.name === 'Life')?.count).toBe(4);
+    expect(options.find((o) => o.name === 'Life')?.count).toBe(3);
     expect(options.find((o) => o.name === 'Death')?.count).toBe(3);
     expect(options.find((o) => o.name === 'Chaos')?.count).toBe(3);
   });
@@ -181,9 +175,10 @@ describe('shared library sorting, pagination, URL state and bounded page numbers
 
     const base = new URLSearchParams('tab=shared&status=all&other=keep');
     const view = { query: 'boss killer', spec: 'Evoker', stage: 'guilds', klass: 'Death', sort: 'name-asc' as const, page: 2 };
+    expect(readSharedViewParams(new URLSearchParams('status=declined&q=fire')).query).toBe('fire');
     const active = applySharedViewToParams(base, view, true);
     expect(active.get('tab')).toBe('shared');
-    expect(active.get('status')).toBe('all');
+    expect(active.get('status')).toBeNull();
     expect(active.get('other')).toBe('keep');
     expect(active.get('q')).toBe('boss killer');
     expect(active.get('spec')).toBe('Evoker');
@@ -194,10 +189,9 @@ describe('shared library sorting, pagination, URL state and bounded page numbers
     expect(readSharedViewParams(active)).toEqual(view);
     expect(base.toString()).toBe('tab=shared&status=all&other=keep');
     const defaults = applySharedViewToParams(active, { query: ' ', spec: 'all', stage: 'all', klass: 'all', sort: 'default', page: 1 }, true);
-    for (const key of ['q', 'spec', 'stage', 'class', 'sort', 'page']) expect(defaults.has(key)).toBe(false);
+    for (const key of ['q', 'spec', 'stage', 'class', 'sort', 'page', 'status']) expect(defaults.has(key)).toBe(false);
     expect(defaults.get('tab')).toBe('shared');
-    expect(defaults.get('status')).toBe('all');
-    expect(applySharedViewToParams(active, view, false).toString()).toBe('tab=shared&status=all&other=keep');
+    expect(applySharedViewToParams(active, view, false).toString()).toBe('tab=shared&other=keep');
     expect(readSharedViewParams(applySharedViewToParams('tab=shared', view, true))).toEqual(view);
   });
 });

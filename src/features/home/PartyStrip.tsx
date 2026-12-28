@@ -1,5 +1,4 @@
 import type { DataIndexes, SharedBuildRecord } from '../../lib/types';
-import type { PendingPreview, PendingPreviewPartySlot } from '../../lib/iruApi';
 import { CreatureSprite } from '../../components/ui';
 
 export const ROMAN_SLOTS = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
@@ -72,26 +71,6 @@ export function savedPartyTiles(build: { party?: readonly ({ creatureId: string 
 
 export function sharedPartyTiles(rec: SharedBuildRecord, index: DataIndexes): SavedTile[] {
   return buildPartyTiles(rec.build?.party ?? [], index);
-}
-
-/**
- * Pending-submission party strip from a preview's creature/fusion ids.
- * Returns null when no preview party slot resolves to a known creature.
- */
-export function pendingPartyTiles(preview: PendingPreview | null | undefined, index: DataIndexes): SavedTile[] | null {
-  const party: PendingPreviewPartySlot[] | undefined = preview?.party;
-  if (!Array.isArray(party) || party.length === 0) return null;
-  let anyKnown = false;
-  const tiles = Array.from({ length: 6 }, (_, i) => {
-    const slot = party[i];
-    const tile = tileForIds(i + 1, slot?.creatureId, slot?.fusionId, index);
-    if (tile) {
-      anyKnown = true;
-      return tile;
-    }
-    return emptyTile(i + 1);
-  });
-  return anyKnown ? tiles : null;
 }
 
 function partyAriaLabel(tiles: SavedTile[], label?: string): string {

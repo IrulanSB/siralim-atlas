@@ -1,16 +1,15 @@
 /**
- * Pure helpers for the Shared builds library tab (Workstream H).
+ * Pure helpers for the Shared builds library tab (approved builds only).
  *
  * Built for volume (hundreds/thousands of approved builds): search text + party classes are
  * precomputed once per record, filters are simple string checks, pagination bounds the number
  * of rendered rows to one page, and list state round-trips through URL query params.
  */
 import type { DataIndexes, SharedBuildRecord } from '../../lib/types';
-import type { PendingSubmission } from '../../lib/iruApi';
 import { sharedSpecLabel } from '../../lib/sharedBuilds';
 import { SHARED_SORT_OPTIONS, tagLabel, type SharedSort } from './communityHelpers';
 
-/** Rows rendered per page in the Shared library (Approved, All, and pending buckets). */
+/** Rows rendered per page in the Shared library. */
 export const SHARED_PAGE_SIZE = 30;
 
 /** Canonical party class order used by the Class filter. */
@@ -82,10 +81,6 @@ function sortClasses(classes: Iterable<string>): string[] {
 
 export function sharedRecordClasses(rec: Pick<SharedBuildRecord, 'build'>, index: DataIndexes | null | undefined): string[] {
   return partyClassesFromSlots(rec?.build?.party ?? [], index);
-}
-
-export function pendingPreviewClasses(item: PendingSubmission | null | undefined, index: DataIndexes | null | undefined): string[] {
-  return partyClassesFromSlots(item?.preview?.party ?? [], index);
 }
 
 /** Precomputed haystack for one shared record (case-insensitive). */
@@ -185,18 +180,11 @@ export interface SharedClassOption {
   count: number;
 }
 
-/** Class filter options with counts across approved entries and pending previews. */
-export function sharedClassOptions(
-  entries: readonly SharedLibraryEntry[],
-  pending: readonly PendingSubmission[],
-  index: DataIndexes | null | undefined,
-): SharedClassOption[] {
+/** Class filter options with counts across approved entries. */
+export function sharedClassOptions(entries: readonly SharedLibraryEntry[]): SharedClassOption[] {
   const counts = new Map<string, number>();
   for (const entry of entries) {
     for (const klass of entry.classes) counts.set(klass, (counts.get(klass) ?? 0) + 1);
-  }
-  for (const item of pending) {
-    for (const klass of pendingPreviewClasses(item, index)) counts.set(klass, (counts.get(klass) ?? 0) + 1);
   }
   return sortClasses(counts.keys()).map((name) => ({ name, count: counts.get(name) ?? 0 }));
 }
@@ -337,8 +325,11 @@ export function applySharedViewToParams(
   const next = new URLSearchParams(typeof prev === 'string' ? prev : prev ? prev.toString() : '');
   if (!active) {
     for (const key of SHARED_VIEW_PARAM_KEYS) next.delete(key);
+    next.delete('status');
     return next;
   }
+  // Public Shared lists are approved-only; legacy status params are always dropped.
+  next.delete('status');
   const query = String(view?.query ?? '').trim();
   if (query) next.set('q', query);
   else next.delete('q');

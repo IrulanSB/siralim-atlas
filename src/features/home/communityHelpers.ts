@@ -3,49 +3,22 @@ import {
   REACTION_FIELDS,
   normalizeAtlasStatus,
   normalizeReactions,
-  pendingSubmissionKey,
   reactionEntries,
   type AtlasVoteEntry,
   type AtlasVoteMap,
-  type PendingSubmission,
   type ReactionCounts,
   type ReactionEntry,
 } from '../../lib/iruApi';
 import { formatDate, formatDateTime } from '../../lib/format';
-import { sharedSpecLabel, stageFilterFor } from '../../lib/sharedBuilds';
+import { sharedSpecLabel } from '../../lib/sharedBuilds';
 import { SUBMISSION_TAG_LABELS } from '../../lib/submissions';
-import type { DataIndexes, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
+import type { SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
 import { toggleSortDir, type SortDir } from './sortHelpers';
 export type { SortDir } from './sortHelpers';
 
 // ---------------------------------------------------------------------------
-// Pending / submission identity (backend-native ids + legacy issue fallback)
+// Status labels
 // ---------------------------------------------------------------------------
-
-/** Stable key for an in-review row: backend submission id or legacy `issue:<n>`. */
-export function pendingKey(item: Pick<PendingSubmission, 'id' | 'submissionId' | 'issueNumber'>): string {
-  return pendingSubmissionKey(item);
-}
-
-/** Route ref for `/shared/:slug-or-id` (published slug when known, else submission id). */
-export function pendingRef(item: PendingSubmission): string {
-  const slug = typeof item.slug === 'string' ? item.slug.trim() : '';
-  if (slug) return slug;
-  const key = pendingKey(item);
-  return key || 'unknown';
-}
-
-export function pendingOpenHref(item: PendingSubmission): string {
-  return `#/shared/${encodeURIComponent(pendingRef(item))}`;
-}
-
-export function pendingDisplayId(item: PendingSubmission): string {
-  const id = item.submissionId || (typeof item.id === 'string' && !item.id.startsWith('issue:') ? item.id : '');
-  if (id) return id;
-  const ref = pendingKey(item);
-  if (ref) return ref;
-  return isValidIssueNumber(item.issueNumber) ? `#${item.issueNumber}` : 'submission';
-}
 
 export function backendStatusLabel(raw: string | null | undefined): string {
   switch (normalizeAtlasStatus(raw)) {
@@ -56,17 +29,7 @@ export function backendStatusLabel(raw: string | null | undefined): string {
   }
 }
 
-/**
- * Truthful Shared-library bucket for any backend/admin status string.
- * Aliases (pending, published, changes_requested, rejected, removed, …) normalize through
- * normalizeAtlasStatus; unknown/blank statuses stay under In review (never dropped).
- */
 export type SharedStatusBucket = 'approved' | 'in_review' | 'needs_changes' | 'declined';
-export type SharedSegment = 'all' | SharedStatusBucket;
-
-export const SHARED_STATUS_BUCKETS: readonly SharedStatusBucket[] = [
-  'approved', 'in_review', 'needs_changes', 'declined',
-];
 
 export const SHARED_STATUS_LABELS: Record<SharedStatusBucket, string> = {
   approved: 'Approved',
@@ -74,18 +37,6 @@ export const SHARED_STATUS_LABELS: Record<SharedStatusBucket, string> = {
   needs_changes: 'Needs changes',
   declined: 'Declined',
 };
-
-export const SHARED_SEGMENTS: readonly { id: SharedSegment; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'approved', label: 'Approved' },
-  { id: 'in_review', label: 'In review' },
-  { id: 'needs_changes', label: 'Needs changes' },
-  { id: 'declined', label: 'Declined' },
-];
-
-export function isSharedSegment(value: unknown): value is SharedSegment {
-  return value === 'all' || value === 'approved' || value === 'in_review' || value === 'needs_changes' || value === 'declined';
-}
 
 export function sharedStatusBucket(raw: unknown): SharedStatusBucket {
   const id = normalizeAtlasStatus(raw);
@@ -97,49 +48,6 @@ export function sharedStatusBucket(raw: unknown): SharedStatusBucket {
 
 export function sharedStatusLabel(raw: unknown): string {
   return SHARED_STATUS_LABELS[sharedStatusBucket(raw)];
-}
-
-export interface PendingStatusPartition {
-  /** Rows whose status is already approved (never shown under In review). */
-  approved: PendingSubmission[];
-  in_review: PendingSubmission[];
-  needs_changes: PendingSubmission[];
-  declined: PendingSubmission[];
-  /** Non-approved pending rows in feed order (deduped by pendingKey). */
-  all: PendingSubmission[];
-}
-
-/** Split a pending feed into truthful status buckets; approved rows never land in In review. */
-export function partitionPendingByStatus(
-  items: readonly PendingSubmission[] | null | undefined,
-): PendingStatusPartition {
-  const out: PendingStatusPartition = {
-    approved: [], in_review: [], needs_changes: [], declined: [], all: [],
-  };
-  if (!Array.isArray(items)) return out;
-  const seen = new Set<string>();
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
-    const key = pendingKey(item);
-    if (key && seen.has(key)) continue;
-    if (key) seen.add(key);
-    const bucket = sharedStatusBucket(item.status);
-    out[bucket].push(item);
-    if (bucket !== 'approved') out.all.push(item);
-  }
-  return out;
-}
-
-export function pendingStatus(
-  item: Pick<PendingSubmission, 'status'>,
-): { id: SharedStatusBucket; label: string; tone: 'gold' | 'success' | 'ember' | 'danger'; bucket: SharedStatusBucket } {
-  const bucket = sharedStatusBucket(item.status);
-  switch (bucket) {
-    case 'approved': return { id: bucket, label: 'Approved', tone: 'success', bucket };
-    case 'needs_changes': return { id: bucket, label: 'Needs changes', tone: 'ember', bucket };
-    case 'declined': return { id: bucket, label: 'Declined', tone: 'danger', bucket };
-    default: return { id: 'in_review', label: 'In review', tone: 'gold', bucket: 'in_review' };
-  }
 }
 
 /** Creature count for a shared record: extras.creatureCount when present, else party slots. */
@@ -202,13 +110,6 @@ export function issueUrlForShared(rec: SharedBuildRecord): string | null {
   return issueUrlForRecord(rec);
 }
 
-export function issueUrlForPending(item: PendingSubmission): string | null {
-  const explicit = asGithubIssueUrl(item.htmlUrl) ?? asGithubIssueUrl(item.url);
-  if (explicit) return explicit;
-  if (isValidIssueNumber(item.issueNumber)) return constructIssueUrl(item.issueNumber);
-  return null;
-}
-
 // ---------------------------------------------------------------------------
 // Vote view (snapshot or live) + merging
 // ---------------------------------------------------------------------------
@@ -220,7 +121,7 @@ export interface VoteView extends ReactionCounts {
   stale: boolean;
   warning?: string;
   error?: string;
-  source: 'live' | 'snapshot' | 'pending';
+  source: 'live' | 'snapshot';
   issueNumber?: number;
   id?: string;
 }
@@ -347,11 +248,6 @@ export function mergedVoteForShared(
   return mergeVoteForRecord(rec, liveVoteForShared(liveVotes, rec));
 }
 
-export function pendingVoteView(item: Pick<PendingSubmission, 'votes' | 'issueNumber'>): VoteView | null {
-  if (!item.votes) return null;
-  return voteViewFromRaw(item.votes, 'pending', item.issueNumber);
-}
-
 export function voteBreakdown(vote: VoteView | null | undefined): ReactionEntry[] {
   return reactionEntries(vote ?? null);
 }
@@ -397,7 +293,6 @@ export function voteTooltip(vote: VoteView | null | undefined): string {
     `Total ${vote.total}`,
   ];
   if (vote.source === 'snapshot') parts.push('snapshot counts');
-  else if (vote.source === 'pending') parts.push('live votes');
   else parts.push('live votes');
   if (vote.capturedAt) parts.push(`captured ${formatDateTime(vote.capturedAt)}`);
   if (vote.stale) parts.push('stale cached counts');
@@ -555,34 +450,6 @@ export function sharedRecordSortValues(
   };
 }
 
-function pendingPartyCountForSort(item: PendingSubmission): number {
-  const preview = item.preview;
-  const raw = preview?.partyCount;
-  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.min(6, Math.round(raw)));
-  return (preview?.party ?? []).filter((slot) => !!slot?.creatureId).length;
-}
-
-function pendingSpecForSort(item: PendingSubmission, index?: DataIndexes): string {
-  if (index) return pendingSpecDisplay(item, index).name;
-  const preview = item.preview;
-  return preview?.specName?.trim() || preview?.specializationId?.trim() || 'Any specialization';
-}
-
-export function pendingSortValues(item: PendingSubmission, index?: DataIndexes): SharedSortValues {
-  const vote = pendingVoteView(item);
-  const totals = vote ? voteTotals(vote) : ZERO_SORT_VOTES;
-  const rd = pendingRd(item);
-  return {
-    name: pendingDisplayTitle(item),
-    spec: pendingSpecForSort(item, index),
-    submitter: pendingCredit(item),
-    party: pendingPartyCountForSort(item),
-    votes: { net: totals.net, up: totals.up, total: totals.total },
-    rd: rd != null && Number.isFinite(rd) ? rd : null,
-    date: item.createdAt || item.updatedAt || '',
-  };
-}
-
 /**
  * Compare two sortable Shared rows. Returns 0 for the curated ("default") order.
  * Realm Depth always puts unknown depths last in both directions; other ties fall back
@@ -633,19 +500,6 @@ export function sortSharedRecords(
     .map((entry) => entry.rec);
 }
 
-/** Default keeps backend order (newest first); every other sort is bidirectional and deterministic. */
-export function sortPendingItems(
-  items: readonly PendingSubmission[],
-  sort: SharedSort,
-  index?: DataIndexes,
-): PendingSubmission[] {
-  if (sort === 'default') return [...items];
-  return items
-    .map((item, order) => ({ item, order, values: pendingSortValues(item, index) }))
-    .sort((a, b) => compareSharedSortValues(a.values, b.values, sort) || (a.order - b.order))
-    .map((entry) => entry.item);
-}
-
 // ---------------------------------------------------------------------------
 // Revision info
 // ---------------------------------------------------------------------------
@@ -671,168 +525,12 @@ export function hasRevisionInfo(rec: Pick<SharedBuildRecord, 'publishedRevision'
 }
 
 // ---------------------------------------------------------------------------
-// Pending submission display helpers
+// Tag labels + evidence formatting helpers
 // ---------------------------------------------------------------------------
-
-export function pendingDisplayTitle(item: PendingSubmission): string {
-  const p = item.preview;
-  const candidate = p?.name?.trim() || p?.title?.trim() || item.title?.trim();
-  if (candidate) return candidate;
-  if (isValidIssueNumber(item.issueNumber)) return `Submission #${item.issueNumber}`;
-  return `Submission ${pendingDisplayId(item)}`;
-}
-
-export function pendingCredit(item: PendingSubmission): string {
-  const p = item.preview;
-  const credit = (p?.credit || p?.author || '').trim();
-  if (credit) return credit;
-  const author = (item.author || '').trim();
-  if (!author || author === 'unknown') return 'Unknown submitter';
-  if (item.issueNumber && !item.submissionId) return author.startsWith('@') ? author : `@${author}`;
-  return author;
-}
-
-export function pendingGithubLogin(item: PendingSubmission): string | null {
-  if (!item.issueNumber || item.submissionId) return null;
-  const login = (item.author || '').trim();
-  if (!login) return null;
-  const handle = login.startsWith('@') ? login : `@${login}`;
-  const credit = (item.preview?.credit || item.preview?.author || '').trim();
-  if (credit.toLowerCase() === handle.toLowerCase() || credit.toLowerCase() === login.toLowerCase()) return null;
-  return handle;
-}
-
-export interface PendingSpecDisplay {
-  iconId: string | null;
-  name: string;
-}
-
-export function pendingSpecDisplay(item: PendingSubmission, index: DataIndexes): PendingSpecDisplay {
-  const preview = item.preview;
-  const id = typeof preview?.specializationId === 'string' && preview.specializationId.trim()
-    ? preview.specializationId.trim()
-    : null;
-  const spec = id ? index.specById.get(id) ?? null : null;
-  const name = spec?.name
-    || (preview?.specName && preview.specName.trim() ? preview.specName.trim() : '')
-    || 'Any specialization';
-  return { iconId: spec?.id ?? id, name };
-}
-
-export function pendingStage(item: PendingSubmission): { id: string; label: string; className: string } | null {
-  const raw = item.preview?.stage;
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  const id = raw.trim();
-  const info = stageFilterFor(id);
-  const known = id === 'story' || id === 'post-story' || id === 'gotg' || id === 'guilds';
-  return { id, label: info.label || id, className: known ? id : 'unknown' };
-}
-
-export function pendingRd(item: PendingSubmission): number | null {
-  const p = item.preview;
-  const value = p?.testedRd ?? p?.rd;
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-export function pendingTags(item: PendingSubmission): string[] {
-  const tags = item.preview?.tags;
-  if (!Array.isArray(tags)) return [];
-  return tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0);
-}
 
 export function tagLabel(tag: string): string {
   return (SUBMISSION_TAG_LABELS as Record<string, string>)[tag] ?? tag.replace(/-/g, ' ');
 }
-
-export const PENDING_COMMENTARY_FIELDS: readonly { key: string; label: string }[] = [
-  { key: 'turnOrder', label: 'Turn order' },
-  { key: 'macros', label: 'Macros' },
-  { key: 'statPriorities', label: 'Stat priorities' },
-  { key: 'matchups', label: 'Matchups' },
-  { key: 'weakness', label: 'Weaknesses & counters' },
-  { key: 'whenToUse', label: 'When to use' },
-  { key: 'gate', label: 'Acquisition / gate notes' },
-  { key: 'mandatory', label: 'Mandatory pieces' },
-  { key: 'anointNotes', label: 'Anointment notes' },
-  { key: 'relicNotes', label: 'Relic notes' },
-  { key: 'changelog', label: 'Revision notes' },
-  { key: 'contentWarnings', label: 'Content notes' },
-];
-
-export interface PendingCommentaryNote {
-  key: string;
-  label: string;
-  text: string;
-  warn?: boolean;
-}
-
-export function pendingCommentaryNotes(item: PendingSubmission): PendingCommentaryNote[] {
-  const commentary = item.preview?.commentary;
-  if (!commentary || typeof commentary !== 'object') return [];
-  const out: PendingCommentaryNote[] = [];
-  for (const field of PENDING_COMMENTARY_FIELDS) {
-    const value = commentary[field.key];
-    let text = '';
-    if (Array.isArray(value)) text = value.filter((line) => typeof line === 'string').join('\n').trim();
-    else if (typeof value === 'string') text = value.trim();
-    if (!text) continue;
-    out.push({
-      key: field.key,
-      label: field.label,
-      text,
-      warn: field.key === 'contentWarnings' ? true : undefined,
-    });
-  }
-  return out;
-}
-
-export function pendingSearchText(item: PendingSubmission, index: DataIndexes): string {
-  const preview = item.preview;
-  const spec = pendingSpecDisplay(item, index);
-  const names = (preview?.party ?? [])
-    .flatMap((slot) => [slot?.creatureId, slot?.fusionId].map((id) => (id ? index.creatureById.get(id)?.name ?? '' : '')))
-    .join(' ');
-  const key = pendingKey(item);
-  return [
-    pendingDisplayTitle(item),
-    item.title,
-    item.author,
-    pendingCredit(item),
-    spec.name,
-    preview?.stage ?? '',
-    (preview?.tags ?? []).join(' '),
-    preview?.summary ?? '',
-    preview?.strategy ?? '',
-    (preview?.party ?? []).length ? names : '',
-    pendingDisplayId(item),
-    isValidIssueNumber(item.issueNumber) ? `#${item.issueNumber}` : '',
-    key,
-  ].filter(Boolean).join(' ').toLowerCase();
-}
-
-export function pendingSummaryText(item: PendingSubmission): string {
-  const p = item.preview;
-  const text = (p?.summary || p?.description || '').trim();
-  return text;
-}
-
-export function pendingCommentarySubtitle(item: PendingSubmission, index: DataIndexes): string {
-  const spec = pendingSpecDisplay(item, index);
-  const stage = pendingStage(item);
-  const rd = pendingRd(item);
-  const parts = [spec.name];
-  if (stage) parts.push(stage.label);
-  parts.push(`Submitted by ${pendingCredit(item)}`);
-  if (item.createdAt) parts.push(formatDate(item.createdAt));
-  if (isValidIssueNumber(item.issueNumber)) parts.push(`Issue #${item.issueNumber}`);
-  else parts.push(`ID ${pendingDisplayId(item)}`);
-  if (rd != null) parts.push(`Tested RD ${rd}`);
-  return parts.join(' · ');
-}
-
-// ---------------------------------------------------------------------------
-// Evidence formatting helpers
-// ---------------------------------------------------------------------------
 
 export function formatEvidencePct(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';

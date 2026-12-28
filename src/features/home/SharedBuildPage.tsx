@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, Copy, ExternalLink, History, Info, RefreshCw, Save, ShieldCheck, WifiOff,
+  AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, Copy, ExternalLink, RefreshCw, Save, ShieldCheck, WifiOff,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -13,26 +13,22 @@ import {
 } from '../../lib/acquisition';
 import { sharedBuildEntry, sharedBuildsOf, sharedSpecLabel, stageFilterFor } from '../../lib/sharedBuilds';
 import { formatDate } from '../../lib/format';
-import {
-  copyTextToClipboard, loadReceipts, mergeReceiptWithSubmission, saveReceipts, sharedBuildRef, sharedPageUrl,
-  type SubmissionReceipt,
-} from '../../lib/submissions';
+import { copyTextToClipboard, sharedBuildRef, sharedPageUrl } from '../../lib/submissions';
 import {
   castAtlasVote, checkAtlasHealth, clearAtlasBallot, fetchAtlasSubmission, fetchAtlasVotes, fetchAtlasVotesByIds,
-  fetchLiveSharedBuilds, getIruApiConfig, invalidateAtlasPendingCache, loadAtlasBallot, mergeSharedBuilds,
-  normalizeAtlasStatus, readAtlasPendingCache, saveAtlasBallot,
-  type AtlasBallotState, type AtlasSubmissionDetail, type AtlasVoteEntry, type PendingSubmission,
+  fetchLiveSharedBuilds, getIruApiConfig, loadAtlasBallot, mergeSharedBuilds, saveAtlasBallot,
+  type AtlasBallotState, type AtlasSubmissionDetail, type AtlasVoteEntry,
 } from '../../lib/iruApi';
 import { hasUsableEvidence, computeSimulatedEvidence } from '../../lib/communityEvidence';
 import type { DataIndexes, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
-import { PartyLineup, buildPartyTiles, pendingPartyTiles, sharedPartyTiles } from './PartyStrip';
+import { PartyLineup, sharedPartyTiles } from './PartyStrip';
 import { EvidenceCharts } from './EvidenceCharts';
 import { VotingBar } from './VotingBar';
 import { TurnstileBox } from './TurnstileBox';
 import { RevisionBadge, RevisionTimeline } from './SharedCommunity';
+import { sharedRecordCredit } from './sharedLibrary';
 import {
-  backendStatusLabel, humanizeVoteError, pendingKey, pendingStatus, snapshotVoteForRecord, tagLabel,
-  voteViewFromRaw, type VoteView,
+  humanizeVoteError, snapshotVoteForRecord, tagLabel, voteViewFromRaw, type VoteView,
 } from './communityHelpers';
 import './shared.css';
 
@@ -63,36 +59,6 @@ export function findApprovedSharedRecord(
   return null;
 }
 
-/** Finds a local receipt for the current route (submission id, slug or slug hint). */
-export function findLocalReceiptForRoute(
-  receipts: readonly SubmissionReceipt[],
-  key: string | null | undefined,
-  approved?: SharedBuildRecord | null,
-): SubmissionReceipt | null {
-  if (!receipts || receipts.length === 0) return null;
-  if (approved?.submissionId) {
-    const bySubmission = receipts.find((r) => r.id === approved.submissionId);
-    if (bySubmission) return bySubmission;
-  }
-  const raw = (key ?? '').trim().toLowerCase();
-  if (!raw) return null;
-  return receipts.find((r) => r.id.toLowerCase() === raw)
-    ?? receipts.find((r) => (r.slug ?? '').toLowerCase() === raw)
-    ?? receipts.find((r) => (r.slugHint ?? '').toLowerCase() === raw)
-    ?? null;
-}
-
-function findCachedPending(pending: readonly PendingSubmission[], key: string): PendingSubmission | null {
-  const lower = key.trim().toLowerCase();
-  if (!lower) return null;
-  return pending.find((item) => {
-    const candidates = [pendingKey(item), item.id, item.submissionId, item.slug, item.issueNumber != null ? String(item.issueNumber) : '']
-      .filter((v): v is string => typeof v === 'string' && v.length > 0)
-      .map((v) => v.toLowerCase());
-    return candidates.includes(lower);
-  }) ?? null;
-}
-
 function safeHttpsUrl(raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
   try {
@@ -101,23 +67,6 @@ function safeHttpsUrl(raw: unknown): string | null {
   } catch {
     return null;
   }
-}
-
-function commentaryText(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
-  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string').join('\n').trim();
-  return '';
-}
-
-function pendingSpecInfo(preview: PendingSubmission['preview'] | null | undefined, buildSpecId: string | null | undefined, index: DataIndexes): { id: string | null; name: string } {
-  const rawId = (typeof preview?.specializationId === 'string' && preview.specializationId.trim())
-    ? preview.specializationId.trim()
-    : (buildSpecId && buildSpecId.trim() ? buildSpecId.trim() : null);
-  const spec = rawId ? index.specById.get(rawId) ?? null : null;
-  const name = spec?.name
-    || (typeof preview?.specName === 'string' && preview.specName.trim() ? preview.specName.trim() : '')
-    || 'Any specialization';
-  return { id: spec?.id ?? rawId, name };
 }
 
 interface PartyDetailRow {
@@ -206,7 +155,7 @@ function computeTeamFacts(rec: SharedBuildRecord, data: Parameters<typeof select
 }
 
 // ---------------------------------------------------------------------------
-// Page
+// Page (approved shared builds only)
 // ---------------------------------------------------------------------------
 
 export function SharedBuildPage() {
@@ -217,21 +166,15 @@ export function SharedBuildPage() {
   }, [rawParam]);
   const { data, index } = useAppData();
   const { builds, importBuild } = useBuilds();
-  const navigate = useNavigate();
 
   const seedShared = useMemo(() => sharedBuildsOf(data), [data]);
   const [liveShared, setLiveShared] = useState<SharedBuildRecord[]>([]);
   const shared = useMemo(() => mergeSharedBuilds(seedShared, liveShared), [seedShared, liveShared]);
   const approved = useMemo(() => findApprovedSharedRecord(shared, routeKey), [shared, routeKey]);
 
-  const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => loadReceipts());
-  useEffect(() => { setReceipts(loadReceipts()); }, [routeKey]);
-  const localReceipt = useMemo(() => findLocalReceiptForRoute(receipts, routeKey, approved), [receipts, routeKey, approved]);
-  const [cachedPendingList, setCachedPendingList] = useState<PendingSubmission[]>(() => readAtlasPendingCache()?.pending ?? []);
-  const cachedPending = useMemo(() => findCachedPending(cachedPendingList, routeKey), [cachedPendingList, routeKey]);
-
   const [apiBase, setApiBase] = useState<string | null>(null);
   const [siteKey, setSiteKey] = useState('');
+  const [feedState, setFeedState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   useEffect(() => {
     let cancelled = false;
     getIruApiConfig()
@@ -258,15 +201,29 @@ export function SharedBuildPage() {
   const [retryNonce, setRetryNonce] = useState(0);
 
   // Live approved builds: merge the Worker approved feed with the bundled shard so routes
-  // like /shared/<live-slug> resolve published submissions.
+  // like /shared/<live-slug> resolve published submissions. Non-approved ids stay not-found.
   useEffect(() => {
-    if (!apiBase) return undefined;
+    if (apiBase === null) return undefined;
+    if (!apiBase) {
+      setFeedState('ready');
+      return undefined;
+    }
     let cancelled = false;
+    setFeedState('loading');
     fetchLiveSharedBuilds({ apiBaseUrl: apiBase, index })
-      .then((records) => { if (!cancelled && records) setLiveShared(records); })
-      .catch(() => {});
+      .then((records) => {
+        if (cancelled) return;
+        if (records) {
+          setLiveShared(records);
+          setFeedState('ready');
+        } else {
+          setFeedState('error');
+        }
+      })
+      .catch(() => { if (!cancelled) setFeedState('error'); });
     return () => { cancelled = true; };
   }, [apiBase, index, retryNonce]);
+
   const [detail, setDetail] = useState<AtlasSubmissionDetail | null>(null);
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'error' | 'not_found'>('idle');
   const [detailOffline, setDetailOffline] = useState(false);
@@ -276,16 +233,15 @@ export function SharedBuildPage() {
     setDetail(null);
     setDetailState('idle');
     setDetailOffline(false);
-    setCachedPendingList(readAtlasPendingCache()?.pending ?? []);
   }, [routeKey]);
 
   const detailLookupKey = approved
     ? (approved.submissionId?.trim() || approved.slug?.trim() || routeKey)
-    : routeKey;
+    : null;
 
   useEffect(() => {
     if (apiBase === null) return;
-    if (!apiBase) { setDetailState('idle'); return; }
+    if (!apiBase || !detailLookupKey) { setDetailState('idle'); return; }
     const lookup = detailLookupKey.trim();
     if (!lookup) return;
     const reqId = ++detailReqRef.current;
@@ -298,19 +254,6 @@ export function SharedBuildPage() {
           setDetail(res.data);
           setDetailState('ready');
           setDetailOffline(res.stale);
-          setReceipts((prev) => {
-            let changed = false;
-            const next = prev.map((receipt) => {
-              if (receipt.id !== res.data.id && receipt.id !== lookup) return receipt;
-              const merged = mergeReceiptWithSubmission(receipt, res.data);
-              if (merged.status !== receipt.status || merged.reviewerNote !== receipt.reviewerNote || merged.slug !== receipt.slug || merged.revision !== receipt.revision) {
-                changed = true;
-              }
-              return merged;
-            });
-            if (changed) saveReceipts(next);
-            return changed ? next : prev;
-          });
         } else if (res.disabled) {
           setDetailState('idle');
         } else if (res.error === 'not_found' || res.status === 404) {
@@ -322,7 +265,7 @@ export function SharedBuildPage() {
       .catch(() => { if (detailReqRef.current === reqId) setDetailState('error'); });
   }, [apiBase, detailLookupKey, retryNonce]);
 
-  // Live votes for approved builds (id-based primary, legacy issue fallback).
+  // Live votes for the approved build (id-based primary, legacy issue fallback).
   const [liveVotes, setLiveVotes] = useState<Record<string, AtlasVoteEntry>>({});
   const [votesState, setVotesState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const approvedIds = useMemo(() => {
@@ -385,16 +328,10 @@ export function SharedBuildPage() {
     setVoteNotice(null);
   }, [routeKey]);
 
-  // Stable ballot/vote target: approved records keep their submission id/slug even after
-  // live detail loads; pending/local routes prefer the backend submission id when known.
+  // Stable ballot target: approved records use their submission id / slug.
   const voteTargetId = approved
     ? (approved.submissionId?.trim() || approved.slug?.trim() || detail?.id || routeKey || null)
-    : (detail?.id
-      || localReceipt?.id
-      || cachedPending?.submissionId
-      || (cachedPending ? pendingKey(cachedPending) : null)
-      || routeKey
-      || null);
+    : null;
 
   useEffect(() => {
     const saved = voteTargetId ? loadAtlasBallot(voteTargetId) : null;
@@ -442,7 +379,6 @@ export function SharedBuildPage() {
       setMyVote(savedVote);
       setMyReaction(savedReaction);
       setVoteOverride(voteViewFromRaw(res.data.votes, 'live'));
-      invalidateAtlasPendingCache();
       setVoteNotice('Vote saved.');
       if (siteKey) {
         setTurnstileToken(null);
@@ -467,101 +403,41 @@ export function SharedBuildPage() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  // ---- Derived view model ----
-  const build = approved?.build ?? detail?.build ?? cachedPending?.build ?? localReceipt?.snapshot?.build ?? null;
-  const preview = detail?.preview ?? cachedPending?.preview ?? null;
-
-  const statusId = approved ? (detail?.status && detail.status !== 'in_review' && detail.status !== 'needs_changes' && detail.status !== 'declined' ? detail.status : 'approved') : normalizeAtlasStatus(detail?.status ?? localReceipt?.status ?? cachedPending?.status ?? 'in_review');
-  const statusLabel = approved ? 'Approved' : (localReceipt && !detail ? backendStatusLabel(localReceipt.status ?? 'in_review') : backendStatusLabel(statusId));
-
-  const title = approved?.name
-    || detail?.meta.title
-    || preview?.title
-    || preview?.name
-    || localReceipt?.title
-    || cachedPending?.title
-    || 'Shared build';
-
-  const credit = approved?.author
-    || detail?.meta.credit
-    || preview?.credit
-    || localReceipt?.snapshot?.meta.credit
-    || (cachedPending ? cachedPending.author : '')
-    || 'Unknown submitter';
-
-  const spec = approved
-    ? { id: approved.specId, name: sharedSpecLabel(approved) }
-    : pendingSpecInfo(preview, build?.specializationId ?? null, index);
-
-  const rawEra = approved?.stage
-    || detail?.meta.era
-    || preview?.stage
-    || localReceipt?.snapshot?.meta.era
-    || '';
+  // ---- Derived view model (approved only) ----
+  const build = approved?.build ?? null;
+  const creditInfo = approved ? sharedRecordCredit(approved) : null;
+  const credit = creditInfo?.name ?? 'Unknown submitter';
+  const title = approved?.name || approved?.buildName || 'Shared build';
+  const spec = {
+    id: approved?.specId ?? build?.specializationId ?? null,
+    name: approved ? sharedSpecLabel(approved) : 'Any specialization',
+  };
+  const rawEra = approved?.stage || detail?.meta.era || '';
   const eraInfo = rawEra ? stageFilterFor(rawEra) : null;
   const eraLabel = approved?.stageLabel || eraInfo?.label || '';
-
-  const rd = approved?.rd
-    ?? detail?.meta.realmDepth
-    ?? preview?.testedRd
-    ?? preview?.rd
-    ?? localReceipt?.snapshot?.meta.realmDepth
-    ?? null;
-
-  const tags = (approved?.tags
-    ?? detail?.meta.tags
-    ?? preview?.tags
-    ?? localReceipt?.snapshot?.meta.tags
-    ?? []).filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0);
-
-  const summary = (approved?.description
-    || detail?.meta.summary
-    || preview?.summary
-    || preview?.description
-    || localReceipt?.snapshot?.meta.summary
-    || '').trim();
-
-  const strategy = (approved?.setup
-    || detail?.meta.strategy
-    || preview?.strategy
-    || localReceipt?.snapshot?.meta.strategy
-    || '').trim();
-
-  const commentary = preview?.commentary ?? {};
-  const turnOrder = (approved?.turnOrder || detail?.meta.turnOrder || commentaryText(commentary.turnOrder) || localReceipt?.snapshot?.meta.turnOrder || '').trim();
-  const macros = (approved?.macros || detail?.meta.macros || commentaryText(commentary.macros) || localReceipt?.snapshot?.meta.macros || '').trim();
-  const statPriorities = (approved?.statPriorities || detail?.meta.statPriorities || commentaryText(commentary.statPriorities) || localReceipt?.snapshot?.meta.statPriorities || '').trim();
-
+  const rd = approved?.rd ?? detail?.meta.realmDepth ?? null;
+  const tags = (approved?.tags ?? detail?.meta.tags ?? [])
+    .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0);
+  const summary = (approved?.description || detail?.meta.summary || '').trim();
+  const strategy = (approved?.setup || detail?.meta.strategy || '').trim();
+  const turnOrder = (approved?.turnOrder || detail?.meta.turnOrder || '').trim();
+  const macros = (approved?.macros || detail?.meta.macros || '').trim();
+  const statPriorities = (approved?.statPriorities || detail?.meta.statPriorities || '').trim();
   const reviewer = approved?.reviewer || detail?.reviewer || null;
-  const reviewerNote = (approved?.reviewerNote || detail?.reviewerNote || localReceipt?.reviewerNote || '').trim();
+  const reviewerNote = (approved?.reviewerNote || detail?.reviewerNote || '').trim();
   const approvedDate = approved?.approvedAt || detail?.approvedAt || null;
-  const submittedDate = detail?.createdAt || cachedPending?.createdAt || localReceipt?.createdAt || null;
+  const submittedDate = detail?.createdAt || null;
+  const revisionNumber = approved?.publishedRevision ?? detail?.publishedRevision ?? detail?.revision ?? null;
+  const supersedes = (approved?.supersedes ?? detail?.supersedes ?? '').trim();
 
-  const revisionNumber = approved?.publishedRevision
-    ?? detail?.publishedRevision
-    ?? detail?.revision
-    ?? localReceipt?.revision
-    ?? (cachedPending?.revision ?? null);
-  const supersedes = (approved?.supersedes
-    ?? detail?.supersedes
-    ?? localReceipt?.supersedes
-    ?? cachedPending?.supersedes
-    ?? '').trim();
-
-  const tiles = useMemo(() => {
-    if (approved) return sharedPartyTiles(approved, index);
-    if (build) return buildPartyTiles(build.party ?? [], index);
-    if (preview) return pendingPartyTiles(preview, index);
-    return null;
-  }, [approved, build, preview, index]);
+  const tiles = useMemo(() => (approved ? sharedPartyTiles(approved, index) : null), [approved, index]);
 
   const computedEvidence = useMemo<SharedBuildEvidence | null>(() => {
     if (hasUsableEvidence(approved?.evidence)) return approved!.evidence!;
     if (hasUsableEvidence(detail?.evidence)) return detail!.evidence!;
-    if (hasUsableEvidence(cachedPending?.evidence)) return cachedPending!.evidence!;
     if (build) return computeSimulatedEvidence(data, build, { index });
     return null;
-  }, [approved, detail, cachedPending, build, data, index]);
+  }, [approved, detail, build, data, index]);
 
   const voteSource = useMemo<VoteView | null>(() => {
     if (voteOverride) return voteOverride;
@@ -572,14 +448,11 @@ export function SharedBuildPage() {
       const snap = snapshotVoteForRecord(approved);
       if (snap) return snap;
       if (live) return voteViewFromRaw(live, 'live');
-      return null;
     }
-    if (detail?.votes) return voteViewFromRaw(detail.votes, 'live');
-    if (cachedPending?.votes) return voteViewFromRaw(cachedPending.votes, 'live');
     return null;
-  }, [voteOverride, detail, approved, liveVotes, approvedIssue, cachedPending]);
+  }, [voteOverride, detail, approved, liveVotes, approvedIssue]);
 
-  const copyBuild = approved?.build ?? build;
+  const copyBuild = approved?.build ?? null;
   const canSaveCopy = !!copyBuild && !!copyBuild.party;
   const copyHasProgress = (copyBuild?.acquisitionDone?.length ?? 0) > 0;
   const acqTasks = useMemo(
@@ -596,8 +469,8 @@ export function SharedBuildPage() {
   );
 
   const saveCopy = () => {
-    if (!copyBuild) return;
     const source = approved ? sharedBuildEntry(approved).build : copyBuild;
+    if (!source) return;
     const baseName = ((approved?.buildName || source.name || 'Shared build').trim() || 'Shared build');
     const existing = new Set(builds.map((b) => b.name.toLowerCase()));
     let name = baseName;
@@ -617,8 +490,8 @@ export function SharedBuildPage() {
   };
 
   const copyLink = async () => {
-    const ref = approved ? sharedBuildRef(approved) : (detail?.slug || routeKey);
-    const ok = await copyTextToClipboard(sharedPageUrl(ref));
+    if (!approved) return;
+    const ok = await copyTextToClipboard(sharedPageUrl(sharedBuildRef(approved)));
     setNotice(ok ? 'Link copied.' : 'Clipboard blocked — copy the address bar URL.');
   };
 
@@ -629,14 +502,13 @@ export function SharedBuildPage() {
     setVoteError(null);
     setVoteNotice(null);
     setVoteOverride(null);
-    setCachedPendingList(readAtlasPendingCache()?.pending ?? []);
     setRetryNonce((n) => n + 1);
   };
 
-  // ---- Not found ----
-  const hasSnapshotSource = !!approved || !!detail || !!localReceipt || !!cachedPending;
-  if (!hasSnapshotSource) {
-    if (apiBase === null || detailState === 'loading' || (!!apiBase && detailState === 'idle')) {
+  // ---- Not found / loading (approved and live approved builds only) ----
+  if (!approved) {
+    const feedLoading = apiBase === null || (!!apiBase && (feedState === 'idle' || feedState === 'loading'));
+    if (feedLoading) {
       return (
         <div className="shared-page">
           <div className="page-wrap shared-wrap">
@@ -645,15 +517,15 @@ export function SharedBuildPage() {
         </div>
       );
     }
-    if (detailState === 'error') {
+    if (apiBase && feedState === 'error') {
       return (
         <div className="shared-page">
           <div className="page-wrap shared-wrap">
             <section className="obs-panel shared-missing" role="alert">
               <WifiOff size={18} aria-hidden="true" />
               <div>
-                <h1>Submission unavailable</h1>
-                <p>Could not load this submission from the backend. Check your connection and retry.</p>
+                <h1>Shared build unavailable</h1>
+                <p>Could not load live shared builds.</p>
               </div>
               <span className="shared-snapshot-chip-wrap">
                 <button type="button" className="btn btn-sm btn-gold shared-retry-btn" onClick={retry}>
@@ -675,7 +547,7 @@ export function SharedBuildPage() {
             <AlertTriangle size={18} aria-hidden="true" />
             <div>
               <h1>Build not found</h1>
-              <p>{apiBase ? 'This link is not a known shared build or in-review submission.' : 'This link is not in the bundled shared snapshot. Live submissions need the configured backend.'}</p>
+              <p>{apiBase ? 'Not an approved shared build.' : 'Not in the bundled shared snapshot.'}</p>
             </div>
             <Link to="/?tab=shared" className="btn btn-sm btn-primary">
               <ChevronLeft size={13} aria-hidden="true" /> Shared builds
@@ -688,13 +560,12 @@ export function SharedBuildPage() {
 
   // ---- Offline/snapshot chip ----
   const backendConfigured = !!apiBase;
-  const anyNetworkError = backendConfigured && (detailState === 'error' || detailOffline || (!!approved && votesState === 'error' && !detail?.votes));
-  const showOfflineRetry = anyNetworkError || (backendConfigured && !approved && detailState === 'not_found' && !!localReceipt?.snapshot);
-  const showSnapshotBadge = !backendConfigured || showOfflineRetry || detailOffline || (!!approved && detailState === 'not_found');
-  // Voting is only possible on live non-terminal submissions; once a ballot token exists
-  // the Worker skips Turnstile for later votes/reactions, so the widget is not needed.
-  const votableStatus = statusId === 'pending' || statusId === 'in_review' || statusId === 'approved';
-  const votingEnabled = !!apiBase && !!voteTargetId && votableStatus && detailState === 'ready' && !detailOffline;
+  const anyNetworkError = backendConfigured && (detailState === 'error' || detailOffline || (votesState === 'error' && !detail?.votes));
+  const showOfflineRetry = anyNetworkError || (backendConfigured && detailState === 'not_found' && !!approved);
+  const showSnapshotBadge = !backendConfigured || showOfflineRetry || detailOffline || detailState === 'not_found';
+  // Voting is only possible on live approved submissions when the detail call is reachable;
+  // once a ballot token exists the Worker skips Turnstile for later votes/reactions.
+  const votingEnabled = !!apiBase && !!voteTargetId && detailState === 'ready' && !detailOffline;
   const needsTurnstile = votingEnabled && !!siteKey && ballotLoadedFor === voteTargetId && !ballot?.token;
   const snapshotChip = (
     <span className="shared-snapshot-chip-wrap">
@@ -721,20 +592,16 @@ export function SharedBuildPage() {
     </span>
   );
 
-  const partyRows = approved ? buildPartyDetailRows(approved, index) : [];
-  const teamFacts = approved ? computeTeamFacts(approved, data, index) : [];
-  const sourceUrl = safeHttpsUrl(approved?.sourceUrl);
-  const plannerUrl = safeHttpsUrl(approved?.plannerUrl);
-  const submissionId = detail?.id ?? (localReceipt && !localReceipt.issueUrl ? localReceipt.id : approved?.submissionId) ?? cachedPending?.submissionId ?? '—';
+  const partyRows = buildPartyDetailRows(approved, index);
+  const teamFacts = computeTeamFacts(approved, data, index);
+  const sourceUrl = safeHttpsUrl(approved.sourceUrl);
+  const plannerUrl = safeHttpsUrl(approved.plannerUrl);
+  const submissionId = detail?.id ?? approved.submissionId ?? '—';
   // Details & sources only carries record facts not already shown in the hero or side card.
   const recordFacts: { label: string; value: string }[] = [];
   if (revisionNumber != null) recordFacts.push({ label: 'Revision', value: `v${revisionNumber}` });
   if (supersedes) recordFacts.push({ label: 'Supersedes', value: supersedes });
-
-  const isPendingLike = !approved;
-  const pendingTiles = !tiles && preview ? pendingPartyTiles(preview, index) : null;
-  const shownTiles = tiles ?? pendingTiles;
-  const previewOnly = !build && !!preview;
+  const shownTiles = tiles ?? [];
 
   return (
     <div className="shared-page">
@@ -749,37 +616,31 @@ export function SharedBuildPage() {
         <header className="shared-hero obs-panel">
           <div className="shared-hero-main">
             <div className="shared-hero-badges">
-              <span className={`shared-status-chip is-${approved ? 'approved' : normalizeAtlasStatus(detail?.status ?? localReceipt?.status ?? cachedPending?.status ?? 'in_review')}`}>
-                {approved ? <ShieldCheck size={11} aria-hidden="true" /> : <Info size={11} aria-hidden="true" />}
-                {statusLabel}
+              <span className="shared-status-chip is-approved">
+                <ShieldCheck size={11} aria-hidden="true" /> Approved
               </span>
-              {approved && <RevisionBadge rec={approved} />}
-              {!approved && typeof revisionNumber === 'number' && revisionNumber > 1 && (
-                <span className="shared-rev-tag"><History size={10} aria-hidden="true" /> Revision {revisionNumber}</span>
-              )}
-              {!approved && supersedes && <span className="shared-rev-tag">supersedes {supersedes}</span>}
+              <RevisionBadge rec={approved} />
               {eraInfo && <span className={`stage-tag stage-${eraInfo.id}`}>{eraLabel || eraInfo.label}</span>}
               {rd != null && <span className="depth-tag"><span className="sr-only">Reported Realm Depth </span>RD {rd}</span>}
-              {(approved?.experimental || preview?.experimental) && <span className="shared-exp-tag">Experimental</span>}
+              {approved.experimental && <span className="shared-exp-tag">Experimental</span>}
             </div>
             <h1 className="shared-title">{title}</h1>
             <div className="shared-meta-line">
               {spec.id ? <GameIcon kind="spec" id={spec.id} size={16} label={spec.name} /> : null}
               <strong className="shared-spec-name">{spec.name}</strong>
               <span className="shared-meta-sep">·</span>
-              <span>Submitted by <strong>{credit}</strong></span>
-              {approvedDate && (
+              <span>Submitted by <strong className="shared-credit" data-shared-credit={creditInfo?.source}>{credit}</strong></span>
+              {approvedDate ? (
                 <>
                   <span className="shared-meta-sep">·</span>
                   <span>Approved {formatDate(approvedDate)}</span>
                 </>
-              )}
-              {!approvedDate && submittedDate && (
+              ) : submittedDate ? (
                 <>
                   <span className="shared-meta-sep">·</span>
                   <span>Submitted {formatDate(submittedDate)}</span>
                 </>
-              )}
+              ) : null}
             </div>
             {tags.length > 0 && (
               <div className="shared-tags">
@@ -832,7 +693,7 @@ export function SharedBuildPage() {
         />
 
         {reviewerNote && (
-          <section className={`shared-reviewer-note is-${approved ? 'approved' : normalizeAtlasStatus(detail?.status ?? localReceipt?.status ?? 'in_review')}`} aria-label="Reviewer note">
+          <section className="shared-reviewer-note is-approved" aria-label="Reviewer note">
             <span className="shared-reviewer-note-cap">Reviewer note{reviewer ? ` · ${reviewer}` : ''}</span>
             <p>{reviewerNote}</p>
           </section>
@@ -844,21 +705,16 @@ export function SharedBuildPage() {
               <div className="shared-card-head">
                 <h2>Party</h2>
                 <span className="shared-card-meta">
-                  {shownTiles ? `${shownTiles.filter((t) => t.name).length}/6 creatures` : 'No party preview'}
+                  {`${shownTiles.filter((t) => t.name).length}/6 creatures`}
                 </span>
               </div>
-              {shownTiles ? (
-                <PartyLineup tiles={shownTiles} label={`Party for ${title}`} />
-              ) : (
-                <p className="shared-muted">No party preview is available for this submission.</p>
-              )}
+              <PartyLineup tiles={shownTiles} label={`Party for ${title}`} />
             </section>
 
             {(summary || strategy || turnOrder || macros || statPriorities) && (
               <section className="shared-card obs-panel shared-about-card" aria-label="Overview">
                 <div className="shared-card-head">
                   <h2>Overview</h2>
-                  {previewOnly && <span className="shared-card-meta">Preview only</span>}
                 </div>
                 {summary && <p className="shared-summary">{summary}</p>}
                 {strategy && (
@@ -906,37 +762,7 @@ export function SharedBuildPage() {
               </section>
             )}
 
-            {approved && <RevisionTimeline rec={approved} />}
-            {!approved && ((detail?.revisionHistory?.length ?? 0) > 0 || (typeof revisionNumber === 'number' && revisionNumber > 1) || !!supersedes) && (
-              <section className="rev-timeline shared-card obs-panel" aria-label="Revision timeline">
-                <div className="rev-timeline-head">
-                  <h3>Revision timeline</h3>
-                </div>
-                <ol className="rev-timeline-list">
-                  {(detail?.revisionHistory ?? [])
-                    .filter((entry) => entry && entry.revision !== (revisionNumber ?? 1))
-                    .map((entry, i) => (
-                      <li key={`${entry.revision}-${entry.submissionId ?? i}`} className="rev-timeline-item">
-                        <span className="rev-timeline-dot" aria-hidden="true" />
-                        <span className="rev-timeline-card">
-                          <strong>v{entry.revision}</strong>
-                          {entry.title && <span className="rev-timeline-title">{entry.title}</span>}
-                          {entry.approvedAt && <span className="rev-timeline-date">{formatDate(entry.approvedAt)}</span>}
-                          {entry.supersedes && <span className="rev-timeline-super">supersedes {entry.supersedes}</span>}
-                        </span>
-                      </li>
-                    ))}
-                  <li className="rev-timeline-item is-current">
-                    <span className="rev-timeline-dot" aria-hidden="true" />
-                    <span className="rev-timeline-card">
-                      <strong>v{revisionNumber ?? 1}</strong>
-                      <span className="rev-timeline-current">current</span>
-                      {supersedes && <span className="rev-timeline-super">supersedes {supersedes}</span>}
-                    </span>
-                  </li>
-                </ol>
-              </section>
-            )}
+            <RevisionTimeline rec={approved} />
 
             <details className="shared-details obs-panel">
               <summary>
@@ -1000,7 +826,7 @@ export function SharedBuildPage() {
                       )}
                     </ul>
                   ) : (
-                    <p className="lib-detail-prov">No external source link provided.</p>
+                    <p className="lib-detail-prov">No source link.</p>
                   )}
                   {recordFacts.length > 0 && (
                     <dl className="preset-facts shared-facts shared-record-facts">
@@ -1018,10 +844,6 @@ export function SharedBuildPage() {
                   <h2>Acquisition how-to</h2>
                   <span className="shared-card-meta">{acqTasks.length} item{acqTasks.length === 1 ? '' : 's'}</span>
                 </div>
-                <p className="shared-muted">
-                  How to get every piece of this build — generated from the same snapshot sourcing data as the
-                  Playbook and the unified Acquisition checklist.
-                </p>
                 <div className="shared-acq-groups">
                   {acqGroups.map((group) => (
                     <details key={group.category} className="shared-acq-group">
@@ -1075,11 +897,8 @@ export function SharedBuildPage() {
                 {reviewer && !reviewerNote && <div><dt>Reviewer</dt><dd>{reviewer}</dd></div>}
                 <div><dt>ID</dt><dd className="mono shared-sub-id">{submissionId}</dd></div>
               </dl>
-              {isPendingLike && !reviewerNote && (
-                <p className="shared-side-note">Awaiting review. Published builds appear under Approved.</p>
-              )}
-              {approved && !canSaveCopy && (
-                <p className="shared-side-note">This record has no readable build to copy.</p>
+              {!canSaveCopy && (
+                <p className="shared-side-note">No readable build to copy.</p>
               )}
               {!apiBase && (
                 <p className="shared-side-note">Offline mode — counts come from the bundled snapshot.</p>
