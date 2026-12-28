@@ -79,7 +79,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   submissions allowed with blockers/warnings (advisory, reviewer decides); Sheet categories
   + remembered category; Acquisition checklist; Codex all 5 class chips + collapsible rail;
   Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
-  no GitHub Releases links. Worker 6a08371 must be deployed before the v4.4 frontend.
+  no GitHub Releases links. Worker ≥6a08371 is required for the v4.4+ frontend (deployed
+  2026-12-28 as version `de6fa98b-6499-4e07-a668-10284f4ec0df`, before the v4.4.0 frontend).
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
