@@ -40,6 +40,12 @@ interface BuildsContextValue {
   canUndo: (id: string) => boolean;
   canRedo: (id: string) => boolean;
   saveStatuses: Record<string, BuildSaveStatus>;
+  /**
+   * Applies cloud-sync local changes (pulled builds / conflict resolutions) and writes the
+   * build library to localStorage immediately so sync state never runs ahead of local data.
+   * Returns the resulting builds array (same reference when unchanged).
+   */
+  applySyncedBuilds: (updater: (builds: Build[]) => Build[]) => { builds: Build[]; persisted: boolean };
 }
 
 const BuildsContext = createContext<BuildsContextValue | null>(null);
@@ -246,6 +252,42 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
     };
   }, [flushSave]);
 
+  const applySyncedBuilds = useCallback((updater: (builds: Build[]) => Build[]) => {
+    const prev = buildsRef.current;
+    const next = updater(prev);
+    if (next === prev) return { builds: prev, persisted: true };
+    const nextIds = new Set(next.map((b) => b.id));
+    // Keep the store's change detector aligned with the synced snapshot so cloud applies are
+    // not mistaken for new local edits (and never trigger a redundant debounced save).
+    buildsRef.current = next;
+    prevBuildsRef.current = next;
+    setLibrary((cur) => {
+      let historyChanged = false;
+      const history = { ...cur.history };
+      for (const id of Object.keys(history)) {
+        if (!nextIds.has(id)) {
+          delete history[id];
+          historyChanged = true;
+        }
+      }
+      return { builds: next, history: historyChanged ? history : cur.history };
+    });
+    const result = saveStored(next);
+    const now = Date.now();
+    setSaveStatuses((prevStatuses) => {
+      const updated: Record<string, BuildSaveStatus> = {};
+      for (const b of next) {
+        if (result.ok) updated[b.id] = { state: 'saved', at: now };
+        else {
+          const existing = prevStatuses[b.id];
+          updated[b.id] = { state: 'error', ...(existing?.at !== undefined ? { at: existing.at } : {}), error: result.error };
+        }
+      }
+      return updated;
+    });
+    return { builds: next, persisted: result.ok };
+  }, []);
+
   const createBuild = useCallback((name?: string) => {
     const existingNames = new Set(builds.map((b) => b.name.toLowerCase()));
     let finalName = (name || 'Untitled build').trim() || 'Untitled build';
@@ -362,10 +404,10 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<BuildsContextValue>(() => ({
     builds, createBuild, importBuild, updateBuild, patchBuild, deleteBuild, duplicateBuild,
-    undoBuild, redoBuild, canUndo, canRedo, saveStatuses,
+    undoBuild, redoBuild, canUndo, canRedo, saveStatuses, applySyncedBuilds,
   }), [
     builds, createBuild, importBuild, updateBuild, patchBuild, deleteBuild, duplicateBuild,
-    undoBuild, redoBuild, canUndo, canRedo, saveStatuses,
+    undoBuild, redoBuild, canUndo, canRedo, saveStatuses, applySyncedBuilds,
   ]);
 
   return <BuildsContext.Provider value={value}>{children}</BuildsContext.Provider>;

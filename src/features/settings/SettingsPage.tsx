@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, BookOpen, ChevronRight, Database, FlaskConical, GitCompare, Keyboard, Lightbulb, RefreshCw,
-  Search, Settings, Sparkles, X,
+  Search, Settings, Sparkles, User, X,
 } from 'lucide-react';
 import { getLocalStorageSafe } from './settingsUtils';
 import {
@@ -18,6 +18,7 @@ import { PlaybookDefaultsSection } from './PlaybookDefaultsSection';
 import { AdvisorDefaultsSection } from './AdvisorDefaultsSection';
 import { CompareDefaultsSection } from './CompareDefaultsSection';
 import { StorageSection } from './StorageSection';
+import { AccountSection } from './AccountSection';
 import { ShortcutsSection } from './ShortcutsSection';
 import { AboutSection } from './AboutSection';
 import './settingsPage.css';
@@ -33,6 +34,7 @@ const SECTION_ICONS: Record<SettingsSectionId, SectionIcon> = {
   advisor: Lightbulb,
   compare: GitCompare,
   storage: Database,
+  account: User,
   shortcuts: Keyboard,
   about: RefreshCw,
 };
@@ -167,6 +169,7 @@ export function SettingsPage() {
       case 'advisor': return <AdvisorDefaultsSection refreshKey={refreshKey} onNotify={notify} />;
       case 'compare': return <CompareDefaultsSection refreshKey={refreshKey} onNotify={notify} />;
       case 'storage': return <StorageSection refreshKey={refreshKey} onDataChanged={bumpData} onNotify={notify} />;
+      case 'account': return <AccountSection />;
       case 'shortcuts': return <ShortcutsSection />;
       case 'about': return <AboutSection />;
     }

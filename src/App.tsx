@@ -13,6 +13,8 @@ import { EXTERNAL_LINKS } from './features/tutorial/tutorialData';
 import { detectModKey } from './features/command/commandSearch';
 import { CommandPalette } from './features/command/CommandPalette';
 import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
+import { CloudSyncProvider } from './features/account/CloudSyncProvider';
+import { AccountMenu } from './features/account/AccountMenu';
 
 // Route-level code splitting: Home stays in the initial shell for first paint; every other
 // page loads on demand. Workbox precaches all built JS chunks, so offline navigation still works.
@@ -30,6 +32,7 @@ const AcquisitionPage = lazy(() => import('./features/acquisition/AcquisitionPag
 const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').then((m) => ({ default: m.SharedBuildPage })));
 const ReplayPage = lazy(() => import('./features/sim/replay').then((m) => ({ default: m.ReplayPage })));
 const OwnerPage = lazy(() => import('./features/owner/OwnerPage').then((m) => ({ default: m.OwnerPage })));
+const AccountPage = lazy(() => import('./features/account/AccountPage').then((m) => ({ default: m.AccountPage })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -230,6 +233,7 @@ function Topbar({
             <span className="cmdk-trigger-label">Search</span>
             <span className="cmdk-trigger-hint" aria-hidden="true"><Kbd>{modKey}</Kbd><Kbd>K</Kbd></span>
           </button>
+          <AccountMenu />
           <button
             type="button"
             className={`topbar-tool topbar-settings${settingsRoute ? ' is-active' : ''}`}
@@ -377,6 +381,8 @@ function RoutedApp() {
               <Route path="/submit" element={<Navigate to="/" replace />} />
               <Route path="/tutorial" element={<TutorialPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/profile" element={<AccountPage />} />
+              <Route path="/account" element={<Navigate to="/profile" replace />} />
               <Route path="/shared/:slug" element={<SharedBuildPage />} />
               <Route path="/owner" element={<OwnerPage />} />
               <Route path="/import/:code" element={<HomePage />} />
@@ -398,7 +404,9 @@ export default function App() {
       <BuildsProvider>
         <HashRouter>
           <OptimizeJobsProvider>
-            <RoutedApp />
+            <CloudSyncProvider>
+              <RoutedApp />
+            </CloudSyncProvider>
           </OptimizeJobsProvider>
         </HashRouter>
       </BuildsProvider>

@@ -89,6 +89,12 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
     { id: 'delete-builds', label: 'Delete saved builds only', keywords: ['danger zone', 'delete', 'builds'] },
     { id: 'delete-everything', label: 'Delete everything', keywords: ['danger zone', 'delete', 'reset', 'clear all'] },
   ],
+  account: [
+    { id: 'account-status', label: 'Account status', keywords: ['profile', 'signed in', 'guest', 'username', 'display name'] },
+    { id: 'cloud-sync', label: 'Cloud build sync', keywords: ['sync now', 'pending', 'last synced', 'upload local builds', 'conflicts', 'offline'] },
+    { id: 'cloud-usage', label: 'Usage & limits', keywords: ['50 builds', '2 MB', 'storage', 'quota'] },
+    { id: 'account-password', label: 'Change password & log out', keywords: ['password', 'recovery codes', 'sign out', 'log out', 'session'] },
+  ],
   shortcuts: [
     { id: 'palette', label: 'Command palette', keywords: ['ctrl k', 'cmd k', '⌘ k', 'search and jump'] },
     { id: 'settings-shortcut', label: 'Open Settings', keywords: ['ctrl ,', 'cmd ,', '⌘ ,', 'comma'] },

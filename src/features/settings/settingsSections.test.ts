@@ -33,10 +33,11 @@ describe('settings sections and groups', () => {
       ['advisor', 'Advisor', 'play'],
       ['compare', 'Compare', 'play'],
       ['storage', 'Storage & backup', 'data'],
+      ['account', 'Account & sync', 'app'],
       ['shortcuts', 'Shortcuts', 'app'],
       ['about', 'About & updates', 'app'],
     ]);
-    expect(SETTINGS_SECTION_IDS).toEqual(['sim', 'optimize', 'playbook', 'advisor', 'compare', 'storage', 'shortcuts', 'about']);
+    expect(SETTINGS_SECTION_IDS).toEqual(['sim', 'optimize', 'playbook', 'advisor', 'compare', 'storage', 'account', 'shortcuts', 'about']);
     expect(settingsSectionLabel('storage')).toBe('Storage & backup');
     expect(settingsGroupLabel('app')).toBe('App');
     expect(settingsSectionDomId('sim')).toBe('settings-sec-sim');
