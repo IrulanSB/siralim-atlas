@@ -757,6 +757,7 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
             shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
             shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            shutil.copytree(ROOT / "data" / "curated", tmp_root / "data" / "curated")
             data_dir = tmp_root / "public" / "data"
 
             # Empty shard (copied from repo) validates.
@@ -857,6 +858,7 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
             shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
             shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            shutil.copytree(ROOT / "data" / "curated", tmp_root / "data" / "curated")
             data_dir = tmp_root / "public" / "data"
             specs_path = data_dir / "specs.json"
             specs = json.loads(specs_path.read_text(encoding="utf-8"))
@@ -908,6 +910,7 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
             shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
             shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            shutil.copytree(ROOT / "data" / "curated", tmp_root / "data" / "curated")
             data_dir = tmp_root / "public" / "data"
             meta_path = data_dir / "meta.json"
             shard_path = data_dir / "sharedBuilds.json"
@@ -1029,6 +1032,7 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
             shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
             shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            shutil.copytree(ROOT / "data" / "curated", tmp_root / "data" / "curated")
             data_dir = tmp_root / "public" / "data"
             meta_path = data_dir / "meta.json"
             shard_path = data_dir / "sharedBuilds.json"
