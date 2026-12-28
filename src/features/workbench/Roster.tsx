@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -33,7 +33,8 @@ export interface RosterProps {
   activeSlot: number;
   activeTrait: TraitSlotKind;
   flash: RosterFlash | null;
-  hoverTrait: { slotIndex: number; kind: TraitSlotKind } | null;
+  /** Accepted for compatibility; trait hover preview is subscribed by the Inspector instead. */
+  hoverTrait?: { slotIndex: number; kind: TraitSlotKind } | null;
   onSelectSlot: (slotIndex: number, kind?: TraitSlotKind) => void;
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
@@ -488,7 +489,6 @@ interface RosterRowProps {
   index: DataIndexes;
   selected: boolean;
   activeTrait: TraitSlotKind | null;
-  hoverTrait: TraitSlotKind | null;
   counts: SlotIssueCounts;
   flashKind: TraitSlotKind | null;
   flashKey: string | null;
@@ -520,8 +520,47 @@ interface RosterRowProps {
   onSwapTraitKey: (ref: TraitSlotRef, direction: -1 | 1) => void;
 }
 
+const EMPTY_SLOT_COUNTS: SlotIssueCounts = Object.freeze({ errors: 0, warnings: 0, infos: 0 });
+
+function areRosterRowPropsEqual(prev: RosterRowProps, next: RosterRowProps): boolean {
+  if (prev.slot !== next.slot || prev.slotIndex !== next.slotIndex) return false;
+  if (prev.data !== next.data || prev.index !== next.index) return false;
+  if (prev.selected !== next.selected || prev.activeTrait !== next.activeTrait) return false;
+  if (
+    prev.counts.errors !== next.counts.errors
+    || prev.counts.warnings !== next.counts.warnings
+    || prev.counts.infos !== next.counts.infos
+  ) return false;
+  if (prev.flashKind !== next.flashKind || prev.flashKey !== next.flashKey || prev.cue !== next.cue) return false;
+  if (
+    prev.isDragging !== next.isDragging || prev.isDropTarget !== next.isDropTarget
+    || prev.isFirst !== next.isFirst || prev.isLast !== next.isLast
+  ) return false;
+  if (prev.equipKey !== next.equipKey) return false;
+  const dragPrev = prev.traitDrag && prev.traitDrag.slotIndex === prev.slotIndex ? prev.traitDrag.kind : null;
+  const dragNext = next.traitDrag && next.traitDrag.slotIndex === next.slotIndex ? next.traitDrag.kind : null;
+  if (dragPrev !== dragNext) return false;
+  const overPrev = prev.traitOver && prev.traitOver.slotIndex === prev.slotIndex ? `${prev.traitOver.kind}:${prev.traitOver.ok}` : null;
+  const overNext = next.traitOver && next.traitOver.slotIndex === next.slotIndex ? `${next.traitOver.kind}:${next.traitOver.ok}` : null;
+  if (overPrev !== overNext) return false;
+  if (prev.onSelectSlot !== next.onSelectSlot) return false;
+  if (prev.onInspectCreature !== next.onInspectCreature) return false;
+  if (prev.onInspectTrait !== next.onInspectTrait) return false;
+  if (prev.onHoverTrait !== next.onHoverTrait) return false;
+  if (prev.onOpenPicker !== next.onOpenPicker) return false;
+  if (prev.onReorderSlot !== next.onReorderSlot) return false;
+  if (prev.onPeek !== next.onPeek || prev.onClosePeek !== next.onClosePeek) return false;
+  if (prev.onDragStart !== next.onDragStart || prev.onDragOver !== next.onDragOver || prev.onDrop !== next.onDrop || prev.onDragEnd !== next.onDragEnd) return false;
+  if (
+    prev.onTraitDragStart !== next.onTraitDragStart || prev.onTraitDragOver !== next.onTraitDragOver
+    || prev.onTraitDrop !== next.onTraitDrop || prev.onTraitDragLeave !== next.onTraitDragLeave
+    || prev.onTraitDragEnd !== next.onTraitDragEnd || prev.onSwapTraitKey !== next.onSwapTraitKey
+  ) return false;
+  return true;
+}
+
 const RosterRow = React.memo(function RosterRow({
-  slot, slotIndex, data, index, selected, activeTrait, hoverTrait, counts, flashKind, flashKey, cue,
+  slot, slotIndex, data, index, selected, activeTrait, counts, flashKind, flashKey, cue,
   isDragging, isDropTarget, isFirst, isLast, onSelectSlot, onInspectCreature, onInspectTrait, onHoverTrait,
   onOpenPicker, onReorderSlot, onPeek, onClosePeek,
   onDragStart, onDragOver, onDrop, onDragEnd, equipKey,
@@ -812,10 +851,33 @@ const RosterRow = React.memo(function RosterRow({
       </div>
     </div>
   );
-});
+}, areRosterRowPropsEqual);
 
-export function Roster({
-  build, data, index, issues, activeSlot, activeTrait, flash, hoverTrait,
+function sameFlash(a: RosterFlash | null, b: RosterFlash | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.slotIndex === b.slotIndex && a.kind === b.kind && a.key === b.key;
+}
+
+function areRosterPropsEqual(prev: RosterProps, next: RosterProps): boolean {
+  if (prev.build.party !== next.build.party) return false;
+  if (prev.data !== next.data || prev.index !== next.index || prev.issues !== next.issues) return false;
+  if (prev.activeSlot !== next.activeSlot || prev.activeTrait !== next.activeTrait) return false;
+  if (!sameFlash(prev.flash, next.flash)) return false;
+  if (prev.hasSpec !== next.hasSpec || prev.inspectorCollapsed !== next.inspectorCollapsed) return false;
+  if ((prev.onInspectCreature != null) !== (next.onInspectCreature != null)) return false;
+  if ((prev.onInspectTrait != null) !== (next.onInspectTrait != null)) return false;
+  if ((prev.onOpenInspector != null) !== (next.onOpenInspector != null)) return false;
+  if (prev.onSelectSlot !== next.onSelectSlot || prev.onHoverTrait !== next.onHoverTrait) return false;
+  if (prev.onOpenPicker !== next.onOpenPicker || prev.onReorderSlot !== next.onReorderSlot) return false;
+  if (prev.onSwapTrait !== next.onSwapTrait || prev.canSwapTrait !== next.canSwapTrait) return false;
+  if (prev.onChooseSpec !== next.onChooseSpec || prev.onOpenInspector !== next.onOpenInspector) return false;
+  if (prev.onInspectCreature !== next.onInspectCreature || prev.onInspectTrait !== next.onInspectTrait) return false;
+  return true;
+}
+
+function RosterComponent({
+  build, data, index, issues, activeSlot, activeTrait, flash,
   onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, canSwapTrait, onChooseSpec, hasSpec,
   onOpenInspector, inspectorCollapsed = false, onInspectCreature, onInspectTrait,
 }: RosterProps) {
@@ -833,10 +895,10 @@ export function Roster({
   const flashTimersRef = useRef<Record<string, number>>({});
   const equipFlashesRef = useRef<Record<string, number>>({});
   const flashSeqRef = useRef(0);
-  const commitEquipFlashes = (next: Record<string, number>) => {
+  const commitEquipFlashes = useCallback((next: Record<string, number>) => {
     equipFlashesRef.current = next;
     setEquipFlashes(next);
-  };
+  }, []);
   const peekAnchorRef = useRef<HTMLElement | null>(null);
   const peekPopRef = useRef<HTMLDivElement | null>(null);
   const peekTimerRef = useRef<number | null>(null);
@@ -847,33 +909,49 @@ export function Roster({
   const pointerLeftDocRef = useRef(false);
   const onHoverTraitRef = useRef(onHoverTrait);
   onHoverTraitRef.current = onHoverTrait;
+  const onSelectSlotRef = useRef(onSelectSlot);
+  onSelectSlotRef.current = onSelectSlot;
+  const onOpenPickerRef = useRef(onOpenPicker);
+  onOpenPickerRef.current = onOpenPicker;
+  const onReorderSlotRef = useRef(onReorderSlot);
+  onReorderSlotRef.current = onReorderSlot;
+  const onSwapTraitRef = useRef(onSwapTrait);
+  onSwapTraitRef.current = onSwapTrait;
+  const canSwapTraitRef = useRef(canSwapTrait);
+  canSwapTraitRef.current = canSwapTrait;
+  const onInspectCreatureRef = useRef(onInspectCreature);
+  onInspectCreatureRef.current = onInspectCreature;
+  const onInspectTraitRef = useRef(onInspectTrait);
+  onInspectTraitRef.current = onInspectTrait;
+  const partyLengthRef = useRef(build.party.length);
+  partyLengthRef.current = build.party.length;
   peekRef.current = peek;
   compareRef.current = compare;
   peekAnchorRef.current = peek?.anchor ?? null;
 
-  const cancelPeekClose = () => {
+  const cancelPeekClose = useCallback(() => {
     if (peekTimerRef.current != null) {
       window.clearTimeout(peekTimerRef.current);
       peekTimerRef.current = null;
     }
-  };
+  }, []);
 
-  const cancelCompareClose = () => {
+  const cancelCompareClose = useCallback(() => {
     if (compareTimerRef.current != null) {
       window.clearTimeout(compareTimerRef.current);
       compareTimerRef.current = null;
     }
-  };
+  }, []);
 
-  const clearCompareFor = (target: PeekState) => {
+  const clearCompareFor = useCallback((target: PeekState) => {
     const cur = compareRef.current;
     if (!cur || cur.slotIndex !== target.slotIndex || cur.kind !== target.kind || cur.anchor !== target.anchor) return;
     compareRef.current = null;
     setCompare((prev) => (prev && prev.slotIndex === cur.slotIndex && prev.kind === cur.kind && prev.anchor === cur.anchor ? null : prev));
     onHoverTraitRef.current(cur.slotIndex, null);
-  };
+  }, []);
 
-  const closePeekNow = () => {
+  const closePeekNow = useCallback(() => {
     cancelPeekClose();
     cancelCompareClose();
     peekRef.current = null;
@@ -882,9 +960,9 @@ export function Roster({
     compareRef.current = null;
     setCompare((prev) => (prev ? null : prev));
     if (cur) onHoverTraitRef.current(cur.slotIndex, null);
-  };
+  }, [cancelPeekClose, cancelCompareClose]);
 
-  const schedulePeekClose = (target: PeekState) => {
+  const schedulePeekClose = useCallback((target: PeekState) => {
     cancelPeekClose();
     const check = () => {
       peekTimerRef.current = null;
@@ -904,9 +982,11 @@ export function Roster({
       setPeek((prev) => (prev && prev.slotIndex === cur.slotIndex && prev.kind === cur.kind && prev.anchor === cur.anchor ? null : prev));
     };
     peekTimerRef.current = window.setTimeout(check, HOVER_LEAVE_GRACE_MS);
-  };
+  }, [cancelPeekClose]);
 
-  const scheduleCompareClose = (target: PeekState) => {
+  const clearCompareForRef = useRef(clearCompareFor);
+  clearCompareForRef.current = clearCompareFor;
+  const scheduleCompareClose = useCallback((target: PeekState) => {
     cancelCompareClose();
     const check = () => {
       compareTimerRef.current = null;
@@ -922,10 +1002,10 @@ export function Roster({
           return;
         }
       }
-      clearCompareFor(target);
+      clearCompareForRef.current(target);
     };
     compareTimerRef.current = window.setTimeout(check, HOVER_LEAVE_GRACE_MS);
-  };
+  }, [cancelCompareClose]);
 
   const peekLayout = useTipPosition({
     open: !!peek,
@@ -939,10 +1019,13 @@ export function Roster({
     deps: [peek?.slotIndex, peek?.anchor],
   });
 
-  const counts = slotIssueCountsMap(build.party, issues);
-  const cue = nextStepCue(build);
-  const filled = build.party.filter((s) => !!s.creatureId).length;
-  const fusedCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.fusionId !== s.creatureId).length;
+  const counts = useMemo(() => slotIssueCountsMap(build.party, issues), [build.party, issues]);
+  const cue = useMemo(() => nextStepCue(build), [build.party]); // eslint-disable-line react-hooks/exhaustive-deps
+  const filled = useMemo(() => build.party.filter((s) => !!s.creatureId).length, [build.party]);
+  const fusedCount = useMemo(
+    () => build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.fusionId !== s.creatureId).length,
+    [build.party],
+  );
 
   // One-shot flat equip highlight when a slot's creature changes (not on first render).
   // At most two flashes run at once; reduced motion triggers none (shared motion CSS hides any).
@@ -1087,7 +1170,7 @@ export function Roster({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peek, compare]);
 
-  const showPeek = (slotIndex: number, kind: TraitSlotKind | null, el: HTMLElement | null) => {
+  const showPeek = useCallback((slotIndex: number, kind: TraitSlotKind | null, el: HTMLElement | null) => {
     if (!el) {
       const curPeek = peekRef.current;
       if (curPeek && curPeek.slotIndex === slotIndex && curPeek.kind === kind) schedulePeekClose(curPeek);
@@ -1107,9 +1190,9 @@ export function Roster({
       compareRef.current = next;
       setCompare((cur) => (cur && cur.slotIndex === slotIndex && cur.kind === kind && cur.anchor === el ? cur : next));
     }
-  };
+  }, [schedulePeekClose, scheduleCompareClose, cancelPeekClose, cancelCompareClose]);
 
-  const handlePeekPointerEnter = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handlePeekPointerEnter = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
     pointerLeftDocRef.current = false;
     lastPointerRef.current = { x: event.clientX, y: event.clientY };
@@ -1123,9 +1206,9 @@ export function Roster({
         onHoverTraitRef.current(cur.slotIndex, cur.kind);
       }
     }
-  };
+  }, [cancelPeekClose, cancelCompareClose]);
 
-  const handlePeekPointerLeave = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handlePeekPointerLeave = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
     lastPointerRef.current = { x: event.clientX, y: event.clientY };
     const curPeek = peekRef.current;
@@ -1134,9 +1217,9 @@ export function Roster({
       const curCmp = compareRef.current;
       if (curCmp) scheduleCompareClose(curCmp);
     }
-  };
+  }, [schedulePeekClose, scheduleCompareClose]);
 
-  const handleDragStart = (idx: number, e: ReactDragEvent<HTMLElement>) => {
+  const handleDragStart = useCallback((idx: number, e: ReactDragEvent<HTMLElement>) => {
     dragFromRef.current = idx;
     setDragFrom(idx);
     try {
@@ -1145,37 +1228,37 @@ export function Roster({
     } catch {
       // Synthetic events may not expose dataTransfer; state still carries the source.
     }
-  };
-  const handleDragOver = (idx: number, e: ReactDragEvent<HTMLDivElement>) => {
+  }, []);
+  const handleDragOver = useCallback((idx: number, e: ReactDragEvent<HTMLDivElement>) => {
     if (dragFromRef.current == null) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'move'; } catch { /* ignore */ }
-    if (dragOver !== idx) setDragOver(idx);
-  };
-  const handleDrop = (idx: number, e: ReactDragEvent<HTMLDivElement>) => {
+    setDragOver((cur) => (cur === idx ? cur : idx));
+  }, []);
+  const handleDrop = useCallback((idx: number, e: ReactDragEvent<HTMLDivElement>) => {
     e.preventDefault();
     const from = dragFromRef.current;
     dragFromRef.current = null;
     setDragFrom(null);
     setDragOver(null);
     if (from == null || from === idx) return;
-    onReorderSlot(from, idx);
-  };
-  const handleDragEnd = () => {
+    onReorderSlotRef.current(from, idx);
+  }, []);
+  const handleDragEnd = useCallback(() => {
     dragFromRef.current = null;
     setDragFrom(null);
     setDragOver(null);
-  };
+  }, []);
 
-  // --- Trait drag & drop (innate â†” innate, fused â†” fused, artifact â†” artifact) ---
-  const clearTraitDrag = () => {
+  // --- Trait drag & drop (innate ↔ innate, fused ↔ fused, artifact ↔ artifact) ---
+  const clearTraitDrag = useCallback(() => {
     traitDragRef.current = null;
     swapValidityRef.current.clear();
     setTraitDrag(null);
     setTraitOver(null);
-  };
+  }, []);
 
-  const handleTraitDragStart = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
+  const handleTraitDragStart = useCallback((ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
     traitDragRef.current = ref;
     swapValidityRef.current.clear();
     setTraitDrag(ref);
@@ -1185,9 +1268,9 @@ export function Roster({
     } catch {
       // Synthetic events may not expose dataTransfer; state still carries the source.
     }
-  };
+  }, []);
 
-  const handleTraitDragOver = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
+  const handleTraitDragOver = useCallback((ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
     const from = traitDragRef.current;
     if (!from) return;
     e.preventDefault();
@@ -1200,7 +1283,7 @@ export function Roster({
     const cacheKey = `${from.slotIndex}:${from.kind}>${ref.slotIndex}:${ref.kind}`;
     let ok = swapValidityRef.current.get(cacheKey);
     if (ok === undefined) {
-      ok = canSwapTrait ? canSwapTrait(from, ref) : from.kind === ref.kind;
+      ok = canSwapTraitRef.current ? canSwapTraitRef.current(from, ref) : from.kind === ref.kind;
       swapValidityRef.current.set(cacheKey, ok);
     }
     setTraitOver((cur) => (
@@ -1208,26 +1291,49 @@ export function Roster({
         ? cur
         : { ...ref, ok }
     ));
-  };
+  }, []);
 
-  const handleTraitDrop = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
+  const handleTraitDrop = useCallback((ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
     const from = traitDragRef.current;
     if (!from) return;
     e.preventDefault();
     e.stopPropagation();
     clearTraitDrag();
-    onSwapTrait?.(from, ref);
-  };
+    onSwapTraitRef.current?.(from, ref);
+  }, [clearTraitDrag]);
 
-  const handleTraitDragLeave = (ref: TraitSlotRef) => {
+  const handleTraitDragLeave = useCallback((ref: TraitSlotRef) => {
     setTraitOver((cur) => (cur && cur.slotIndex === ref.slotIndex && cur.kind === ref.kind ? null : cur));
-  };
+  }, []);
 
-  const handleSwapTraitKey = (ref: TraitSlotRef, direction: -1 | 1) => {
+  const handleSwapTraitKey = useCallback((ref: TraitSlotRef, direction: -1 | 1) => {
     const target = ref.slotIndex + direction;
-    if (target < 0 || target >= build.party.length) return;
-    onSwapTrait?.(ref, { slotIndex: target, kind: ref.kind });
-  };
+    if (target < 0 || target >= partyLengthRef.current) return;
+    onSwapTraitRef.current?.(ref, { slotIndex: target, kind: ref.kind });
+  }, []);
+
+  const handleSelectSlot = useCallback((slotIndex: number, kind?: TraitSlotKind) => {
+    onSelectSlotRef.current(slotIndex, kind);
+  }, []);
+  const handleHoverTrait = useCallback((slotIndex: number, kind: TraitSlotKind | null) => {
+    onHoverTraitRef.current(slotIndex, kind);
+  }, []);
+  const handleOpenPicker = useCallback((req: PickerRequest) => {
+    onOpenPickerRef.current(req);
+  }, []);
+  const handleReorderSlot = useCallback((from: number, to: number) => {
+    onReorderSlotRef.current(from, to);
+  }, []);
+  const handleInspectCreature = useCallback((slotIndex: number) => {
+    const inspect = onInspectCreatureRef.current;
+    if (inspect) inspect(slotIndex);
+    else onSelectSlotRef.current(slotIndex);
+  }, []);
+  const handleInspectTrait = useCallback((slotIndex: number, kind: TraitSlotKind) => {
+    const inspect = onInspectTraitRef.current;
+    if (inspect) inspect(slotIndex, kind);
+    else onSelectSlotRef.current(slotIndex, kind);
+  }, []);
 
   const peekSlot = peek ? build.party[peek.slotIndex] : null;
 
@@ -1273,8 +1379,7 @@ export function Roster({
                 index={index}
                 selected={activeSlot === idx}
                 activeTrait={activeSlot === idx ? activeTrait : null}
-                hoverTrait={hoverTrait && hoverTrait.slotIndex === idx ? hoverTrait.kind : null}
-                counts={counts[idx] ?? { errors: 0, warnings: 0, infos: 0 }}
+                counts={counts[idx] ?? EMPTY_SLOT_COUNTS}
                 flashKind={flashHere?.kind ?? null}
                 flashKey={flashHere?.key ?? null}
                 cue={cue && cue.slotIndex === idx ? cue.kind : null}
@@ -1283,12 +1388,12 @@ export function Roster({
                 isFirst={idx === 0}
                 isLast={idx === build.party.length - 1}
                 equipKey={equipFlashes[slot.id] ?? null}
-                onSelectSlot={onSelectSlot}
-                onInspectCreature={onInspectCreature}
-                onInspectTrait={onInspectTrait}
-                onHoverTrait={onHoverTrait}
-                onOpenPicker={onOpenPicker}
-                onReorderSlot={onReorderSlot}
+                onSelectSlot={handleSelectSlot}
+                onInspectCreature={handleInspectCreature}
+                onInspectTrait={handleInspectTrait}
+                onHoverTrait={handleHoverTrait}
+                onOpenPicker={handleOpenPicker}
+                onReorderSlot={handleReorderSlot}
                 onPeek={showPeek}
                 onClosePeek={closePeekNow}
                 onDragStart={handleDragStart}
@@ -1333,5 +1438,7 @@ export function Roster({
     </section>
   );
 }
+
+export const Roster = React.memo(RosterComponent, areRosterPropsEqual);
 
 export { RosterRow };

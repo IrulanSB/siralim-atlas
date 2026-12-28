@@ -203,15 +203,21 @@ const FALLBACK_ARTIFACT_TIER_RULES: ArtifactTierRules = {
  * Derive Artifact slot gate tiers from `rules.artifactSlots` so validation and UI stay in sync
  * with the data snapshot instead of hardcoding the documented 2.0 milestones.
  */
+const artifactTierRulesCache = new WeakMap<object, ArtifactTierRules>();
+
 export function artifactTierRules(data: Pick<AppData, 'rules'> | null | undefined): ArtifactTierRules {
   const rules = data?.rules;
+  if (rules && typeof rules === 'object') {
+    const cached = artifactTierRulesCache.get(rules);
+    if (cached) return cached;
+  }
   const slots = Array.isArray(rules?.artifactSlots) ? rules.artifactSlots : [];
   const statSlotTiers = slots.filter((rule) => rule.type === 'stat').map((rule) => rule.tier);
   const trickSlotTiers = slots.filter((rule) => rule.type === 'trick').map((rule) => rule.tier);
   const traitRule = slots.find((rule) => rule.type === 'trait');
   const spellRule = slots.find((rule) => rule.type === 'spell');
   const netherRule = slots.find((rule) => rule.type === 'nether');
-  return {
+  const result: ArtifactTierRules = {
     statSlotTiers: statSlotTiers.length > 0 ? statSlotTiers : [...FALLBACK_ARTIFACT_TIER_RULES.statSlotTiers],
     trickSlotTiers: trickSlotTiers.length > 0 ? trickSlotTiers : [...FALLBACK_ARTIFACT_TIER_RULES.trickSlotTiers],
     artifactTraitTier: traitRule?.tier ?? FALLBACK_ARTIFACT_TIER_RULES.artifactTraitTier,
@@ -220,6 +226,8 @@ export function artifactTierRules(data: Pick<AppData, 'rules'> | null | undefine
     netherRequiresExtraUpgrade: netherRule?.requiresExtraUpgrade ?? FALLBACK_ARTIFACT_TIER_RULES.netherRequiresExtraUpgrade,
     maxTier: rules?.artifactRules?.maxTier ?? FALLBACK_ARTIFACT_TIER_RULES.maxTier,
   };
+  if (rules && typeof rules === 'object') artifactTierRulesCache.set(rules, result);
+  return result;
 }
 
 /** Whether a single Artifact slot rule is unlocked at the given Artifact tier. */
@@ -251,12 +259,23 @@ export function relicCostTotal(rank: number, data: AppData): RelicCostSummary {
   return { unlock: rules.unlockCostPiety, upgrades, total: rules.unlockCostPiety + upgrades };
 }
 
+const specPerksCache = new WeakMap<object, { perks: Perk[]; specs: AppData['specs']; bySpec: Map<string, Perk[]> }>();
+
 export function specPerks(build: Build, data: AppData): Perk[] {
   if (!build.specializationId) return [];
+  let entry = specPerksCache.get(data.specs);
+  if (!entry || entry.perks !== data.perks) {
+    entry = { perks: data.perks, specs: data.specs, bySpec: new Map() };
+    specPerksCache.set(data.specs, entry);
+  }
+  const cached = entry.bySpec.get(build.specializationId);
+  if (cached) return cached;
   const spec = data.specs.find((s) => s.id === build.specializationId);
   if (!spec) return [];
   const set = new Set(spec.perkIds);
-  return data.perks.filter((p) => set.has(p.id));
+  const result = data.perks.filter((p) => set.has(p.id));
+  entry.bySpec.set(build.specializationId, result);
+  return result;
 }
 
 export function activePerkPoints(build: Build, data: AppData): { spent: number; ranks: Record<string, number> } {

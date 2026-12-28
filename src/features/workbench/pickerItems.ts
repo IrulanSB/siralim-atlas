@@ -125,7 +125,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
     .map(({ prop: p, family }) => {
       const jewel = isUnknownMaterial(p.materialName) ? 'Jewel not documented' : p.materialName;
       const god = p.god ? `God: ${p.god}` : 'God not documented';
-      /* Full game description (verified from codex.json) instead of the bare keyword roll line. */
+      /* Full game description (verbatim from codex.json) instead of the bare keyword roll line. */
       const effectText = gemPropertyDescription(p).text;
       return {
         id: p.id,
@@ -143,17 +143,49 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
   return { creatures, traits, spells, statMods, trickMods, gemProps };
 }
 
+const EMPTY_PICKER_ITEM_SETS: PickerItemSets = {
+  creatures: [],
+  traits: [],
+  spells: [],
+  statMods: [],
+  trickMods: [],
+  gemProps: [],
+};
+
+const pickerSetsCache = new WeakMap<AppData, { index: DataIndexes; value: PickerItemSets }>();
+
+/** Cached PickerItem sets per data snapshot (module-level so picker open/close stays cheap). */
+export function getPickerItemSets(data: AppData, index: DataIndexes): PickerItemSets {
+  const hit = pickerSetsCache.get(data);
+  if (hit && hit.index === index) return hit.value;
+  const value = buildPickerItemSets(data, index);
+  pickerSetsCache.set(data, { index, value });
+  return value;
+}
+
 /**
  * Memoized PickerItem arrays for every shared Picker on the workbench.
- * Built once per data snapshot, so opening a picker never re-maps thousands of rows.
+ * Built once per data snapshot, and only when a picker is actually open (`enabled`),
+ * so the initial Sheet render does not map thousands of picker rows.
  */
-export function usePickerItemSets(data: AppData, index: DataIndexes): PickerItemSets {
-  return useMemo<PickerItemSets>(() => buildPickerItemSets(data, index), [data, index]);
+export function usePickerItemSets(data: AppData, index: DataIndexes, enabled = true): PickerItemSets {
+  return useMemo<PickerItemSets>(
+    () => (enabled ? getPickerItemSets(data, index) : EMPTY_PICKER_ITEM_SETS),
+    [data, index, enabled],
+  );
 }
 
 // The creature search index is heavy to normalize (1,362 rows): build once per data snapshot
 // and reuse across picker open/close and slot switches (module-level WeakMap cache).
 const creatureIndexCache = new WeakMap<AppData, { index: DataIndexes; value: CreatureSearchIndex }>();
+const EMPTY_CREATURE_SEARCH_INDEX: CreatureSearchIndex = {
+  entries: [],
+  byId: new Map(),
+  classes: [],
+  families: [],
+  races: [],
+  sources: [],
+};
 
 export function getCreatureSearchIndex(data: AppData, index: DataIndexes): CreatureSearchIndex {
   const hit = creatureIndexCache.get(data);
@@ -163,7 +195,10 @@ export function getCreatureSearchIndex(data: AppData, index: DataIndexes): Creat
   return value;
 }
 
-/** Memoized creature search index for the docked creature/fusion picker. */
-export function useCreatureSearchIndex(data: AppData, index: DataIndexes): CreatureSearchIndex {
-  return useMemo<CreatureSearchIndex>(() => getCreatureSearchIndex(data, index), [data, index]);
+/** Memoized creature search index for the docked creature/fusion picker (lazy when closed). */
+export function useCreatureSearchIndex(data: AppData, index: DataIndexes, enabled = true): CreatureSearchIndex {
+  return useMemo<CreatureSearchIndex>(
+    () => (enabled ? getCreatureSearchIndex(data, index) : EMPTY_CREATURE_SEARCH_INDEX),
+    [data, index, enabled],
+  );
 }

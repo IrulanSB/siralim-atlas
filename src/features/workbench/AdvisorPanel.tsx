@@ -3,6 +3,8 @@ import {
   AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Info, RotateCcw, ShieldCheck, Sparkles, Wrench, X,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
+import { createEmptyBuild } from '../../lib/build';
+import { buildSemanticFingerprint } from '../../lib/buildFingerprint';
 import { useEnsureAppDataShards } from '../../lib/data';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
 import type { OptimizerCandidateResultV2, OptimizerResultV2 } from '../../lib/sim/optimizerTypes';
@@ -17,6 +19,12 @@ import {
   type AdvisorReport, type BuildAdviceOptions,
 } from '../../lib/advisor/types';
 import { buildAdvisorReport } from '../../lib/advisor/rules';
+import { buildTeamProfile } from '../../lib/advisor/profile';
+import {
+  advisorProfileNeedsArchetypeReadiness, collectAdvisorBuildJobs, collectArchetypeReadinessJobs,
+  type AdvisorWarmupJob,
+} from '../../lib/advisor/warmup';
+import type { TeamProfile } from '../../lib/advisor/types';
 import { countAdviceItems } from '../../lib/advisor/util';
 import { applyAdviceFix } from '../../lib/advisor/fixes';
 import {
@@ -44,6 +52,13 @@ export interface UseAdvisorReportArgs {
   optimizeCandidate?: OptimizerCandidateResultV2 | null;
   benchmarkName?: string;
   settingsLabel?: string;
+  /**
+   * Defer static report assembly into short idle slices so first paint and typing stay
+   * responsive (Workbench). Cached/ready reports still return synchronously.
+   */
+  defer?: boolean;
+  /** True while the Advisor panel is visible; speeds up pending idle slices. */
+  visible?: boolean;
 }
 
 export interface UseAdvisorReportResult {
@@ -58,22 +73,24 @@ export interface UseAdvisorReportResult {
   dismiss: (itemId: string) => void;
   restore: (itemId?: string) => void;
   clearDismissed: () => void;
+  /** True while a deferred report is still warming/assembling. */
+  pending?: boolean;
 }
 
 const ADVISOR_SCENARIO_SHARDS = ['scenarios'] as const;
-const ADVISOR_DISPLAY_ONLY_FIELDS = new Set(['name', 'notes', 'updatedAt', 'createdAt']);
+const ADVISOR_NON_SEMANTIC_FIELDS = new Set([
+  'name', 'notes', 'itemNotes', 'acquisitionDone', 'updatedAt', 'createdAt',
+]);
 
-/** Store updates are immutable, so display-only edits keep every content field by reference. */
+/** Store updates are immutable, so non-semantic edits keep every content field by reference. */
 function sameAdvisorContent(prev: Build, next: Build): boolean {
   if (prev === next) return true;
   if (prev.id !== next.id) return false;
   const prevRecord = prev as unknown as Record<string, unknown>;
   const nextRecord = next as unknown as Record<string, unknown>;
-  const prevKeys = Object.keys(prevRecord);
-  const nextKeys = Object.keys(nextRecord);
-  if (prevKeys.length !== nextKeys.length) return false;
-  for (const key of nextKeys) {
-    if (ADVISOR_DISPLAY_ONLY_FIELDS.has(key)) continue;
+  const keys = new Set([...Object.keys(prevRecord), ...Object.keys(nextRecord)]);
+  for (const key of keys) {
+    if (ADVISOR_NON_SEMANTIC_FIELDS.has(key)) continue;
     if (prevRecord[key] !== nextRecord[key]) return false;
   }
   return true;
@@ -87,10 +104,95 @@ interface AdvisorReportCacheEntry {
   report: AdvisorReport;
 }
 
+interface DeferredAdvisorState {
+  fingerprint: string;
+  report: AdvisorReport | null;
+  pending: boolean;
+}
+
+interface ModuleReportCacheEntry {
+  fingerprint: string;
+  data: AppData;
+  index: DataIndexes;
+  simOptions: SimOptions | null;
+  report: AdvisorReport;
+}
+
+const MODULE_REPORT_CACHE_LIMIT = 12;
+const moduleReportCache: ModuleReportCacheEntry[] = [];
+
+function findCachedReport(
+  fingerprint: string,
+  data: AppData,
+  index: DataIndexes,
+  simOptions: SimOptions | null,
+): AdvisorReport | null {
+  for (let i = moduleReportCache.length - 1; i >= 0; i -= 1) {
+    const entry = moduleReportCache[i]!;
+    if (
+      entry.fingerprint === fingerprint
+      && entry.data === data
+      && entry.index === index
+      && entry.simOptions === simOptions
+    ) {
+      return entry.report;
+    }
+  }
+  return null;
+}
+
+function cacheAdvisorReport(entry: ModuleReportCacheEntry): void {
+  const existing = moduleReportCache.findIndex((e) => (
+    e.fingerprint === entry.fingerprint && e.data === entry.data && e.index === entry.index && e.simOptions === entry.simOptions
+  ));
+  if (existing >= 0) moduleReportCache.splice(existing, 1);
+  moduleReportCache.push(entry);
+  while (moduleReportCache.length > MODULE_REPORT_CACHE_LIMIT) moduleReportCache.shift();
+}
+
+const ZERO_ADVISOR_COUNTS: AdvisorCounts = {
+  total: 0,
+  fix: 0,
+  improve: 0,
+  verify: 0,
+  byCategory: { fix: 0, improve: 0, verify: 0 },
+  byConfidence: { rules: 0, modeled: 0, heuristic: 0, measured: 0 },
+  high: 0,
+  medium: 0,
+  low: 0,
+};
+
+const placeholderCache = new WeakMap<AppData, { index: DataIndexes; report: AdvisorReport }>();
+
+/** Safe empty report used while a deferred report is still pending (never shows stale advice). */
+function placeholderAdvisorReport(buildId: string, data: AppData, index: DataIndexes): AdvisorReport {
+  const hit = placeholderCache.get(data);
+  let base: AdvisorReport;
+  if (hit && hit.index === index) {
+    base = hit.report;
+  } else {
+    const emptyBuild = createEmptyBuild(data.meta?.snapshot ?? '', 'advisor-pending');
+    const computed = buildAdvisorReport(emptyBuild, data, index);
+    base = { ...computed, items: [], staticItems: [], measuredItems: [], counts: ZERO_ADVISOR_COUNTS };
+    placeholderCache.set(data, { index, report: base });
+  }
+  return base.buildId === buildId ? base : { ...base, buildId };
+}
+
+const IDLE_SLICE_MS = 9;
+const VISIBLE_SLICE_MS = 12;
+
 export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportResult {
-  const { build, data, index, simResult, simOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel } = args;
+  const {
+    build, data, index, simResult, simOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel,
+    defer = false, visible = false,
+  } = args;
   const [dismissed, setDismissed] = useState<string[]>(() => loadDismissedAdvice(build.id));
   const reportCacheRef = useRef<AdvisorReportCacheEntry | null>(null);
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   useEffect(() => {
     setDismissed(loadDismissedAdvice(build.id));
   }, [build.id]);
@@ -106,7 +208,33 @@ export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportRe
     }
   }, [simOptions]);
 
-  const report = useMemo(() => {
+  const hasMeasured = !!(simResult || optimizeResult || optimizeCandidate || benchmarkName || settingsLabel);
+  const useDeferred = defer && !hasMeasured;
+
+  // Content fingerprint (excludes display-only name/notes/ticks), with an O(1) reference
+  // short-circuit so typing a build name never re-serializes the build.
+  const fingerprintRef = useRef<{ build: Build; data: AppData; index: DataIndexes; fingerprint: string } | null>(null);
+  const fingerprint = useMemo(() => {
+    if (!useDeferred) return '';
+    const prev = fingerprintRef.current;
+    if (prev && prev.data === data && prev.index === index && sameAdvisorContent(prev.build, build)) {
+      return prev.fingerprint;
+    }
+    const next = buildSemanticFingerprint(build, data);
+    fingerprintRef.current = { build, data, index, fingerprint: next };
+    return next;
+  }, [useDeferred, build, data, index]);
+
+  const [deferredState, setDeferredState] = useState<DeferredAdvisorState | null>(() => {
+    if (!useDeferred) return null;
+    const cached = findCachedReport(fingerprint, data, index, effectiveSimOptions);
+    return cached
+      ? { fingerprint, report: cached, pending: false }
+      : { fingerprint, report: null, pending: true };
+  });
+
+  const syncReport = useMemo(() => {
+    if (useDeferred) return null;
     const options: BuildAdviceOptions = {
       ...(simResult ? { simResult } : {}),
       ...(effectiveSimOptions ? { simOptions: effectiveSimOptions } : {}),
@@ -115,7 +243,6 @@ export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportRe
       ...(benchmarkName ? { benchmarkName } : {}),
       ...(settingsLabel ? { settingsLabel } : {}),
     };
-    const hasMeasured = !!(simResult || optimizeResult || optimizeCandidate || benchmarkName || settingsLabel);
     if (!hasMeasured) {
       // Static advice ignores the build's display-only name/notes fields; reuse the last report
       // (O(1) reference check) while the user types in the name field.
@@ -134,19 +261,138 @@ export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportRe
       return next;
     }
     return buildAdvisorReport(build, data, index, options);
-  }, [build, data, index, simResult, effectiveSimOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel]);
+  }, [useDeferred, build, data, index, simResult, effectiveSimOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel, hasMeasured]);
+
+  useEffect(() => {
+    if (!useDeferred || typeof window === 'undefined') return undefined;
+    const fp = fingerprint;
+    const cached = findCachedReport(fp, data, index, effectiveSimOptions);
+    if (cached) {
+      setDeferredState((prev) => (
+        prev && prev.fingerprint === fp && !prev.pending && prev.report === cached
+          ? prev
+          : { fingerprint: fp, report: cached, pending: false }
+      ));
+      return undefined;
+    }
+    setDeferredState((prev) => (
+      prev && prev.fingerprint === fp && prev.pending
+        ? prev
+        : { fingerprint: fp, report: prev && prev.fingerprint === fp ? prev.report : null, pending: true }
+    ));
+
+    let cancelled = false;
+    let cancelScheduled: (() => void) | null = null;
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const schedule = (fn: () => void) => {
+      cancelScheduled?.();
+      if (visibleRef.current) {
+        const id = window.setTimeout(fn, 0);
+        cancelScheduled = () => window.clearTimeout(id);
+        return;
+      }
+      const ric = (window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      });
+      if (typeof ric.requestIdleCallback === 'function') {
+        const id = ric.requestIdleCallback(() => fn(), { timeout: 120 });
+        cancelScheduled = () => ric.cancelIdleCallback?.(id);
+      } else {
+        const id = window.setTimeout(fn, 16);
+        cancelScheduled = () => window.clearTimeout(id);
+      }
+    };
+
+    const finish = (profile: TeamProfile) => {
+      if (cancelled) return;
+      const currentBuild = buildRef.current;
+      const options: BuildAdviceOptions = {
+        ...(effectiveSimOptions ? { simOptions: effectiveSimOptions } : {}),
+        profile,
+      };
+      const report = buildAdvisorReport(currentBuild, data, index, options);
+      cacheAdvisorReport({ fingerprint: fp, data, index, simOptions: effectiveSimOptions, report });
+      setDeferredState((prev) => (
+        prev && prev.fingerprint === fp && !prev.pending && prev.report === report
+          ? prev
+          : { fingerprint: fp, report, pending: false }
+      ));
+    };
+
+    const runJobs = (jobs: AdvisorWarmupJob[], onDone: () => void) => {
+      if (jobs.length === 0) {
+        onDone();
+        return;
+      }
+      let cursor = 0;
+      const step = () => {
+        if (cancelled) return;
+        const budget = visibleRef.current ? VISIBLE_SLICE_MS : IDLE_SLICE_MS;
+        const deadline = now() + budget;
+        do {
+          jobs[cursor]!.run();
+          cursor += 1;
+        } while (cursor < jobs.length && now() < deadline);
+        if (cursor < jobs.length) {
+          schedule(step);
+          return;
+        }
+        onDone();
+      };
+      schedule(step);
+    };
+
+    const buildJobs = collectAdvisorBuildJobs(buildRef.current, data, index);
+    runJobs(buildJobs, () => {
+      if (cancelled) return;
+      const currentBuild = buildRef.current;
+      const profile = buildTeamProfile(currentBuild, data, index);
+      if (advisorProfileNeedsArchetypeReadiness(profile)) {
+        const readinessJobs = collectArchetypeReadinessJobs(data, index);
+        runJobs(readinessJobs, () => finish(profile));
+      } else {
+        finish(profile);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      cancelScheduled?.();
+    };
+  }, [useDeferred, fingerprint, data, index, effectiveSimOptions]);
+
+  let report: AdvisorReport;
+  let pending = false;
+  if (useDeferred) {
+    const cached = findCachedReport(fingerprint, data, index, effectiveSimOptions);
+    const stateMatches = !!deferredState && deferredState.fingerprint === fingerprint;
+    const stateReport = stateMatches ? deferredState!.report : null;
+    if (stateReport) {
+      report = stateReport;
+      pending = !!deferredState!.pending;
+    } else if (cached) {
+      report = cached;
+    } else {
+      report = placeholderAdvisorReport(build.id, data, index);
+      pending = true;
+    }
+  } else {
+    report = syncReport ?? placeholderAdvisorReport(build.id, data, index);
+  }
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
   const items = useMemo(() => report.items.filter((i) => !dismissedSet.has(i.evidenceHash)), [report, dismissedSet]);
   const counts = useMemo(() => countAdviceItems(items), [items]);
 
   useEffect(() => {
+    if (pending) return;
     // Drop stale hashes when the build content changes.
     const active = new Set(report.items.map((i) => i.evidenceHash));
     const pruned = pruneDismissedAdvice(build.id, active);
     if (pruned.length !== dismissed.length) setDismissed(pruned);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report.fingerprint, build.id]);
+  }, [report.fingerprint, build.id, pending]);
 
   const dismiss = useCallback((itemId: string) => {
     const item = report.items.find((i) => i.id === itemId || i.evidenceHash === itemId);
@@ -170,7 +416,9 @@ export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportRe
     setDismissed([]);
   }, [build.id]);
 
-  return { report, items, counts, totalCount: report.counts.total, dismissed, dismiss, restore, clearDismissed };
+  return useMemo<UseAdvisorReportResult>(() => ({
+    report, items, counts, totalCount: report.counts.total, dismissed, dismiss, restore, clearDismissed, pending,
+  }), [report, items, counts, dismissed, dismiss, restore, clearDismissed, pending]);
 }
 
 // ---------------------------------------------------------------------------
@@ -433,6 +681,19 @@ export function AdvisorPanelView({
   const partySize = report.profile?.partySize ?? 6;
   const specName = report.profile?.spec?.name ?? 'No specialization';
   const profileCoveragePct = report.profile?.coverage?.modeledPct ?? 0;
+
+  if (hook.pending) {
+    return (
+      <div className={`advisor-panel ${className}`.trim()} data-advisor-pending="true">
+        <div className="adv-head">
+          <div className="adv-head-top">
+            <span className="eyebrow">Advisor · plan review</span>
+          </div>
+          <p className="adv-lede" role="status">Analyzing build… effect text is being parsed on idle so the Sheet stays responsive.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`advisor-panel ${className}`.trim()} data-advisor-fingerprint={report.fingerprint}>

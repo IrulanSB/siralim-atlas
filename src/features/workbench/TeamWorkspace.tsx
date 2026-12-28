@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
   ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, ListChecks, Plus, ScrollText, Shield, Sparkles, Sword, Wand2,
@@ -18,9 +18,11 @@ import { NoteField } from '../../components/NoteField';
 import { MACRO_LABELS } from '../../data/macroReference';
 import { MACRO_MAX_LINES, addMacro, newMacroId, renderMacroLine } from '../../lib/macros';
 import {
-  acquisitionScopeKey, buildAcquisitionTasks, summarizeAcquisitionScopes,
+  acquisitionScopeKey,
   type AcquisitionBoxKind, type AcquisitionScopeProgress,
 } from '../../lib/acquisition';
+import { acquisitionScopesForBuild } from '../../lib/acquisitionSelectors';
+import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
 import { specMeta } from './specChooserHelpers';
 import { SlotMenu } from './SlotMore';
 import type { SlotTools } from './SlotMore';
@@ -795,7 +797,31 @@ function BuildNotesBox({ build, selected, onFocus, onNote }: {
 // Workspace root
 // ---------------------------------------------------------------------------
 
-export function TeamWorkspace({
+function sameBoxFocus(a?: BoxFocus | null, b?: BoxFocus | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.box === b.box && a.slotIndex === b.slotIndex && (a.itemId ?? null) === (b.itemId ?? null);
+}
+
+function sameMaxPulse(a?: MaxPulse | null, b?: MaxPulse | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.actionId === b.actionId && a.seq === b.seq && a.slotIndex === b.slotIndex;
+}
+
+function areTeamWorkspacePropsEqual(prev: TeamWorkspaceProps, next: TeamWorkspaceProps): boolean {
+  if (!sameBuildForWorkbench(prev.build, next.build)) return false;
+  if (prev.data !== next.data || prev.index !== next.index) return false;
+  if (prev.activeSlot !== next.activeSlot) return false;
+  if (!sameBoxFocus(prev.selectedBox, next.selectedBox)) return false;
+  if (!sameMaxPulse(prev.maxPulse, next.maxPulse)) return false;
+  if (prev.tools.clipboard.gear !== next.tools.clipboard.gear) return false;
+  if (prev.tools.clipboard.slot !== next.tools.clipboard.slot) return false;
+  if ((prev.tools.clipboardLabel ?? null) !== (next.tools.clipboardLabel ?? null)) return false;
+  return true;
+}
+
+function TeamWorkspaceComponent({
   build, data, index, issues, onUpdate, onOpenPicker, tools, activeSlot,
   selectedBox, onFocusBox, onItemNoteChange, onBuildNotesChange,
 }: TeamWorkspaceProps) {
@@ -820,10 +846,10 @@ export function TeamWorkspace({
     openBox('macros', id);
   };
   const noteCount = itemNoteCount(build);
-  const acqScopes = useMemo(() => {
-    const tasks = buildAcquisitionTasks(build, data, index);
-    return summarizeAcquisitionScopes(tasks, build.acquisitionDone);
-  }, [build, data, index]);
+  const acqScopes = useMemo(
+    () => acquisitionScopesForBuild(build, data, index),
+    [build, data, index],
+  );
   const acqFor = (box: AcquisitionBoxKind, slotIndex?: number): AcquisitionScopeProgress | null =>
     acqScopes[acquisitionScopeKey(box, slotIndex)] ?? null;
 
@@ -977,3 +1003,5 @@ export function TeamWorkspace({
     </div>
   );
 }
+
+export const TeamWorkspace = React.memo(TeamWorkspaceComponent, areTeamWorkspacePropsEqual);

@@ -7,6 +7,7 @@
  * content fingerprint of the build + data snapshot.
  */
 import type { AppData, Build, DataIndexes, PartySlot } from '../types';
+import { buildSemanticFingerprint } from '../buildFingerprint';
 import {
   activePerkPoints, anointmentCap, effectiveBaseStats, effectiveCreatureClass, fusedTraitId, primaryTraitId,
   propSlotsForTier, specPerks, validateBuild,
@@ -49,48 +50,9 @@ interface AnyModel {
   assumptionIds?: string[];
 }
 
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((v) => stableStringify(v)).join(',')}]`;
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`;
-}
-
-function hashString(input: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
 /** Content fingerprint of the build fields that affect the Advisor profile. */
 export function buildFingerprint(build: Build, data: Pick<AppData, 'meta'>): string {
-  const content = {
-    v: `${data.meta?.snapshot ?? ''}|${data.meta?.version ?? ''}|${build.dataVersion ?? ''}`,
-    id: build.id,
-    spec: build.specializationId,
-    ascensionAllSpecs: !!build.ascensionAllSpecs,
-    party: build.party.map((slot) => ({
-      id: slot.id,
-      creatureId: slot.creatureId,
-      fusionId: slot.fusionId,
-      artifact: slot.artifact,
-      artifactTraitId: slot.artifactTraitId,
-      personality: slot.personality ?? null,
-      nether: slot.nether,
-      gems: slot.gems,
-    })),
-    perkRanks: build.perkRanks ?? {},
-    perkOrder: build.perkOrder ?? null,
-    anointments: build.anointments ?? [],
-    relics: build.relics ?? [],
-    cardTargets: build.cardTargets ?? {},
-    guildTargets: build.guildTargets ?? {},
-  };
-  return hashString(stableStringify(content));
+  return buildSemanticFingerprint(build, data);
 }
 
 function cloneEvidence(map: RoleEvidenceMap, role: RoleId, sources: readonly RoleEvidenceSource[]): void {

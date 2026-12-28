@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   AlertTriangle, Check, ChevronDown, Plus, Trash2,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import { NetherstoneBuilder } from './NetherstoneBuilder';
 import { MacrosDetail } from './MacroBuilder';
 import type { SlotTools } from './SlotMore';
 import { GlossaryText } from './glossary';
+import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
 import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -622,7 +624,24 @@ function BuildNotesDetail({ build, onBuildNotes, onFocusBox }: {
   );
 }
 
-export function BoxInspector(props: BoxInspectorProps) {
+function areBoxInspectorPropsEqual(prev: BoxInspectorProps, next: BoxInspectorProps): boolean {
+  if (!sameBuildForWorkbench(prev.build, next.build)) return false;
+  if (prev.data !== next.data || prev.index !== next.index) return false;
+  if (prev.activeSlot !== next.activeSlot) return false;
+  if (
+    prev.boxFocus.box !== next.boxFocus.box
+    || prev.boxFocus.slotIndex !== next.boxFocus.slotIndex
+    || (prev.boxFocus.itemId ?? null) !== (next.boxFocus.itemId ?? null)
+  ) return false;
+  if (prev.issues !== next.issues) return false;
+  if ((prev.setupFirstRun ?? false) !== (next.setupFirstRun ?? false)) return false;
+  const pa = prev.maxPulse ?? null;
+  const pb = next.maxPulse ?? null;
+  if (pa !== pb && (!pa || !pb || pa.actionId !== pb.actionId || pa.seq !== pb.seq || pa.slotIndex !== pb.slotIndex)) return false;
+  return true;
+}
+
+function BoxInspectorComponent(props: BoxInspectorProps) {
   const {
     build, data, index, boxFocus, activeSlot, issues, patchSlot, openPicker, openSources, onOpenChecks,
     tools, onUpdate, onItemNoteChange, onBuildNotesChange, onRunMax, maxPulse, onFocusBox,
@@ -748,6 +767,8 @@ export function BoxInspector(props: BoxInspectorProps) {
       return null;
   }
 }
+
+export const BoxInspector = memo(BoxInspectorComponent, areBoxInspectorPropsEqual);
 
 /** Human kicker/title for the Inspector item-focus header. */
 export function boxFocusHeader(boxFocus: BoxFocus, build: Build, index: DataIndexes): { kicker: string; title: string; backLabel: string } {

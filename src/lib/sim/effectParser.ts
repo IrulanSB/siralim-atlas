@@ -843,8 +843,14 @@ export function traitSourceInfo(trait: Trait): EffectSourceInfo {
   };
 }
 
+const traitIrCache = new WeakMap<Trait, EffectIR>();
+
 export function parseTraitIR(trait: Trait): EffectIR {
-  return parseEffectIR(traitSourceInfo(trait));
+  const cached = traitIrCache.get(trait);
+  if (cached) return cached;
+  const ir = parseEffectIR(traitSourceInfo(trait));
+  traitIrCache.set(trait, ir);
+  return ir;
 }
 
 export function spellSourceInfo(spell: Spell): EffectSourceInfo {
@@ -866,7 +872,11 @@ export function spellSourceInfo(spell: Spell): EffectSourceInfo {
   };
 }
 
+const spellIrCache = new WeakMap<Spell, EffectIR>();
+
 export function parseSpellIR(spell: Spell): EffectIR {
+  const cached = spellIrCache.get(spell);
+  if (cached) return cached;
   const ir = parseEffectIR(spellSourceInfo(spell));
   // Record spell damage shape in metadata for engine/legacy compatibility.
   const damageActions = ir.clauses.flatMap((c) => c.actions.filter((a): a is Extract<EffectAction, { type: 'dealDamage' }> => a.type === 'dealDamage' && a.damageKind === 'spell'));
@@ -881,6 +891,7 @@ export function parseSpellIR(spell: Spell): EffectIR {
       },
     };
   }
+  spellIrCache.set(spell, ir);
   return ir;
 }
 
@@ -904,12 +915,22 @@ export function perkSourceInfo(perk: Perk, rank: number): EffectSourceInfo {
   };
 }
 
+const perkIrCache = new WeakMap<Perk, Map<number, EffectIR>>();
+
 export function parsePerkIR(perk: Perk, rank: number): EffectIR {
   const maxRank = Math.max(1, perk.ranks || 1);
   const effectiveRank = Math.max(1, Math.min(maxRank, Math.floor(rank || 1)));
+  let byRank = perkIrCache.get(perk);
+  if (!byRank) {
+    byRank = new Map();
+    perkIrCache.set(perk, byRank);
+  }
+  const cached = byRank.get(effectiveRank);
+  if (cached) return cached;
   const ir = parseEffectIR(perkSourceInfo(perk, effectiveRank), { rank: effectiveRank, maxRank });
   ir.rank = effectiveRank;
   ir.meta = { ...(ir.meta ?? {}), maxRank };
+  byRank.set(effectiveRank, ir);
   return ir;
 }
 
@@ -940,7 +961,16 @@ export function parseRelicRankLineIR(relic: Relic, rankEntry: RelicRank): Effect
   return ir;
 }
 
+const relicIrCache = new WeakMap<Relic, Map<number, EffectIR>>();
+
 export function parseRelicIR(relic: Relic, rank: number): EffectIR {
+  let byRank = relicIrCache.get(relic);
+  if (!byRank) {
+    byRank = new Map();
+    relicIrCache.set(relic, byRank);
+  }
+  const cached = byRank.get(rank);
+  if (cached) return cached;
   const unlocked = (relic.ranks ?? []).filter((r) => r.rank <= rank && (r.text ?? '').trim()).sort((a, b) => a.rank - b.rank);
   const clauseList: EffectIR['clauses'] = [];
   let offset = 0;
@@ -999,7 +1029,9 @@ export function parseRelicIR(relic: Relic, rank: number): EffectIR {
     rawText: joined,
     meta: { ...(ir.meta ?? {}), tags: ['relic'] },
   };
-  return enrichIR(ir, sourceInfo);
+  const enriched = enrichIR(ir, sourceInfo);
+  byRank.set(rank, enriched);
+  return enriched;
 }
 
 export function parseCardTierIR(

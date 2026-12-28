@@ -95,6 +95,9 @@
   border-radius: var(--radius-sm);
   background: #121612;
   min-width: 0;
+  /* Long reports render 100+ cards; skip layout/paint for offscreen cards until scrolled. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
 }
 .adv-card.is-fix { border-left-color: var(--danger); }
 .adv-card.is-improve { border-left-color: var(--gold-bright); }

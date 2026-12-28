@@ -18,10 +18,13 @@ import { ChecksBody, SourcesBody } from './SourcesAside';
 import type { IssueQuickAction } from './SourcesAside';
 import { buildSlotSourceEntries, traitFocus } from './sources';
 import { boxFocusHeader } from './BoxInspector';
+import { acquisitionProgressForBox } from '../../lib/acquisitionSelectors';
+import type { AcquisitionBoxKind } from '../../lib/acquisition';
+import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
+import type { AsideTab, BoxFocus, MaxPulse, PickerRequest, SourceFocus, TraitSlotKind } from './types';
 import {
-  acquisitionScopeKey, buildAcquisitionTasks, summarizeAcquisitionScopes, type AcquisitionBoxKind,
-} from '../../lib/acquisition';
-import type { AsideTab, BoxFocus, PickerRequest, SourceFocus, TraitSlotKind } from './types';
+  NOOP_HOVER_SUBSCRIBE, NULL_HOVER_SNAPSHOT, type TraitHoverStore,
+} from './traitHover';
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -35,7 +38,10 @@ export interface InspectorPanelProps {
   index: DataIndexes;
   activeSlot: number;
   activeTrait: TraitSlotKind;
-  hoverTrait: { slotIndex: number; kind: TraitSlotKind } | null;
+  /** Explicit hover preview (tests/SSR); omit in Workbench to subscribe to `hoverStore`. */
+  hoverTrait?: { slotIndex: number; kind: TraitSlotKind } | null;
+  /** External trait hover store so hovering a roster tile does not re-render the Sheet. */
+  hoverStore?: TraitHoverStore;
   tab: AsideTab;
   onTabChange: (tab: AsideTab) => void;
   onOpenPicker: (req: PickerRequest) => void;
@@ -68,6 +74,9 @@ export interface InspectorPanelProps {
   boxFocus?: BoxFocus | null;
   /** Rendered detail surface for the focused box (ArtifactEditor, NetherstoneBuilder, etc.). */
   boxDetail?: React.ReactNode;
+  /** State signals for the focused box detail (used by memo comparison). */
+  boxSetupFirstRun?: boolean;
+  boxPulse?: MaxPulse | null;
   /** Return to the creature/slot Inspector view. */
   onExitBoxFocus?: () => void;
 }
@@ -464,14 +473,74 @@ const InspectorBody = React.memo(function InspectorBody({
   );
 });
 
-export function InspectorPanel({
-  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onOpenPicker, patchSlot,
+function sameBoxFocus(a: BoxFocus | null, b: BoxFocus | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.box === b.box && a.slotIndex === b.slotIndex && (a.itemId ?? null) === (b.itemId ?? null);
+}
+
+function sameSourceFocus(a: SourceFocus | null, b: SourceFocus | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.title === b.title && (a.subtitle ?? '') === (b.subtitle ?? '') && a.claims === b.claims;
+}
+
+function sameHoverTarget(
+  a: { slotIndex: number; kind: TraitSlotKind } | null | undefined,
+  b: { slotIndex: number; kind: TraitSlotKind } | null | undefined,
+): boolean {
+  if (a == null || b == null) return (a ?? null) === (b ?? null) || (a == null && b == null);
+  return a.slotIndex === b.slotIndex && a.kind === b.kind;
+}
+
+function samePulse(a: MaxPulse | null | undefined, b: MaxPulse | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.actionId === b.actionId && a.seq === b.seq && a.slotIndex === b.slotIndex;
+}
+
+function areInspectorPanelPropsEqual(prev: InspectorPanelProps, next: InspectorPanelProps): boolean {
+  if (!sameBuildForWorkbench(prev.build, next.build)) return false;
+  if (prev.data !== next.data || prev.index !== next.index) return false;
+  if (prev.activeSlot !== next.activeSlot || prev.activeTrait !== next.activeTrait) return false;
+  if (prev.tab !== next.tab) return false;
+  if (prev.issues !== next.issues) return false;
+  if (!sameBoxFocus(prev.boxFocus ?? null, next.boxFocus ?? null)) return false;
+  if ((prev.boxDetail != null) !== (next.boxDetail != null)) return false;
+  if ((prev.boxSetupFirstRun ?? false) !== (next.boxSetupFirstRun ?? false)) return false;
+  if (!samePulse(prev.boxPulse ?? null, next.boxPulse ?? null)) return false;
+  if (prev.hasSpec !== next.hasSpec) return false;
+  if (prev.advisorCount !== next.advisorCount) return false;
+  const pendingPrev = !!prev.advisorHook.pending;
+  const pendingNext = !!next.advisorHook.pending;
+  if (pendingPrev !== pendingNext) return false;
+  if (prev.tab === 'advisor' && prev.advisorHook !== next.advisorHook) return false;
+  if (prev.hoverStore !== next.hoverStore) return false;
+  if (!sameHoverTarget(prev.hoverTrait, next.hoverTrait)) return false;
+  if (!sameSourceFocus(prev.sourceFocus, next.sourceFocus)) return false;
+  return true;
+}
+
+function InspectorPanelComponent({
+  build, data, index, activeSlot, activeTrait, hoverTrait: hoverTraitProp, hoverStore, tab, onTabChange, onOpenPicker, patchSlot,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
-  onChooseSpec, hasSpec, onCollapse, boxFocus = null, boxDetail = null, onExitBoxFocus,
+  onChooseSpec, hasSpec, onCollapse, boxFocus = null, boxDetail = null, boxSetupFirstRun = false, boxPulse = null, onExitBoxFocus,
 }: InspectorPanelProps) {
   void slotIssues;
+  const hoverEnabled = !!hoverStore && hoverTraitProp === undefined && !(tab === 'inspector' && !!boxFocus && !!boxDetail);
+  const subscribeHover = React.useCallback(
+    (onChange: () => void) => (hoverEnabled && hoverStore ? hoverStore.subscribe(onChange) : NOOP_HOVER_SUBSCRIBE()),
+    [hoverEnabled, hoverStore],
+  );
+  const getHoverSnapshot = React.useCallback(
+    () => (hoverEnabled && hoverStore ? hoverStore.get() : NULL_HOVER_SNAPSHOT()),
+    [hoverEnabled, hoverStore],
+  );
+  const storeHover = React.useSyncExternalStore(subscribeHover, getHoverSnapshot, getHoverSnapshot);
+  const hoverTrait = hoverTraitProp !== undefined ? hoverTraitProp : storeHover;
+  const advisorPending = !!advisorHook.pending;
   const safeSlotIndex = Math.max(0, Math.min(build.party.length - 1, activeSlot));
   const slot = build.party[safeSlotIndex];
   const sourceCount = sourceFocus ? 1 : slot ? buildSlotSourceEntries(slot, data, index).length : 0;
@@ -484,11 +553,20 @@ export function InspectorPanel({
     const scopedSlot = box === 'artifact' || box === 'nether' || box === 'gems'
       ? (boxFocus.slotIndex ?? safeSlotIndex)
       : undefined;
-    const tasks = buildAcquisitionTasks(build, data, index);
-    const scopes = summarizeAcquisitionScopes(tasks, build.acquisitionDone);
-    return scopes[acquisitionScopeKey(box as AcquisitionBoxKind, scopedSlot)] ?? null;
+    return acquisitionProgressForBox(build, data, index, box as AcquisitionBoxKind, scopedSlot);
   }, [boxFocus, build, data, index, safeSlotIndex]);
   const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
+  const onPersonalityChange = React.useMemo(() => (
+    patchSlot
+      ? (value: string | null) => patchSlot(safeSlotIndex, (s) => {
+        if (!value) {
+          const { personality: _drop, ...rest } = s;
+          return rest;
+        }
+        return { ...s, personality: value };
+      })
+      : undefined
+  ), [patchSlot, safeSlotIndex]);
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
     const order: AsideTab[] = ['inspector', 'advisor', 'checks', 'sources'];
@@ -504,7 +582,17 @@ export function InspectorPanel({
     { id: 'inspector', label: 'Inspector', icon: <Search size={13} aria-hidden="true" /> },
     {
       id: 'advisor', label: 'Advisor', icon: <Sparkles size={13} aria-hidden="true" />,
-      count: <span className={`wb-tab-count${advisorCount === 0 ? ' is-ok' : ''}`}>{advisorCount}</span>,
+      count: advisorPending
+        ? (
+          <span
+            className="wb-tab-count is-pending"
+            data-pending="true"
+            aria-label="Advisor recommendations loading"
+          >
+            …
+          </span>
+        )
+        : <span className={`wb-tab-count${advisorCount === 0 ? ' is-ok' : ''}`}>{advisorCount}</span>,
     },
     {
       id: 'checks', label: 'Checks', icon: <AlertTriangle size={13} aria-hidden="true" />,
@@ -587,15 +675,7 @@ export function InspectorPanel({
             index={index}
             onOpenPicker={onOpenPicker}
             onOpenSources={onOpenSources}
-            onPersonalityChange={patchSlot
-              ? (value) => patchSlot(safeSlotIndex, (s) => {
-                if (!value) {
-                  const { personality: _drop, ...rest } = s;
-                  return rest;
-                }
-                return { ...s, personality: value };
-              })
-              : undefined}
+            onPersonalityChange={onPersonalityChange}
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}
           />
@@ -646,3 +726,5 @@ export function InspectorPanel({
     </div>
   );
 }
+
+export const InspectorPanel = React.memo(InspectorPanelComponent, areInspectorPanelPropsEqual);
