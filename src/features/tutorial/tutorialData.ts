@@ -394,7 +394,7 @@ export const STEP_TUTORIALS: readonly TutorialGuide[] = [
       { text: 'Open Settings from the gear button in the top bar (or Ctrl+,). The rail groups Play, Data and App sections with instant saves and search.' },
       { text: 'Sim & replay defaults run at level 100, horizon 20, benchmark gear, optimal personality and a real auto scenario; Guild, Mastery and Codex knowledge stay off.' },
       { text: 'Optimize defaults use the same ten strategy presets, all moves off, Artifact, Nether & gem replacement policy, spec lock and fusion tie-break; per-build configs override them.' },
-      { text: 'Use Storage & backup to export or import data; About & updates shows version 4.2.3, snapshot, Changelog link and checks for app updates.' },
+      { text: 'Use Storage & backup to export or import data; About & updates shows version 4.3.0, snapshot, Changelog link and checks for app updates.' },
     ],
     links: [{ label: 'Open Settings', route: '/settings' }, { label: 'Sim & replay defaults', route: '/settings?section=sim' }],
   },

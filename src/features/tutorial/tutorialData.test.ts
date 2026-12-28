@@ -166,7 +166,7 @@ describe('visual tutorial content and links', () => {
     const quick = QUICK_START_STEPS.map((s) => `${s.title} ${s.text} ${s.alt}`).join('\n');
     const guides = STEP_TUTORIALS.map((g) => `${g.title} ${g.summary} ${g.imageAlt} ${g.steps.map((s) => s.text).join(' ')}`).join('\n');
     const all = `${quick}\n${guides}`;
-    for (const needle of [/Sheet/, /Spec & Perks/, /Artifact/, /Acquisition/, /hover/i, /Target reached/i, /live-only/i, /phone/i, /Owner page/i, /shown to the reviewer/i, /4\.2\.3/]) {
+    for (const needle of [/Sheet/, /Spec & Perks/, /Artifact/, /Acquisition/, /hover/i, /Target reached/i, /live-only/i, /phone/i, /Owner page/i, /shown to the reviewer/i, /4\.3\.0/]) {
       expect(all, `copy mentions ${needle}`).toMatch(needle);
     }
     expect(all).not.toMatch(/Setup tab|inline gear|Recommended picks|Q44|sheet-by-sheet|open a row for gear/i);

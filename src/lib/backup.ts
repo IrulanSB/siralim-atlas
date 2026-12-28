@@ -25,7 +25,7 @@ import { canonicalItemNoteKey, ITEM_NOTE_KEY_MAX, ITEM_NOTES_MAX_ENTRIES, ITEM_N
 import { macroShapeErrors } from './macros';
 import { acquisitionDoneShapeErrors } from './acquisition';
 
-export const APP_VERSION = '4.2.3';
+export const APP_VERSION = '4.3.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;
