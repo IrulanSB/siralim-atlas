@@ -6,27 +6,27 @@ const BASELINE_TOGGLES: readonly { key: keyof BaselineOptions; label: string; hi
   {
     key: 'personality',
     label: 'Optimal personality (default on)',
-    hint: 'Assumes the creature personality has been changed: +40% class primary stat and 20% lowest other stat instead of 30% all stats.',
+    hint: 'Assumes personality changed: +40% class primary stat, 20% lowest other stat instead of 30% all stats.',
   },
   {
     key: 'knowledge',
     label: 'Codex knowledge rank C (off by default)',
-    hint: 'Assumes rank-C Codex knowledge against every enemy (+15% damage dealt, -15% damage taken). Off by default because knowledge is farmed per species.',
+    hint: 'Assumes rank-C Codex knowledge (+15% damage dealt, -15% damage taken); off by default.',
   },
   {
     key: 'guildBonuses',
     label: 'Guild bonuses (late-game; off)',
-    hint: 'Assumes rank-50 Guild bonuses. Guilds are a late-game system, so this is off by default.',
+    hint: 'Assumes rank-50 Guild bonuses; late-game, off by default.',
   },
   {
     key: 'mastery',
     label: 'Mastery (late-game; off)',
-    hint: 'Assumes maxed 50 Mastery for all races. Mastery is a late-game system, so this is off by default.',
+    hint: 'Assumes maxed 50 Mastery for all races; late-game, off by default.',
   },
 ];
 
-export const BENCHMARK_GEAR_HELP = 'Benchmark gear assumes: an artifact at max normal tier 50 with all 3 stat slots and both trick slots filled with max materials, Spell Gem slots filled at tier 15, no Relics, no cards, no Guilds and no Nether Stone (Nether slot off). Optimizer fills and scores candidates to this assumption; Numbers/Compare simulate the build\'s actual equipped gear. Max gear adds the post-50 extra upgrade + Nether slot, rank-100 Relics and allows card/Guild optimisation.';
-export const MAX_GEAR_HELP = 'Max gear assumes everything in Benchmark plus the post-tier-50 extra upgrade (Nether Stone slot), rank-100 Relics and card/Guild optimisation in Optimize. Numbers/Compare simulate the build\'s actual equipped gear.';
+export const BENCHMARK_GEAR_HELP = 'Benchmark gear: T50 artifact with max stat/trick slots and tier-15 Spell Gems; no Relics, cards, Guilds or Nether.';
+export const MAX_GEAR_HELP = 'Max gear: Benchmark plus the post-50 extra upgrade (Nether slot), rank-100 Relics and card/Guild optimisation in Optimize.';
 
 export interface SimDefaultsFieldsProps {
   options: SimOptions;
@@ -65,7 +65,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
           value={options.level}
           min={1}
           max={100000}
-          info="Your party's creature level (1–100000). Ally stats = level × base stat × personality. Gate of the Gods fixes allies at Lv 100; scenarios with their own enemy level keep it, otherwise enemies match this level. Default 100 is the Gate ally level and a clean mid/late benchmark."
+          info="Party creature level (1–100000), default 100; Gate allies are Lv 100 and enemies match unless the scenario sets their level."
           onCommit={(v) => set({ level: v ?? 1 })}
         />
         <NumberSettingField
@@ -73,7 +73,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
           value={options.horizon}
           min={1}
           max={20}
-          info="How many turns to simulate (1–20). Default 20 gives DoT, attrition and ramp strategies room to resolve."
+          info="Turns to simulate (1–20); default 20."
           onCommit={(v) => set({ horizon: v ?? 1 })}
         />
         <label className="settings-field">
@@ -94,7 +94,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
         <label className="settings-field">
           <span className="settings-field-label">
             Default scenario
-            <InfoTip label="Default scenario">Starting scenario for Numbers, Optimize and Compare. Auto picks the nearest real data-backed realm encounter at the run depth; a party's highest creature unlock depth is used automatically.</InfoTip>
+            <InfoTip label="Default scenario">Starting scenario for Numbers, Optimize and Compare; Auto picks the nearest data-backed realm encounter at the run depth.</InfoTip>
           </span>
           <select
             className="select settings-select"
@@ -119,13 +119,13 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
           value={options.realmDepth}
           min={1}
           max={99999}
-          info="Realm Depth metadata (1–99999); never converted into enemy level. Runs start at least at the party's highest creature unlock depth; any depth you have reached (or want to test) can be entered."
+          info="Realm Depth metadata (1–99999), not enemy level; runs start at the party's highest creature unlock depth."
           onCommit={(v) => set({ realmDepth: v ?? 1 })}
         />
         <label className="settings-field">
           <span className="settings-field-label">
             Realm Instability (0–5)
-            <InfoTip label="Realm Instability">The game's real name is Realm Instability (0 = off, 1–5 after the RD 33 story boss; some players call it insanity). Eligible non-boss enemies get a labeled approx 15% fusion chance per level (capped 75%); 2 extra Realm Properties per level are counted but not simulated; no flat stat/level multiplier is applied.</InfoTip>
+            <InfoTip label="Realm Instability">Game's Realm Instability (some call it insanity): 0 = off; 1–5 gives eligible non-boss enemies approx 15% fusion chance per level (cap 75%) and counts 2 Realm Properties per level without simulating them; no flat stat/level multiplier.</InfoTip>
           </span>
           <select
             className="select settings-select"
@@ -165,7 +165,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
       <div className="settings-subblock">
         <div className="settings-sub-label">
           Baselines
-          <InfoTip label="Baselines">Baseline bonuses assumed in derived stats. Personality is assumed changed; Guild and Mastery are late-game systems (off); Codex knowledge rank C is off unless you farmed it.</InfoTip>
+          <InfoTip label="Baselines">Baseline bonuses assumed in derived stats; Guild and Mastery are late-game (off by default).</InfoTip>
         </div>
         <div className="settings-check-grid">
           {BASELINE_TOGGLES.map((b) => (

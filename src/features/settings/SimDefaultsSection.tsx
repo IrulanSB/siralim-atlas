@@ -63,7 +63,7 @@ export function SimDefaultsSection({ refreshKey, onNotify }: SimDefaultsSectionP
         title="Sim & replay"
         titleId="settings-sim-heading"
         helper="Defaults for Numbers, Optimize and Compare."
-        tip="Pages keep one-off overrides for the current run. Changes save on this device."
+        tip="Page overrides last for the current run; changes save on this device."
         actions={(
           <InlineConfirm
             label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
@@ -79,7 +79,7 @@ export function SimDefaultsSection({ refreshKey, onNotify }: SimDefaultsSectionP
       <div className="settings-field settings-replay-speed">
         <span className="settings-field-label">
           Replay speed
-          <InfoTip label="Replay speed">Playback speed used by Battle Replay. Each page keeps one-off speed overrides during a run.</InfoTip>
+          <InfoTip label="Replay speed">Battle Replay playback speed; page overrides last for the current run.</InfoTip>
         </span>
         <div className="chip-row" role="group" aria-label="Replay speed default">
           {REPLAY_SPEEDS.map((value) => (

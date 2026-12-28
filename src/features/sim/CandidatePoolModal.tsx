@@ -569,7 +569,7 @@ function CandidatePoolModalInner({
       open
       onClose={onClose}
       title="Creature pool, locks & rules"
-      subtitle="Pool scope, item rules and slot locks. Changes apply immediately."
+      subtitle="Pool scope, rules and locks; changes apply immediately."
       size="xl"
       className="cnp-modal"
       bodyClassName="cnp-body"
@@ -788,7 +788,7 @@ function CandidatePoolModalInner({
               ))}
 
               {groups.length === 0 && !customMatches && (
-                <div className="cnp-empty">No pools match “{poolQuery}”. Try a family name, class, theme or archetype.</div>
+                <div className="cnp-empty">No pools match “{poolQuery}”.</div>
               )}
 
               {customMatches && (
@@ -971,7 +971,7 @@ function CandidatePoolModalInner({
                 );
               })}
               {constraintTotal === 0 && (
-                <p className="cnp-empty-inline">No required or banned items yet — search below and click Require or Ban on any creature, trait, spell, item, perk or archetype.</p>
+                <p className="cnp-empty-inline">No required or banned items yet.</p>
               )}
             </div>
 

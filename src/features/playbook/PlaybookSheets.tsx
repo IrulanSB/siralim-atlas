@@ -404,9 +404,7 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
               <div><dt>Note</dt><dd>{getItemNote(build, slotNoteKey('nether', slotIndex)) || nether.note}</dd></div>
             )}
           </dl>
-          <p className="plan-rule-note">
-            Nether Stones are random rolls — this records a target blueprint only. Up to {data.rules.netherStoneRules.maxTraits} traits and {data.rules.netherStoneRules.maxSpells} spells; the Nether Slot needs Artifact tier {tierRules.netherTier}{tierRules.netherRequiresExtraUpgrade ? ' plus the extra upgrade' : ''}.
-          </p>
+          <p className="plan-rule-note">Target blueprint only.</p>
         </div>
       )}
 
@@ -875,7 +873,7 @@ export function TeamCardsPanel({ build, index }: { build: Build; index: DataInde
         <span className="plan-count-pill">{cardEntries.length} set{cardEntries.length === 1 ? '' : 's'} targeted</span>
       </div>
       <p className="plan-rule-note">
-        Card drops come from battles against that family&apos;s creatures; higher creature Knowledge improves drop odds. Card set bonuses are account-wide.
+        Card drops come from that family&apos;s creatures; higher Knowledge improves odds; set bonuses are account-wide.
       </p>
       {cardEntries.length === 0 ? (
         <p className="plan-none">No card set targets.</p>
@@ -1029,10 +1027,10 @@ export function TeamRulesSection({ build, data, index, part = 'all' }: { build: 
       ? 'Team & rules — perks & Anointments'
       : 'Team & rules';
   const sub = part === 'second'
-    ? 'Relics, card targets and Guild goals — checked against 2.0 rules.'
+    ? 'Relics, cards and Guilds.'
     : part === 'first'
-      ? 'Specialization, perks and Anointments — checked against 2.0 rules.'
-      : 'Specialization, perks, Anointments, Relics, card targets and Guild goals — checked against 2.0 rules.';
+      ? 'Specialization, perks and Anointments.'
+      : 'Specialization, perks, Anointments, Relics, cards and Guilds.';
   return (
     <section className="plan-section" aria-labelledby="plan-team-title">
       <div className="plan-section-head">
@@ -1250,9 +1248,6 @@ export function SourcesSection({ sources, data }: { sources: { party: { slotInde
         <div>
           <div className="plan-kicker">Section · Sources</div>
           <h2 id="plan-sources-title">Sources</h2>
-          <p className="plan-section-sub">
-            Every selected piece and where it comes from in the 2.0 snapshot. Wiki-sourced claims are marked Wiki; items with no recorded source say Unknown rather than guessing.
-          </p>
         </div>
       </div>
       {sources.party.map((group) => (

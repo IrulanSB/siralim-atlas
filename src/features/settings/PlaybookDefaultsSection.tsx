@@ -58,7 +58,7 @@ export function PlaybookDefaultsSection({ refreshKey, onNotify }: PlaybookDefaul
         title="Playbook"
         titleId="settings-playbook-heading"
         helper="Sheet defaults for builds without an override."
-        tip="Per-build Playbook options override these defaults. Two presets cover the common layouts; fine-tune sections and page order below."
+        tip="Per-build options override these defaults."
         actions={(
           <InlineConfirm
             label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}

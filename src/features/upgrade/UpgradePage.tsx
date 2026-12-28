@@ -158,7 +158,7 @@ export function UpgradePage() {
             title="Build not found"
             action={<Link to="/" className="btn btn-primary"><ArrowLeftIcon /> Back to builds</Link>}
           >
-            This build isn’t in Saved builds. It may have been removed, or saved on another device.
+            Build not in Saved builds.
           </EmptyState>
         </div>
       </div>
@@ -1045,8 +1045,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
               {targetErrors.length > 1 ? ` (+${targetErrors.length - 1} more)` : ''}
             </span>
             <span className="up-target-invalid-more">
-              Applying it may be blocked.
-              {targetErrors.length > 1 ? <span className="sr-only"> Errors: {targetErrors.map((e) => e.message).join('; ')}</span> : null}
+              {targetErrors.length > 1 ? <span className="sr-only">Errors: {targetErrors.map((e) => e.message).join('; ')}</span> : null}
             </span>
           </div>
         )}
@@ -1054,7 +1053,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
         {!target ? (
           <section className="upgrade-panel upgrade-empty obs-panel" aria-label="Choose an upgrade target">
             <EmptyState icon={<ArrowUpRight size={20} aria-hidden="true" />} title="Choose a target">
-              Pick a Saved or Shared build, or paste a code, link, or JSON file.
+              Pick a build.
             </EmptyState>
           </section>
         ) : (
@@ -1653,7 +1652,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                 This selection includes <strong>{pendingSelection.summary.destructiveCount}</strong> destructive and{' '}
                 <strong>{pendingSelection.summary.downgradeCount}</strong> downgrade action
                 {pendingSelection.summary.destructiveCount + pendingSelection.summary.downgradeCount === 1 ? '' : 's'}.
-                Existing build content will be replaced or removed. You can Undo after applying.
+                Existing build content will be replaced or removed; Undo is available after applying.
               </span>
             </div>
             <ul className="upgrade-confirm-list">

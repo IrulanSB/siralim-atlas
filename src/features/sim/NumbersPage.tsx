@@ -1256,7 +1256,7 @@ function NumbersCockpit({ id }: { id?: string }) {
     return (
       <div className="sim-page">
         <EmptyState icon={<BarChart3 size={20} />} title="Build not found" action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to Saved builds</Link>}>
-          This build isn’t in Saved builds. It may have been removed, or saved on another device.
+          Build not in Saved builds.
         </EmptyState>
       </div>
     );
@@ -1712,7 +1712,7 @@ function NumbersCockpit({ id }: { id?: string }) {
               {objectiveOutcome && (
                 <InfoTip
                   plain
-                  content="This objective chip applies to the Expected run only. Best/Worst runs are available in Replay."
+                  content="Expected run only; Best/Worst runs are in Replay."
                   label="Expected run objective scope"
                   triggerClassName="numbers-objective-scope"
                 >
@@ -1840,8 +1840,8 @@ function NumbersCockpit({ id }: { id?: string }) {
                       </div>
                       <p className="numbers-detail-note">
                         {isClear
-                          ? `Enemy HP tracks the full encounter (${formatDamage(e.targetHp)} target / ${formatDamage(encounterHp)} total). Clear damage credit is capped at remaining enemy HP; unused turns count as zero damage.`
-                          : 'Training dummy keeps absorbing the full horizon after defeat so damage totals compare cleanly; time-to-kill is recorded when its HP first reaches zero.'}
+                          ? `Enemy HP: ${formatDamage(e.targetHp)} target / ${formatDamage(encounterHp)} total; clear credit caps at remaining HP, unused turns count as zero.`
+                          : 'Dummy keeps absorbing after defeat; time-to-kill is recorded at first zero HP.'}
                       </p>
                     </details>
                   </section>

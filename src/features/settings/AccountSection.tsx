@@ -23,7 +23,7 @@ export function AccountSection() {
         title="Account & sync"
         titleId="settings-account-heading"
         helper="Optional profile and cloud build sync."
-        tip="Accounts are optional: local builds, share codes and submissions work as a guest. Signing in lets you upload device builds on purpose and sync them across devices; conflicts are resolved explicitly."
+        tip="Accounts are optional; signing in syncs builds across devices."
       />
 
       <dl className="settings-facts">
@@ -42,15 +42,16 @@ export function AccountSection() {
       </dl>
 
       {signedIn ? (
-        <p className="settings-hint">
-          {pending.pendingCount > 0 ? `${pending.pendingCount} change${pending.pendingCount === 1 ? '' : 's'} pending. ` : ''}
-          {conflicts.length > 0 ? `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} need attention. ` : ''}
-          {lastError ? `${lastError.message} ` : ''}
-          Upload local builds, resolve conflicts, check usage or change your password on the profile page.
-        </p>
+        (pending.pendingCount > 0 || conflicts.length > 0 || lastError) && (
+          <p className="settings-hint">
+            {pending.pendingCount > 0 ? `${pending.pendingCount} change${pending.pendingCount === 1 ? '' : 's'} pending. ` : ''}
+            {conflicts.length > 0 ? `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} need attention. ` : ''}
+            {lastError ? `${lastError.message} ` : ''}
+          </p>
+        )
       ) : (
         <p className="settings-hint">
-          Sign in with a username and password (no email) to sync saved builds across devices. Guests keep
+          Sign in with a username and password (no email) to sync builds across devices; guests keep
           local builds, share codes and submissions.
         </p>
       )}

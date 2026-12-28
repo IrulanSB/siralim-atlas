@@ -71,7 +71,7 @@ export function AdvisorDefaultsSection({ refreshKey, onNotify }: AdvisorDefaults
         title="Advisor"
         titleId="settings-advisor-heading"
         helper="Default filters for the Advisor panel."
-        tip="These filters start the Advisor panel in the build workspace. Dismissed advice is stored per build and can be cleared below."
+        tip="Default Advisor filters; dismissals are stored per build."
         actions={(
           <InlineConfirm
             label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}

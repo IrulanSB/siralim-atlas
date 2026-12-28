@@ -16,7 +16,6 @@ import {
   diffSlotCounts,
   evidenceDiffers,
   evidenceMetricValue,
-  formatImpactNumber,
   formatMetricDelta,
   formatMetricValue,
   formatStatNumber,
@@ -149,9 +148,6 @@ export function UpgradeImpact({
           <h2 className="up-section-title">Projected impact</h2>
           <span className="up-section-count">Simulated · unavailable</span>
         </div>
-        <p className="up-impact-fallback">
-          The deterministic engine could not evaluate this build right now. The before/after loadout diff and upgrade actions below are still available.
-        </p>
       </section>
     );
   }
@@ -191,10 +187,7 @@ export function UpgradeImpact({
               <AlertTriangle size={13} aria-hidden="true" />
               <strong>Simulation anomaly — projected impact hidden</strong>
             </div>
-            <p>
-              The benchmark run returned an implausible value, so before/after numbers and deltas are hidden
-              instead of showing misleading extremes. The loadout diff below is unaffected.
-            </p>
+            <p>Implausible benchmark value — numbers hidden; loadout diff unaffected.</p>
             {sanity.issues.length > 0 && (
               <ul className="up-impact-anomaly-list">
                 {sanity.issues.slice(0, 2).map((issue) => <li key={issue}>{issue}.</li>)}
@@ -437,20 +430,16 @@ export function UpgradeImpact({
                 ))}
               </div>
             ) : (
-              <span className="up-impact-muted">No base-stat changes in the selected actions (stat slots, traits and gear are scored in the simulation above).</span>
+              <span className="up-impact-muted">No base-stat changes in the selected actions.</span>
             )}
           </div>
         )}
       </div>
 
       {sanity.ok ? (
-        <p className="up-impact-note">
-          Model estimate from the deterministic engine using the default Training Dummy and Enemy attack benchmarks (benchmark gear, default baselines). Coverage is diagnostic, not strength; actual game results can differ. Damage {formatImpactNumber(evidenceMetricValue(previewEvidence, 'damage'))}.
-        </p>
+        <p className="up-impact-note">Modeled estimate; not a guarantee.</p>
       ) : (
-        <p className="up-impact-note">
-          Impact numbers stay hidden until the benchmark run is numerically consistent under the shared default scope.
-        </p>
+        <p className="up-impact-note">Hidden until scopes match.</p>
       )}
     </section>
   );

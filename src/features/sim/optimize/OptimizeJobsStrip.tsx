@@ -259,7 +259,7 @@ export function OptimizeJobsList({
   return (
     <div className="opt-jobs-list" data-worker-limit={workerLimit}>
       {!hasAny && (
-        <p className="opt-jobs-empty">No optimizer jobs. Start a run from any build&apos;s Optimize page.</p>
+        <p className="opt-jobs-empty">No optimizer jobs — start a run from Optimize.</p>
       )}
 
       {activeJob && (

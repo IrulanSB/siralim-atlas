@@ -71,7 +71,7 @@ export function CompareDefaultsSection({ refreshKey, onNotify }: CompareDefaults
     const sessionStore = getSessionStorageSafe();
     const captured = captureCompareSessionDefaults(local, sessionStore);
     if (!captured.saved) {
-      setNote('No Compare picks or scenario set in this session yet. Open Compare first, then save.');
+      setNote('No Compare picks or scenario set in this session yet — open Compare first.');
       return;
     }
     setState((prev) => ({
@@ -166,7 +166,7 @@ export function CompareDefaultsSection({ refreshKey, onNotify }: CompareDefaults
         title="Compare"
         titleId="settings-compare-heading"
         helper="Launch defaults and saved picks for Compare."
-        tip="Saved picks and scenario sets apply to the global Compare scope. Apply to session makes them available on your next Compare visit."
+        tip="Saved picks and sets apply globally; Apply to session uses them on the next Compare visit."
         actions={(
           <InlineConfirm
             label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}

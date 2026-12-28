@@ -85,9 +85,7 @@ export function MacroImportPage() {
         <div className="macro-import-title-wrap">
           <span className="obs-kicker">Macro import</span>
           <h1 className="macro-import-title">Import a shared macro</h1>
-          <p className="macro-import-sub">
-            Preview the decoded macro before adding it to a local build. Planning reference only — Atlas does not run macros.
-          </p>
+          <p className="macro-import-sub">Planning reference only — Atlas does not run macros.</p>
         </div>
       </div>
 
@@ -105,7 +103,7 @@ export function MacroImportPage() {
           <div className="macro-import-guidance" role="note">
             <AlertTriangle size={13} aria-hidden="true" />
             <span>
-              This share link could not be decoded. Ask for a fresh SAM1 code or Copy-Macro text, or paste the text in a build's Macro builder.
+              Could not decode this link — request a fresh SAM1 code or paste the text in Macro builder.
             </span>
           </div>
         ) : macros.length > 0 ? (
@@ -113,7 +111,7 @@ export function MacroImportPage() {
             <div className="macro-import-guidance" role="note">
               <FileUp size={13} aria-hidden="true" />
               <span>
-                No local builds yet. <Link to="/">Create or import a build</Link> first, then reopen this link or paste the code in the build's Macro builder.
+                No local builds yet — <Link to="/">create or import a build</Link> first.
               </span>
             </div>
           ) : (

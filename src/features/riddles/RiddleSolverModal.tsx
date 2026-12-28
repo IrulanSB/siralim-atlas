@@ -199,7 +199,7 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
           <Puzzle size={14} aria-hidden="true" />
           Riddle solver
           <InfoTip
-            content="Answers the four Riddle Dwarf templates from the installed Siralim Ultimate 2.0 game files using committed Atlas creature, spell and god/realm data. Press Alt+R from any page to open; Esc closes."
+            content="Answers the four Riddle Dwarf templates from Siralim Ultimate 2.0 game data."
             label="About the Riddle solver"
             placement="bottom"
           />
@@ -253,7 +253,7 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
 
       {result.parseStatus === 'empty' && (
         <div className="riddle-empty">
-          <p className="riddle-lead">Paste a riddle from Stoyakoff the Riddle Dwarf, or start typing any creature, spell, god or realm name.</p>
+          <p className="riddle-lead">Paste a riddle or type a name.</p>
           <div className="riddle-examples" aria-label="Example riddles">
             {EXAMPLES.map((example) => (
               <button key={example} type="button" className="riddle-example" onClick={() => fillExample(example)}>
@@ -324,7 +324,7 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
 
           {!answer && !result.subjectIssue && !result.unknownRiddle && !result.keyword && (
             <div className="riddle-notice" role="status">
-              <span>No creature, spell, god or realm matches “{result.cleaned}”. Try a partial name like “Imp” or “Rupt”.</span>
+              <span>No creature, spell, god or realm matches “{result.cleaned}”.</span>
             </div>
           )}
 

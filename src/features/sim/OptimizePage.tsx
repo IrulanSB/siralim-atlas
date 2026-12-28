@@ -142,7 +142,7 @@ export function OptimizePage() {
             title="Build not found"
             action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} /> Back to Saved builds</Link>}
           >
-            This build isn’t in Saved builds. It may have been removed, or saved on another device.
+            Build not in Saved builds.
           </EmptyState>
         </div>
       </div>
@@ -407,7 +407,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     ? (allowedSpecsEmpty
       ? 'Choose at least one allowed specialization in Advanced setup or switch Specialization to Lock.'
       : livePool.creatures.length === 0
-        ? 'No eligible creatures in this pool after filters. Adjust the pool, hard RD, bans or required lists.'
+        ? 'No eligible creatures in this pool — adjust filters or constraints.'
         : 'Add a creature in Edit or choose another creature pool.')
     : null;
 
@@ -983,7 +983,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   <InfoTip
                     content={activePreset
                       ? `${activePreset.label}: ${activePreset.description}${activePreset.objectiveLabel ? ` Objective: ${activePreset.objectiveLabel}.` : ''} Weights: ${activePreset.weightSummary || 'custom'}.`
-                      : 'Custom weights for this build. Use the preset cards to reset to a strategy, or adjust weights under Scoring.'}
+                      : 'Custom weights.'}
                     label="About the selected goal preset"
                     placement="bottom"
                   />
@@ -1242,7 +1242,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   <h2>Scoring</h2>
                   <span className="opt-sec-badge">{presetLabel}</span>
                   <InfoTip
-                    content="Objective = Σ weight × quality on Training Dummy and enemy attack, plus optional build cost. Coverage is reported separately and never scored."
+                    content="Σ weight × quality on both benchmarks + optional build cost; coverage is never scored."
                     label="About scoring"
                     placement="bottom"
                   />
@@ -1348,7 +1348,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     <div className="opt-note-row">
                       <p className="sim-panel-note opt-local-note">Per-build snapshot; global defaults live in Settings.</p>
                       <InfoTip
-                        content="Optimize keeps its own snapshot of simulation settings so edits here never overwrite global Sim & Optimizer defaults. Reset config returns to the Settings defaults."
+                        content="Per-build snapshot; Reset config returns to the Settings defaults."
                         label="About local snapshot settings"
                         placement="bottom"
                       />
@@ -1666,7 +1666,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 <EmptyDiorama
                   className="opt-empty"
                   title="Run the optimizer to rank alternatives"
-                  line="Ranks legal changes on Training Dummy and enemy attack; the original build stays untouched."
+                  line="Ranks legal changes; the original build stays untouched."
                   sprites={placeholderSprites}
                   icon={<FlaskConical size={20} />}
                 />

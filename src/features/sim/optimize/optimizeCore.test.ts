@@ -556,7 +556,7 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     expect(active).not.toContain('>Results ready<');
     expect(active).toContain('100%');
     expect(active).toContain('1.5s');
-    expect(renderList(listProps({}))).toContain('No optimizer jobs. Start a run from any build');
+    expect(renderList(listProps({}))).toContain('No optimizer jobs — start a run from Optimize.');
 
     const doneToast = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] },
       createElement(OptimizeJobToastView, {

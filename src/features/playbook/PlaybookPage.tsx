@@ -366,7 +366,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
             )}
             {!shared.isShared && <span className="plan-pill-muted">Saved build</span>}
           </div>
-          <p className="plan-disclaimer">Legality is checked against the 2.0 snapshot rules and data; combat figures come from the deterministic Siralim Atlas simulator. Assumptions and coverage are listed in the Simulator &amp; benchmarks section (enable it under Sheet options → Sections).</p>
+          <p className="plan-disclaimer">Legality checked against 2.0 snapshot rules; combat figures from the deterministic Atlas simulator.</p>
         </header>
       );
     });
@@ -630,7 +630,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         <div className="pb-section-lead">
           <div className="plan-kicker">Section · Party checklist</div>
           <h2>Party slots</h2>
-          <p>Compact checklist: one entry per filled slot, with planned traits, Artifact and Spell Gems only (empty slots and empty gear rows omitted).</p>
+          <p>Filled slots only.</p>
         </div>
       ));
       const rowUnits = filledSlots.map(({ slot, i }) => {
@@ -706,7 +706,6 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         <div className="pb-section-lead">
           <div className="plan-kicker">Section · Team rules</div>
           <h2>Team rules &amp; reference</h2>
-          <p>Full reference — specialization, perks, Anointments, Relics, card targets and Guild goals, checked against 2.0 rules.</p>
         </div>
       ));
       const selectedPerks = selectedPerksInOrder(build, data).map((entry) => entry.perk);
@@ -750,7 +749,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       <div className="pb-section-lead">
         <div className="plan-kicker">Section · Acquisition route</div>
         <h2>Acquisition route</h2>
-        <p>Follow in order; tick steps on screen as progress is made. {config.detail.printTicks ? 'Current ticks are included in print.' : 'Printed boxes stay blank for paper tracking.'} Steps use the categories, Realm Depth gates and sources from the 2.0 game data and wiki.</p>
+        <p>Follow in order; tick steps on screen as progress is made.</p>
       </div>
     ));
 
@@ -853,12 +852,11 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       input: { sectionId: 'shopping', tocLabel: 'Shopping list', kind: 'shopping', blocks: [] },
       kind: 'shopping',
     });
-    const totalEntries = guide.shopping.reduce((sum, g) => sum + g.items.length, 0);
     addBlock(shopSection, { kind: 'atomic', id: 'shopping-intro', units: 3.0 }, () => (
       <div className="pb-section-lead">
         <div className="plan-kicker">Section · Shopping list</div>
         <h2>Shopping list</h2>
-        <p>Everything the selected pieces require, aggregated by quantity and source. Total entries: {totalEntries}. {config.detail.printTicks ? 'Current ticks are included in print.' : 'Printed boxes stay blank.'}</p>
+        <p>Requirements by source.</p>
       </div>
     ));
     const checkedShop = new Set(progress.shop);
@@ -950,8 +948,8 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           <h2>{mode === 'index' ? 'Sources & citations' : 'Sources & evidence'}</h2>
           <p>
             {mode === 'index'
-              ? `${uniqueCount} unique citation${uniqueCount === 1 ? '' : 's'} across ${allItems.length} item${allItems.length === 1 ? '' : 's'} · ${unknownCount} item${unknownCount === 1 ? '' : 's'} with unknown source. Compact citation numbers reference the deduped claims inline.`
-              : `Full claim cards with confidence, evidence and URLs · ${unknownCount} of ${allItems.length} item${allItems.length === 1 ? '' : 's'} with unknown source.`}
+              ? `${uniqueCount} unique citation${uniqueCount === 1 ? '' : 's'} across ${allItems.length} item${allItems.length === 1 ? '' : 's'} · ${unknownCount} item${unknownCount === 1 ? '' : 's'} with unknown source.`
+              : `${unknownCount} of ${allItems.length} item${allItems.length === 1 ? '' : 's'} with unknown source.`}
           </p>
         </div>
       ));
@@ -1042,7 +1040,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       <div className="pb-section-lead">
         <div className="plan-kicker">Section · Author commentary</div>
         <h2>Author commentary &amp; macros</h2>
-        <p>Strategy, opening and turn order, combo macros, priorities, matchups, weaknesses, gate notes and revision history written for this build.</p>
+        <p>Strategy, combos, priorities, matchups.</p>
       </div>
     ));
     const commentaryPlan = planCommentaryRows(pilotNotes);
@@ -1085,7 +1083,6 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       <div className="pb-section-lead">
         <div className="plan-kicker">Section · Notes</div>
         <h2>Build notes &amp; optimizer record</h2>
-        <p>Local build notes and the optimizer record saved with this build. Shared summary and piloting notes live once in Summary &amp; piloting.</p>
       </div>
     ));
     addBlock(notesSection, { kind: 'atomic', id: 'notes-editor', units: 1.8 }, () => (
@@ -1135,7 +1132,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
     }
     if (notesSplit.localParagraphs.length === 0 && notesSplit.optimizerLines.length === 0) {
       addBlock(notesSection, { kind: 'atomic', id: 'notes-empty', units: 1.8 }, () => (
-        <p className="plan-none">No local build notes or optimizer record saved yet. Use the editor above to add notes to this build.</p>
+        <p className="plan-none">No local build notes yet.</p>
       ));
     }
   }
@@ -1150,7 +1147,6 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       <div className="pb-section-lead">
         <div className="plan-kicker">Section · Pilot notes</div>
         <h2>Pilot notes</h2>
-        <p>Shared setup and piloting notes plus custom notes edited inline on the build (no separate notes store).</p>
       </div>
     ));
     const showShared = !summaryOn && pilotNotes.length > 0;
@@ -1522,7 +1518,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
             <ul className="pb-assumptions">
               {assumptions.summary.map((line, i) => <li key={i}>{line}</li>)}
             </ul>
-            <p className="pb-cov-note">Full registry-backed modeling rules are included when Assumptions is set to Full in the sheet options.</p>
+            <p className="pb-cov-note">Set Assumptions to Full for registry-backed rules.</p>
           </div>
         ));
       } else if (config.assumptions === 'full') {
@@ -1630,7 +1626,6 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           <div><dt>Snapshot</dt><dd>{snapshotMeta?.capturedAt ? `Captured ${formatDateTime(snapshotMeta.capturedAt)} (${snapshotMeta.source})` : 'Captured when printing, sharing or exporting.'}</dd></div>
           <div><dt>Output</dt><dd>{PLAYBOOK_PRESETS[config.preset].label} preset · {config.pageSize === 'letter' ? 'US Letter' : 'A4'} · {config.margins === 'narrow' ? '9 mm narrow' : '12 mm standard'} margins · {config.colorMode === 'ink' ? 'ink-friendly' : 'colour'} · assumptions {config.assumptions}</dd></div>
           <div><dt>Simulator</dt><dd>{simSummary.label} ({simResolved.kind}) · {simOptions.horizon} turns · {simOptions.gearMode === 'max' ? 'max gear' : 'benchmark gear (T50 Artifact, max gems, no Relics/cards/Guilds/Nether)'} · {baselineText} · ally Lv {simResolved.allyLevel} / enemy Lv {simResolved.enemyLevel} · RD {simResolved.realmDepth} · Instability {resolveInstabilityMetadata(simOptions.instability ?? 0).level === 0 ? '0 (Off)' : `${resolveInstabilityMetadata(simOptions.instability ?? 0).level} / 5`} · Difficulty {describeDifficultySetting(simOptions.difficulty ?? 0)}</dd></div>
-          <div><dt>Progress</dt><dd>Check-offs stay local and private to this device; printed boxes are blank unless Print current ticks is enabled.</dd></div>
           <div><dt>Credits</dt><dd>Siralim Atlas — deterministic simulator and Playbook · gameplay data from the installed 2.0 game files and the Siralim Wiki.</dd></div>
         </dl>
       </section>
@@ -2278,7 +2273,7 @@ export function PlaybookPage() {
           <EmptyDiorama
             icon={<FileText size={20} />}
             title="Build not found"
-            line="This build isn’t in Saved builds. It may have been removed, or saved on another device."
+            line="Build not in Saved builds."
             embers={false}
             actions={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to builds</Link>}
           />

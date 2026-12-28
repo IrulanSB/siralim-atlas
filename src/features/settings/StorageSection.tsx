@@ -269,7 +269,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       reloadHome();
     } catch {
       setApplying(false);
-      setError('Could not write the backup to local storage. Free some space and try again.');
+      setError('Could not write backup to local storage — free some space and try again.');
     }
   };
 
@@ -421,7 +421,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         title="Storage & backup"
         titleId="settings-storage-heading"
         helper="Saved builds, preferences and caches."
-        tip="Backups include saved builds and local preferences. API cache, session data and image caches are excluded. Importing replaces local builds and preferences on this device."
+        tip="Backups include saved builds and preferences; importing replaces local builds and preferences."
       />
 
       <div className="settings-storage-summary" role="group" aria-label="Local data summary">
@@ -568,7 +568,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <div className="settings-row">
             <div className="settings-row-text">
               <div className="settings-row-title">Reset settings only</div>
-              <div className="settings-row-sub">Clear preferences and defaults. Saved builds stay.</div>
+              <div className="settings-row-sub">Clears preferences and defaults; saved builds stay.</div>
             </div>
             <InlineConfirm
               label={<><Trash2 size={13} aria-hidden="true" /> Reset settings</>}
@@ -582,7 +582,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <div className="settings-row">
             <div className="settings-row-text">
               <div className="settings-row-title">Delete saved builds only</div>
-              <div className="settings-row-sub">Remove every saved build. Preferences stay.</div>
+              <div className="settings-row-sub">Removes every saved build; preferences stay.</div>
             </div>
             <InlineConfirm
               label={<><Trash2 size={13} aria-hidden="true" /> Delete builds</>}
@@ -627,8 +627,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       >
         <p className="settings-confirm-lead">Delete all local data on this device?</p>
         <p className="settings-confirm-detail">
-          This clears saved builds, preferences, defaults, API cache, session data and cached images.
-          It cannot be undone.
+          Clears saved builds, preferences, defaults, API cache, session data and cached images; cannot be undone.
         </p>
         {deleteAllNote ? <p className="settings-status" role="status">{deleteAllNote}</p> : null}
         {deleteAllError ? (

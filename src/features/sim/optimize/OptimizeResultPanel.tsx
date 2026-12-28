@@ -616,7 +616,7 @@ function AlternativesPanel({
       )}
       {!hasAlternatives && (
         <p className="sim-panel-note">
-          No other distinct candidate was found — enable more move groups or widen the pool for more alternatives.
+          No other distinct candidate — enable more moves or widen the pool.
         </p>
       )}
     </section>
@@ -990,7 +990,7 @@ export function OptimizeResultPanel({
     : [{
         area: 'no-changes',
         label: 'No changes',
-        body: 'The current build already scored best under these settings.',
+        body: 'Current build already scored best.',
         raw: 'No changes',
       }];
 
@@ -1016,11 +1016,8 @@ export function OptimizeResultPanel({
           title={<><AlertTriangle size={18} aria-hidden="true" /> No candidate satisfies requirements</>}
           titleAs="h2"
         >
-          <p>{result.infeasibleReason ?? 'No candidate satisfies the required/banned constraints, slot locks, specialization scope and cost cap together.'}</p>
-          <p className="sim-panel-note">
-            Relax a required/banned rule, unlock a slot, widen the specialization scope, raise/disable the cost cap or
-            switch Artifact, Nether &amp; gems to Optimize freely, then run again.
-          </p>
+          <p>{result.infeasibleReason ?? 'No candidate satisfies all constraints.'}</p>
+          <p className="sim-panel-note">Relax constraints or widen the pool.</p>
           <ul className="sim-cov-list">
             {result.notes.filter((n) => /Infeasible|Required|could not|constraint|locked/i.test(n)).slice(0, 8).map((n, i) => <li key={i}>{n}</li>)}
           </ul>
@@ -1155,7 +1152,7 @@ export function OptimizeResultPanel({
             <h3>Why this wins</h3>
             <p className="opt-why-lead">
               {isNoChange
-                ? 'No legal change in the searched pool improves the weighted dual-benchmark score under the snapshot goals and constraints.'
+                ? 'No legal change in the searched pool improves the weighted score.'
                 : view.summary}
             </p>
             {visibleWarnings.length > 0 && (
@@ -1221,7 +1218,7 @@ export function OptimizeResultPanel({
                 <span className="opt-fact-hint">{policyLabel} · partner pool {partnerScopeLabel}</span>
               </div>
             </div>
-            <p className="sim-panel-note">Objective = weighted quality on Training Dummy and enemy attack, plus optional build cost; fusion policy adjusts the score afterward; coverage is never scored.</p>
+            <p className="sim-panel-note">Objective = weighted quality on both benchmarks + optional build cost; coverage is never scored.</p>
             <div className="sim-table-wrap opt-table-scroll">
               <table className="sim-table opt-score-table">
                 <thead>
@@ -1317,7 +1314,7 @@ export function OptimizeResultPanel({
               <li><strong>Real benchmark enemies:</strong> {result.enemyBenchmarkDefinition.creatures.map((c) => `${c.name} (${c.klass}${c.spellName ? ` · ${c.spellName}` : ''})`).join('; ')}</li>
               <li>
                 <strong>Snapshot settings:</strong> Level {snapSim.level} · {horizonText} · {snapSim.gearMode === 'max' ? 'max gear' : 'benchmark gear'} · dual benchmark
-                (Training Dummy + enemy attack); settings stay with this result and Compare links.
+                (Training Dummy + enemy attack).
               </li>
               <li><strong>Searched:</strong> {result.searchedFields.length > 0 ? result.searchedFields.join(', ') : 'none'}</li>
               <li><strong>Not searched / preserved:</strong> {result.notSearchedFields.join('; ')}</li>
@@ -1363,7 +1360,7 @@ export function OptimizeResultPanel({
             {detailsOpen ? (
               <>
                 <p className="sim-panel-note">
-                  Dummy benchmark ({dummyLog.length} lines) · Enemy attack benchmark ({enemyLog.length} lines). Logs load when Details &amp; trust is opened.
+                  Dummy benchmark ({dummyLog.length} lines) · Enemy attack benchmark ({enemyLog.length} lines).
                 </p>
                 <details className="sim-details opt-log-details">
                   <summary>Enemy attack turn log ({enemyLog.length} lines)</summary>

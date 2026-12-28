@@ -119,7 +119,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
         title="Optimize"
         titleId="settings-optimize-heading"
         helper="Global fallback config for Optimize."
-        tip="Per-build configs take precedence. Restoring defaults keeps named presets. Clear Optimizer data in Storage & backup to remove presets, results and configs."
+        tip="Per-build configs take precedence; Restore defaults keeps named presets."
         actions={(
           <InlineConfirm
             label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
@@ -239,7 +239,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Move groups</div>
-        <p className="settings-hint">Nothing is selected by default: tick only what Optimize is allowed to change. Unchecked groups stay exactly as they are in your build.</p>
+        <p className="settings-hint">Tick only what Optimize may change; unchecked groups stay as-is.</p>
         <div className="settings-check-grid">
           {OPTIMIZER_MOVES.map((move) => (
             <label className="settings-check" key={move.id}>
@@ -268,7 +268,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
             />
             <span>
               Value cheaper-to-build upgrades (soft cost)
-              <InfoTip label="Value cheaper-to-build upgrades">Adds a ranking bonus when a build costs less than your current build. Build cost = Brimstone to craft/upgrade its artifacts + relic Piety / 5 + 100 per card copy. A build at one-third of your current cost gets the full bonus; it never blocks any candidate.</InfoTip>
+              <InfoTip label="Value cheaper-to-build upgrades">Adds a ranking bonus when a build costs less than your current build (artifact Brimstone + relic Piety / 5 + 100 per card copy); never blocks candidates.</InfoTip>
             </span>
           </label>
           <label className="settings-check">
@@ -290,7 +290,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
             />
             <span>
               Cap build cost (Brimstone-equivalent)
-              <InfoTip label="Cap build cost">Reject any candidate whose estimated build cost is above the cap below. Build cost = Brimstone for artifact tiers/extra upgrade + relic Piety / 5 + 100 per card copy. This is a hard filter, not a score.</InfoTip>
+              <InfoTip label="Cap build cost">Rejects candidates whose estimated build cost exceeds the cap (artifact Brimstone + relic Piety / 5 + 100 per card copy).</InfoTip>
             </span>
           </label>
         </div>
@@ -308,7 +308,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
             value={config.maxCost}
             min={0}
             max={1000000000}
-            info="Build-cost cap used when the filter is enabled: artifact Brimstone costs + relic Piety / 5 + 100 per card copy. 0 = free build only."
+            info="Build-cost cap when enabled (artifact Brimstone + relic Piety / 5 + 100 per card copy); 0 = free build only."
             onCommit={(v) => commit({ ...config, maxCost: v ?? 0 })}
           />
         </div>

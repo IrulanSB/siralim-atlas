@@ -16,7 +16,7 @@ export function ShortcutsSection() {
         title="Shortcuts"
         titleId="settings-shortcuts-heading"
         helper="Keyboard shortcuts in the app — press ? outside text fields to open the quick overlay."
-        tip="Ctrl/⌘ combos stay global across text fields and open pickers; Alt+R, ? and Workbench keys are ignored while typing or in a dialog/picker. Codex and Replay bindings apply when their panel has focus."
+        tip="Ctrl/⌘ combos stay global; other shortcuts ignore typing and dialogs, and Codex/Replay keys apply when focused."
       />
       <div className="settings-shortcut-groups">
         {SHORTCUT_GROUPS.map((group) => (
