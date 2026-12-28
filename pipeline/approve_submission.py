@@ -62,6 +62,7 @@ if str(_PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_DIR))
 
 from shared_fields import (
+    MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
     gem_class_permission,
     clean_evidence,
@@ -169,7 +170,7 @@ BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
 }
-SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
+SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
 NETHER_ALLOWED = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 GEM_ALLOWED = {"spellId", "tier", "propertyIds"}
@@ -232,6 +233,9 @@ def is_pristine_empty_slot(slot: Any) -> bool:
     if not _is_blank_ref(slot.get("fusionId")):
         return False
     if not _is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    bonus = slot.get("gemSlotBonus")
+    if bonus is not None and bonus != 0:
         return False
     notes = slot.get("notes", "")
     if not isinstance(notes, str) or notes.strip():
@@ -690,6 +694,13 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
         extra = sorted(set(slot.keys()) - SLOT_ALLOWED)
         if extra:
             err(f"{label} unknown keys rejected: {', '.join(extra)}")
+
+        gem_slot_bonus = slot.get("gemSlotBonus", 0)
+        if gem_slot_bonus is None:
+            gem_slot_bonus = 0
+        if not is_int(gem_slot_bonus) or not (0 <= gem_slot_bonus <= MANUAL_GEM_SLOT_CAP):
+            err(f"{label}.gemSlotBonus must be an integer 0..{MANUAL_GEM_SLOT_CAP}.")
+            gem_slot_bonus = 0
 
         creature_id = slot.get("creatureId")
         if creature_id is None:
@@ -1496,7 +1507,8 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
             })
         while len(gems) < atlas.default_gem_slots:
             gems.append({"spellId": None, "tier": 1, "propertyIds": [None, None, None]})
-        party_out.append({
+        slot_bonus = slot.get("gemSlotBonus", 0)
+        slot_out = {
             "id": f"ssl-{slug}-{i + 1}",
             "creatureId": slot.get("creatureId"),
             "fusionId": slot.get("fusionId"),
@@ -1519,7 +1531,10 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
             },
             "gems": gems,
             "notes": normalize_public_text(str(slot.get("notes", ""))) if slot.get("notes") is not None else "",
-        })
+        }
+        if is_int(slot_bonus) and 0 < slot_bonus <= MANUAL_GEM_SLOT_CAP:
+            slot_out["gemSlotBonus"] = slot_bonus
+        party_out.append(slot_out)
     relics_out = []
     for i, r in enumerate(raw_build.get("relics") or []):
         relics_out.append({

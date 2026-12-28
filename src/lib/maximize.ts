@@ -3,6 +3,7 @@ import {
   MAX_GUILD_RANK, activePerkPoints, anointmentCap, artifactCost, artifactTierRules, relicCostTotal, specPerks,
 } from './build';
 import { normalizePerkOrder } from './perkOrder';
+import { inertPositionalPerkIds } from './positional';
 
 export interface MaximizeResult<TDetails = undefined> {
   build: Build;
@@ -24,6 +25,8 @@ export interface MaxPerksDetails {
   totalPoints: number;
   changedPerks: string[];
   skippedAscension: string[];
+  /** Positional perks left untouched because Animatus currently disables them. */
+  skippedInertPerks: string[];
 }
 
 export function maxNonAscensionPerks(
@@ -42,7 +45,7 @@ export function maxNonAscensionPerks(
       build,
       changed: false,
       summary,
-      details: { addedPoints: 0, totalPoints: spentBefore, changedPerks: [], skippedAscension: [] },
+      details: { addedPoints: 0, totalPoints: spentBefore, changedPerks: [], skippedAscension: [], skippedInertPerks: [] },
     };
   }
 
@@ -50,11 +53,18 @@ export function maxNonAscensionPerks(
   const nextRanks: Record<string, number> = { ...build.perkRanks };
   const changedPerks: string[] = [];
   const skippedAscension: string[] = [];
+  const skippedInertPerks: string[] = [];
+  const inertPositional = inertPositionalPerkIds(build, data);
   let addedPoints = 0;
 
   for (const p of perks) {
     if (p.ascension && !includeAscension) {
       skippedAscension.push(p.id);
+      continue;
+    }
+    if (inertPositional.has(p.id)) {
+      // Disabled by Animatus placement: never spend points ranking an inert positional perk.
+      skippedInertPerks.push(p.id);
       continue;
     }
     if (p.ranks <= 0) continue;
@@ -68,15 +78,18 @@ export function maxNonAscensionPerks(
     changedPerks.push(p.id);
   }
 
+  const skippedNote = skippedInertPerks.length > 0
+    ? ` (skipped ${skippedInertPerks.length} disabled positional perk${skippedInertPerks.length === 1 ? '' : 's'})`
+    : '';
   if (changedPerks.length === 0) {
     const summary = includeAscension
-      ? 'All perks are already at max rank.'
-      : 'All non-Ascension perks are already at max rank.';
+      ? `All perks are already at max rank.${skippedNote}`
+      : `All non-Ascension perks are already at max rank.${skippedNote}`;
     return {
       build,
       changed: false,
       summary,
-      details: { addedPoints: 0, totalPoints: spentBefore, changedPerks: [], skippedAscension },
+      details: { addedPoints: 0, totalPoints: spentBefore, changedPerks: [], skippedAscension, skippedInertPerks },
     };
   }
 
@@ -88,8 +101,8 @@ export function maxNonAscensionPerks(
   return {
     build: next,
     changed: true,
-    summary: `Maxed ${changedPerks.length} perk${changedPerks.length === 1 ? '' : 's'} (+${addedPoints} points; ${totalPoints} total).`,
-    details: { addedPoints, totalPoints, changedPerks, skippedAscension },
+    summary: `Maxed ${changedPerks.length} perk${changedPerks.length === 1 ? '' : 's'} (+${addedPoints} points; ${totalPoints} total).${skippedNote}`,
+    details: { addedPoints, totalPoints, changedPerks, skippedAscension, skippedInertPerks },
   };
 }
 

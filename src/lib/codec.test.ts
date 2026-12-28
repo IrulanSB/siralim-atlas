@@ -567,6 +567,32 @@ describe('decodeBuild defaults for missing/partial fields', () => {
     }
   });
 
+  it('preserves manual gemSlotBonus, clamps 0..8, ignores invalid values and resizes gems', () => {
+    const raw = JSON.stringify({
+      party: [
+        { gemSlotBonus: 2, gems: [{ spellId: 'spell:healing', tier: 1, propertyIds: [] }] },
+        { gemSlotBonus: '3' },
+        { gemSlotBonus: 99 },
+        { gemSlotBonus: -2 },
+        { gemSlotBonus: 0 },
+      ],
+    });
+    const b = decodedCore(raw).decoded;
+    expect(b.party[0].gemSlotBonus).toBe(2);
+    expect(b.party[0].gems).toHaveLength(5);
+    expect('gemSlotBonus' in b.party[1]).toBe(false);
+    expect(b.party[1].gems).toHaveLength(3);
+    expect(b.party[2].gemSlotBonus).toBe(8);
+    expect(b.party[2].gems).toHaveLength(11);
+    expect('gemSlotBonus' in b.party[3]).toBe(false);
+    expect('gemSlotBonus' in b.party[4]).toBe(false);
+    // Share-code round trip keeps the field and its capacity.
+    const roundTripped = decodedCore(encodeBuild(b)).decoded;
+    expect(roundTripped.party[0].gemSlotBonus).toBe(2);
+    expect(roundTripped.party[0].gems).toHaveLength(5);
+    expect(roundTripped.party[2].gemSlotBonus).toBe(8);
+  });
+
   it('ignores party entries beyond six and fills party slots missing from a short array', () => {
     const party = Array.from({ length: 9 }, (_, i) => ({ creatureId: i === 0 ? 'creature:aegis-angel' : `creature:slot-${i}`, notes: `slot ${i}` }));
     const b = decodedCore(JSON.stringify({ party })).decoded;

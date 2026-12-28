@@ -13,7 +13,7 @@ import {
   artifactCost, artifactTierRules, createEmptySlot, defaultGemSlots, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
   relicCostTotal, validateBuild,
 } from './build';
-import { GEM_CAPACITY_PERK_IDS } from './gems';
+import { GEM_CAPACITY_PERK_IDS, normalizeManualGemSlotBonus } from './gems';
 import { NETHER_RARITY_SPELL_COST, NETHER_RARITY_TRAIT_COST } from './maximize';
 import { normalizePerkOrder } from './perkOrder';
 import { buildsShareLoadout, loadoutFingerprint } from './stagePresets';
@@ -184,11 +184,13 @@ function normalizedSlotForDiff(slot: PartySlot | undefined, data: AppData, index
   }
   const art = slot.artifact ?? makeEmptyArtifact();
   const nether = slot.nether ?? makeEmptyNether();
+  const manualGemSlots = normalizeManualGemSlotBonus(slot.gemSlotBonus);
   return {
     ...slot,
     creatureId: slot.creatureId ?? null,
     fusionId: slot.fusionId ?? null,
     artifactTraitId: slot.artifactTraitId ?? null,
+    ...(manualGemSlots !== undefined ? { gemSlotBonus: manualGemSlots } : { gemSlotBonus: undefined }),
     artifact: {
       typeId: art.typeId ?? null,
       tier: typeof art.tier === 'number' ? art.tier : 1,
@@ -870,6 +872,29 @@ export function buildUpgradePlan(
         effect: { kind: 'set', segments: ['party', i, 'nether', 'extraGemSlots'], value: tgtN.extraGemSlots },
       });
       if (tgtN.extraGemSlots > 0 && !gemSlotProviderIds[i].includes(id)) gemSlotProviderIds[i].push(id);
+    }
+
+    const curManualSlots = curSlot.gemSlotBonus ?? 0;
+    const tgtManualSlots = tgtSlot.gemSlotBonus ?? 0;
+    if (curManualSlots !== tgtManualSlots) {
+      const id = addAction({
+        id: `slot-${i}-gem-manual-slots`,
+        category: 'gem-slots',
+        slotIndex: i,
+        title: `Set ${slotPrefix} manual Spell Gem slots to ${tgtManualSlots}`,
+        detail: `Manual Spell Gem slots ${curManualSlots} → ${tgtManualSlots}.`,
+        path: `party.${i}.gemSlotBonus`,
+        from: curManualSlots > 0 ? curManualSlots : null,
+        to: tgtManualSlots > 0 ? tgtManualSlots : null,
+        requires: [],
+        cost: {},
+        destructive: false,
+        downgrade: tgtManualSlots < curManualSlots,
+        effect: tgtManualSlots > 0
+          ? { kind: 'set', segments: ['party', i, 'gemSlotBonus'], value: tgtManualSlots }
+          : { kind: 'delete', segments: ['party', i, 'gemSlotBonus'] },
+      });
+      if (tgtManualSlots > 0 && !gemSlotProviderIds[i].includes(id)) gemSlotProviderIds[i].push(id);
     }
 
     /* Spell Gems */

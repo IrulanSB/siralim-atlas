@@ -18,6 +18,7 @@ import { ARCHETYPE_BY_ID, archetypeReadinessFor } from '../sim/optimizerArchetyp
 import { resolveInstabilityMetadata } from '../sim/instability';
 import type { SimOptions } from '../sim/types';
 import { maxNonAscensionPerks } from '../maximize';
+import { positionalPerkConflicts } from '../positional';
 import { measuredAdvice, measuredAdviceFromOptimize } from './measured';
 import { buildTeamProfile } from './profile';
 import { countAdviceItems, makeAdviceItem, sortAdviceItems } from './util';
@@ -507,6 +508,36 @@ export function buildStaticAdvice(
       },
       actions: [
         applyFixAction({ type: 'trim-anointments' }, 'Trim Anointments', true),
+        navTeam('anointments', 'Go to Anointments'),
+      ],
+    });
+  }
+
+  // Positional perks disabled by Animatus occupying the slot they target.
+  for (const conflict of positionalPerkConflicts(build, data)) {
+    const perkName = index.perkById.get(conflict.perkId)?.name ?? conflict.perkId;
+    const animatusSlot = slotLabel(conflict.animatusSlotIndex);
+    const targetSlot = slotLabel(conflict.targetSlotIndex);
+    push({
+      id: `fix:animator-slot-conflict-${conflict.perkId}`,
+      category: 'fix',
+      priority: 'medium',
+      scope: 'team',
+      title: `${perkName} is disabled with Animatus in ${animatusSlot}`,
+      reason: `${perkName} targets ${targetSlot}, so placing Animatus in ${animatusSlot} turns it off (positional perk). Move Animatus to another slot or drop ${perkName}; nothing is reordered automatically.`,
+      confidence: 'rules',
+      evidence: {
+        facts: [
+          `perk=${conflict.perkId}`,
+          `rank=${conflict.rank}`,
+          `animatusSlot=${conflict.animatusSlotIndex + 1}`,
+          `targetSlot=${conflict.targetPartySlot}`,
+        ],
+        pickIds: [`perk:${conflict.perkId}`],
+      },
+      actions: [
+        navSlot(conflict.animatusSlotIndex, 'creature', `Go to ${animatusSlot}`, true),
+        navTeam('perks', 'Go to perks'),
         navTeam('anointments', 'Go to Anointments'),
       ],
     });

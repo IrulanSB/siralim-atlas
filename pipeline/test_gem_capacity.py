@@ -10,7 +10,7 @@ PIPELINE_DIR = Path(__file__).resolve().parent
 if str(PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(PIPELINE_DIR))
 
-from shared_fields import allowed_gem_slots, gem_class_permission  # noqa: E402
+from shared_fields import allowed_gem_slots, gem_class_permission, manual_gem_slot_bonus  # noqa: E402
 
 ROOT = PIPELINE_DIR.parent
 DATA = ROOT / "public" / "data"
@@ -125,6 +125,60 @@ class GemCapacityTests(unittest.TestCase):
         self.assertEqual(self.capacity(build, 0), 4)
         build["anointments"] = ["perk:evoker:expanded-mind", "perk:druid:sovereignty"]
         self.assertEqual(self.capacity(build, 0), 9)  # 3 + 1 Expanded Mind + 5 missing slots
+    def test_manual_gem_slot_bonus_and_clamp(self) -> None:
+        build = {
+            "specializationId": None,
+            "perkRanks": {},
+            "anointments": [],
+            "party": self.slots("creature:aegis-angel", "creature:smoke-devil"),
+        }
+        slot = build["party"][0]
+        self.assertEqual(self.capacity(build, 0), 3)
+        slot["gemSlotBonus"] = 2
+        self.assertEqual(manual_gem_slot_bonus(slot), 2)
+        self.assertEqual(self.capacity(build, 0), 5)
+        self.assertEqual(self.capacity(build, 1), 3)  # per-slot only
+        slot["artifact"]["trickSlots"][0] = "artmod:spellgemslots"
+        slot["nether"]["enabled"] = True
+        slot["nether"]["extraGemSlots"] = 1
+        self.assertEqual(self.capacity(build, 0), 7)  # 3 base + 2 manual + 1 trick + 1 nether
+        slot["gemSlotBonus"] = 0
+        self.assertEqual(self.capacity(build, 0), 5)
+        slot["gemSlotBonus"] = 99
+        self.assertEqual(manual_gem_slot_bonus(slot), 8)
+        self.assertEqual(self.capacity(build, 0), 13)
+        slot["gemSlotBonus"] = -4
+        self.assertEqual(manual_gem_slot_bonus(slot), 0)
+        self.assertEqual(self.capacity(build, 0), 5)
+        for bad in ("2", True, None, 1.5):
+            slot["gemSlotBonus"] = bad
+            if bad == 1.5:
+                self.assertEqual(manual_gem_slot_bonus(slot), 2)  # rounds/clamps like TS
+            else:
+                self.assertEqual(manual_gem_slot_bonus(slot), 0)
+
+    def test_positional_perk_rules_curated_table(self) -> None:
+        positional = self.rules.get("positionalPerks")
+        self.assertIsInstance(positional, list)
+        expected = {
+            "perk:animator:endowment": 2,
+            "perk:animator:molecular-betrayal": 3,
+            "perk:animator:cogmind": 4,
+            "perk:animator:damnation-s-edge": 5,
+            "perk:animator:forged-by-pain": 6,
+        }
+        seen = {}
+        for entry in positional:
+            self.assertEqual(entry.get("subjectCreatureId"), "creature:animatus")
+            seen[entry.get("perkId")] = entry.get("targetPartySlot")
+        self.assertEqual(seen, expected)
+        perk_ids = {p["id"] for p in self.perks}
+        creature_ids = {c["id"] for c in self.creatures}
+        for entry in positional:
+            self.assertIn(entry["perkId"], perk_ids)
+            self.assertIn(entry["subjectCreatureId"], creature_ids)
+            self.assertIn(entry["targetPartySlot"], range(2, 7))
+
     def test_no_stack_traits_and_class_swap_permissions(self) -> None:
         # Duplicate no-stack traits apply once; Conduit Strike counts unique classes.
         build = {

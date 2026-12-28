@@ -5,7 +5,8 @@ import {
   anointmentCap, artifactCost, artifactTierRules, effectiveCreatureClass, isBuildLegal, partyHasCreature,
   propSlotsForTier, relicCostTotal, signatureCreatureIds, specPerks,
 } from '../build';
-import { gemClassPermission, gemSlotLimit } from '../gems';
+import { gemClassPermission, gemSlotLimit, normalizeManualGemSlotBonus } from '../gems';
+import { inertPositionalPerkIds, positionalPerkConflicts } from '../positional';
 import { STAGE_ENVELOPES, STAGE_META, isStagePresetId } from '../stagePresets';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
 import {
@@ -626,6 +627,11 @@ function normalizeParty(build: Build): void {
     if (typeof s.nether.extraGemSlots !== 'number') s.nether.extraGemSlots = 0;
     if (typeof s.nether.rarity !== 'number') s.nether.rarity = 0;
     if (!Array.isArray(s.gems)) s.gems = [];
+    if (s.gemSlotBonus !== undefined) {
+      const bonus = normalizeManualGemSlotBonus(s.gemSlotBonus);
+      if (bonus === undefined) delete s.gemSlotBonus;
+      else s.gemSlotBonus = bonus;
+    }
   });
 }
 
@@ -649,6 +655,11 @@ function ensureSlotShape(slot: PartySlot): void {
     slot.nether.spellIds = [cur[0] ?? null, cur[1] ?? null, cur[2] ?? null];
   }
   if (!Array.isArray(slot.gems)) slot.gems = [];
+  if (slot.gemSlotBonus !== undefined) {
+    const bonus = normalizeManualGemSlotBonus(slot.gemSlotBonus);
+    if (bonus === undefined) delete slot.gemSlotBonus;
+    else slot.gemSlotBonus = bonus;
+  }
 }
 
 export function buildSignature(build: Build): string {
@@ -659,6 +670,7 @@ export function buildSignature(build: Build): string {
       c: s.creatureId, f: s.fusionId,
       a: s.artifact ? { t: s.artifact.typeId, tr: s.artifact.tier, e: s.artifact.extraUpgrade, ss: s.artifact.statSlots, ts: s.artifact.trickSlots, sp: s.artifact.spellSlotId } : null,
       at: s.artifactTraitId,
+      gb: s.gemSlotBonus ?? 0,
       n: s.nether ? { e: s.nether.enabled, r: s.nether.rarity ?? 0, t: s.nether.traitIds ?? [null, null, null], s: s.nether.spellIds ?? [null, null, null], x: s.nether.extraGemSlots ?? 0 } : null,
       g: (s.gems || []).map((g) => [g.spellId, g.tier, g.propertyIds]),
     })),
@@ -2089,6 +2101,10 @@ function coverageWarnings(build: Build, coverage: CoverageSummary, ctx: Ctx): {
   }
   const netherSpellCount = build.party.reduce((n, s) => n + (s.nether?.enabled ? (s.nether.spellIds || []).filter(Boolean).length : 0), 0);
   if (netherSpellCount > 0) inert.add('Nether spell targets (rolled randomly; not castable/simulated)');
+  for (const conflict of positionalPerkConflicts(build, ctx.data)) {
+    const name = ctx.index.perkById.get(conflict.perkId)?.name ?? conflict.perkId;
+    inert.add(`Positional perk disabled: ${name} (Animatus in Slot ${conflict.animatusSlotIndex + 1} disables target Slot ${conflict.targetPartySlot})`);
+  }
   const unmodeledPicks = [...unmodeled];
   const inertPicks = [...inert];
   const approxPicks = [...approx];
@@ -3528,6 +3544,8 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
   const required = ctx.requiredPerkIds.filter((id) => !ctx.bannedPerkIds.has(id));
   const ascensionOk = ascensionAllowed(ctx);
   const anointmentsOk = anointmentsAllowed(ctx);
+  const positionalInert = inertPositionalPerkIds(build, ctx.data);
+  const isInert = (pid: string) => positionalInert.has(pid) && !required.includes(pid);
   if (ctx.req.gearPolicy === 'free') {
     if (phase === 'initial') {
       build.perkRanks = {};
@@ -3535,6 +3553,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
         for (const p of specPerks(build, ctx.data)) {
           if (ctx.bannedPerkIds.has(p.id)) continue;
           if (p.ascension && !ascensionOk) continue;
+          if (isInert(p.id)) continue;
           const maxRank = Math.max(1, p.ranks || 1);
           const model = analyzePerk(p, maxRank);
           const req = required.includes(p.id);
@@ -3549,6 +3568,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
         for (const p of specPerks(build, ctx.data)) {
           if (ctx.bannedPerkIds.has(p.id)) continue;
           if (p.ascension && !ascensionOk) continue;
+          if (isInert(p.id)) continue;
           if ((build.perkRanks[p.id] ?? 0) > 0) continue;
           const req = required.includes(p.id);
           const model = analyzePerk(p, Math.max(1, p.ranks || 1));
@@ -3571,6 +3591,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     const result: string[] = [];
     const add = (pid: string) => {
       if (result.length >= cap || result.includes(pid)) return;
+      if (isInert(pid)) return;
       const p = ctx.index.perkById.get(pid);
       if (!p || !p.anointmentEligible || ctx.bannedPerkIds.has(pid)) return;
       result.push(pid);
@@ -3593,6 +3614,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     if (spec) {
       for (const p of specPerks(build, ctx.data)) {
         if (p.ascension && !ascensionOk) continue;
+        if (isInert(p.id)) continue;
         const r = build.perkRanks[p.id] ?? 0;
         if (r > 0 && !ctx.bannedPerkIds.has(p.id)) {
           build.perkRanks[p.id] = Math.max(1, p.ranks || 1);
@@ -3609,6 +3631,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     const list = [...(build.anointments || [])];
     for (const pid of required) {
       if (ownedSpec.has(pid) || list.includes(pid)) continue;
+      if (isInert(pid)) continue;
       const p = ctx.index.perkById.get(pid);
       if (!p || !p.anointmentEligible || ctx.bannedPerkIds.has(pid)) continue;
       if (list.length < cap) list.push(pid);
@@ -3616,6 +3639,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     for (const p of ctx.topPerks) {
       if (list.length >= cap) break;
       if (ownedSpec.has(p.id) || list.includes(p.id)) continue;
+      if (isInert(p.id)) continue;
       list.push(p.id);
     }
     build.anointments = list.slice(0, cap);
@@ -5282,10 +5306,13 @@ function searchSpecPerkRanks(ctx: Ctx, state: SearchState): boolean {
   const spec = state.working.specializationId ? ctx.index.specById.get(state.working.specializationId) : null;
   if (!spec) return false;
   const perks = specPerks(state.working, ctx.data);
+  const positionalInert = inertPositionalPerkIds(state.working, ctx.data);
   let any = false;
   for (const p of perks) {
     if (!continueSearch(ctx)) break;
     if (p.ascension && !ascensionAllowed(ctx)) continue;
+    // Disabled positional perks are inert: never spend points ranking them (keep any existing rank as-is).
+    if (positionalInert.has(p.id) && !ctx.requiredPerkIds.includes(p.id)) continue;
     const maxRank = Math.max(1, p.ranks || 1);
     const cur = state.working.perkRanks?.[p.id] ?? 0;
     let bestRec = state.current;
@@ -5330,9 +5357,10 @@ function searchAnointments(ctx: Ctx, state: SearchState): boolean {
   if (hardRd != null && hardRd < 415) return false;
   const cap = Math.max(0, anointmentCap(state.working, ctx.data));
   if (cap === 0) return false;
+  const positionalInert = inertPositionalPerkIds(state.working, ctx.data);
   const candidates = gearWindow(
     ctx,
-    ctx.topPerks.filter((p) => p.anointmentEligible && !p.ascension && !ctx.bannedPerkIds.has(p.id)),
+    ctx.topPerks.filter((p) => p.anointmentEligible && !p.ascension && !ctx.bannedPerkIds.has(p.id) && !positionalInert.has(p.id)),
     ANOINT_TRIES_FULL,
     ANOINT_WIDE_CHUNK,
   );

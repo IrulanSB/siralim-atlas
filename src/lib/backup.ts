@@ -265,6 +265,12 @@ function buildShapeIssue(raw: unknown, index: number): string | null {
   if (!Array.isArray(raw.party)) return `${label} is missing its party list.`;
   for (const slot of raw.party) {
     if (!isPlainObject(slot)) return `${label} has an invalid party slot.`;
+    if (slot.gemSlotBonus !== undefined && slot.gemSlotBonus !== null) {
+      const bonus = slot.gemSlotBonus;
+      if (typeof bonus !== 'number' || !Number.isInteger(bonus) || bonus < 0 || bonus > 8) {
+        return `${label} has an invalid manual Spell Gem slot bonus.`;
+      }
+    }
   }
   if (raw.specializationId !== undefined && raw.specializationId !== null && typeof raw.specializationId !== 'string') {
     return `${label} has an invalid specialization.`;

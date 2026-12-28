@@ -212,6 +212,41 @@ describe('creatureGemCapacity: data-backed Spell Gem slots', () => {
       'base', 'artifact:trick:0', 'nether:extra-gem-slots', GRAY_MATTER, ADEPT,
     ]));
   });
+
+  it('counts manual gemSlotBonus as a Manual slots source, clamps 0..8 and ignores 0', () => {
+    const b = withCreatures(build(), [AEGIS]);
+    b.party[0]!.gemSlotBonus = 2;
+    const cap = creatureGemCapacity(b, 0, data, index);
+    expect(cap).toMatchObject({ base: 3, bonus: 2, max: 5 });
+    const manual = cap.sources.find((s) => s.id === 'manual:gem-slots')!;
+    expect(manual).toMatchObject({ kind: 'manual', label: 'Manual slots', value: 2, active: true });
+    expect(manual.detail).toContain('Ethereal');
+
+    b.party[0]!.gemSlotBonus = 0;
+    expect(creatureGemCapacity(b, 0, data, index).sources.some((s) => s.kind === 'manual')).toBe(false);
+    expect(gemSlotLimit(b, 0, data, index)).toBe(3);
+
+    b.party[0]!.gemSlotBonus = 99;
+    expect(creatureGemCapacity(b, 0, data, index)).toMatchObject({ base: 3, bonus: 8, max: 11 });
+    b.party[0]!.gemSlotBonus = -4;
+    expect(gemSlotLimit(b, 0, data, index)).toBe(3);
+  });
+
+  it('stacks manual slots with trick, Nether, Gray Matter and trait bonuses', () => {
+    const b = withCreatures(build(), [ANIMATUS, AEGIS]);
+    b.specializationId = 'spec:animator';
+    b.perkRanks[GRAY_MATTER] = 2;
+    b.party[0]!.gemSlotBonus = 2;
+    b.party[0]!.artifact.trickSlots[0] = GEM_SLOT_MOD;
+    b.party[0]!.nether = { ...b.party[0]!.nether, enabled: true, extraGemSlots: 1 };
+    b.party[1]!.artifactTraitId = ADEPT;
+    const cap = creatureGemCapacity(b, 0, data, index);
+    expect(cap).toMatchObject({ base: 3, bonus: 7, max: 10 });
+    expect(cap.sources.filter((s) => s.active).map((s) => s.id)).toEqual(expect.arrayContaining([
+      'base', 'manual:gem-slots', 'artifact:trick:0', 'nether:extra-gem-slots', GRAY_MATTER, ADEPT,
+    ]));
+    expect(creatureGemCapacity(b, 1, data, index)).toMatchObject({ base: 3, bonus: 1, max: 4 }); // manual + Gray Matter are not party-wide
+  });
 });
 
 describe('capacity validation, quick trim and import normalization', () => {
@@ -257,6 +292,30 @@ describe('capacity validation, quick trim and import normalization', () => {
     expect(normalizeBuildGems(b, data, index).party[0]!.gems).toHaveLength(5);
   });
 
+  it('manual gemSlotBonus allows extra gems, flags overflow after clearing, and validates 0..8', () => {
+    const b = withCreatures(build(), [AEGIS]);
+    b.party[0]!.gemSlotBonus = 1;
+    b.party[0]!.gems = gems(4);
+    expect(errors(b)).toEqual([]);
+    const trimmed = applyAdviceFix(b, data, { type: 'trim-overflow-gems', slotIndex: 0 });
+    expect(trimmed.changed).toBe(false);
+    expect(trimmed.build.party[0]!.gems).toHaveLength(4);
+
+    b.party[0]!.gemSlotBonus = 0;
+    const overflow = errors(b).find((i) => i.id === 'slot-1-gems-overflow');
+    expect(overflow).toBeTruthy();
+    expect(overflow!.message).toContain('3 slots are available');
+    const fix = applyAdviceFix(b, data, { type: 'trim-overflow-gems', slotIndex: 0 });
+    expect(fix.changed).toBe(true);
+    expect(fix.build.party[0]!.gems).toHaveLength(3);
+
+    for (const bad of [9, -1, 1.5, '2' as unknown as number]) {
+      const invalid = withCreatures(build(), [AEGIS]);
+      invalid.party[0]!.gemSlotBonus = bad;
+      expect(errors(invalid).some((i) => i.id === 'slot-1-gem-slot-bonus'), String(bad)).toBe(true);
+    }
+  });
+
   it('syncGemSlots uses the edited slot with build context (new creature capacity pads immediately)', () => {
     const b = withCreatures(build(), [AEGIS]);
     b.specializationId = 'spec:animator';
@@ -284,6 +343,13 @@ describe('capacity validation, quick trim and import normalization', () => {
     illegal.party[0]!.gems = gems(5);
     const trimmed = decodeBuild(encodeBuild(illegal), data, index);
     expect(trimmed.build!.party[0]!.gems).toHaveLength(3);
+
+    const manual = withCreatures(build(), [AEGIS]);
+    manual.party[0]!.gemSlotBonus = 2;
+    manual.party[0]!.gems = gems(5);
+    const decodedManual = decodeBuild(encodeBuild(manual), data, index);
+    expect(decodedManual.build!.party[0]!.gemSlotBonus).toBe(2);
+    expect(decodedManual.build!.party[0]!.gems).toHaveLength(5);
   });
 });
 
@@ -484,6 +550,23 @@ describe('upgrade plan prerequisites for perk-based gem capacity', () => {
     expect(netherPlan.actions.find((a) => a.id === 'slot-0-gem-3-spell')!.requires).toContain('slot-1-nether-trait-0');
     expect(expandPrerequisites(netherPlan, ['slot-0-gems-length'])).toContain('slot-1-nether-trait-0');
     expect(applyUpgradeActions(netherCur, netherTgt, netherPlan, ['slot-0-gems-length'], data, index).ok).toBe(true);
+  });
+
+  it('requires the manual slot bonus action before opening extra gem slots', () => {
+    const current = withCreatures(build(), [AEGIS]);
+    const target = withCreatures(build(), [AEGIS]);
+    target.party[0]!.gemSlotBonus = 1;
+    target.party[0]!.gems[3] = { spellId: HEALING, tier: 1, propertyIds: [null, null, null] };
+    const plan = buildUpgradePlan(current, target, data, index);
+    const bonusAction = plan.actions.find((a) => a.id === 'slot-0-gem-manual-slots')!;
+    expect(bonusAction).toBeTruthy();
+    expect(bonusAction.category).toBe('gem-slots');
+    expect(plan.actions.find((a) => a.id === 'slot-0-gem-3-spell')!.requires).toContain('slot-0-gem-manual-slots');
+    const applied = applyUpgradeActions(current, target, plan, plan.actions.map((a) => a.id), data, index);
+    expect(applied.ok).toBe(true);
+    expect(applied.exact).toBe(true);
+    expect(applied.build.party[0]!.gemSlotBonus).toBe(1);
+    expect(applied.build.party[0]!.gems).toHaveLength(4);
   });
 
   it('does not require a spec switch when an Anointment alone provides the extra gem capacity', () => {

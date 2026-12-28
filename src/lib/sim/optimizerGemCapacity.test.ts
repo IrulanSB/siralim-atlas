@@ -117,6 +117,19 @@ describe('optimizer legality with Animator / Animatus gem capacity', () => {
     expectCandidatesLegal(legal, trimmed);
   }, 30000);
 
+  it('preserves manual gemSlotBonus and capacity in optimizer repair/output', () => {
+    const source = createEmptyBuild(data.meta.snapshot, 'Manual gem slots');
+    source.party[0]!.creatureId = AEGIS;
+    source.party[0]!.gemSlotBonus = 1;
+    source.party[0]!.gems = Array.from({ length: 4 }, () => makeEmptyGem());
+    expect(validateBuild(source, data, index).filter((i) => i.severity === 'error')).toEqual([]);
+    const result = runOptimization({ ...request(source, {}), gearPolicy: 'keep' }, data, index);
+    expect(result.infeasible).toBe(false);
+    expect(result.best.build.party[0]!.gemSlotBonus).toBe(1);
+    expect(result.best.build.party[0]!.gems).toHaveLength(4);
+    expectCandidatesLegal(source, result);
+  }, 30000);
+
   it('sanitizes locked cross-slot capacity traits before trimming gems under keep policy', () => {
     const source = createEmptyBuild(data.meta.snapshot, 'Locked trait capacity');
     source.party[0]!.creatureId = AEGIS;

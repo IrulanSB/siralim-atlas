@@ -152,6 +152,37 @@ describe('maxNonAscensionPerks', () => {
     expect(fracRes.details.addedPoints).toBeGreaterThanOrEqual(expected);
   });
 
+  it('skips positional perks disabled by Animatus placement and keeps existing ranks', () => {
+    const b = createEmptyBuild(data.meta.snapshot, 'Positional maximize');
+    b.specializationId = 'spec:animator';
+    b.party[0].creatureId = 'creature:aegis-angel';
+    b.party[2].creatureId = 'creature:animatus';
+    const molecular = 'perk:animator:molecular-betrayal';
+    b.perkRanks[molecular] = 3;
+    const res = maxNonAscensionPerks(b, data);
+    expect(res.changed).toBe(true);
+    expect(res.details.skippedInertPerks).toContain(molecular);
+    expect(res.details.changedPerks).not.toContain(molecular);
+    expect(res.build.perkRanks[molecular]).toBe(3); // already-ranked inert perk preserved, never raised
+    expect(res.build.perkRanks['perk:animator:gray-matter']).toBe(5);
+
+    // Moving Animatus out of the targeted slot re-enables maximizing Molecular Betrayal.
+    const moved = structuredClone(b);
+    moved.party[2].creatureId = 'creature:aegis-angel';
+    moved.party[0].creatureId = 'creature:animatus';
+    const movedRes = maxNonAscensionPerks(moved, data);
+    expect(movedRes.details.skippedInertPerks).not.toContain(molecular);
+    expect(movedRes.details.changedPerks).toContain(molecular);
+    expect(movedRes.build.perkRanks[molecular]).toBe(50);
+
+    // Even with rank 0, a disabled positional perk is never bought by maximize.
+    const unranked = structuredClone(b);
+    unranked.perkRanks[molecular] = 0;
+    const unrankedRes = maxNonAscensionPerks(unranked, data);
+    expect(unrankedRes.details.skippedInertPerks).toContain(molecular);
+    expect(unrankedRes.build.perkRanks[molecular] ?? 0).toBe(0);
+  });
+
   it('no-ops without a valid specialization or when already maxed', () => {
     for (const spec of [null, 'spec:nope']) {
       const b = baseBuild();

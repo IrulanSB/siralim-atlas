@@ -1,9 +1,10 @@
 import { AlertTriangle, BookOpen, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
 import { propSlotsForTier } from '../../lib/build';
-import { creatureGemCapacity } from '../../lib/gems';
+import { clampManualGemSlotBonus, creatureGemCapacity, MANUAL_GEM_SLOT_CAP, normalizeManualGemSlotBonus } from '../../lib/gems';
 import { formatNumber } from '../../lib/format';
 import { Stepper } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { BulkSweep, GemFacets } from '../../components/Motion';
 import { Accordion } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
@@ -367,6 +368,7 @@ export function GemEditor({
   const capacity = creatureGemCapacity(build, slotIndex, data, index);
   const base = capacity.base;
   const total = capacity.max;
+  const manualSlots = clampManualGemSlotBonus(slot.gemSlotBonus);
   const bonusSources = capacity.sources.filter((s) => s.kind !== 'base' && s.active && s.value !== 0);
   const gems = slot.gems;
   const filled = gems.filter((g) => !!g.spellId).length;
@@ -394,6 +396,16 @@ export function GemEditor({
         ? { ...g, propertyIds: [0, 1, 2].map((j) => (j === pi ? propId : (g.propertyIds[j] ?? null))) }
         : g)),
     }));
+  };
+  const setManualSlots = (next: number) => {
+    const bonus = normalizeManualGemSlotBonus(next);
+    patch((s) => {
+      if (bonus === undefined) {
+        const { gemSlotBonus: _drop, ...rest } = s;
+        return rest;
+      }
+      return { ...s, gemSlotBonus: bonus };
+    });
   };
 
   return (
@@ -435,10 +447,33 @@ export function GemEditor({
         </>
       )}
     >
-      <p className="wb-gems-explain">
+      <div className="wb-gems-explain" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Gem size={14} aria-hidden="true" />
         <span><strong>{total} Spell Gem slot{total === 1 ? '' : 's'}</strong> · {parts.join(' ')}</span>
-      </p>
+        <span className="wb-gems-manual" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+          <span className="wb-field-label">Manual slots</span>
+          <InfoTip
+            label="Manual Spell Gem slots"
+            content="Optional manual override for temporary or extra Spell Gem capacity sources the app does not model automatically (for example situational effects or Ethereal/temporary in-battle gems). Adds 0–8 slots to this creature only. Ethereal/temporary gems are never counted automatically."
+          />
+          <Stepper
+            value={manualSlots}
+            min={0}
+            max={MANUAL_GEM_SLOT_CAP}
+            onChange={setManualSlots}
+            ariaLabel="Manual Spell Gem slots"
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setManualSlots(0)}
+            disabled={manualSlots === 0}
+            aria-label="Clear manual Spell Gem slots"
+          >
+            Clear
+          </button>
+        </span>
+      </div>
 
       {gems.length > total ? (
         <div className="wb-hint is-warn wb-gem-overflow" role="status">

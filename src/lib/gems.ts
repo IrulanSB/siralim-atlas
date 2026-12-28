@@ -4,6 +4,9 @@
  * Capacity model (data-backed by rules.json, artifactMods.json, perks.json and
  * traits.json):
  *   base = rules.spellGemRules.defaultSlots (3 in the 2.0 snapshot)
+ *   + manual slot override (slot.gemSlotBonus, clamped 0..8; covers temporary/extra
+ *     sources such as effects not modeled below; Ethereal/temporary in-battle gems
+ *     are not counted automatically)
  *   + each selected Artifact Trick Slot whose material key is SPELLGEMSLOTS
  *     ("Spell Gem Slots" — "Creature has additional Spell Gem slots.")
  *   + the Nether Stone blueprint's extraGemSlots while the Nether Slot is
@@ -35,6 +38,19 @@ import { activePerkRank } from './activePerks';
 
 export const BASE_GEM_COUNT_FALLBACK = 3;
 export const NETHER_EXTRA_GEM_SLOT_CAP_FALLBACK = 8;
+export const MANUAL_GEM_SLOT_CAP = 8;
+
+/** Clamp a user-recorded manual Spell Gem slot bonus to a whole number 0..8 (invalid -> 0). */
+export function clampManualGemSlotBonus(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(MANUAL_GEM_SLOT_CAP, Math.round(raw)));
+}
+
+/** Canonical optional field value: positive integer 1..8, otherwise undefined (omit/clear). */
+export function normalizeManualGemSlotBonus(raw: unknown): number | undefined {
+  const n = clampManualGemSlotBonus(raw);
+  return n > 0 ? n : undefined;
+}
 
 /** Perk ids that directly change Spell Gem capacity (used by upgrade prerequisites / audits). */
 export const GEM_CAPACITY_PERK_IDS = [
@@ -54,7 +70,7 @@ export const GEM_CAPACITY_TRAIT_IDS = [
   'trait:proof-is-in-the-pudding',
 ] as const;
 
-export type GemCapacitySourceKind = 'base' | 'artifact' | 'nether' | 'perk' | 'trait';
+export type GemCapacitySourceKind = 'base' | 'manual' | 'artifact' | 'nether' | 'perk' | 'trait';
 
 export interface GemCapacitySource {
   id: string;
@@ -203,6 +219,19 @@ export function creatureGemCapacity(build: Build, slotIndex: number, data: AppDa
     active: true,
     detail: `rules.spellGemRules.defaultSlots = ${base}`,
   }];
+
+  // Manual slot adjustment (temporary/extra sources; Ethereal gems are not counted).
+  const manual = clampManualGemSlotBonus(slot?.gemSlotBonus);
+  if (manual > 0) {
+    addSource(sources, {
+      id: 'manual:gem-slots',
+      kind: 'manual',
+      label: 'Manual slots',
+      value: manual,
+      active: true,
+      detail: `Manually recorded extra Spell Gem slots (${manual}); use for temporary/extra sources not modeled by gear, perks or traits. Ethereal/temporary in-game gems are not counted automatically.`,
+    });
+  }
 
   // Artifact Trick Slots ("Spell Gem Slots" material).
   const trickSlots = slot?.artifact?.trickSlots ?? [];

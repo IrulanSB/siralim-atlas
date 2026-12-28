@@ -254,9 +254,18 @@ export interface RulesData {
     sources: string;
     sourceKind: string;
   };
+  positionalPerks?: PositionalPerkRule[];
   traitRules: { sources: string[]; fusion: string; stackNote: string; materialUse: string };
   teamRules: { partySize: number; perkPointRule: string; notACombatEngine: string };
   sourceRegistry: SourceRegistryEntry[];
+}
+
+/** Curated positional perk: disabled when the subject creature is in its target party slot. */
+export interface PositionalPerkRule {
+  perkId: string;
+  subjectCreatureId: string;
+  /** 1-based party slot targeted by the perk (2..6). */
+  targetPartySlot: number;
 }
 
 export interface Guild {
@@ -778,6 +787,12 @@ export interface PartySlot {
   artifactTraitId: string | null;
   nether: NetherPlan;
   gems: GemPlan[];
+  /**
+   * Optional user-recorded manual Spell Gem slot adjustment (integer 0..8, omitted/0 = none).
+   * Covers temporary/extra capacity sources the data model does not enumerate; Ethereal/temporary
+   * in-battle gems are not automatically counted.
+   */
+  gemSlotBonus?: number;
   notes: string;
 }
 

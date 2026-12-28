@@ -60,6 +60,9 @@ export function canonicalBuildShape(build: Build): CanonicalBuild {
         spellSlotId: slot.artifact?.spellSlotId ?? null,
       },
       artifactTraitId: slot.artifactTraitId ?? null,
+      ...(typeof slot.gemSlotBonus === 'number' && Number.isFinite(slot.gemSlotBonus) && slot.gemSlotBonus > 0
+        ? { gemSlotBonus: slot.gemSlotBonus }
+        : {}),
       nether: {
         enabled: !!slot.nether?.enabled,
         rarity: slot.nether?.rarity ?? 0,

@@ -13,6 +13,7 @@ import {
 } from '../build';
 import { gemSwappedClass } from '../pickerUtils';
 import { gemClassPermission } from '../gems';
+import { positionalPerkConflicts } from '../positional';
 import { analyzeGenericText, analyzePerk, analyzeRelic, analyzeSpell, analyzeTrait, analyzeArtifactMod, analyzeGemProp, modelAssumptionIds } from '../sim/effects';
 import type { CoverageTier } from '../sim/ir';
 import { ARCHETYPE_IDS, type ArchetypeId } from '../sim/optimizerArchetypes';
@@ -450,12 +451,20 @@ function computeTeamProfile(build: Build, data: AppData, index: DataIndexes, fin
 
   // ---- Team picks: perks, anointments, relics, cards -----------------------
   const activeRanks = activePerkPoints(build, data).ranks;
+  const positionalConflicts = new Map(positionalPerkConflicts(build, data).map((c) => [c.perkId, c]));
   for (const perk of specPerks(build, data)) {
     const rank = activeRanks[perk.id] ?? 0;
     if (rank <= 0) continue;
     const model = analyzePerk(perk, rank) as unknown as AnyModel;
     const facts = roleTagsForPerk(perk, rank);
-    const pick = makePick({ id: `team:perk:${perk.id}`, kind: 'perk', name: perk.name, source: `Perk: ${perk.name} (rank ${rank})`, model, facts });
+    const conflict = positionalConflicts.get(perk.id);
+    const inertReason = conflict
+      ? `${perk.name} targets Slot ${conflict.targetPartySlot}, but Animatus is in Slot ${conflict.animatusSlotIndex + 1}; this positional perk is disabled.`
+      : undefined;
+    const pick = makePick({
+      id: `team:perk:${perk.id}`, kind: 'perk', name: perk.name, source: `Perk: ${perk.name} (rank ${rank})`, model, facts,
+      ...(inertReason ? { inert: true, inertReason } : {}),
+    });
     teamPicks.push(pick);
     teamFacts.push(facts);
   }
@@ -467,7 +476,14 @@ function computeTeamProfile(build: Build, data: AppData, index: DataIndexes, fin
     seenAnointments.add(pid);
     const model = analyzePerk(perk, 1) as unknown as AnyModel;
     const facts = roleTagsForPerk(perk, 1);
-    const pick = makePick({ id: `team:anointment:${perk.id}`, kind: 'anointment', name: perk.name, source: `${perk.name} (Anointment)`, model, facts });
+    const conflict = positionalConflicts.get(perk.id);
+    const inertReason = conflict
+      ? `${perk.name} targets Slot ${conflict.targetPartySlot}, but Animatus is in Slot ${conflict.animatusSlotIndex + 1}; this positional Anointment is disabled.`
+      : undefined;
+    const pick = makePick({
+      id: `team:anointment:${perk.id}`, kind: 'anointment', name: perk.name, source: `${perk.name} (Anointment)`, model, facts,
+      ...(inertReason ? { inert: true, inertReason } : {}),
+    });
     teamPicks.push(pick);
     teamFacts.push(facts);
   }

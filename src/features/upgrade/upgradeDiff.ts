@@ -7,6 +7,7 @@
  */
 import type { AppData, Build, DataIndexes, PartySlot, RelicPlan } from '../../lib/types';
 import { makeEmptyArtifact, makeEmptyGem, makeEmptyNether } from '../../lib/build';
+import { normalizeManualGemSlotBonus } from '../../lib/gems';
 import { normalizePerkOrder } from '../../lib/perkOrder';
 import type { UpgradeAction, UpgradeCategory } from '../../lib/progression';
 import type { UpgradeSlotFilterId } from './upgradeModel';
@@ -71,11 +72,13 @@ function normalizedSlot(slot: PartySlot | undefined, index: number): PartySlot {
   }
   const art = slot.artifact ?? makeEmptyArtifact();
   const nether = slot.nether ?? makeEmptyNether();
+  const manualGemSlots = normalizeManualGemSlotBonus(slot.gemSlotBonus);
   return {
     ...slot,
     creatureId: slot.creatureId ?? null,
     fusionId: slot.fusionId ?? null,
     artifactTraitId: slot.artifactTraitId ?? null,
+    ...(manualGemSlots !== undefined ? { gemSlotBonus: manualGemSlots } : { gemSlotBonus: undefined }),
     artifact: {
       typeId: art.typeId ?? null,
       tier: typeof art.tier === 'number' && Number.isFinite(art.tier) ? art.tier : 1,
@@ -229,6 +232,16 @@ function buildSlotDiff(
 
   if (cur.gems.length !== 3 || tgt.gems.length !== 3) {
     add(makeField(`${keyPrefix}:gem-slots`, 'Gem slots', String(cur.gems.length), String(tgt.gems.length), { core: true }));
+  }
+  const curManual = cur.gemSlotBonus ?? 0;
+  const tgtManual = tgt.gemSlotBonus ?? 0;
+  if (curManual !== tgtManual) {
+    add(makeField(
+      `${keyPrefix}:gem-manual-slots`,
+      'Manual gem slots',
+      curManual > 0 ? String(curManual) : null,
+      tgtManual > 0 ? String(tgtManual) : null,
+    ));
   }
   const gemCount = Math.max(cur.gems.length, tgt.gems.length);
   for (let gi = 0; gi < gemCount; gi += 1) {

@@ -121,6 +121,13 @@
     "sources": "Anointments are chosen as rewards from False God bounties (Guilds, unlocked in the post-game). Normally 3 choices are offered; empowering the False God with runes expands the pool. Royal Mode also drops Anointments from random loot, story bosses and Nether Bosses. The Royal specialization and its Highborn / Master of All perks raise the equipped cap.",
     "sourceKind": "Use of an Anointment does not require the specialization that owns the perk."
   },
+  "positionalPerks": [
+    { "perkId": "perk:animator:endowment", "subjectCreatureId": "creature:animatus", "targetPartySlot": 2 },
+    { "perkId": "perk:animator:molecular-betrayal", "subjectCreatureId": "creature:animatus", "targetPartySlot": 3 },
+    { "perkId": "perk:animator:cogmind", "subjectCreatureId": "creature:animatus", "targetPartySlot": 4 },
+    { "perkId": "perk:animator:damnation-s-edge", "subjectCreatureId": "creature:animatus", "targetPartySlot": 5 },
+    { "perkId": "perk:animator:forged-by-pain", "subjectCreatureId": "creature:animatus", "targetPartySlot": 6 }
+  ],
   "traitRules": {
     "sources": ["Innate trait of a creature", "Fused trait inherited from the fusion partner", "Artifact Trait Slot using the trait's material", "Nether Stone random trait roll"],
     "fusion": "Fusing two creatures passes both parents' innate traits to the offspring: the primary parent's trait stays Innate and the secondary partner's trait becomes Fused. The offspring inherits the primary parent's race and personality and the secondary parent's class, with base stats averaged (rounded down). In the workbench, the secondary partner's class is therefore the creature's effective class for Spell Gem class checks.",

@@ -3,8 +3,10 @@ import type {
   PartySlot, Perk, RelicCostSummary, ValidationIssue,
 } from './types';
 import {
-  BASE_GEM_COUNT_FALLBACK, creatureGemCapacity, defaultGemSlotCount, gemClassPermission, gemSlotLimit, gemSlotLimitForSlot,
+  BASE_GEM_COUNT_FALLBACK, MANUAL_GEM_SLOT_CAP, clampManualGemSlotBonus, creatureGemCapacity, defaultGemSlotCount,
+  gemClassPermission, gemSlotLimit, gemSlotLimitForSlot, normalizeManualGemSlotBonus,
 } from './gems';
+import { positionalPerkConflicts } from './positional';
 
 export { BASE_GEM_COUNT_FALLBACK } from './gems';
 export { fusionAdviceForSlot, isUnfusedRecommended, type FusionAdvice } from './fusionAdvice';
@@ -68,9 +70,9 @@ export function defaultGemSlots(data: AppData | null | undefined): number {
   return defaultGemSlotCount(data);
 }
 
-/** Extra creature gem slots granted by artifact Trick Slots ("Spell Gem Slots") and the Nether blueprint. */
+/** Extra creature gem slots granted by manual override, artifact Trick Slots ("Spell Gem Slots") and the Nether blueprint. */
 export function extraGemSlots(slot: PartySlot, index?: DataIndexes): number {
-  let extra = 0;
+  let extra = clampManualGemSlotBonus(slot.gemSlotBonus);
   for (const modId of slot.artifact.trickSlots) {
     if (!modId) continue;
     const mod = index?.artModById.get(modId);
@@ -140,7 +142,15 @@ export function syncGemSlots(
 export function normalizeBuildGems(build: Build, data: AppData, index: DataIndexes): Build {
   let changed = false;
   const party = build.party.map((slot, slotIndex) => {
-    const next = syncGemSlots(slot, data, index, false, build, slotIndex);
+    let baseSlot = slot;
+    if (slot.gemSlotBonus !== undefined) {
+      const normalized = normalizeManualGemSlotBonus(slot.gemSlotBonus);
+      if (normalized !== slot.gemSlotBonus) {
+        const { gemSlotBonus: _drop, ...rest } = slot;
+        baseSlot = normalized === undefined ? rest : { ...slot, gemSlotBonus: normalized };
+      }
+    }
+    const next = syncGemSlots(baseSlot, data, index, false, build, slotIndex);
     if (next !== slot) changed = true;
     return next;
   });
@@ -431,6 +441,16 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     ));
   }
 
+  // --- Team: positional perks disabled when their subject creature occupies the targeted slot ---
+  for (const conflict of positionalPerkConflicts(build, data)) {
+    const perkName = index.perkById.get(conflict.perkId)?.name ?? conflict.perkId;
+    issues.push(issue(
+      'warning', 'team', `team-animator-slot-conflict-${conflict.perkId}`,
+      `${perkName} targets Slot ${conflict.targetPartySlot}, where Animatus is placed in Slot ${conflict.animatusSlotIndex + 1}; Animatus disables this positional perk. Move Animatus or drop the perk/Anointment.`,
+      { slotIndex: conflict.animatusSlotIndex, field: 'party' },
+    ));
+  }
+
   // --- Team: specialization + perks ---
   if (!build.specializationId) {
     issues.push(issue('info', 'team', 'team-no-spec', 'No specialization chosen yet.', { field: 'specialization' }));
@@ -668,6 +688,19 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     }
 
     // Spell gems
+    if (slot.gemSlotBonus !== undefined) {
+      const rawBonus = slot.gemSlotBonus;
+      if (
+        typeof rawBonus !== 'number' || !Number.isFinite(rawBonus) || !Number.isInteger(rawBonus)
+        || rawBonus < 0 || rawBonus > MANUAL_GEM_SLOT_CAP
+      ) {
+        issues.push(issue(
+          'error', 'slot', prefix(slotIdx, 'gem-slot-bonus'),
+          `${label}: Manual Spell Gem slots must be a whole number from 0 to ${MANUAL_GEM_SLOT_CAP}.`,
+          { slotIndex: slotIdx, field: 'gems' },
+        ));
+      }
+    }
     const capacity = creatureGemCapacity(build, slotIdx, data, index);
     const allowedGems = capacity.max;
     if (slot.gems.length > allowedGems) {

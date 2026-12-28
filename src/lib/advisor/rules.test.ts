@@ -9,7 +9,7 @@ import {
 } from './prefs';
 import { ADVISOR_LOW_COVERAGE_PCT, buildAdvisorReport, buildStaticAdvice } from './rules';
 import { buildTeamProfile } from './profile';
-import { FIXTURE, gem, newBuild, spellId, testEnv, traitId } from './testFixtures';
+import { FIXTURE, creatureId, gem, newBuild, spellId, testEnv, traitId } from './testFixtures';
 import { validateBuild } from '../build';
 import type { SimOptions } from '../sim/types';
 
@@ -218,6 +218,37 @@ describe('static Advisor rules', () => {
       const fixed = applyAdviceFix(build, data, relicAction.fix);
       expect(fixed.build.relics[0].rank).toBe(10);
     }
+  });
+
+  it('flags disabled Animatus positional perks with navigate-only actions and inert picks', () => {
+    const { data, index } = testEnv();
+    const molecular = 'perk:animator:molecular-betrayal';
+    const animatus = creatureId('Animatus');
+    const build = newBuild('Animator positional conflict');
+    build.specializationId = 'spec:animator';
+    build.party[0].creatureId = FIXTURE.aegisAngel;
+    build.party[1].creatureId = FIXTURE.diamondParagon;
+    build.party[2].creatureId = animatus; // Slot 3 = Molecular Betrayal target
+    build.perkRanks[molecular] = 1;
+    const profile = buildTeamProfile(build, data, index);
+    expect(profile.inertPicks.some((p) => p.id === `team:perk:${molecular}`)).toBe(true);
+    const items = buildStaticAdvice(build, data, index, { profile });
+    const hit = items.find((i) => i.id === `fix:animator-slot-conflict-${molecular}`)!;
+    expect(hit).toBeDefined();
+    expect(hit.category).toBe('fix');
+    expect(hit.reason).toContain('Slot 3');
+    expect(hit.reason).toContain('Molecular Betrayal');
+    expect(hit.actions.every((a) => a.kind === 'navigate')).toBe(true);
+    expect(hit.actions.some((a) => a.kind === 'navigate' && a.target === 'slot' && a.slotIndex === 2)).toBe(true);
+
+    // Anointment also counts and is flagged as an inert anointment pick.
+    const anointed = newBuild('Animator positional anointment');
+    anointed.party[2].creatureId = animatus;
+    anointed.anointments = [molecular];
+    const anointedProfile = buildTeamProfile(anointed, data, index);
+    expect(anointedProfile.inertPicks.some((p) => p.id === `team:anointment:${molecular}`)).toBe(true);
+    const anointedAdvice = buildStaticAdvice(anointed, data, index, { profile: anointedProfile });
+    expect(anointedAdvice.some((i) => i.id === `fix:animator-slot-conflict-${molecular}`)).toBe(true);
   });
 
   it('emits Verify items for unmodeled, approx, inert, low coverage and guild baseline', () => {

@@ -42,6 +42,7 @@ if str(_PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_DIR))
 
 from shared_fields import (
+    MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
     clean_evidence,
     clean_reactions,
@@ -166,7 +167,7 @@ BUILD_ALLOWED = {
     "specializationId", "party", "perkRanks", "anointments", "ascensionAllSpecs", "relics",
     "cardTargets", "guildTargets",
 }
-SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
+SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
 NETHER_ALLOWED = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 GEM_ALLOWED = {"spellId", "tier", "propertyIds"}
@@ -231,6 +232,9 @@ def is_pristine_empty_slot(slot) -> bool:
     if not _is_blank_ref(slot.get("fusionId")):
         return False
     if not _is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    bonus = slot.get("gemSlotBonus")
+    if bonus is not None and bonus != 0:
         return False
     notes = slot.get("notes", "")
     if not isinstance(notes, str) or notes.strip():
@@ -1073,6 +1077,13 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail, c
     if extra:
         fail(f"{label} unknown keys rejected: {', '.join(extra)}")
         return None
+    gem_slot_bonus_raw = raw.get("gemSlotBonus", 0)
+    if gem_slot_bonus_raw is None:
+        gem_slot_bonus_raw = 0
+    if not is_int(gem_slot_bonus_raw) or not (0 <= gem_slot_bonus_raw <= MANUAL_GEM_SLOT_CAP):
+        fail(f"{label}.gemSlotBonus must be an integer 0..{MANUAL_GEM_SLOT_CAP}")
+        return None
+    gem_slot_bonus = gem_slot_bonus_raw
     creature_id = raw.get("creatureId")
     if creature_id is None:
         if not is_pristine_empty_slot(raw):
@@ -1262,7 +1273,7 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail, c
             specs=ctx.specs, perks=ctx.perks, traits=ctx.traits, creatures=ctx.creatures,
         )
     else:
-        allowed_gems = ctx.default_gem_slots
+        allowed_gems = ctx.default_gem_slots + gem_slot_bonus
         for mod_id in trick_slots:
             if mod_id and ctx.art_mods_by_id.get(mod_id, {}).get("key") == "SPELLGEMSLOTS":
                 allowed_gems += 1
@@ -1303,6 +1314,7 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail, c
         "fusionId": fusion_id,
         "artifact": artifact,
         "artifactTraitId": artifact_trait_id,
+        **({"gemSlotBonus": gem_slot_bonus} if gem_slot_bonus > 0 else {}),
         "nether": nether,
         "gems": gems,
         "notes": slot_notes,

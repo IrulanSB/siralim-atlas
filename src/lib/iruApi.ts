@@ -19,6 +19,7 @@ import type {
   SharedBuildExtras, SharedBuildReactions, SharedBuildRecord, SharedBuildRevision,
 } from './types';
 import { stageFilterFor } from './sharedBuilds';
+import { normalizeManualGemSlotBonus } from './gems';
 
 export const IRU_API_CONFIG_FILE = 'api-config.json';
 export const DEFAULT_IRU_API_TIMEOUT_MS = 3000;
@@ -1875,12 +1876,14 @@ function sanitizeGems(raw: unknown): GemPlan[] {
 function sanitizePartySlot(raw: unknown, index: number): PartySlot {
   const src = asRecord(raw) ?? {};
   const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const gemSlotBonus = normalizeManualGemSlotBonus(src.gemSlotBonus);
   return {
     id: trimmedOrEmpty(src.id) || `slot_${index + 1}`,
     creatureId: stringOrNull(src.creatureId),
     fusionId: stringOrNull(src.fusionId),
     artifact: sanitizeArtifactPlan(src.artifact),
     artifactTraitId: stringOrNull(src.artifactTraitId),
+    ...(gemSlotBonus !== undefined ? { gemSlotBonus } : {}),
     nether: sanitizeNetherPlan(src.nether),
     gems: sanitizeGems(src.gems),
     notes: typeof src.notes === 'string' ? src.notes : '',

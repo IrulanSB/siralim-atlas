@@ -856,6 +856,107 @@ describe('validateBuild: baseline', () => {
   });
 });
 
+describe('Animatus positional perk conflicts (warnings)', () => {
+  const ANIMATUS = creatureId('Animatus');
+  const POSITIONAL = [
+    ['perk:animator:endowment', 1],
+    ['perk:animator:molecular-betrayal', 2],
+    ['perk:animator:cogmind', 3],
+    ['perk:animator:damnation-s-edge', 4],
+    ['perk:animator:forged-by-pain', 5],
+  ] as const;
+  function animatorBuild(animatusSlotIndex: number | null, perkId: string | null, rank = 1): Build {
+    const b = createEmptyBuild(data.meta.snapshot, 'Animatus positional');
+    b.specializationId = 'spec:animator';
+    b.party.forEach((slot, i) => { slot.creatureId = i === animatusSlotIndex ? ANIMATUS : FILLER_CREATURES[i]!; });
+    if (perkId) b.perkRanks[perkId] = rank;
+    return b;
+  }
+  // Six distinct non-Animatus creatures keep the fixture free of unrelated duplicate warnings.
+  const FILLER_CREATURES = ['Aegis Angel', 'Diamond Paragon', 'Smoke Devil', 'Asura Blooddrinker', 'Unguided Psychic', 'Herbling']
+    .map((name) => creatureId(name));
+
+  it('warns (not errors) when Animatus in Slot 3 disables Molecular Betrayal', () => {
+    const b = animatorBuild(2, 'perk:animator:molecular-betrayal');
+    const before = structuredClone(b);
+    const issues = run(b);
+    const hit = issues.filter((i) => i.id === 'team-animator-slot-conflict-perk:animator:molecular-betrayal');
+    expect(hit).toHaveLength(1);
+    expect(hit[0]).toMatchObject({ severity: 'warning', scope: 'team', slotIndex: 2, field: 'party' });
+    expect(hit[0].message).toContain('Molecular Betrayal');
+    expect(hit[0].message).toContain('Slot 3');
+    expect(errorIds(b)).toEqual([]);
+    expect(isBuildLegal(b, data, index)).toBe(true);
+    expect(b).toEqual(before); // no auto-change / reorder
+  });
+
+  it('does not warn when Animatus is in any other slot', () => {
+    for (const [perkId, targetIndex] of POSITIONAL) {
+      for (let slot = 0; slot < 6; slot += 1) {
+        const b = animatorBuild(slot, perkId, 1);
+        const conflict = run(b).filter((i) => i.id === `team-animator-slot-conflict-${perkId}`);
+        expect(conflict, `${perkId} Animatus slot ${slot + 1}`).toHaveLength(slot === targetIndex ? 1 : 0);
+      }
+    }
+  });
+
+  it('counts an Anointment at rank 1 as active for the conflict warning', () => {
+    const b = animatorBuild(2, null);
+    b.specializationId = 'spec:cleric';
+    b.anointments = ['perk:animator:molecular-betrayal'];
+    const hit = run(b).filter((i) => i.id === 'team-animator-slot-conflict-perk:animator:molecular-betrayal');
+    expect(hit).toHaveLength(1);
+    expect(hit[0].severity).toBe('warning');
+    // The same warning reports the active Anointment rank from activePerkRank.
+    expect(hit[0].message).toContain('Molecular Betrayal');
+  });
+
+  it('emits no positional conflict when Animatus is absent from the party', () => {
+    const b = animatorBuild(null, 'perk:animator:molecular-betrayal', 5);
+    expect(run(b).filter((i) => i.id.startsWith('team-animator-slot-conflict-'))).toEqual([]);
+  });
+});
+
+describe('manual Spell Gem slot bonus', () => {
+  it('expands capacity, counts gems and validates integer 0..8', () => {
+    const b = legalBuild();
+    b.party[0].gemSlotBonus = 2;
+    b.party[0].gems = Array.from({ length: 5 }, makeEmptyGem);
+    expect(extraGemSlots(b.party[0], index)).toBe(2);
+    expect(gemSlotCount(b.party[0], data, index, b, 0)).toBe(5);
+    expect(errorsOf(run(b))).toEqual([]);
+
+    const clean = legalBuild();
+    clean.party[0].gemSlotBonus = 0;
+    expect(run(clean).filter((i) => i.severity === 'error')).toEqual([]);
+
+    for (const bad of [9, -1, 1.5, Number.NaN, '2' as unknown as number]) {
+      const invalid = legalBuild();
+      invalid.party[0].gemSlotBonus = bad;
+      const found = errorsOf(run(invalid)).find((i) => i.id === 'slot-1-gem-slot-bonus');
+      expect(found, String(bad)).toBeTruthy();
+    }
+  });
+
+  it('normalizeBuildGems clamps/clears the manual bonus and syncs capacity', () => {
+    const cleared = legalBuild();
+    cleared.party[0].gemSlotBonus = 0;
+    const normalizedZero = normalizeBuildGems(cleared, data, index);
+    expect('gemSlotBonus' in normalizedZero.party[0]).toBe(false);
+    expect(normalizedZero.party[0].gems).toHaveLength(3);
+
+    const clamped = legalBuild();
+    clamped.party[0].gemSlotBonus = 99;
+    const normalized = normalizeBuildGems(clamped, data, index);
+    expect(normalized.party[0].gemSlotBonus).toBe(8);
+    expect(normalized.party[0].gems).toHaveLength(11);
+
+    const fractional = legalBuild();
+    fractional.party[0].gemSlotBonus = 2.4;
+    expect(normalizeBuildGems(fractional, data, index).party[0].gemSlotBonus).toBe(2);
+  });
+});
+
 describe('shared build library shard', () => {
   it('loads a consistent sharedBuilds shard and every published build is legally valid', () => {
     expect(Array.isArray(data.sharedBuilds.builds)).toBe(true);
@@ -1545,10 +1646,11 @@ describe('validateBuild: perk ranks', () => {
     for (const spec of data.specs) {
       const perkIds = spec.perkIds.map((id) => [id, index.perkById.get(id)!] as const);
       // Every perk at exactly max rank is legal. Include the guaranteed party creature for
-      // signature specs so this boundary fixture stays otherwise warning-free.
+      // signature specs so this boundary fixture stays otherwise warning-free (Slot 1 is
+      // outside every Animator positional perk target, Slots 2–6).
       const atMax = legalBuild();
       atMax.specializationId = spec.id;
-      if (spec.signatureCreatureId) atMax.party[1].creatureId = spec.signatureCreatureId;
+      if (spec.signatureCreatureId) atMax.party[0].creatureId = spec.signatureCreatureId;
       for (const [id, p] of perkIds) atMax.perkRanks[id] = p.ranks;
       expect(run(atMax), `${spec.id} at max ranks`).toEqual([]);
 

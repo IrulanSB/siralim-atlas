@@ -16,6 +16,7 @@ if str(_PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(_PIPELINE_DIR))
 
 from shared_fields import (
+    MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
     validate_evidence,
     validate_issue_number,
@@ -133,6 +134,10 @@ for c in creatures:
     if c["klass"] and c["klass"] not in ("Chaos", "Death", "Life", "Nature", "Sorcery"):
         err(f"creature {c['name']}: bad class {c['klass']}")
 
+for s in spells:
+    if s.get("klass") not in ("Chaos", "Death", "Life", "Nature", "Sorcery"):
+        err(f"spell {s.get('name')}: bad class {s.get('klass')!r}")
+
 for t in traits:
     if t["materialId"] and t["materialId"] not in id_sets["material"]:
         err(f"trait {t['name']}: material unresolved")
@@ -199,6 +204,41 @@ if "Innate artifact stat + 3 socketed Stat Slots" not in str(ar.get("statSlotExp
     err("artifactRules.statSlotExplanation missing resolved innate+3 explanation")
 if "unresolved" in str(ar.get("statSlotDiscrepancy", "")).lower():
     err("artifactRules.statSlotDiscrepancy still describes an unresolved gap")
+
+# Positional perks (rules.positionalPerks): curated perk -> subject creature + 1-based target slot.
+positional = rules.get("positionalPerks")
+if not isinstance(positional, list) or len(positional) == 0:
+    err("positionalPerks: rules.positionalPerks must be a non-empty list")
+else:
+    party_size = rules.get("teamRules", {}).get("partySize", 6)
+    seen_perks: set[str] = set()
+    seen_targets: set[tuple[str, int]] = set()
+    for i, entry in enumerate(positional):
+        label = f"positionalPerks[{i + 1}]"
+        if not isinstance(entry, dict):
+            err(f"{label}: must be an object")
+            continue
+        extra = set(entry.keys()) - {"perkId", "subjectCreatureId", "targetPartySlot"}
+        if extra:
+            err(f"{label}: unexpected keys {sorted(extra)}")
+        perk_id = entry.get("perkId")
+        subject_id = entry.get("subjectCreatureId")
+        target_slot = entry.get("targetPartySlot")
+        if not isinstance(perk_id, str) or perk_id not in id_sets["perk"]:
+            err(f"{label}: unknown perkId {perk_id!r}")
+        elif perk_id in seen_perks:
+            err(f"{label}: duplicate perkId {perk_id!r}")
+        else:
+            seen_perks.add(perk_id)
+        if not isinstance(subject_id, str) or subject_id not in id_sets["creature"]:
+            err(f"{label}: unknown subjectCreatureId {subject_id!r}")
+        if not isinstance(target_slot, int) or isinstance(target_slot, bool) or not (2 <= target_slot <= party_size):
+            err(f"{label}: targetPartySlot must be an integer 2..{party_size}")
+        elif isinstance(subject_id, str):
+            key = (subject_id, target_slot)
+            if key in seen_targets:
+                err(f"{label}: duplicate subject/target slot {key!r}")
+            seen_targets.add(key)
 
 SHOP_COST_RE = re.compile(r"^Favor Rank (\d+) \u00b7 10 Emblems$")
 god_shop_mat_count = 0
@@ -461,6 +501,7 @@ SHARED_BUILD_FIELDS = {
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
 }
 SHARED_SLOT_FIELDS = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
+SHARED_SLOT_OPTIONAL_FIELDS = {"gemSlotBonus"}
 SHARED_ARTIFACT_FIELDS = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
 SHARED_NETHER_FIELDS = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 SHARED_GEM_FIELDS = {"spellId", "tier", "propertyIds"}
@@ -539,6 +580,9 @@ def shared_is_pristine_empty_slot(slot) -> bool:
     if not shared_is_blank_ref(slot.get("fusionId")):
         return False
     if not shared_is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    bonus = slot.get("gemSlotBonus")
+    if bonus is not None and bonus != 0:
         return False
     notes = slot.get("notes", "")
     if not isinstance(notes, str) or notes.strip():
@@ -761,13 +805,17 @@ def validate_shared_build(owner: str, slug: str, build, record_extras):
         if not isinstance(slot, dict):
             err(f"sharedBuilds:{slot_owner}: slot must be an object")
             continue
-        extra = set(slot.keys()) - SHARED_SLOT_FIELDS
+        extra = set(slot.keys()) - (SHARED_SLOT_FIELDS | SHARED_SLOT_OPTIONAL_FIELDS)
         if extra:
             err(f"sharedBuilds:{slot_owner}: unexpected keys {sorted(extra)}")
         missing = SHARED_SLOT_FIELDS - set(slot.keys())
         if missing:
             err(f"sharedBuilds:{slot_owner}: missing keys {sorted(missing)}")
             continue
+        if "gemSlotBonus" in slot:
+            bonus = slot.get("gemSlotBonus")
+            if not shared_is_int(bonus) or not (0 <= bonus <= MANUAL_GEM_SLOT_CAP):
+                err(f"sharedBuilds:{slot_owner}: gemSlotBonus must be an integer 0..{MANUAL_GEM_SLOT_CAP}")
         if slot.get("id") != f"ssl-{slug}-{i + 1}":
             err(f"sharedBuilds:{slot_owner}: id must be ssl-{slug}-{i + 1}")
         cid = slot.get("creatureId")

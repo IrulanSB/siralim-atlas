@@ -452,6 +452,8 @@ def clean_revision_history(raw: list) -> list[dict]:
 # Spell Gem capacity rules (mirrors src/lib/gems.ts)
 # ---------------------------------------------------------------------------
 # base defaultSlots
+# + manual slot override (slot.gemSlotBonus, clamped to 0..8; temporary/extra
+#   sources such as Ethereal/temporary gems are not counted automatically)
 # + artifact Trick Slot materials with key SPELLGEMSLOTS (+1 each)
 # + enabled Nether blueprint extraGemSlots, clamped to 0..estimatedMaxSpellSlots
 # + active perks:
@@ -575,6 +577,19 @@ def _party_trait_refs(
     return out
 
 
+MANUAL_GEM_SLOT_CAP = 8
+
+
+def manual_gem_slot_bonus(slot: Any) -> int:
+    """Mirror src/lib/gems.ts clampManualGemSlotBonus: whole number 0..8, invalid -> 0."""
+    raw = slot.get("gemSlotBonus") if isinstance(slot, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return 0
+    if not math.isfinite(raw):
+        return 0
+    return max(0, min(MANUAL_GEM_SLOT_CAP, int(math.floor(float(raw) + 0.5))))
+
+
 def allowed_gem_slots(
     build: dict[str, Any],
     slot: Any,
@@ -613,6 +628,7 @@ def allowed_gem_slots(
     slot = slot if isinstance(slot, dict) else {}
 
     total = base
+    total += manual_gem_slot_bonus(slot)
 
     artifact = slot.get("artifact") if isinstance(slot.get("artifact"), dict) else {}
     trick_slots = artifact.get("trickSlots") if isinstance(artifact.get("trickSlots"), list) else []

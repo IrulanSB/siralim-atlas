@@ -705,6 +705,28 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(b.party).toHaveLength(2);
   });
 
+  it('preserves/clamps manual gemSlotBonus and rejects it on pristine empty slots', () => {
+    const b = sixCreatureBuild();
+    b.party[0].gemSlotBonus = 2;
+    b.party[1].gemSlotBonus = 99;
+    b.party[2].gemSlotBonus = '3' as unknown as number;
+    b.party[3].gemSlotBonus = -1;
+    const canonical = canonicalizeBuildForSubmission(b);
+    expect(canonical.party[0].gemSlotBonus).toBe(2);
+    expect(canonical.party[1].gemSlotBonus).toBe(8);
+    expect('gemSlotBonus' in canonical.party[2]).toBe(false);
+    expect('gemSlotBonus' in canonical.party[3]).toBe(false);
+    expect(isPristineEmptySlot({ creatureId: null, gemSlotBonus: 2, gems: [] })).toBe(false);
+    expect(isPristineEmptySlot({ creatureId: null, gemSlotBonus: 0, gems: [] })).toBe(true);
+    expect(isPristineEmptySlot({ creatureId: null, gems: [] })).toBe(true);
+    const packet = buildSubmissionPacket(validDraft({ build: b }), data, index, {
+      now: FIXED_NOW, submissionId: 'sub_manual0001',
+    });
+    expect(packet.ok).toBe(true);
+    expect(packet.packet!.content.build.party[0].gemSlotBonus).toBe(2);
+    expect(packet.packet!.content.build.party[1].gemSlotBonus).toBe(8);
+  });
+
   it('measures packet bytes as compact UTF-8 JSON (matching the approval CLI)', () => {
     expect(JSON.stringify({ a: 1, b: 'é' })).toBe('{"a":1,"b":"é"}');
     expect(JSON.stringify({ a: 1, b: [2, 3], c: { d: 'x' } })).toBe('{"a":1,"b":[2,3],"c":{"d":"x"}}');

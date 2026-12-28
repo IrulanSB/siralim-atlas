@@ -1,5 +1,6 @@
 import { makeEmptyArtifact, makeEmptyNether, validateBuild } from './build';
 import { decodeBuild } from './codec';
+import { normalizeManualGemSlotBonus } from './gems';
 import type {
   AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, SharedBuildEvidence, SharedBuildReactions,
   SharedBuildRevision, ValidationIssue,
@@ -577,6 +578,7 @@ export function isPristineEmptySlot(slot: unknown): boolean {
   if (!isBlankId(slot.creatureId)) return false;
   if (!isBlankId(slot.fusionId)) return false;
   if (!isBlankId(slot.artifactTraitId)) return false;
+  if (slot.gemSlotBonus != null && slot.gemSlotBonus !== 0) return false;
   if (slot.notes != null && (typeof slot.notes !== 'string' || slot.notes.trim() !== '')) return false;
 
   const art = slot.artifact;
@@ -682,6 +684,7 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
     const netherTraitsIn = Array.isArray(netherIn.traitIds) ? netherIn.traitIds : [];
     const netherSpellsIn = Array.isArray(netherIn.spellIds) ? netherIn.spellIds : [];
     const gemsIn = Array.isArray(s.gems) ? s.gems.slice(0, SUBMISSION_LIMITS.maxGems) : [];
+    const gemSlotBonus = normalizeManualGemSlotBonus(s.gemSlotBonus);
     const gems: GemPlan[] = gemsIn.map((g) => {
       const gm: Record<string, unknown> = isRecord(g) ? g : {};
       const propsIn = Array.isArray(gm.propertyIds) ? gm.propertyIds : [];
@@ -704,6 +707,7 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
         spellSlotId: cleanNullableId(artIn.spellSlotId),
       },
       artifactTraitId: cleanNullableId(s.artifactTraitId),
+      ...(gemSlotBonus !== undefined ? { gemSlotBonus } : {}),
       nether: {
         enabled: netherIn.enabled === true,
         rarity: finiteNumber(netherIn.rarity, emptyNether.rarity),

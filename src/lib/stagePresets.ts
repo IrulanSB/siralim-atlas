@@ -412,6 +412,7 @@ export function buildLoadoutSnapshot(build: Build, data?: AppData | null): unkno
         spellSlotId: artIn.spellSlotId ?? null,
       },
       artifactTraitId: slot.artifactTraitId ?? null,
+      ...(numberOrZero(slot.gemSlotBonus) > 0 ? { gemSlotBonus: numberOrZero(slot.gemSlotBonus) } : {}),
       nether: {
         enabled: netherIn.enabled === true,
         rarity: numberOrZero(netherIn.rarity),
