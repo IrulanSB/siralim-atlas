@@ -16,7 +16,7 @@ Every gameplay text record is parsed into a clause-level **Effect IR** (`src/lib
 
 ### Corpus coverage (current snapshot)
 
-Counts are asserted by `src/lib/sim/effectsFull.test.ts` and shown in the app as clause-level coverage. An entry with any executable modeled clause is listed as modeled even if a separate utility clause inside it remains unmodeled.
+Counts are asserted by `src/lib/sim/effects.test.ts` and shown in the app as clause-level coverage. An entry with any executable modeled clause is listed as modeled even if a separate utility clause inside it remains unmodeled.
 
 | Source | Entries | Modeled entries | Clauses | Exact | Approx | Unmodeled |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -173,7 +173,7 @@ Run-level controls live in Numbers' **Run overrides** drawer (right slide-over, 
 
 ### Gate regression fix
 
-A crash in `trait.periodicEnemyStatuses` was fixed in `src/lib/sim/engine.ts` (null-safe handling), and `src/lib/sim/gateRegression.test.ts` asserts that all **30 Gate gods × 10 difficulties** (300 scenarios) are enabled and simulatable and that representative Gate scenarios simulate without throwing.
+A crash in `trait.periodicEnemyStatuses` was fixed in `src/lib/sim/engine.ts` (null-safe handling), and `src/lib/sim/engine.test.ts` asserts that all **30 Gate gods × 10 difficulties** (300 scenarios) are enabled and simulatable and that representative Gate scenarios simulate without throwing.
 
 ## Optimizer and dual benchmarks
 
@@ -242,7 +242,7 @@ Algorithms shared across variants:
 ### Search variants merge and quality/runtime notes
 
 - **Deterministic variant merge:** `mergeOptimizerResults` sorts variant results deterministically, picks the best overall feasible candidate across variants, unions unique alternatives (deduped by signature plus visible change/metrics key, up to 10, ensuring both fused and unfused categories when both were evaluated), takes the max elapsed time, sums judged counts and unions warnings/notes. Completion order of workers never changes the result.
-- **Quality guardrails:** `src/lib/sim/optimizerQuality.test.ts` asserts the small default fusion tie-break (and pure other policies), the four variant ids and a benchmark fixture where the default search finds a legal improving build with the modeled enemy loadout. `optimizerStageCaps.test.ts` covers generic stage/gear caps and preset resolution.
+- **Quality guardrails:** `src/lib/sim/optimizer.test.ts` asserts the small default fusion tie-break (and pure other policies), the four variant ids and a benchmark fixture where the default search finds a legal improving build with the modeled enemy loadout. `optimizerStageCaps.test.ts` covers generic stage/gear caps and preset resolution.
 - **Runtime notes:** runtime depends on pool size, enabled move groups, variant work, machine CPU and `hardwareConcurrency` (capped at 4 workers). With the default all-move-groups-off configuration, runs only search what the player enabled; enabling roster/fusions/gear across a full 1,362-creature pool is the slowest case. First use warms worker data/index caches (one-time per worker); later runs benefit from the persistent pool. Results, pins, selected candidate and last config persist per build; jobs survive in-app navigation, while a full page reload restores active work as paused (persisted results remain).
 - **On-demand replay:** Optimize runs are lightweight (no trace). Pressing **Replay sim** on a result runs a full `evaluateBuild` for the inspected candidate with the snapshot's benchmark options (cached in memory by candidate signature + benchmark + options) and opens the replay modal; nothing is saved.
 
@@ -295,7 +295,7 @@ The same metric helpers (`src/lib/sim/metrics.ts`, `objectives.ts`, `difficulty.
 
 ## Verification
 
-Simulator and trace/replay suites live under `src/lib/sim/` and `src/features/sim/`, with build/Workbench helpers in `src/lib/` and `src/features/workbench/`. For v4.2.2 the local suite includes tests for defaults/party-aware scenario selection, partial Realm Instability metadata/fusion, fair enemy loadout, optimizer presets/migration/worstSurvival/multi-pool/search bounds, optimizer signature uniqueness/legality repair (`optimizerSignature.test.ts`), real Spell Gem capacity/class permissions (`src/lib/gems.ts`, `src/lib/activePerks.ts`), perk-aware advice, Gate regression, metrics/objectives/difficulty, run context, trace/replay/truth, engine trace truth, Replay insights/charts, Compare arena charts, optimizer quality/stage caps/theatre, Workbench Sheet categories/remembered category, picker preview/cross-slot trait drag & drop/Inspector swap, Artifact field order, in-app Acquisition checklist/store, InfoTip hover persistence/nested links, and owner page API/storage/copy guard. Counts for the full suite are intentionally not restated here — run the checks yourself:
+Simulator and trace/replay suites live under `src/lib/sim/` and `src/features/sim/`, with build/Workbench helpers in `src/lib/` and `src/features/workbench/`. For v4.2.2 the local suite includes tests for defaults/party-aware scenario selection, partial Realm Instability metadata/fusion, fair enemy loadout, optimizer presets/migration/worstSurvival/multi-pool/search bounds, optimizer signature uniqueness/legality repair (`optimizer.test.ts`, `optimizerLegality.test.ts`), real Spell Gem capacity/class permissions (`src/lib/gems.ts`, `src/lib/activePerks.ts`), perk-aware advice, Gate regression, metrics/objectives/difficulty, run context, trace/replay/truth, engine trace truth, Replay insights/charts, Compare arena charts, optimizer quality/stage caps/theatre, Workbench Sheet categories/remembered category, picker preview/cross-slot trait drag & drop/Inspector swap, Artifact field order, in-app Acquisition checklist/store, InfoTip hover persistence/nested links, and owner page API/storage/copy guard. Counts for the full suite are intentionally not restated here — run the checks yourself:
 
 - `npm test` — Vitest suite (including the simulator suites above).
 - `python pipeline/validate_data.py` — `Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios` (`OK - no hard errors`).

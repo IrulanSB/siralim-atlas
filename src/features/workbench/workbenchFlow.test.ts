@@ -1,0 +1,1583 @@
+// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+import fs from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import type { AppData, Build, PartySlot, Perk, SourceClaim, Spec, ValidationIssue } from '../../lib/types';
+import { buildIndexes } from '../../lib/data';
+import { createEmptyBuild, createEmptySlot, validateBuild } from '../../lib/build';
+import { recordBuildEdit, redoBuildHistory, undoBuildHistory } from '../../lib/buildHistory';
+import { createFusionDraft, fusionPreview } from '../../lib/fusionPlan';
+import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
+import { slotNoteKey, relicNoteKey, cardNoteKey, guildNoteKey } from '../../lib/itemNotes';
+import {
+  WORKBENCH_SHORTCUTS, applyPartyReorder, buildFusionRedirectTarget, matchWorkbenchShortcut, parseSlotParam,
+  pickerContextTitle, pickerKickerLabel, reorderPartySlots, shortcutKeysLabel, slotFromSearch, specChooserFlow,
+  swapTraitSlots, type TraitSwapLookup,
+} from './workbenchHelpers';
+import { claimsSourceLabel } from './sources';
+import {
+  applySetupDraft, applySignatureCreature, clearDraftPerks, createSetupDraft, draftPerkRank, fillDraftPerks,
+  lowerDraftAnointmentsToCap, setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints,
+  signatureCreatureForSpec, signatureCreatureNotice, switchDraftSpec, toggleDraftAnointment,
+} from './setupHelpers';
+import {
+  DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, sortSpecsForChooser, specAbbr, specCategory,
+  specFilterCounts, specIsAdvanced, specMatchesFilter, specMatchesQuery, specMeta, specMetaSlugs, specPerksFor,
+  specSearchHaystack, specTags,
+} from './specChooserHelpers';
+import { Roster } from './Roster';
+import { SlotMore } from './SlotMore';
+import type { SlotTools } from './SlotMore';
+import { NetherEditor } from './NetherEditor';
+import { ArtifactEditor } from './ArtifactEditor';
+import { GemEditor } from './GemEditor';
+import { TeamWorkspace } from './TeamWorkspace';
+import type { TeamWorkspaceProps } from './TeamWorkspace';
+import { describePicker } from './pickerConfig';
+import { buildPickerItemSets } from './pickerItems';
+import { DockPicker } from './DockPicker';
+import { InspectorPanel } from './InspectorPanel';
+import type { InspectorPanelProps } from './InspectorPanel';
+import { SourcesAside, ChecksBody } from './SourcesAside';
+import type { UseAdvisorReportResult } from './AdvisorPanel';
+import { BoxInspector, boxFocusHeader } from './BoxInspector';
+import type { BoxFocus, BoxKind } from './types';
+import { FusionCandidatePreview } from './FusionCandidatePreview';
+import { SetupWorkspace } from './SetupWorkspace';
+import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
+
+function readShard<T>(name: string): T {
+  const url = new URL(`../../../public/data/${name}.json`, import.meta.url);
+  return JSON.parse(fs.readFileSync(url, 'utf8')) as T;
+}
+
+const data: AppData = {
+  meta: readShard<AppData['meta']>('meta'),
+  creatures: readShard<AppData['creatures']>('creatures'),
+  traits: readShard<AppData['traits']>('traits'),
+  materials: readShard<AppData['materials']>('materials'),
+  spells: readShard<AppData['spells']>('spells'),
+  specs: readShard<AppData['specs']>('specs'),
+  perks: readShard<AppData['perks']>('perks'),
+  relics: readShard<AppData['relics']>('relics'),
+  cards: readShard<AppData['cards']>('cards'),
+  artifactMods: readShard<AppData['artifactMods']>('artifactMods'),
+  gemProps: readShard<AppData['gemProps']>('gemProps'),
+  reference: readShard<AppData['reference']>('reference'),
+  rules: readShard<AppData['rules']>('rules'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
+  scenarios: readShard<AppData['scenarios']>('scenarios'),
+};
+const index = buildIndexes(data);
+
+const AEGIS = data.creatures.find((c) => c.name === 'Aegis Angel')!;
+const SMOKE = data.creatures.find((c) => c.name === 'Smoke Devil')!;
+const DIAMOND = data.creatures.find((c) => c.name === 'Diamond Paragon')!;
+const FIREBALL = data.spells.find((s) => s.name === 'Fireball')!;
+const HEALING = data.spells.find((s) => s.name === 'Healing') ?? data.spells[0]!;
+const SPEC = data.specs.find((s) => s.name === 'Royal') ?? data.specs[0]!;
+const CLERIC = data.specs.find((s) => s.name === 'Cleric') ?? data.specs[0]!;
+const SPEC_PERK = data.perks.find((p) => p.specId === CLERIC.id)!;
+const ART_TYPE = data.rules.artifactTypes[0]!;
+const ART_STAT = data.artifactMods.find((m) => m.category === 'stat')!;
+const ART_TRICK = data.artifactMods.find((m) => m.category === 'trick')!;
+const TRAIT_1 = data.traits[0]!;
+const TRAIT_2 = data.traits[1]!;
+const RELIC = data.relics.find((r) => r.name === 'Amalgam') ?? data.relics[0]!;
+const ARBITER = data.relics.find((r) => r.name === 'Arbiter') ?? data.relics[0]!;
+const CARD = data.cards[0]!;
+const GUILD = data.reference.guilds[0]!;
+const AEGIS_TRAIT = index.traitById.get(AEGIS.traitId)!;
+const SMOKE_TRAIT = index.traitById.get(SMOKE.traitId)!;
+
+function emptyTools(): SlotTools {
+  const noop = () => {};
+  return {
+    clipboard: { slot: false, gear: false }, clipboardLabel: null,
+    copySlot: noop, pasteSlot: noop, duplicateSlot: noop, moveSlot: noop, swapSlots: noop, clearSlot: noop,
+    copyGear: noop, pasteGear: noop, copyGearToSlot: noop, swapGear: noop, clearGear: noop,
+    applyArtifactToEmpty: noop, resetGems: noop, duplicateGem: noop, resetGem: noop, removeGem: noop, removeExtraGems: noop,
+  };
+}
+
+function slotWith(creatureId: string | null, fusionId: string | null = null, patch: Partial<PartySlot> = {}): PartySlot {
+  return { ...createEmptySlot(3), creatureId, fusionId, ...patch };
+}
+
+const render = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(MemoryRouter, null, node));
+const inRouter = (node: ReturnType<typeof createElement>) => node; // render() supplies the MemoryRouter
+
+function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): TeamWorkspaceProps {
+  return {
+    build, data, index, issues: [], onUpdate: () => {}, onOpenPicker: () => {}, openSources: () => {},
+    onOpenChecks: () => {}, patchSlot: () => {}, tools: emptyTools(), activeSlot: 0, ...overrides,
+  };
+}
+
+function stubAdvisorHook(count = 2): UseAdvisorReportResult {
+  const counts = {
+    total: count, fix: 0, improve: 0, verify: 0,
+    byCategory: { fix: 0, improve: 0, verify: 0 },
+    byConfidence: { rules: 0, modeled: 0, heuristic: 0, measured: 0 },
+  };
+  return {
+    report: { items: [], counts, fingerprint: 'x' }, items: [], counts, totalCount: count,
+    dismissed: [], dismiss: () => {}, restore: () => {}, clearDismissed: () => {},
+  } as unknown as UseAdvisorReportResult;
+}
+
+function inspectorProps(overrides: Partial<InspectorPanelProps> = {}): InspectorPanelProps {
+  const build = createEmptyBuild(data.meta.snapshot, 'Inspector Test');
+  build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+  return {
+    build, data, index, activeSlot: 0, activeTrait: 'innate', hoverTrait: null, tab: 'inspector',
+    onTabChange: () => {}, onOpenPicker: () => {}, issues: [], slotIssues: [], onGoToIssue: () => {},
+    sourceFocus: null, onClearFocus: () => {}, onOpenSources: () => {}, advisorCount: 2,
+    advisorHook: stubAdvisorHook(2), onAdvisorApplyBuild: () => {}, onGoToSlot: () => {}, onGoToTeam: () => {},
+    onOpenAdvisorPicker: () => {}, onOpenCoverage: () => {}, onOpenOptimizer: () => {}, onOpenNumbers: () => {},
+    onUndo: () => {}, onChooseSpec: () => {}, hasSpec: true, ...overrides,
+  };
+}
+
+function richSlot(): PartySlot {
+  return {
+    ...createEmptySlot(3),
+    creatureId: AEGIS.id, fusionId: SMOKE.id, artifactTraitId: TRAIT_1.id,
+    artifact: {
+      typeId: ART_TYPE.id, tier: 50, extraUpgrade: true,
+      statSlots: [ART_STAT.id, null, null], trickSlots: [ART_TRICK.id, null], spellSlotId: FIREBALL.id,
+    },
+    nether: {
+      enabled: true, rarity: 600, traitIds: [TRAIT_1.id, TRAIT_2.id, null], spellIds: [FIREBALL.id, HEALING.id, null],
+      extraGemSlots: 4, note: '',
+    },
+    gems: [
+      { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] },
+      { spellId: HEALING.id, tier: 10, propertyIds: [null, null, null] },
+      { spellId: null, tier: 1, propertyIds: [null, null, null] },
+    ],
+  };
+}
+
+function richBuild(): Build {
+  const b = createEmptyBuild(data.meta.snapshot, 'Box Inspector Test');
+  b.specializationId = CLERIC.id;
+  b.perkRanks = { [SPEC_PERK.id]: 2 };
+  b.anointments = SPEC_PERK.anointmentEligible ? [SPEC_PERK.id] : [];
+  b.party[0] = richSlot();
+  b.relics = [{ id: 'relic_plan_0', relicId: RELIC.id, bearer: 0, rank: 50 }];
+  b.cardTargets = { [CARD.id]: 2 };
+  b.guildTargets = { [GUILD.id]: 12 };
+  b.notes = 'Build notes strategy';
+  b.itemNotes = {
+    [slotNoteKey('slot', 0)]: 'Slot note text', [slotNoteKey('artifact', 0)]: 'Artifact note text',
+    [slotNoteKey('nether', 0)]: 'Nether note text', [slotNoteKey('gems', 0)]: 'Gems note text',
+    [relicNoteKey(RELIC.id)]: 'Relic note text', [cardNoteKey(CARD.id)]: 'Card note text', [guildNoteKey(GUILD.id)]: 'Guild note text',
+  };
+  b.macros = [
+    {
+      id: 'macro_triage', name: 'Healing Triage',
+      lines: [
+        { testGroupId: 'any-ally', conditionId: 'health-lt', conditionParam: '20', actionId: 'cast-on', actionParam: HEALING.id, actionTargetParam: 'that-creature' },
+        { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy' },
+      ],
+    },
+    {
+      id: 'macro_watch', name: 'Trait Watch',
+      lines: [{ testGroupId: 'any-enemy', conditionId: 'has-trait', conditionParam: TRAIT_1.id, actionId: 'defend' }],
+    },
+  ];
+  return b;
+}
+
+function renderInspectorWithBox(build: Build, focus: BoxFocus, extra: Partial<InspectorPanelProps> = {}) {
+  const boxDetail = createElement(BoxInspector, {
+    build, data, index, boxFocus: focus, activeSlot: focus.slotIndex, issues: [], patchSlot: () => {},
+    openPicker: () => {}, openSources: () => {}, onOpenChecks: () => {}, tools: emptyTools(),
+    onUpdate: () => {}, onItemNoteChange: () => {}, onBuildNotesChange: () => {},
+    onRunMax: () => {}, maxPulse: null, onFocusBox: () => {},
+    onSetupConfirm: () => {}, onSetupSaveExit: () => {}, onSetupSkip: () => {},
+  });
+  return render(inRouter(createElement(InspectorPanel, inspectorProps({ build, boxFocus: focus, boxDetail, onExitBoxFocus: () => {}, ...extra }))));
+}
+
+/* ============================== pure helpers ============================== */
+
+function keyEvent(patch: Partial<Parameters<typeof matchWorkbenchShortcut>[0]>) {
+  return { key: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...patch };
+}
+
+describe('workbench helpers', () => {
+  it('maps shortcuts, ignores unknown/composing/prevented events and exposes labels', () => {
+    const mapping: Array<[Parameters<typeof matchWorkbenchShortcut>[0], string]> = [
+      [keyEvent({ key: 'ArrowLeft', altKey: true }), 'prev-slot'],
+      [keyEvent({ key: 'ArrowRight', altKey: true }), 'next-slot'],
+      [keyEvent({ key: '[' }), 'prev-slot'],
+      [keyEvent({ key: ']' }), 'next-slot'],
+      [keyEvent({ key: 'c', altKey: true }), 'copy-gear'],
+      [keyEvent({ key: 'v', code: 'KeyV', altKey: true }), 'paste-gear'],
+      [keyEvent({ key: 'ç', code: 'KeyC', altKey: true }), 'copy-gear'],
+      [keyEvent({ key: 'z', ctrlKey: true }), 'undo'],
+      [keyEvent({ key: 'z', metaKey: true }), 'undo'],
+      [keyEvent({ key: 'z', ctrlKey: true, shiftKey: true }), 'redo'],
+      [keyEvent({ key: 'y', ctrlKey: true }), 'redo'],
+      [keyEvent({ key: '?', shiftKey: true }), 'toggle-help'],
+    ];
+    for (const [evt, expected] of mapping) expect(matchWorkbenchShortcut(evt), JSON.stringify(evt)).toBe(expected);
+    for (const evt of [
+      keyEvent({ key: 'x', ctrlKey: true }), keyEvent({ key: 'ArrowLeft' }), keyEvent({ key: 'ArrowLeft', altKey: true, shiftKey: true }),
+      keyEvent({ key: 'c', ctrlKey: true, altKey: true }), keyEvent({ key: 'z' }),
+      keyEvent({ key: 'z', ctrlKey: true, isComposing: true }), keyEvent({ key: 'z', ctrlKey: true, defaultPrevented: true }),
+    ]) {
+      expect(matchWorkbenchShortcut(evt), JSON.stringify(evt)).toBeNull();
+    }
+    expect(WORKBENCH_SHORTCUTS.length).toBeGreaterThanOrEqual(7);
+    expect(shortcutKeysLabel('copy-gear')).toBe('Alt+C');
+    expect(shortcutKeysLabel('prev-slot')).toContain('[');
+  });
+
+  it('reorders party slots keeping ids and carrying relic bearers', () => {
+    const party = ['A', 'B', 'C', 'D'].map((name, i) => ({ ...createEmptySlot(3), id: `slot_${i}`, notes: name }));
+    const forward = reorderPartySlots(party, 0, 2);
+    expect(forward.party.map((s) => s.notes)).toEqual(['B', 'C', 'A', 'D']);
+    expect(forward.party.map((s) => s.id)).toEqual(['slot_0', 'slot_1', 'slot_2', 'slot_3']);
+    expect(forward.indexMap).toEqual([2, 0, 1, 3]);
+    const back = reorderPartySlots(party, 3, 1);
+    expect(back.party.map((s) => s.notes)).toEqual(['A', 'D', 'B', 'C']);
+    expect(back.indexMap).toEqual([0, 2, 3, 1]);
+    const same = reorderPartySlots(party, 1, 1);
+    expect(same.party).toBe(party);
+    expect(same.indexMap).toEqual([0, 1, 2, 3]);
+    expect(reorderPartySlots([], 0, 1).party).toEqual([]);
+
+    const build: Build = { ...createEmptyBuild('snap', 'Reorder'), party };
+    build.relics = [
+      { id: 'r1', relicId: 'relic:a', bearer: 0, rank: 10 },
+      { id: 'r2', relicId: 'relic:b', bearer: 2, rank: 10 },
+      { id: 'r3', relicId: 'relic:c', bearer: null, rank: 10 },
+    ];
+    const next = applyPartyReorder(build, 0, 2);
+    expect(next.party.map((s) => s.notes)).toEqual(['B', 'C', 'A', 'D']);
+    expect(next.relics.map((r) => r.bearer)).toEqual([2, 1, null]);
+    expect(applyPartyReorder(build, 2, 2)).toBe(build);
+  });
+
+  it('labels picker context, summarizes source claims, redirects legacy fusion and parses slot params', () => {
+    const claim = (evidence: string, confidence: SourceClaim['confidence'] = 'verified'): SourceClaim =>
+      ({ kind: 'realm', label: 'Test', evidence, confidence });
+    expect(claimsSourceLabel([])).toBe('Unknown');
+    expect(claimsSourceLabel([claim('game-files')])).toBe('Game');
+    expect(claimsSourceLabel([claim('wiki')])).toBe('Wiki');
+    expect(claimsSourceLabel([claim('game-files'), claim('wiki')])).toBe('Game + Wiki');
+    expect(claimsSourceLabel([claim('none', 'unknown')])).toBe('Unknown');
+    expect(claimsSourceLabel([claim('none', 'verified')])).toBe('Game');
+
+    expect(pickerContextTitle({ kind: 'creature', slotIndex: 0 })).toBe('Slot 01 · Choose creature');
+    expect(pickerContextTitle({ kind: 'creature', slotIndex: 0 }, { creatureName: 'Animatus' })).toBe('Slot 01 · Replace Animatus');
+    expect(pickerContextTitle({ kind: 'fusion', slotIndex: 0 }, { primaryName: 'Animatus' })).toBe('Fusion partner for Animatus');
+    expect(pickerContextTitle({ kind: 'fusion', slotIndex: 1 })).toBe('Slot 02 · Fusion partner');
+    expect(pickerContextTitle({ kind: 'artifactTrait', slotIndex: 0 })).toBe('Slot 01 · Artifact trait');
+    expect(pickerContextTitle({ kind: 'gemSpell', slotIndex: 1, gemIndex: 0 })).toBe('Slot 02 · Gem 1 spell');
+    expect(pickerContextTitle({ kind: 'gemProp', slotIndex: 0, gemIndex: 1, propIndex: 2 })).toBe('Slot 01 · Gem 2 property 3');
+    expect(pickerContextTitle({ kind: 'stat', slotIndex: 0, index: 0 })).toBe('Slot 01 · Stat slot I');
+    expect(pickerContextTitle({ kind: 'trick', slotIndex: 0, index: 1 })).toBe('Slot 01 · Trick slot II');
+    expect(pickerContextTitle({ kind: 'netherTrait', slotIndex: 2, index: 1 })).toBe('Slot 03 · Nether trait 2');
+    expect(pickerContextTitle({ kind: 'netherSpell', slotIndex: 2, index: 0 })).toBe('Slot 03 · Nether spell 1');
+    expect(pickerContextTitle({ kind: 'teamRelic', slotIndex: 0 })).toBe('Add Relic');
+    expect(pickerContextTitle({ kind: 'teamRelic', slotIndex: 0, planId: 'p1' })).toBe('Change Relic');
+    expect(pickerContextTitle({ kind: 'teamCard', slotIndex: 0 })).toBe('Add Card');
+    for (const kind of ['creature', 'fusion', 'artifactTrait', 'artifactSpell'] as const) {
+      const title = pickerContextTitle({ kind, slotIndex: 0 }, { creatureName: 'X', primaryName: 'X' }).toLowerCase();
+      expect(title).not.toContain('current');
+      expect(title).not.toContain('needs creature');
+    }
+    expect(pickerKickerLabel({ kind: 'creature', slotIndex: 0 })).toBe('Creature');
+    expect(pickerKickerLabel({ kind: 'fusion', slotIndex: 0 })).toBe('Fusion partner');
+    expect(pickerKickerLabel({ kind: 'artifactTrait', slotIndex: 2 })).toBe('Artifact trait');
+    expect(pickerKickerLabel({ kind: 'teamRelic', slotIndex: 0 })).toBe('Relic');
+    expect(pickerKickerLabel({ kind: 'teamCard', slotIndex: 0 })).toBe('Card set');
+    expect(pickerKickerLabel({ kind: 'creature', slotIndex: 0 })).not.toContain('Integrated');
+
+    expect(buildFusionRedirectTarget('b1', '?slot=3')).toBe('/build/b1?slot=3');
+    expect(buildFusionRedirectTarget('b1', '')).toBe('/build/b1');
+    expect(buildFusionRedirectTarget('b1', '?slot=abc')).toBe('/build/b1');
+    expect(buildFusionRedirectTarget('b1', '?slot=0')).toBe('/build/b1');
+    expect(parseSlotParam('')).toBeNull();
+    expect(parseSlotParam('?slot=1')).toBe(0);
+    expect(parseSlotParam('?slot=6')).toBe(5);
+    expect(parseSlotParam('?slot=99')).toBe(5);
+    expect(parseSlotParam('?slot=abc')).toBeNull();
+    expect(parseSlotParam('?slot=0')).toBeNull();
+    expect(slotFromSearch('?slot=2')).toBe(1);
+    expect(specChooserFlow(true)).toEqual({ openSheet: true, selectSlot: 0, openCreaturePicker: true });
+    expect(specChooserFlow(false)).toEqual({ openSheet: false, selectSlot: null, openCreaturePicker: false });
+  });
+});
+
+describe('trait drag/drop swap validation', () => {
+  function traitSlot(id: string, patch: Partial<PartySlot> = {}): PartySlot {
+    return { ...createEmptySlot(3), id, ...patch };
+  }
+  function buildWith(...party: PartySlot[]): Build {
+    return { ...createEmptyBuild('snap', 'Trait swap'), party };
+  }
+  function lookupFor(creatures: Record<string, string>, names: Record<string, string> = {}): TraitSwapLookup {
+    const entries = Object.entries(creatures);
+    return {
+      traitOfCreature: (cid) => creatures[cid] ?? null,
+      creaturesWithTrait: (tid) => entries.filter(([, t]) => t === tid).map(([cid]) => cid),
+      hasTrait: (tid) => !tid.startsWith('missing:'),
+      traitName: (tid) => names[tid] ?? tid,
+    };
+  }
+
+  it('swaps/moves artifact traits immutably and allows planning tier locks while relaying validation errors', () => {
+    const lookup = lookupFor({ 'c:a': 't:a', 'c:fa': 't:fa', 'c:b': 't:b', 'c:c': 't:c' });
+    const build = buildWith(
+      traitSlot('a', { creatureId: 'c:a', fusionId: 'c:fa', artifactTraitId: 't:one' }),
+      traitSlot('b', { creatureId: 'c:b', artifactTraitId: 't:two' }),
+      traitSlot('c', { creatureId: 'c:c' }),
+    );
+    const swap = swapTraitSlots(build, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'artifact' }, lookup);
+    expect(swap.changed).toBe(true);
+    expect(swap.build.party[0].artifactTraitId).toBe('t:two');
+    expect(swap.build.party[1].artifactTraitId).toBe('t:one');
+    expect(swap.build.party[0].creatureId).toBe('c:a');
+    expect(swap.message).toContain('Swapped Artifact traits');
+    expect(build.party[0].artifactTraitId).toBe('t:one');
+    const move = swapTraitSlots(build, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 2, kind: 'artifact' }, lookup);
+    expect(move.changed).toBe(true);
+    expect(move.build.party[0].artifactTraitId).toBeNull();
+    expect(move.build.party[2].artifactTraitId).toBe('t:one');
+    expect(move.message).toContain('Moved the Artifact trait');
+
+    const planLookup = lookupFor({ 'c:a': 't:x', 'c:b': 't:y' });
+    planLookup.validateBuild = (candidate) => (
+      candidate.party[1].artifactTraitId === 't:b' && candidate.party[1].artifact.tier === 1
+        ? [{ id: 'slot-2-artifact-trait-locked', message: 'Slot 2: locked' }] : []
+    );
+    const planBuild = buildWith(traitSlot('a', { creatureId: 'c:a', artifactTraitId: 't:b' }), traitSlot('b', { creatureId: 'c:b' }));
+    expect(swapTraitSlots(planBuild, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'artifact' }, planLookup).changed).toBe(true);
+    planLookup.validateBuild = (candidate) => (
+      candidate.party[1].artifactTraitId === 't:b' ? [{ id: 'slot-2-fusion-self', message: 'Slot 2: a creature cannot be fused with itself.' }] : []
+    );
+    const blocked = swapTraitSlots(planBuild, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'artifact' }, planLookup);
+    expect(blocked.changed).toBe(false);
+    expect(blocked.rejected).toBe(true);
+    expect(blocked.message).toContain('cannot be fused with itself');
+  });
+
+  it('swaps innate/fused across slots and within a slot, moves into empty slots and rejects orphans', () => {
+    const lookup = lookupFor({ 'c:a': 't:x', 'c:b': 't:b', 'c:f': 't:y' });
+    const cross = swapTraitSlots(
+      buildWith(traitSlot('a', { creatureId: 'c:a' }), traitSlot('b', { creatureId: 'c:b', fusionId: 'c:f' })),
+      { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'fused' }, lookup,
+    );
+    expect(cross.changed).toBe(true);
+    expect(cross.build.party[0].creatureId).toBe('c:f');
+    expect(cross.build.party[0].fusionId).toBeNull();
+    expect(cross.build.party[1].creatureId).toBe('c:b');
+    expect(cross.build.party[1].fusionId).toBe('c:a');
+    expect(cross.message).toBe('Swapped t:x (Slot 01 innate) with t:y (Slot 02 fused).');
+
+    const same = swapTraitSlots(
+      buildWith(traitSlot('a', { creatureId: 'c:a', fusionId: 'c:f' })),
+      { slotIndex: 0, kind: 'innate' }, { slotIndex: 0, kind: 'fused' }, lookup,
+    );
+    expect(same.changed).toBe(true);
+    expect(same.build.party[0].creatureId).toBe('c:f');
+    expect(same.build.party[0].fusionId).toBe('c:a');
+    expect(same.message).toContain('in Slot 01');
+
+    const moved = swapTraitSlots(
+      buildWith(traitSlot('a', { creatureId: 'c:a' }), traitSlot('b', { creatureId: 'c:b' })),
+      { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'fused' }, lookup,
+    );
+    expect(moved.changed).toBe(true);
+    expect(moved.build.party[0].creatureId).toBeNull();
+    expect(moved.build.party[1].fusionId).toBe('c:a');
+    expect(moved.message).toContain('Moved t:x from Slot 01 innate to Slot 02 fused');
+
+    const orphan = swapTraitSlots(
+      buildWith(traitSlot('a', { creatureId: 'c:a', fusionId: 'c:f' }), traitSlot('b', { creatureId: 'c:b' })),
+      { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'fused' }, lookup,
+    );
+    expect(orphan.changed).toBe(false);
+    expect(orphan.rejected).toBe(true);
+    expect(orphan.message).toMatch(/fusion partner/i);
+  });
+
+  it('checks artifact carriers, class/fusion swaps, self-fusion and keeps party row order', () => {
+    const carrierLookup = lookupFor({ 'c:a': 't:x', 'c:b': 't:b', 'c:y': 't:y' });
+    const withCarrier = buildWith(
+      traitSlot('a', { creatureId: 'c:a' }),
+      traitSlot('b', { creatureId: 'c:b', artifactTraitId: 't:y' }),
+      traitSlot('c', { creatureId: 'c:a', artifactTraitId: 'missing:t' }),
+    );
+    const swapped = swapTraitSlots(withCarrier, { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'artifact' }, carrierLookup);
+    expect(swapped.changed).toBe(true);
+    expect(swapped.build.party[0].creatureId).toBe('c:y');
+    expect(swapped.build.party[1].artifactTraitId).toBe('t:x');
+
+    const noCarrier = buildWith(traitSlot('a', { creatureId: 'c:a', artifactTraitId: 't:material' }), traitSlot('b', { creatureId: 'c:b' }));
+    const rejected = swapTraitSlots(noCarrier, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'innate' }, carrierLookup);
+    expect(rejected.changed).toBe(false);
+    expect(rejected.rejected).toBe(true);
+    expect(rejected.build).toBe(noCarrier);
+    expect(rejected.message).toMatch(/No creature in this data snapshot has t:material/);
+    const unknown = swapTraitSlots(
+      buildWith(traitSlot('a', { creatureId: 'c:a', artifactTraitId: 'missing:t' }), traitSlot('b', { creatureId: 'c:b' })),
+      { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'artifact' }, carrierLookup,
+    );
+    expect(unknown.rejected).toBe(true);
+    expect(unknown.message).toMatch(/not in this data snapshot/);
+
+    const classLookup = lookupFor({ 'c:a': 't:a', 'c:b': 't:b', 'c:x': 't:x', 'c:y': 't:y', 'c:fa': 't:fa', 'c:fb': 't:fb', 'c:c': 't:c' });
+    const selfFuse = buildWith(traitSlot('a', { creatureId: 'c:a' }), traitSlot('b', { creatureId: 'c:b', fusionId: 'c:a' }));
+    const blocked = swapTraitSlots(selfFuse, { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'innate' }, classLookup);
+    expect(blocked.changed).toBe(false);
+    expect(blocked.rejected).toBe(true);
+    const clean = buildWith(
+      traitSlot('slot_0', { creatureId: 'c:a', fusionId: 'c:x', notes: 'A' }),
+      traitSlot('slot_1', { creatureId: 'c:b', fusionId: 'c:y', notes: 'B' }),
+      traitSlot('slot_2', { notes: 'C' }),
+    );
+    const classes = swapTraitSlots(clean, { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'innate' }, classLookup);
+    expect(classes.changed).toBe(true);
+    expect(classes.build.party[0].creatureId).toBe('c:b');
+    expect(classes.build.party[1].creatureId).toBe('c:a');
+    expect(classes.build.party[0].fusionId).toBe('c:x');
+    expect(classes.message).toContain('Swapped creatures');
+    expect(classes.build.party.map((s) => s.id)).toEqual(['slot_0', 'slot_1', 'slot_2']);
+    expect(classes.build.party.map((s) => s.notes)).toEqual(['A', 'B', 'C']);
+    const collide = swapTraitSlots(
+      buildWith(traitSlot('a', { creatureId: 'c:x' }), traitSlot('b', { creatureId: 'c:x', fusionId: 'c:y' })),
+      { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'fused' }, classLookup,
+    );
+    expect(collide.changed).toBe(false);
+    expect(collide.message).toMatch(/fused with itself/);
+  });
+});
+
+/* ============================ spec helpers ============================ */
+
+function specFixture(partial: Partial<Spec> & { id: string; name: string }): Spec {
+  return {
+    abbreviation: '', description: '', unlockText: '', unlock: [], perkIds: [], isNew2_0: false, isChallenge: false,
+    starterAllowed: true, ...partial,
+  };
+}
+
+describe('specification chooser helpers', () => {
+  const allSpecs = data.specs;
+  const allPerks = data.perks;
+
+  it('abbreviates, searches, filters and sorts real specializations', () => {
+    expect(specAbbr({ name: 'Evoker', abbreviation: 'EV' })).toBe('EV');
+    expect(specAbbr({ name: 'Evoker', abbreviation: ' ev ' })).toBe('EV');
+    expect(specAbbr({ name: 'Mermaid', abbreviation: '' })).toBe('ME');
+    expect(specAbbr({ name: 'Antiquarian', abbreviation: null as unknown as string })).toBe('AN');
+    expect(specAbbr({ name: 'Rune Knight', abbreviation: '   ' })).toBe('RK');
+    expect(specAbbr({ name: 'Warden', abbreviation: '' })).toBe('WA');
+    for (const s of allSpecs) {
+      expect(specAbbr(s).length, s.name).toBeGreaterThan(0);
+      expect(specAbbr(s).length, s.name).toBeLessThanOrEqual(4);
+    }
+
+    const evoker = specFixture({ id: 's:1', name: 'Evoker', abbreviation: 'EV', description: 'Lightning caster' });
+    expect(specMatchesQuery(evoker, 'evok')).toBe(true);
+    expect(specMatchesQuery(evoker, 'ev')).toBe(true);
+    expect(specMatchesQuery(evoker, 'lightning caster')).toBe(true);
+    expect(specMatchesQuery(specFixture({
+      id: 's:1', name: 'Evoker',
+      unlock: [{ kind: 'project', label: 'Unlock project', detail: 'Complete the Spire', evidence: 'game-files', confidence: 'verified' }],
+    }), 'spire')).toBe(true);
+    expect(specMatchesQuery(specFixture({ id: 's:1', name: 'Evoker', unlockText: 'After completing this Project' }), 'project')).toBe(true);
+    expect(specMatchesQuery(specFixture({ id: 's:1', name: 'Evoker' }), 'pyromancer')).toBe(false);
+    expect(specSearchHaystack(evoker)).toContain('ev');
+    expect(specMatchesQuery(allSpecs.find((s) => s.id === 'spec:pyromancer')!, 'pyro')).toBe(true);
+    expect(specMatchesQuery(allSpecs.find((s) => s.id === 'spec:pyromancer')!, 'flame')).toBe(true);
+    expect(specMatchesQuery(allSpecs.find((s) => s.id === 'spec:spellweaver')!, 'colorwave')).toBe(true);
+    expect(filterSpecs(allSpecs, 'pyro', 'all').map((s) => s.id)).toContain('spec:pyromancer');
+    expect(filterSpecs(allSpecs, 'pyro', 'challenge')).toEqual([]);
+
+    expect(SPEC_FILTERS.map((f) => f.label)).toEqual(['All', 'Starter', 'Advanced', 'Challenge']);
+    expect(DEFAULT_SPEC_FILTER).toBe('all');
+    const sample = specFixture({ id: 's:1', name: 'Test', starterAllowed: true, isChallenge: true });
+    expect(specMatchesFilter(sample, 'all')).toBe(true);
+    expect(specMatchesFilter(sample, 'starter')).toBe(true);
+    expect(specMatchesFilter(sample, 'challenge')).toBe(true);
+    expect(specMatchesFilter(sample, 'advanced')).toBe(false);
+    expect(specMatchesFilter(specFixture({ id: 's:2', name: 'Req', unlock: [{ kind: 'requirement', label: 'Needs X', evidence: 'wiki', confidence: 'community' }] }), 'advanced')).toBe(true);
+    expect(specMatchesFilter(specFixture({ id: 's:3', name: 'Locked', starterAllowed: false }), 'advanced')).toBe(true);
+    const counts = specFilterCounts(allSpecs);
+    expect(counts.all).toBe(allSpecs.length);
+    expect(counts.starter).toBe(allSpecs.filter((s) => s.starterAllowed).length);
+    expect(counts.advanced).toBe(allSpecs.filter((s) => specIsAdvanced(s)).length);
+    expect(counts.advanced).toBe(allSpecs.filter((s) => specIsAdvanced(s)).length);
+    expect(counts.challenge).toBe(allSpecs.filter((s) => s.isChallenge).length);
+    expect(counts.challenge).toBe(allSpecs.filter((s) => s.isChallenge).length);
+    expect(filterSpecs(allSpecs, '', 'advanced').map((s) => s.id).sort()).toEqual(allSpecs.filter((s) => specIsAdvanced(s)).map((s) => s.id).sort());
+    expect(filterSpecs(allSpecs, '', 'challenge').every((s) => s.isChallenge)).toBe(true);
+    expect(filterSpecs(allSpecs, '', 'starter').every((s) => s.starterAllowed)).toBe(true);
+
+    const sorted = sortSpecsForChooser(allSpecs);
+    expect(sorted).toHaveLength(allSpecs.length);
+    const firstNonStarter = sorted.findIndex((s) => !s.starterAllowed);
+    expect(firstNonStarter).toBeGreaterThan(0);
+    expect(sorted.slice(0, firstNonStarter).every((s) => s.starterAllowed)).toBe(true);
+    expect(sorted.slice(firstNonStarter).every((s) => !s.starterAllowed)).toBe(true);
+    for (let i = 1; i < sorted.length; i += 1) {
+      if (sorted[i - 1].starterAllowed === sorted[i].starterAllowed) {
+        expect(sorted[i - 1].name.localeCompare(sorted[i].name, undefined, { sensitivity: 'base' })).toBeLessThanOrEqual(0);
+      }
+    }
+    expect(sorted[sorted.length - 1].id).toBe('spec:antiquarian');
+    expect(filterSpecs(allSpecs, 'challenge', 'all').length).toBeGreaterThan(0);
+    expect(filterSpecs(allSpecs, 'no-such-specialization-xyz', 'all')).toEqual([]);
+    expect(filterSpecs(allSpecs, 'deprived', 'challenge').map((s) => s.id)).toEqual(['spec:deprived']);
+    expect(filterSpecs(allSpecs, 'deprived', 'advanced')).toEqual([]);
+
+    expect(specCategory(allSpecs.find((s) => s.id === 'spec:deprived')!).id).toBe('challenge');
+    expect(specCategory(allSpecs.find((s) => s.id === 'spec:pariah')!).id).toBe('challenge');
+    expect(specCategory(allSpecs.find((s) => s.id === 'spec:antiquarian')!).id).toBe('advanced');
+    expect(specCategory(allSpecs.find((s) => s.id === 'spec:fanatic')!).id).toBe('advanced');
+    expect(specCategory(allSpecs.find((s) => s.id === 'spec:royal')!).id).toBe('advanced');
+    expect(specCategory(allSpecs.find((s) => s.id === 'spec:hell-knight')!).id).toBe('starter');
+    expect(specCategory(specFixture({ id: 's', name: 'X' }))).toEqual({ id: 'starter', label: 'Starter' });
+  });
+
+  it('covers metadata for all 43 specs and formats perks/costs/tags', () => {
+    expect(allSpecs).toHaveLength(43);
+    const slugs = new Set(specMetaSlugs());
+    expect(slugs.size).toBe(43);
+    const seenHooks = new Set<string>();
+    for (const s of allSpecs) {
+      const slug = s.id.replace(/^spec:/, '');
+      expect(slugs.has(slug), `${s.name} missing metadata`).toBe(true);
+      const meta = specMeta(s.id);
+      expect(meta.hook.length, `${s.name} hook length`).toBeGreaterThan(8);
+      expect(meta.hook.length, `${s.name} hook too long`).toBeLessThanOrEqual(60);
+      expect(seenHooks.has(meta.hook), `${s.name} duplicate hook`).toBe(false);
+      seenHooks.add(meta.hook);
+      expect(meta.tags, `${s.name} tags`).toHaveLength(2);
+      expect(meta.tags.every((tag) => tag.trim().length > 0 && tag.length <= 14), `${s.name} tag lengths`).toBe(true);
+      expect(meta.keys.length, `${s.name} mechanics`).toBeGreaterThan(0);
+      expect(meta.keys.every((key) => key.trim().length > 0 && key.length <= 32), `${s.name} key lengths`).toBe(true);
+      expect(meta.acc, `${s.name} accent`).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+
+    const evoker = allSpecs.find((s) => s.id === 'spec:evoker')!;
+    const list = specPerksFor(evoker, allPerks);
+    expect(list.length).toBe(evoker.perkIds.length);
+    expect(list.map((p: Perk) => p.id)).toEqual(evoker.perkIds);
+    expect(list.every((p: Perk) => p.specId === evoker.id)).toBe(true);
+    const byId = new Map(allPerks.map((p) => [p.id, p]));
+    const fake = specFixture({ id: 'spec:fake', name: 'Fake', perkIds: ['perk:missing', evoker.perkIds[0]] });
+    expect(specPerksFor(fake, allPerks, byId).map((p) => p.id)).toEqual([evoker.perkIds[0]]);
+    const missingOnly = specFixture({ id: evoker.id, name: 'Fake', perkIds: ['perk:missing'] });
+    expect(specPerksFor(missingOnly, allPerks, byId).length).toBe(evoker.perkIds.length);
+    const fallback = specPerksFor({ id: evoker.id, perkIds: [] }, allPerks);
+    expect(fallback.length).toBeGreaterThan(0);
+    expect(fallback.every((p) => p.specId === evoker.id)).toBe(true);
+
+    const costs: Array<[{ ranks: number; costPerRank: number }, string]> = [
+      [{ ranks: 1, costPerRank: 100 }, '100 pts'], [{ ranks: 30, costPerRank: 3 }, '3 pts × 30 ranks'],
+      [{ ranks: 1, costPerRank: 1 }, '1 pt'], [{ ranks: 5, costPerRank: 1 }, '1 pt × 5 ranks'],
+    ];
+    for (const [perk, label] of costs) expect(perkCostLabel(perk)).toBe(label);
+    const tags = specTags(specFixture({ id: 's', name: 'X', isNew2_0: true, isChallenge: true, starterAllowed: false }));
+    expect(tags.map((t) => t.label)).toEqual(['New in 2.0', 'Challenge']);
+    expect(tags.map((t) => t.id)).not.toContain('starter');
+    expect(specTags(specFixture({ id: 's', name: 'X' })).map((t) => t.id)).toEqual(['starter']);
+  });
+});
+
+/* ============================ setup + signature ============================ */
+
+const monk = data.specs.find((s) => s.name === 'Monk')!;
+const royal = data.specs.find((s) => s.name === 'Royal')!;
+const hellKnight = data.specs.find((s) => s.name === 'Hell Knight')!;
+const monkPerks = specPerksFor(monk, data.perks);
+const hkPerks = specPerksFor(hellKnight, data.perks);
+const royalPerks = specPerksFor(royal, data.perks);
+const hkAscension = hkPerks.find((p) => p.ascension);
+
+describe('setup draft and anointment rules', () => {
+  it('creates/edits/applies drafts across spec switches with rank clamping, max/clear and points', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Setup');
+    build.specializationId = monk.id;
+    build.perkRanks = { [monkPerks[0].id]: 2 };
+    build.anointments = [];
+    const draft = createSetupDraft(build);
+    expect(setupDraftChanged(build, draft)).toBe(false);
+    expect(draft.specId).toBe(monk.id);
+    expect(setupDraftChanged(build, setDraftPerkRank(draft, monkPerks[0], 3))).toBe(true);
+
+    const royalBuild = createEmptyBuild(data.meta.snapshot, 'Switch');
+    royalBuild.specializationId = royal.id;
+    const royalFirst = royalPerks[0];
+    royalBuild.perkRanks = { [royalFirst.id]: 2 };
+    const switched = switchDraftSpec(createSetupDraft(royalBuild), monk.id);
+    expect(switched.specId).toBe(monk.id);
+    for (const perk of monkPerks) expect(draftPerkRank(switched, perk)).toBe(0);
+    expect(switched.perkRanks[royalFirst.id]).toBe(2);
+    const applied = applySetupDraft(royalBuild, switched, data, index);
+    expect(applied.specializationId).toBe(monk.id);
+    expect(applied.perkRanks[royalFirst.id]).toBe(2);
+    expect(setupPerkPoints(royalBuild, switched, data)).toBe(0);
+
+    const freshBuild = createEmptyBuild(data.meta.snapshot, 'Fresh');
+    let fresh = switchDraftSpec(createSetupDraft(freshBuild), hellKnight.id);
+    fresh = setDraftPerkRank(fresh, hkPerks[0], 1);
+    const freshApplied = applySetupDraft(freshBuild, fresh, data, index);
+    expect(freshApplied.specializationId).toBe(hellKnight.id);
+    expect(freshApplied.perkRanks[hkPerks[0].id]).toBe(1);
+
+    const perkBuild = createEmptyBuild(data.meta.snapshot, 'Perks');
+    perkBuild.specializationId = hellKnight.id;
+    let perkDraft = createSetupDraft(perkBuild);
+    const first = hkPerks[0];
+    expect(draftPerkRank(setDraftPerkRank(perkDraft, first, 999), first)).toBe(first.ranks);
+    perkDraft = fillDraftPerks(perkDraft, data, 'max-normal');
+    for (const perk of hkPerks) {
+      expect(draftPerkRank(perkDraft, perk)).toBe(perk.ascension ? 0 : perk.ranks);
+    }
+    const maxAll = fillDraftPerks(createSetupDraft(perkBuild), data, 'max-all');
+    if (hkAscension) expect(draftPerkRank(maxAll, hkAscension)).toBe(hkAscension.ranks);
+    for (const perk of hkPerks) expect(draftPerkRank(maxAll, perk)).toBe(perk.ranks);
+    expect(setupPerkPoints(perkBuild, maxAll, data)).toBe(hkPerks.reduce((sum, p) => sum + p.ranks * p.costPerRank, 0));
+    const cleared = clearDraftPerks({ ...maxAll, ascensionAllSpecs: true }, data);
+    for (const perk of hkPerks) expect(draftPerkRank(cleared, perk)).toBe(0);
+  });
+
+  it('toggles anointments up to the cap, trims on lower caps/Royal switch and respects ascension setting', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Anoint');
+    build.specializationId = monk.id;
+    const draft = createSetupDraft(build);
+    const cap = setupAnointmentCap(build, draft, data);
+    expect(cap).toBeGreaterThan(0);
+    const eligible = data.perks.filter((p) => p.anointmentEligible).slice(0, cap + 2);
+    let next = draft;
+    for (const perk of eligible) next = toggleDraftAnointment(next, perk.id, cap);
+    expect(next.anointments.length).toBe(cap);
+    next = toggleDraftAnointment(next, eligible[0].id, cap);
+    expect(next.anointments.length).toBe(cap - 1);
+    next = toggleDraftAnointment(next, eligible[cap + 1].id, cap);
+    expect(next.anointments.length).toBe(cap);
+    expect(lowerDraftAnointmentsToCap(next, Math.max(0, cap - 1)).anointments.length).toBe(cap - 1);
+
+    const royalBuild = createEmptyBuild(data.meta.snapshot, 'Royal');
+    royalBuild.specializationId = royal.id;
+    const highborn = royalPerks.find((p) => p.name === 'Highborn')!;
+    const master = royalPerks.find((p) => p.name === 'Master of All')!;
+    expect(highborn).toBeTruthy();
+    expect(master).toBeTruthy();
+    royalBuild.perkRanks = { [highborn.id]: 1, [master.id]: master.ranks >= 1 ? 1 : 0 };
+    const royalDraft = createSetupDraft(royalBuild);
+    const royalCap = setupAnointmentCap(royalBuild, royalDraft, data);
+    expect(royalCap).toBeGreaterThan(data.rules.anointmentRules.baseCap);
+    const royalEligible = data.perks.filter((p) => p.anointmentEligible).slice(0, royalCap);
+    royalDraft.anointments = royalEligible.map((p) => p.id);
+    const switched = switchDraftSpec(royalDraft, monk.id);
+    const monkCap = setupAnointmentCap(royalBuild, switched, data);
+    expect(monkCap).toBe(data.rules.anointmentRules.baseCap);
+    expect(royalDraft.anointments.length).toBeGreaterThan(monkCap);
+    expect(applySetupDraft(royalBuild, switched, data, index).anointments.length).toBe(monkCap);
+    const dirty = {
+      ...switched,
+      perkRanks: { ...switched.perkRanks, [monkPerks[0].id]: 999 },
+      anointments: [data.perks.find((p) => !p.anointmentEligible)!.id, 'perk:unknown:test', ...royalEligible.slice(0, 1).map((p) => p.id)],
+    };
+    const cleaned = applySetupDraft(royalBuild, dirty, data, index);
+    expect(cleaned.perkRanks[monkPerks[0].id]).toBe(monkPerks[0].ranks);
+    expect(cleaned.anointments).toEqual([royalEligible[0].id]);
+
+    const ascBuild = createEmptyBuild(data.meta.snapshot, 'Asc');
+    ascBuild.specializationId = royal.id;
+    ascBuild.perkRanks = { [highborn.id]: 1 };
+    const base = createSetupDraft(ascBuild);
+    const offCap = setupAnointmentCap(ascBuild, base, data);
+    const onCap = setupAnointmentCap(ascBuild, { ...base, ascensionAllSpecs: true }, data);
+    expect(onCap).toBeGreaterThanOrEqual(offCap);
+    expect(onCap).toBe(data.rules.anointmentRules.baseCap + data.rules.anointmentRules.royal.highbornAscensionExtra);
+  });
+});
+
+describe('signature specialization creatures', () => {
+  const animator = data.specs.find((s) => s.id === 'spec:animator')!;
+  const grovetender = data.specs.find((s) => s.id === 'spec:grovetender')!;
+  const mermaid = data.specs.find((s) => s.id === 'spec:mermaid')!;
+  const engineer = data.specs.find((s) => s.id === 'spec:engineer')!;
+  const animatus = data.creatures.find((c) => c.id === 'creature:animatus')!;
+  const herbling = data.creatures.find((c) => c.id === 'creature:herbling')!;
+  const benthic = data.creatures.find((c) => c.id === 'creature:benthic-guardian')!;
+  const roster = data.creatures
+    .filter((c) => ![animatus.id, herbling.id, benthic.id].includes(c.id))
+    .slice(0, 6)
+    .map((c) => c.id);
+
+  it('maps signature creatures and inserts on fresh/empty slots without duplicates', () => {
+    expect(signatureCreatureForSpec(animator.id, data)).toEqual({ specId: animator.id, specName: 'Animator', creatureId: animatus.id, creatureName: 'Animatus' });
+    expect(signatureCreatureForSpec(grovetender.id, data)).toEqual({ specId: grovetender.id, specName: 'Grovetender', creatureId: herbling.id, creatureName: 'Herbling' });
+    expect(signatureCreatureForSpec(mermaid.id, data)).toEqual({ specId: mermaid.id, specName: 'Mermaid', creatureId: benthic.id, creatureName: 'Benthic Guardian' });
+    expect(signatureCreatureForSpec(engineer.id, data)).toBeNull();
+    expect(signatureCreatureForSpec('spec:antiquarian', data)).toBeNull();
+    expect(signatureCreatureForSpec(null, data)).toBeNull();
+
+    const build = createEmptyBuild(data.meta.snapshot, 'Fresh Signature');
+    build.party[0].notes = 'keep these notes';
+    build.party[0].gems[0].tier = 5;
+    const before = build.party[0];
+    const draft = switchDraftSpec(createSetupDraft(build), animator.id);
+    const outcome = applySignatureCreature(build, draft, data);
+    expect(outcome.status).toBe('inserted');
+    expect(outcome.changed).toBe(true);
+    expect(outcome.slotIndex).toBe(0);
+    expect(outcome.party[0].creatureId).toBe(animatus.id);
+    expect(outcome.party[0].fusionId).toBeNull();
+    expect(outcome.party[0].artifact).toBe(before.artifact);
+    expect(outcome.party[0].nether).toBe(before.nether);
+    expect(outcome.party[0].gems).toBe(before.gems);
+    expect(outcome.party[0].notes).toBe('keep these notes');
+    expect(outcome.party.slice(1).every((s) => s.creatureId === null)).toBe(true);
+    expect(build.party[0].creatureId).toBeNull();
+    expect(signatureCreatureNotice(outcome)).toBe('Animator saved — Animatus added to Slot 01.');
+
+    const existing = createEmptyBuild(data.meta.snapshot, 'Slot 3');
+    existing.specializationId = monk.id;
+    existing.party[0] = slotWith(AEGIS.id);
+    existing.party[1] = slotWith(SMOKE.id);
+    existing.party[3].notes = 'slot 4 notes';
+    const filled = applySignatureCreature(existing, { specId: animator.id }, data);
+    expect(filled.slotIndex).toBe(2);
+    expect(filled.party.map((s) => s.creatureId)).toEqual([AEGIS.id, SMOKE.id, animatus.id, null, null, null]);
+    expect(filled.party[2].fusionId).toBeNull();
+    expect(filled.party[0]).toBe(existing.party[0]);
+    expect(filled.party[3].notes).toBe('slot 4 notes');
+    expect(signatureCreatureNotice(filled)).toBe('Animator saved — Animatus added to Slot 03.');
+
+    const primary = createEmptyBuild(data.meta.snapshot, 'Primary Present');
+    primary.specializationId = monk.id;
+    primary.party[2] = slotWith(animatus.id);
+    const primaryOutcome = applySignatureCreature(primary, { specId: animator.id }, data);
+    expect(primaryOutcome.status).toBe('already-in-party');
+    expect(primaryOutcome.party).toBe(primary.party);
+    expect(signatureCreatureNotice(primaryOutcome)).toBe('Animator saved — Animatus is already in the party.');
+    const fused = createEmptyBuild(data.meta.snapshot, 'Fusion Present');
+    fused.specializationId = monk.id;
+    fused.party[0] = slotWith(AEGIS.id, animatus.id);
+    const fusedOutcome = applySignatureCreature(fused, { specId: animator.id }, data);
+    expect(fusedOutcome.status).toBe('already-in-party');
+    expect(fusedOutcome.party).toBe(fused.party);
+    expect(validateBuild({ ...fused, specializationId: animator.id }, data, index).some((i) => i.id === 'team-signature-missing')).toBe(false);
+
+    for (const [spec, creature] of [[animator, animatus], [grovetender, herbling], [mermaid, benthic]] as const) {
+      const fresh = createEmptyBuild(data.meta.snapshot, `Fresh ${spec.name}`);
+      const res = applySignatureCreature(fresh, { specId: spec.id }, data);
+      expect(res.status).toBe('inserted');
+      expect(res.party[0].creatureId).toBe(creature.id);
+      expect(signatureCreatureNotice(res)).toBe(`${spec.name} saved — ${creature.name} added to Slot 01.`);
+    }
+  });
+
+  it('warns on full party/missing creature, handles spec switching/same-spec and one-step undo/redo', () => {
+    const full = createEmptyBuild(data.meta.snapshot, 'Full Party');
+    full.specializationId = monk.id;
+    full.party = full.party.map((slot, i) => ({ ...slot, creatureId: roster[i] }));
+    const outcome = applySignatureCreature(full, { specId: animator.id }, data);
+    expect(outcome.status).toBe('party-full');
+    expect(outcome.party).toBe(full.party);
+    expect(outcome.party.map((s) => s.creatureId)).toEqual(roster);
+    expect(signatureCreatureNotice(outcome)).toBe('Party full — Animatus belongs in an Animator party.');
+    const savedFull: Build = { ...full, specializationId: animator.id };
+    const fullIssues = validateBuild(savedFull, data, index);
+    expect(fullIssues.find((i) => i.id === 'team-signature-party-full')).toMatchObject({
+      severity: 'warning', scope: 'team', field: 'party', message: 'Animator runs with Animatus — party is full.',
+    });
+    expect(fullIssues.filter((i) => i.id === 'team-signature-missing')).toHaveLength(0);
+
+    const missing = createEmptyBuild(data.meta.snapshot, 'Missing Signature');
+    missing.specializationId = animator.id;
+    missing.party[0] = slotWith(AEGIS.id);
+    const missingIssues = validateBuild(missing, data, index);
+    expect(missingIssues.find((i) => i.id === 'team-signature-missing')).toMatchObject({
+      severity: 'warning', scope: 'team', field: 'party', message: 'Animator runs with Animatus — add Animatus to the party.',
+    });
+    expect(missingIssues.some((i) => i.severity === 'error' && i.id.includes('signature'))).toBe(false);
+    const present: Build = { ...missing, party: missing.party.map((s, i) => (i === 0 ? slotWith(animatus.id) : s)) };
+    expect(validateBuild(present, data, index).some((i) => i.id === 'team-signature-missing')).toBe(false);
+
+    const build = createEmptyBuild(data.meta.snapshot, 'Switch Away');
+    build.specializationId = animator.id;
+    build.party[0] = slotWith(animatus.id);
+    const away = applySignatureCreature(build, { specId: monk.id }, data);
+    expect(away.status).toBe('not-applicable');
+    expect(away.party).toBe(build.party);
+    expect(away.party[0].creatureId).toBe(animatus.id);
+    expect(signatureCreatureNotice(away)).toBeNull();
+    const swapped = applySignatureCreature(build, { specId: grovetender.id }, data);
+    expect(swapped.slotIndex).toBe(1);
+    expect(swapped.party[0].creatureId).toBe(animatus.id);
+    expect(swapped.party[1].creatureId).toBe(herbling.id);
+
+    const sameSpec = createEmptyBuild(data.meta.snapshot, 'Same Spec');
+    sameSpec.specializationId = animator.id;
+    const sameOutcome = applySignatureCreature(sameSpec, switchDraftSpec(createSetupDraft(sameSpec), animator.id), data);
+    expect(sameOutcome.status).toBe('unchanged-spec');
+    expect(sameOutcome.party).toBe(sameSpec.party);
+    expect(sameOutcome.party[0].creatureId).toBeNull();
+    expect(signatureCreatureNotice(sameOutcome)).toBeNull();
+
+    const undoBuild = createEmptyBuild(data.meta.snapshot, 'Undo Together');
+    const undoDraft = switchDraftSpec(createSetupDraft(undoBuild), animator.id);
+    const signature = applySignatureCreature(undoBuild, undoDraft, data);
+    expect(signature.changed).toBe(true);
+    const base = applySetupDraft(undoBuild, undoDraft, data, index);
+    const next: Build = { ...base, party: signature.party };
+    const history = recordBuildEdit(undefined, undoBuild, next, { now: 1000, coalesceKey: 'wb-setup-1' });
+    expect(history.past).toHaveLength(1);
+    const undone = undoBuildHistory(history, next);
+    expect(undone.build?.specializationId).toBeNull();
+    expect(undone.build?.party[0].creatureId).toBeNull();
+    const redone = redoBuildHistory(undone.history, undone.build!);
+    expect(redone.build?.specializationId).toBe(animator.id);
+    expect(redone.build?.party[0].creatureId).toBe(animatus.id);
+  });
+});
+
+/* ============================== SSR flows ============================== */
+
+describe('Roster SSR flows', () => {
+  it('renders rows, cues, click semantics, personality and no legacy expanders', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Roster Test');
+    build.party[1] = slotWith(AEGIS.id, null);
+    build.party[2] = slotWith(AEGIS.id, SMOKE.id, { artifactTraitId: data.traits[0]!.id, personality: 'personality:lazy' });
+    const html = render(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'fused', flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(html).toContain('Party roster');
+    expect(html).toContain('2/6 creatures');
+    expect((html.match(/data-slot-index="/g) ?? []).length).toBe(6);
+    for (const kind of ['innate', 'fused', 'artifact']) {
+      expect((html.match(new RegExp(`data-trait-slot="${kind}"`, 'g')) ?? []).length, kind).toBe(6);
+    }
+    expect(html).toContain('Aegis Angel');
+    expect(html).toContain(SMOKE_TRAIT.name);
+    expect(html).toContain('via Smoke Devil');
+    expect(html).toContain('FUSE');
+    expect(html).toContain('wb-tslot is-fused is-active');
+    expect(html).toContain('Not set');
+    expect((html.match(/Start here · Choose a creature/g) ?? []).length).toBe(1);
+    expect(html).toContain('＋ Choose partner');
+    expect(html).toContain('Choose a creature');
+    expect(html).toContain('draggable="true"');
+    expect(html).toContain('wb-row-grip');
+    const clickBuild = createEmptyBuild(data.meta.snapshot, 'Click semantics');
+    clickBuild.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    const clickHtml = render(inRouter(createElement(Roster, {
+      build: clickBuild, data, index, issues: [], activeSlot: 0, activeTrait: 'innate', flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(clickHtml).toContain('class="wb-row-creature"');
+    expect(clickHtml).toContain('aria-label="Inspect Slot 01 creature Aegis Angel fused with Smoke Devil"');
+    expect(clickHtml).not.toContain('Replace creature');
+    expect(clickHtml).not.toContain('click to pick');
+    expect(clickHtml).toContain('class="wb-tslot-main"');
+    expect(clickHtml).toContain('aria-label="Inspect Innate trait:');
+    expect(clickHtml).toContain('aria-label="Inspect Fused trait:');
+    expect(clickHtml).toContain('aria-label="Inspect Artifact trait:');
+    expect((clickHtml.match(/class="wb-tslot-change"/g) ?? []).length).toBe(18);
+    expect(clickHtml).toContain(`aria-label="Change innate trait — ${AEGIS_TRAIT.name}"`);
+    expect(clickHtml).toContain('aria-label="Change fused trait — ');
+    expect(clickHtml).toContain('aria-label="Change artifact trait — ');
+    for (const kicker of ['Innate', 'Fused', 'Artifact']) expect(clickHtml).toContain(`<span class="wb-tslot-kicker">${kicker}</span>`);
+    expect(clickHtml).toContain('class="wb-tslot-move"');
+    expect(clickHtml).toContain('class="wb-row-reorder"');
+    expect(clickHtml).toContain('aria-label="Move Slot 01 down"');
+    expect(html).toContain('wb-row-personality');
+    expect(html).toContain('>Lazy<');
+    expect(html).toMatch(/wb-row-personality[^>]*aria-label="Personality: Lazy/);
+    expect(html).not.toMatch(/wb-row-personality[^>]*title=/);
+
+    expect(html).not.toContain('wb-row-more-btn');
+    expect(html).not.toContain('wb-row-more');
+    expect(html).not.toContain('Plan fusions');
+    expect(html).not.toContain('Fusion Board');
+    expect(html).not.toContain('/fusion');
+    expect(html).not.toContain('wb-rail-team');
+    expect(html).not.toContain('clamp-2');
+    expect(html).not.toContain('Show Artifact, Nether, Spell Gems and Notes');
+    expect(html).toContain('wb-row-fusion-sprite');
+    expect(html).toContain('Click a creature for details below');
+    expect(html).not.toContain('Team → Gear');
+    expect(html).not.toContain('wb-roster-legend');
+    expect(html).not.toContain('Trait slots: Innate');
+    expect(html).not.toContain('wb-gear-panel');
+    expect(html).not.toContain('data-gear-panel');
+  });
+
+  it('shows fused/artifact cues and nether/notes markers without gem markers or legality dots', () => {
+    const artTrait = data.traits[0]!.id;
+    const fusedBuild = createEmptyBuild(data.meta.snapshot, 'Cue Test');
+    fusedBuild.party = fusedBuild.party.map((s, i) => slotWith(AEGIS.id, i === 3 ? null : SMOKE.id, { artifactTraitId: i === 3 ? null : artTrait }));
+    const fused = render(inRouter(createElement(Roster, {
+      build: fusedBuild, data, index, issues: [], activeSlot: 1, activeTrait: 'innate', flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(fused).not.toContain('Start here');
+    expect(fused).toContain('＋ Fusion');
+    expect(fused).toContain('NEXT');
+
+    const artBuild = createEmptyBuild(data.meta.snapshot, 'Artifact Cue');
+    artBuild.party = artBuild.party.map((s, i) => slotWith(AEGIS.id, SMOKE.id, { artifactTraitId: i === 2 ? null : artTrait }));
+    const art = render(inRouter(createElement(Roster, {
+      build: artBuild, data, index, issues: [], activeSlot: 0, activeTrait: 'innate', flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(art).not.toContain('Start here');
+    expect(art).not.toContain('＋ Fusion');
+    expect((art.match(/is-artifact is-empty is-cue/g) ?? []).length).toBe(1);
+    expect(art).toContain('NEXT');
+
+    const markerBuild = createEmptyBuild(data.meta.snapshot, 'Markers');
+    markerBuild.party[0] = slotWith(AEGIS.id, null, {
+      notes: 'remember this',
+      nether: { enabled: true, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+    });
+    markerBuild.party[0].gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] };
+    const marked = render(inRouter(createElement(Roster, {
+      build: markerBuild, data, index, issues: [], activeSlot: 0, activeTrait: 'innate', flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(marked).not.toContain('wb-legaldot');
+    expect(marked).toContain('wb-marker is-nether');
+    expect(marked).not.toContain('wb-marker is-gems');
+    expect(marked).not.toContain('Spell Gem slots. Open');
+    expect(marked).toContain('wb-marker is-notes');
+    expect(marked).not.toContain('wb-row-markers is-');
+  });
+});
+
+describe('TeamWorkspace boxes + BoxInspector', () => {
+  it('renders grouped boxes with compact summaries, inline notes, selection and macro summaries', () => {
+    const build = richBuild();
+    const html = render(inRouter(createElement(TeamWorkspace, teamProps(build, { selectedBox: { box: 'macros', slotIndex: 0 } }))));
+    for (const heading of ['Creature &amp; Spec', 'Loadout', 'Build-wide']) expect(html).toContain(heading);
+    expect(html).not.toMatch(/role="tab"/);
+    expect(html).not.toContain('teamw-tabs');
+    expect(html).not.toContain('teamw-panel');
+    expect(html).not.toContain('<details');
+    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes']) {
+      expect(html).toContain(`data-box="${box}"`);
+    }
+    expect(html).toContain('data-selected-box="macros"');
+    expect(html).toMatch(/wb-box is-macros is-selected/);
+    expect(html).toContain('Rarity 600');
+    expect(html).toContain('2 traits · 2 spells');
+    expect(html).toContain(TRAIT_1.name);
+    expect(html).toContain(FIREBALL.name);
+    expect(html).toContain('4 / 8');
+    expect(html).toContain('wb-pip is-on');
+    expect(html).not.toContain('Plan a Nether Stone');
+    expect(html).not.toContain('Rarity budget');
+    expect(html).not.toContain('Match rarity');
+    expect(html).not.toContain('How Nether Stones work');
+    for (const note of ['Slot note text', 'Artifact note text', 'Nether note text', 'Gems note text', 'Relic note text', 'Card note text', 'Guild note text', 'Build notes strategy']) {
+      expect(html).toContain(note);
+    }
+    expect((html.match(/class="notefield/g) ?? []).length).toBeGreaterThanOrEqual(8);
+    for (const label of ['Relics', 'Netherstone', 'Artifact', 'Spell Gems', 'Cards', 'Guilds', 'Macros', 'Build notes', 'Spec &amp; Perks']) {
+      expect(html).toContain(`aria-label="${label} — open in Inspector"`);
+    }
+    for (const title of ['Spec &amp; Perks', 'Slot note', 'Netherstone', 'Spell Gems', 'Relics', 'Cards', 'Guilds', 'Build notes', 'Artifact note', 'Netherstone note', 'Spell Gems note']) {
+      expect(html).toContain(title);
+    }
+    expect(html).toContain('2 saved');
+    expect(html).toContain('2 macros saved');
+    expect(html).toContain('Healing Triage');
+    expect(html).toContain('Trait Watch');
+    expect(html).toContain(`2 / 20 lines · If any ally has &lt; 20% Health, cast ${HEALING.name} on that creature`);
+    expect(html).toContain(`1 / 20 lines · If any enemy trait: ${TRAIT_1.name}, defend`);
+    expect(html).toContain('aria-label="Add macro — start a new macro in the Inspector"');
+    expect(html).toContain('5 boxes');
+    expect(html).toContain('Relics · Cards · Guilds · Macros · Build notes');
+    expect(html).not.toContain('data-macros-detail');
+    expect(html).not.toContain('In-game guide (5 pages');
+    expect(html).not.toContain('data-team-tab="acquisition"');
+    expect(html).not.toMatch(/>Acquisition</);
+    expect(html).not.toContain('role="dialog"');
+    expect(html).toContain('Copy gear');
+    expect(html).toContain('Paste gear');
+    expect(html).not.toContain('wb-slot-menu-targets');
+    expect(html).toContain('data-icon-kind="spec"');
+    expect(html).toContain('data-icon-kind="class"');
+    expect(html).toContain('notefield');
+
+    const specsBuild = createEmptyBuild(data.meta.snapshot, 'Spec Box');
+    specsBuild.specializationId = SPEC.id;
+    const specBox = render(inRouter(createElement(TeamWorkspace, teamProps(specsBuild))));
+    expect(specBox).toContain(SPEC.name);
+    expect(specBox).not.toContain('setup-body');
+    expect(specBox).not.toContain('Max normal');
+    expect(specBox).not.toContain('Include Ascension');
+    expect(specBox).not.toContain('Recommended picks');
+    expect(specBox).not.toContain('>Setup<');
+
+    const emptyMacros = richBuild();
+    delete emptyMacros.macros;
+    const emptyMacroHtml = render(inRouter(createElement(TeamWorkspace, teamProps(emptyMacros, { selectedBox: { box: 'macros', slotIndex: 0 } }))));
+    expect(emptyMacroHtml).toContain('No macros saved');
+    expect(emptyMacroHtml).toContain('0 saved');
+    expect(emptyMacroHtml).toContain('Add macro');
+
+    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes'] as BoxKind[]) {
+      const selected = render(inRouter(createElement(TeamWorkspace, teamProps(build, { selectedBox: { box, slotIndex: 0 } }))));
+      expect(selected).toContain(`data-selected-box="${box}"`);
+      expect(selected).toMatch(new RegExp(`wb-box is-${box} is-selected`));
+    }
+
+    const slotBuild = createEmptyBuild(data.meta.snapshot, 'Gear Boxes');
+    slotBuild.party[2] = slotWith(SMOKE.id, null, {
+      artifact: { typeId: ART_TYPE.id, tier: 10, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
+      gems: [
+        { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] },
+        { spellId: null, tier: 1, propertyIds: [null, null, null] },
+        { spellId: null, tier: 1, propertyIds: [null, null, null] },
+      ],
+    });
+    slotBuild.party[0] = slotWith(AEGIS.id, null);
+    const slotHtml = render(inRouter(createElement(TeamWorkspace, teamProps(slotBuild, { activeSlot: 2 }))));
+    expect(slotHtml).toContain('SLOT 03 · Smoke Devil');
+    expect(slotHtml).toContain(FIREBALL.name);
+    expect(slotHtml).toContain('wb-slot-menu-btn');
+    expect(slotHtml).not.toContain('wb-gear-panel');
+    expect(slotHtml).not.toContain('data-gear-tab=');
+    expect(slotHtml).not.toContain('wb-row-more');
+    expect(slotHtml).not.toContain('Aegis Angel');
+
+    const relicBuild = createEmptyBuild(data.meta.snapshot, 'Relic Box');
+    relicBuild.relics = [{ id: 'relic_plan_0', relicId: data.relics[0]!.id, bearer: 0, rank: 10 }];
+    const relicHtml = render(inRouter(createElement(TeamWorkspace, teamProps(relicBuild))));
+    expect(relicHtml).toContain(data.relics[0]!.name);
+    expect(relicHtml).toContain('Piety');
+    expect(relicHtml).not.toContain(`${data.relics[0]!.god} · ${data.relics[0]!.god}`);
+    relicBuild.relics[0].bearer = 9;
+    expect(render(inRouter(createElement(TeamWorkspace, teamProps(relicBuild))))).toContain('Invalid slot (9)');
+  });
+
+  it('maps every box focus to Inspector content, headers and nether/relic detail states', () => {
+    const build = richBuild();
+    const cases: { box: BoxKind; text: string[] }[] = [
+      { box: 'spec', text: ['setup-body', 'Spec &amp; Perks', 'Max normal', 'Include Ascension'] },
+      { box: 'slot', text: ['Slot note text', 'Slot 01 note', 'creature &amp; slot notes'] },
+      { box: 'artifact', text: ['Artifact type', 'Artifact tier', 'Artifact note text', ART_STAT.name] },
+      { box: 'nether', text: ['Nether Stone', 'Rarity budget', 'Trait 1', 'Spell 1', 'Extra Spell Gem slots', 'Nether note text'] },
+      { box: 'gems', text: ['Spell Gems', 'All gems → T15', 'Manual slots', 'Gems note text', FIREBALL.name] },
+      { box: 'relics', text: ['Relics', 'Add Relic', 'Max relic ranks', RELIC.name, 'Bearer', 'Relic note text'] },
+      { box: 'cards', text: ['Cards', 'Add Card', 'Max to Tier III', CARD.family, 'Card note text'] },
+      { box: 'guilds', text: ['Guilds', 'Max to 50', GUILD.name, 'Guild note text', 'Target 12'] },
+      {
+        box: 'macros',
+        text: [
+          'data-macros-detail', 'Planning reference — recreate these lines in the in-game Macro Editor', 'Atlas does not run macros',
+          'In-game guide (5 pages, verbatim)', 'data-guide-page="introduction"', 'A macro is a set of instructions',
+          'data-guide-page="using-a-macro"', 'Assign Macro', 'Saved macros', '2 / 24 saved', 'Add macro',
+          'Healing Triage', 'Trait Watch', 'data-macro-editor="macro_triage"', 'Edit Macro', '2 / 20 lines',
+          'Add Line', 'Copy Macro', 'If any ally has &lt; 20% Health', `cast ${HEALING.name} on that creature`,
+          'attack a random enemy', 'Not captured from the game (Unknown)',
+        ],
+      },
+      { box: 'notes', text: ['Build notes', 'Build notes strategy', 'Item notes'] },
+    ];
+    for (const { box, text } of cases) {
+      const html = renderInspectorWithBox(build, { box, slotIndex: 0 });
+      for (const needle of text) expect(html, `${box} should contain ${needle}`).toContain(needle);
+      expect(html).toContain('wb-insp-focus');
+      expect(html).toContain(`data-box-focus="${box}"`);
+      expect(html).toContain('wb-insp-back');
+      expect(html).toContain('Back to Slot 01 · Aegis Angel creature');
+      for (const tab of ['inspector', 'advisor', 'checks', 'sources']) expect(html).toContain(`wb-tab-${tab}`);
+    }
+    for (const box of ['slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes', 'spec'] as BoxKind[]) {
+      const header = boxFocusHeader({ box, slotIndex: 0 }, build, index);
+      const expected = box === 'nether' ? 'netherstone' : box === 'slot' ? 'slot note' : box === 'notes' ? 'build notes' : box;
+      expect(header.kicker.toLowerCase()).toContain(expected);
+      expect(header.backLabel).toBe('Back to Slot 01 · Aegis Angel creature');
+    }
+
+    const nether = renderInspectorWithBox(build, { box: 'nether', slotIndex: 0 });
+    for (const needle of [
+      'class="wbn is-on"', 'Nether Stone', 'Rarity 600', 'Rarity budget', 'Match rarity', 'Trait 1', 'Trait 2', 'Trait 3',
+      'Choose trait', 'Spell 1', 'Spell 2', 'Spell 3', 'Choose spell', 'Extra Spell Gem slots', '4 / 8',
+      'Extra gem slots → 8', 'Netherstone note', 'Nether note text', 'How Nether Stones work', 'Plan a Nether Stone',
+      'Change trait', 'Change spell', 'Sources',
+    ]) expect(nether, needle).toContain(needle);
+
+    const off = richBuild();
+    off.party[0].nether = { ...off.party[0].nether, enabled: false };
+    const offHtml = renderInspectorWithBox(off, { box: 'nether', slotIndex: 0 });
+    expect(offHtml).toContain('Plan a Nether Stone');
+    expect(offHtml).toContain('Blueprint off');
+    expect(offHtml).toContain('OFF');
+    expect(offHtml).toContain('How Nether Stones work');
+    expect(offHtml).not.toContain('Rarity budget');
+
+    const relics = renderInspectorWithBox(build, { box: 'relics', slotIndex: 0 });
+    for (const needle of [
+      'Add Relic', 'data-relic-plan="relic_plan_0"', `aria-label="${RELIC.name} bearer"`, `Slot 01 — ${AEGIS.name}`,
+      'Unattuned — no bearer', 'Rank 50', 'Relic note text', `+${data.rules.relicRules.statBonusPerRankPct}% ${RELIC.statBonus}/rank`,
+    ]) expect(relics, needle).toContain(needle);
+    expect(relics).not.toContain(`${RELIC.god} · ${RELIC.god}`);
+    expect(relics).not.toContain(`${RELIC.title} · ${RELIC.god}`);
+    const invalid = richBuild();
+    invalid.relics[0].bearer = 9;
+    const invalidHtml = renderInspectorWithBox(invalid, { box: 'relics', slotIndex: 0 });
+    expect(invalidHtml).toContain('Invalid slot (9)');
+    expect(invalidHtml).toContain('teamw-bearer-line');
+    expect(renderInspectorWithBox(richBuild(), { box: 'artifact', slotIndex: 0 })).toContain('notefield');
+  });
+
+  it('renders macro builder line caps, incomplete guidance and verbatim guide pages', () => {
+    const build = richBuild();
+    build.macros = [
+      {
+        id: 'macro_full', name: 'Full Macro',
+        lines: Array.from({ length: 20 }, () => ({
+          testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy',
+        })),
+      },
+      { id: 'macro_draft', name: 'Draft Macro', lines: [{ testGroupId: 'ally', conditionId: 'has-buff', actionId: 'cast-on' }] },
+    ];
+    const fullHtml = renderInspectorWithBox(build, { box: 'macros', slotIndex: 0, itemId: 'macro_full' });
+    expect(fullHtml).toContain('20 / 20 lines');
+    expect(fullHtml).toContain('data-macro-line="19"');
+    expect(fullHtml).toContain('This macro already has the maximum number of lines.');
+    expect(fullHtml).toMatch(/aria-label="Add Line to this macro"[^>]*disabled|disabled[^>]*aria-label="Add Line to this macro"/);
+    const draftHtml = renderInspectorWithBox(build, { box: 'macros', slotIndex: 0, itemId: 'macro_draft' });
+    expect(draftHtml).toContain('data-macro-editor="macro_draft"');
+    expect(draftHtml).toContain('1 / 20 lines');
+    expect(draftHtml).toContain('If ally ({1}) has {1}, cast {1} on {2}');
+    expect(draftHtml).toContain('Needs {1}, {2} to match the in-game wording.');
+    expect(draftHtml).toContain('wbm-guide-page');
+    expect((draftHtml.match(/data-guide-page=/g) ?? []).length).toBe(5);
+    expect(draftHtml).not.toMatch(/\stitle="/);
+  });
+});
+
+describe('SlotMore + editors', () => {
+  function moreProps(tab: 'artifact' | 'nether' | 'gems' | 'notes' = 'artifact') {
+    const build = createEmptyBuild(data.meta.snapshot, 'More Test');
+    build.party[0] = slotWith(AEGIS.id, null, {
+      artifact: { typeId: ART_TYPE.id, tier: 10, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
+      nether: { enabled: true, rarity: 0, traitIds: [data.traits[0].id, null, null], spellIds: [FIREBALL.id, null, null], extraGemSlots: 1, note: '' },
+    });
+    return {
+      slot: build.party[0], slotIndex: 0, slotCount: 6, build, data, index, issues: [],
+      patchSlot: () => {}, openPicker: () => {}, openSources: () => {}, onOpenChecks: () => {},
+      tools: emptyTools(), onRunMax: () => {}, activeTab: tab,
+    };
+  }
+
+  it('flattens gear panes and renders nether/artifact blueprint states', () => {
+    const artifact = renderToStaticMarkup(createElement(SlotMore, moreProps('artifact')));
+    expect(artifact).toContain('wb-gear-panel');
+    expect(artifact).not.toContain('role="tablist"');
+    expect(artifact).toContain('Artifact');
+    expect(artifact).not.toContain('data-gear-tab=');
+    expect(artifact).toContain('Copy gear');
+    expect(artifact).toContain('Paste gear');
+    expect(artifact).toContain('aria-haspopup="menu"');
+    expect(artifact).toContain('data-gear-panel="artifact"');
+    expect(artifact).toContain('data-acc="artifactSlots"');
+    expect(artifact).toContain('aria-expanded="true"');
+    expect(artifact).not.toContain('Plan a Nether Stone');
+    expect(artifact).not.toContain('Match rarity to estimate');
+    expect(artifact).not.toContain('wb-more-grid');
+    expect(artifact).not.toContain('wb-more-foot');
+    expect(artifact).not.toContain('clamp-2');
+    expect(renderToStaticMarkup(createElement(SlotMore, moreProps('artifact')))).not.toContain('wb-gear-close');
+
+    const netherTab = renderToStaticMarkup(createElement(SlotMore, moreProps('nether')));
+    for (const needle of [
+      'data-gear-panel="nether"', 'data-wb-anchor="nether"', 'Nether Stone', 'Plan a Nether Stone',
+      'Match rarity to estimate', 'Extra gem slots → 8', 'Artifact tier 50 + post-50 upgrade', 'Blueprint note',
+    ]) expect(netherTab, needle).toContain(needle);
+    expect(netherTab).not.toContain('Artifact type');
+    expect(netherTab).not.toContain('clamp-2');
+
+    const gemsTab = renderToStaticMarkup(createElement(SlotMore, moreProps('gems')));
+    expect(gemsTab).toContain('data-gear-panel="gems"');
+    expect(gemsTab).toContain('All gems → T15');
+    expect(gemsTab).not.toContain('Plan a Nether Stone');
+    const notesTab = renderToStaticMarkup(createElement(SlotMore, moreProps('notes')));
+    for (const needle of ['data-gear-panel="notes"', 'wb-notes', 'Slot notes', 'No notes']) expect(notesTab).toContain(needle);
+    expect(notesTab).not.toContain('>Empty<');
+
+    const slot = slotWith(AEGIS.id);
+    slot.artifact = { ...slot.artifact, typeId: ART_TYPE.id, tier: 10 };
+    const artifactEditor = renderToStaticMarkup(createElement(ArtifactEditor, {
+      slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onRequestMax: () => {},
+    }));
+    expect(artifactEditor).not.toContain('Match rarity to estimate');
+    expect(artifactEditor).not.toContain('Extra gem slots → 8');
+    expect(artifactEditor).toContain('Open Nether');
+    expect(artifactEditor).toContain('Nothing planned');
+    expect(artifactEditor).not.toContain('No Nether Stone planned');
+    expect(artifactEditor).not.toContain('motion-unseal');
+    expect(artifactEditor).not.toContain('clamp-2');
+    const netherEditor = renderToStaticMarkup(createElement(NetherEditor, {
+      slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onRequestMax: () => {},
+    }));
+    expect(netherEditor).toContain('Plan a Nether Stone');
+    expect(netherEditor).toContain('Nether Slot locked');
+    expect(netherEditor).toContain('How Nether Stones work');
+    const artifactBoxBuild = createEmptyBuild(data.meta.snapshot, 'Artifact Trait');
+    artifactBoxBuild.party[0] = slotWith(AEGIS.id, null, {
+      artifact: { typeId: ART_TYPE.id, tier: 20, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
+      artifactTraitId: TRAIT_1.id,
+    });
+    const boxHtml = render(inRouter(createElement(TeamWorkspace, teamProps(artifactBoxBuild))));
+    expect(boxHtml).toContain(TRAIT_1.name);
+    expect(boxHtml).toContain('Trait: ' + TRAIT_1.name);
+    expect(boxHtml).not.toContain('Change on Sheet');
+    expect(boxHtml).toContain('data-wb-anchor="artifactTrait"');
+    expect(renderToStaticMarkup(createElement(ArtifactEditor, {
+      slot: artifactBoxBuild.party[0]!, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+    }))).not.toContain('Change on Sheet');
+  });
+
+  it('renders gem cards, All gems T15 enable/disable and overflow removal banner', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Gem Editor');
+    const slot = slotWith(AEGIS.id);
+    slot.gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] };
+    build.party[0] = slot;
+    const props = {
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+      onMaxGems: () => {}, onRemoveGem: () => {}, onRemoveExtraGems: () => {},
+    };
+    const html = renderToStaticMarkup(createElement(GemEditor, props));
+    expect((html.match(/class="motion-glyph motion-gem"/g) ?? []).length).toBe(3);
+    expect(html).toContain('All gems → T15');
+    expect(html).toMatch(/wb-gem-maxall[^>]*>/);
+    expect(html).not.toMatch(/wb-gem-maxall[^>]*disabled/);
+    expect(html).toContain('data-icon-kind="class"');
+    expect(html).toContain('Properties');
+    expect(html).toContain('obs-acc');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('clamp-2');
+    slot.gems = slot.gems.map((g) => ({ ...g, tier: 15 }));
+    expect(renderToStaticMarkup(createElement(GemEditor, props))).toMatch(/wb-gem-maxall[^>]*disabled/);
+
+    slot.gems = Array.from({ length: 6 }, () => ({ spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] }));
+    const overflow = renderToStaticMarkup(createElement(GemEditor, props));
+    expect((overflow.match(/is-over-capacity/g) ?? []).length).toBeGreaterThan(0);
+    expect(overflow).toContain('wb-gem-remove-extra');
+    expect(overflow).toContain('Remove extra');
+    expect(overflow).toContain('wb-gem-remove has-label');
+    expect(overflow).toMatch(/Remove extra Gem \d+ — over capacity/);
+    expect(overflow).toContain('Duplicate and off-class gems are warnings only.');
+    expect(overflow).not.toContain('By default a creature cannot equip duplicate copies');
+    expect(overflow).not.toContain('Warnings, not errors');
+  });
+});
+
+describe('InspectorPanel + Sources + Checks', () => {
+  it('shows dock tabs, stacked traits, fusion pair, personality selector and no warning surfaces', () => {
+    const html = render(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'fused', onCollapse: () => {}, patchSlot: () => {} }))));
+    for (const needle of [
+      'wb-dock-tabs', 'wb-tab-inspector', 'wb-tab-advisor', 'wb-tab-checks', 'wb-tab-sources', 'role="tablist"',
+      'aria-selected="true"', 'Advisor', 'Checks', 'Sources', 'wb-dock-collapse', 'aria-label="Hide inspector panel"',
+      AEGIS.name, 'Angel', 'RD 25', 'wb-insp-stats', 'data-insp-trait-block="innate"', 'data-insp-trait-block="fused"',
+      'data-insp-trait-block="artifact"', AEGIS_TRAIT.name, AEGIS_TRAIT.text.split(' ').slice(3, 8).join(' '),
+      SMOKE_TRAIT.name, SMOKE_TRAIT.text.split(' ').slice(0, 8).join(' '), '100% more damage to creatures', 'Does not stack',
+      'Fusion pair', 'Smoke Devil', 'Change partner', 'averaged with Smoke Devil',
+    ]) expect(html, needle).toContain(needle);
+    expect(html).not.toContain('wb-insp-trait-tabs');
+    expect(html).not.toMatch(/wb-insp-trait-tab[" ]/);
+    expect(html).not.toContain('clamp-2');
+    expect(html).not.toContain('Warnings &amp; legality');
+    expect(html).not.toContain('Open Checks');
+    expect(html).not.toContain('No issues flagged');
+    expect(html).not.toContain('wb-insp-swap');
+    expect(html).not.toContain('Swap with');
+    expect(html).not.toContain('Artifact &amp; gear');
+    expect(html).not.toContain('wb-insp-actions');
+    expect(html).not.toContain('Edit artifact');
+    expect(html).not.toContain('Edit fusion');
+    expect(html).not.toContain('wb-insp-pair-actions');
+    expect(html).not.toContain('title="');
+
+    const lazy = createEmptyBuild(data.meta.snapshot, 'Personality UI');
+    lazy.party[0] = slotWith(AEGIS.id, null, { personality: 'personality:lazy' });
+    const lazyHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: lazy, patchSlot: () => {} }))));
+    for (const needle of [
+      'wb-insp-personality', 'About personality', '<option value="personality:lazy" selected="">Lazy</option>',
+      'Lazy: +40% Health growth / 20% Attack growth',
+    ]) expect(lazyHtml, needle).toContain(needle);
+    expect((lazyHtml.match(/<option /g) ?? []).length).toBe(21);
+    expect(lazyHtml).not.toContain('title="');
+    const unset = createEmptyBuild(data.meta.snapshot, 'Personality unset');
+    unset.party[0] = slotWith(AEGIS.id, null);
+    const unsetHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: unset, patchSlot: () => {} }))));
+    expect(unsetHtml).toMatch(/<option value="" selected="">Unset \(sim baseline\)<\/option>/);
+    expect(unsetHtml).toContain('keeps the simulator Personality baseline toggle');
+  });
+
+  it('previews hovered traits and renders empty-slot/artifact CTAs', () => {
+    const innate = render(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'innate' }))));
+    expect(innate).toContain(AEGIS_TRAIT.name);
+    expect(innate).toContain('Innate trait');
+    expect(innate).toContain(AEGIS_TRAIT.text.split(' ').slice(3, 8).join(' '));
+    expect(innate).toContain(SMOKE_TRAIT.name);
+    expect(innate).toContain('＋ Choose artifact trait');
+
+    const build = createEmptyBuild(data.meta.snapshot, 'Hover Preview');
+    build.party[0] = slotWith(AEGIS.id, null);
+    build.party[1] = slotWith(null, null);
+    build.party[2] = slotWith(SMOKE.id, null);
+    const hovered = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build, hoverTrait: { slotIndex: 2, kind: 'innate' }, activeTrait: 'innate',
+    }))));
+    expect(hovered).toContain('previewing Slot 03 innate');
+    expect(hovered).toContain('data-insp-preview="innate"');
+    expect(hovered).toContain(SMOKE_TRAIT.name);
+    expect(hovered).toContain(SMOKE_TRAIT.text.split(' ').slice(0, 8).join(' '));
+    expect(hovered).toContain(AEGIS_TRAIT.name);
+
+    const empty = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build: createEmptyBuild(data.meta.snapshot, 'Empty Inspector'), activeSlot: 0, hasSpec: false,
+    }))));
+    expect(empty).toContain('Empty slot');
+    expect(empty).toContain('Choose creature');
+    expect(empty).toContain('Choose specialization');
+    const artifact = render(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'artifact' }))));
+    expect(artifact).toContain('Artifact trait not set');
+    expect(artifact).toContain('＋ Choose artifact trait');
+    expect(artifact).not.toContain('Artifact &amp; gear');
+    expect(artifact).not.toContain('Edit artifact');
+  });
+
+  it('keeps warnings, counts and quick actions in Checks only, including duplicate no-stack notes', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Inspector Overflow');
+    build.party[0] = slotWith(AEGIS.id, null);
+    const issue: ValidationIssue = { id: 'slot-1-gems-overflow', severity: 'error', scope: 'slot', slotIndex: 0, field: 'gems', message: 'Slot 1: 4 Spell Gems listed, but only 3 slots are available.' };
+    const warn: ValidationIssue = { id: 'slot-1-warning', severity: 'warning', scope: 'slot', slotIndex: 0, field: 'gems', message: 'Off-class Spell Gem warning.' };
+    const info: ValidationIssue = { id: 'slot-1-info', severity: 'info', scope: 'slot', slotIndex: 0, field: 'gems', message: 'Info note about gems.' };
+    const layout = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build, activeTrait: 'innate', issues: [issue, warn, info], slotIssues: [issue, warn, info],
+      issueQuickActions: () => [{ id: 'gems-trim', label: 'Trim to 3 gems', primary: true }], onIssueQuickAction: () => {},
+    }))));
+    for (const banned of ['Warnings &amp; legality', 'wb-insp-issue', 'Remove extra', 'Trim to 3 gems', 'No issues flagged']) {
+      expect(layout).not.toContain(banned);
+    }
+    expect(layout).toMatch(/wb-tab-count is-warn">3</);
+
+    const checks = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build, tab: 'checks', issues: [issue, warn, info], slotIssues: [issue, warn, info],
+      issueQuickActions: () => [{ id: 'gems-trim', label: 'Trim to 3 gems', primary: true }],
+      onIssueQuickAction: () => {}, issueGoLabel: () => 'Go to Spell Gems',
+    }))));
+    for (const needle of [
+      'wb-issue-groups', 'wb-issue-group is-error', 'wb-issue-group is-warning', 'wb-issue-group is-info',
+      'Errors', 'Warnings', 'Info', 'wb-issue-group-count', 'Trim to 3 gems', issue.message,
+    ]) expect(checks, needle).toContain(needle);
+
+    const advisor = render(inRouter(createElement(InspectorPanel, inspectorProps({ tab: 'advisor' }))));
+    expect(advisor).toContain('wb-advisor');
+    expect(advisor).toContain('Advisor');
+    expect(advisor).toContain('aria-selected="true"');
+
+    const noStackBuild = createEmptyBuild(data.meta.snapshot, 'No-stack peer');
+    noStackBuild.party[0] = slotWith(SMOKE.id, null);
+    noStackBuild.party[1] = slotWith(SMOKE.id, null);
+    const issues = validateBuild(noStackBuild, data, index);
+    const noStack = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build: noStackBuild, activeTrait: 'innate', tab: 'inspector', issues, slotIssues: issues.filter((i) => i.scope === 'slot' && i.slotIndex === 0),
+    }))));
+    expect(noStack).not.toContain('wb-insp-nostack-note');
+    expect(noStack).not.toContain('Does not stack — also on');
+    expect(noStack).not.toContain('Warnings &amp; legality');
+    expect(noStack).toContain('Does not stack');
+    const noStackChecks = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build: noStackBuild, activeTrait: 'innate', tab: 'checks', issues,
+    }))));
+    expect(noStackChecks).toContain('wb-issue-groups');
+    expect(noStackChecks).toContain('Warnings');
+  });
+
+  it('renders SourcesAside tabs with advisor view and ChecksBody issue groups', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Aside Test');
+    build.specializationId = SPEC.id;
+    build.party[0] = slotWith(AEGIS.id, null);
+    const html = render(inRouter(createElement(SourcesAside, {
+      asideRef: { current: null }, build, data, index, activeSlot: 0, tab: 'advisor', onTabChange: () => {},
+      sourceFocus: null, onClearFocus: () => {}, issues: [], onGoToIssue: () => {}, advisorCount: 4,
+      advisorView: createElement('div', { className: 'advisor-stub' }, 'ADVISOR_VIEW'),
+    })));
+    for (const needle of ['id="wb-tab-inspector"', 'id="wb-tab-sources"', 'id="wb-tab-checks"', 'id="wb-tab-advisor"', 'ADVISOR_VIEW', 'wb-advisor', 'Advisor', '>4<']) {
+      expect(html).toContain(needle);
+    }
+    const checks = render(inRouter(createElement(ChecksBody, {
+      build, data, index, activeSlot: 0,
+      issues: [{ id: 'slot-01-fusion-self', severity: 'error', scope: 'slot', slotIndex: 0, field: 'fusion', message: 'Creature cannot be fused with itself.' }],
+      onGoToIssue: () => {}, issueQuickActions: () => [{ id: 'fusion-clear', label: 'Clear fusion', primary: true }],
+      onIssueQuickAction: () => {}, issueGoLabel: () => 'Go to fusion picker',
+    })));
+    for (const needle of ['Checks', 'Errors', '1', 'Creature cannot be fused with itself.', 'Clear fusion', 'Go to fusion picker']) expect(checks).toContain(needle);
+    expect(checks).not.toContain('Fusion Board');
+  });
+});
+
+describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav', () => {
+  it('DockPicker renders explicit Use / Use & next, preview hints and no per-row apply or pre-roll FX', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Picker parity');
+    build.party[0] = slotWith(AEGIS.id, null);
+    const sets = buildPickerItemSets(data, index);
+    const creatureView = describePicker({ kind: 'creature', slotIndex: 0 }, build, data, index, sets)!;
+    const html = render(inRouter(createElement(DockPicker, {
+      request: { kind: 'creature', slotIndex: 0 }, view: creatureView, build, data, index,
+      creatureIndex: buildCreatureSearchIndex(data, index), onSelect: () => {}, onClear: () => {}, onClose: () => {}, onUseNext: () => {},
+    })));
+    for (const needle of [
+      'dp-back', 'Back', 'dp-use', 'Use &amp; next', '↑↓ move · Enter use · Alt+Enter use &amp; next · Esc back',
+      'data-current="true"', 'role="option"', 'aria-activedescendant=',
+    ]) expect(html, needle).toContain(needle);
+    for (const banned of ['dp-row-act', 'wb-oneshot-anim', 'dp-summon-sigil']) expect(html).not.toContain(banned);
+
+    const spellView = describePicker({ kind: 'artifactSpell', slotIndex: 0 }, build, data, index, sets)!;
+    const spellHtml = render(inRouter(createElement(DockPicker, {
+      request: { kind: 'artifactSpell', slotIndex: 0 }, view: spellView, build, data, index,
+      creatureIndex: buildCreatureSearchIndex(data, index), onSelect: () => {}, onClear: () => {}, onClose: () => {},
+    })));
+    for (const needle of ['dp-use', 'dp-back', 'Select a row to preview it here', '↑↓ move · Enter use · Esc back']) expect(spellHtml).toContain(needle);
+    for (const banned of ['dp-row-act', 'wb-oneshot-anim']) expect(spellHtml).not.toContain(banned);
+  });
+
+  it('FusionCandidatePreview renders rich, overridden, empty and orphan states', () => {
+    const b = createEmptyBuild(data.meta.snapshot, 'Board Test');
+    b.specializationId = 'spec:cleric';
+    b.party[0].creatureId = AEGIS.id;
+    b.party[0].fusionId = SMOKE.id;
+    b.party[0].gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] };
+    b.party[0].artifact = { ...b.party[0].artifact, typeId: data.rules.artifactTypes[0]?.id ?? null, tier: 10 };
+    b.relics = [{ id: 'relic_plan_0', relicId: ARBITER.id, bearer: 0, rank: 10 }];
+    const slot: PartySlot = { ...createEmptySlot(3), creatureId: DIAMOND.id, fusionId: SMOKE.id, artifactTraitId: DIAMOND.traitId };
+    slot.gems[0] = { spellId: HEALING.id, tier: 5, propertyIds: [null, null, null] };
+    const previewBuild = { ...b, party: [{ ...slot }, ...b.party.slice(1)] };
+    const preview = fusionPreview(DIAMOND.id, SMOKE.id, slot, index, data, {
+      draft: createFusionDraft(previewBuild, data), build: previewBuild, slotIndex: 0,
+    });
+    expect(preview.classChanged).toBe(true);
+    const html = renderToStaticMarkup(createElement(FusionCandidatePreview, { preview, index, compact: true }));
+    const diamondTraitName = index.traitById.get(DIAMOND.traitId)!.name;
+    for (const needle of [
+      'aria-label="Fusion candidate preview"', 'is-compact', DIAMOND.name, SMOKE.name, 'Effective class', 'Chaos',
+      'Does not stack', 'Fused trait', SMOKE_TRAIT.name, SMOKE_TRAIT.text.split(' ').slice(0, 4).join(' '),
+      'Averaged base stats', 'Averaged with the fusion partner, rounded down (floor).', 'Total',
+      `Spell Gem off-class: ${HEALING.name}`, `No-stack conflict: ${diamondTraitName}`, 'Copy usage',
+      'in current build', 'in roster',
+    ]) expect(html, needle).toContain(needle);
+    expect(html).not.toContain('<details');
+
+    const custom = renderToStaticMarkup(createElement(FusionCandidatePreview, {
+      preview, primaryName: 'Custom Primary', partnerName: 'Custom Partner',
+    }));
+    expect(custom).toContain('Custom Primary');
+    expect(custom).toContain('Custom Partner');
+    expect(custom).not.toContain('is-compact');
+    const empty = renderToStaticMarkup(createElement(FusionCandidatePreview, {
+      preview: fusionPreview(null, null, createEmptySlot(3), index, data),
+    }));
+    expect(empty).toContain('Choose a primary creature');
+    expect(empty).toContain('No primary');
+    const orphan = renderToStaticMarkup(createElement(FusionCandidatePreview, {
+      preview: fusionPreview(null, SMOKE.id, createEmptySlot(3), index, data), index,
+    }));
+    expect(orphan).toContain('Missing primary creature');
+  });
+
+  it('SetupWorkspace renders saved-spec chooser/perk editor and first-run select prompt', () => {
+    const build = richBuild();
+    const html = renderToStaticMarkup(createElement(SetupWorkspace, { build, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {} }));
+    for (const needle of [
+      'class="setup"', 'setup-body', 'setup-left', 'setup-detail', 'setup-perks', 'Save &amp; add creatures',
+      'Discard changes', 'All', 'Starter', 'Advanced', 'Challenge', '43 of 43 specializations',
+      'data-icon-kind="spec"', 'Cleric', 'Current', 'Healing', 'Support', 'Key mechanics', 'Spec &amp; Perks',
+      'Max normal', 'Clear', 'Include Ascension', '+ Anoint', 'setup-rank-input', 'setup-pips',
+    ]) expect(html, needle).toContain(needle);
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('Skip for now');
+    expect(html).not.toContain('setup-back');
+    expect(html).not.toContain('setup-close');
+    expect(html).not.toContain('Recommended picks');
+    expect(data.specs.length).toBe(43);
+    expect((html.match(/data-spec-id="/g) ?? []).length).toBe(data.specs.length);
+    expect((html.match(/data-perk-id="/g) ?? []).length).toBeGreaterThan(5);
+    expect(html).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
+
+    const noSpec = richBuild();
+    noSpec.specializationId = null;
+    const firstRun = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build: noSpec, data, index, firstRun: true, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    for (const needle of ['Select a specialization', 'Skip for now', 'Save &amp; add creatures']) expect(firstRun).toContain(needle);
+    expect(firstRun).not.toContain('Discard changes');
+    expect(firstRun).not.toContain('Choose &amp; add creatures');
+    expect(firstRun).not.toContain('data-perk-id=');
+    expect(firstRun).not.toContain('Current</span>');
+    expect(firstRun).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
+    const firstRowIdx = firstRun.indexOf('data-spec-id="');
+    expect(firstRun.indexOf(filterSpecs(data.specs, '', 'all')[0].name, firstRowIdx)).toBeGreaterThan(firstRowIdx);
+  });
+
+  it('BuildWorkspaceNav renders six tabs with Sheet/subroute active states and no Team/Submit/Compare tabs', () => {
+    const build = richBuild();
+    const activeTabLabels = (html: string) => [...html.matchAll(/<a[^>]*class="build-nav-tab is-active"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1]);
+    const activeMobileLabels = (html: string) => [...html.matchAll(/<a[^>]*class="build-nav-mobile-item is-active"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1]);
+    const renderNav = (entry?: string) => renderToStaticMarkup(createElement(MemoryRouter, entry ? { initialEntries: [entry] } : null, createElement(BuildWorkspaceNav, { build })));
+
+    const sheetHtml = renderNav(`/build/${build.id}`);
+    expect((sheetHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((sheetHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    for (const label of ['Sheet', 'Numbers', 'Optimize', 'Upgrade', 'Playbook', 'Acquisition']) expect(sheetHtml).toContain(label);
+    for (const banned of ['>Team<', 'mode=team', '>Edit<', 'Submit', `/build/${build.id}/submit`, 'Compare', `/build/${build.id}/compare`, 'Integrated picker']) {
+      expect(sheetHtml).not.toContain(banned);
+    }
+    for (const route of ['', '/numbers', '/optimize', '/upgrade', '/playbook', '/acquisition']) {
+      expect(sheetHtml).toContain(`href="/build/${build.id}${route}"`);
+    }
+    expect(sheetHtml).toContain('build-nav-mobile');
+    expect(sheetHtml).toContain('build-nav-mobile-menu');
+    expect(activeTabLabels(sheetHtml)).toEqual(['Sheet']);
+    expect(activeMobileLabels(sheetHtml)).toEqual(['Sheet']);
+    expect(sheetHtml).toContain('aria-current="page"');
+    expect(sheetHtml).toContain('Workspace tabs — Sheet');
+    expect(activeTabLabels(renderNav(`/build/${build.id}?slot=3`))).toEqual(['Sheet']);
+    const teamHtml = renderNav(`/build/${build.id}?mode=team`);
+    expect(activeTabLabels(teamHtml)).toEqual(['Sheet']);
+    expect(activeMobileLabels(teamHtml)).toEqual(['Sheet']);
+    expect((teamHtml.match(/aria-current="page"/g) ?? []).length).toBe(2);
+
+    const subroutes: Array<[string, string]> = [['numbers', 'Numbers'], ['acquisition', 'Acquisition']];
+    for (const [slug, label] of subroutes) {
+      const sub = renderNav(`/build/${build.id}/${slug}`);
+      expect((sub.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+      expect(activeTabLabels(sub)).toEqual([label]);
+      expect(activeMobileLabels(sub)).toEqual([label]);
+      expect(sub).toContain(`Workspace tabs — ${label}`);
+      expect(sub).toContain('aria-current="page"');
+    }
+    for (const slug of ['compare', 'submit']) {
+      const nav = renderNav(`/build/${build.id}/${slug}`);
+      expect((nav.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+      expect((nav.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
+      expect((nav.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+      expect((nav.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
+      expect(nav).toContain('Workspace tabs — Tabs');
+    }
+  });
+});

@@ -93,19 +93,19 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2026-12-27, Windows)
+## Test ladder (measured locally 2026-12-28, Windows)
 
 | Step | Command | Measured |
 | --- | --- | --- |
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~53s wall |
-| Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~56s wall, 131 files / 1,821 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 46 files / 693 tests |
+| Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 47 files / 697 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
-| Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~12s |
-| Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~78s |
+| Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
+| Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
 | Data validation | `npm run validate:data` | ~2s |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
@@ -115,7 +115,10 @@ Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-Never run `npm run data` for verification.
+The Vitest suite is consolidated into behavior-focused domain suites (47 files; no per-module micro-test
+files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
+in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
+brand/copy, mobile scroll). Never run `npm run data` for verification.
 
 ## Delegation protocol
 

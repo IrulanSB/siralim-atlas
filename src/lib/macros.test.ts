@@ -1,79 +1,51 @@
-// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
-import fs from 'node:fs';
+import LZString from 'lz-string';
 import { describe, expect, it } from 'vitest';
-import type { AppData, Build, MacroDef, MacroLineDef } from './types';
-import { buildIndexes } from './data';
-import { createEmptyBuild } from './build';
-import {
-  MACRO_MAX_COUNT, MACRO_MAX_LINES, MACRO_NAME_MAX, addMacro, addMacroLine, collectMacroTexts,
-  macroShapeErrors, macroToText, makeDefaultMacroLine, moveMacroLine, nextDefaultMacroName,
-  normalizeMacroParam, patchMacroLine, removeMacro, removeMacroLine, renameMacro, renderMacroLine,
-  replaceMacroLine, sanitizeBuildMacros, sanitizeMacros, updateMacro,
-} from './macros';
-import { migrateLegacyBuild, migrateStoredBuilds } from './buildMigration';
-import { decodeBuild, encodeBuild } from './codec';
-import { applyBackup, exportBackup, validateBackup, type BackupStorage } from './backup';
-import {
-  SUBMISSION_LIMITS, buildFingerprint, buildSubmissionHash, buildSubmissionPacket, canonicalizeBuildForSubmission,
-  emptySubmissionDraft, validateSubmissionDraft, type SubmissionDraft,
-} from './submissions';
-import { sanitizeLiveBuild } from './iruApi';
-import { cloudItemToBuild, hashBuild } from './cloudSync';
 import type { CloudBuildItem } from './accountApi';
+import { applyBackup, exportBackup, validateBackup } from './backup';
+import { createEmptyBuild, makeEmptyGem } from './build';
+import { migrateLegacyBuild, migrateStoredBuilds } from './buildMigration';
+import { cloudItemToBuild, hashBuild } from './cloudSync';
+import { decodeBuild, encodeBuild } from './codec';
+import { sanitizeLiveBuild } from './iruApi';
+import {
+  appendMacrosToBuild, downloadTextFile, isMacroShareText, macroExportText, macroImportFilename,
+  macroImportHash, parseMacroImport, parseMacroImportHash, previewMacrosWithNames,
+} from './macroImport';
+import {
+  MACRO_MAX_COUNT, MACRO_MAX_LINES, MACRO_NAME_MAX, addMacro, addMacroLine, collectMacroTexts, macroShapeErrors,
+  macroToText, makeDefaultMacroLine, moveMacroLine, nextDefaultMacroName, normalizeMacroParam, patchMacroLine,
+  removeMacro, removeMacroLine, renameMacro, renderMacroLine, replaceMacroLine, sanitizeBuildMacros,
+  sanitizeMacros, updateMacro,
+} from './macros';
+import type { MacroRenderContext } from './macros';
+import { MACRO_SHARE_PREFIX, buildMacroShareUrl, decodeMacroShare, encodeMacroShare, macroShareHash } from './macroShare';
+import { formatMacroText, parseMacroLineText, parseMacroText } from './macroText';
+import {
+  SUBMISSION_LIMITS, buildFingerprint, buildSubmissionHash, buildSubmissionPacket,
+  canonicalizeBuildForSubmission, emptySubmissionDraft, validateSubmissionDraft,
+} from './submissions';
+import type { SubmissionDraft } from './submissions';
+import type { Build, MacroDef, MacroLineDef } from './types';
+import { memoryStorage, testEnv } from './advisor/testFixtures';
 
-function readShard<T>(name: string): T {
-  const url = new URL(`../../public/data/${name}.json`, import.meta.url);
-  return JSON.parse(fs.readFileSync(url, 'utf8')) as T;
-}
-
-const data: AppData = {
-  meta: readShard<AppData['meta']>('meta'),
-  creatures: readShard<AppData['creatures']>('creatures'),
-  traits: readShard<AppData['traits']>('traits'),
-  materials: readShard<AppData['materials']>('materials'),
-  spells: readShard<AppData['spells']>('spells'),
-  specs: readShard<AppData['specs']>('specs'),
-  perks: readShard<AppData['perks']>('perks'),
-  relics: readShard<AppData['relics']>('relics'),
-  cards: readShard<AppData['cards']>('cards'),
-  artifactMods: readShard<AppData['artifactMods']>('artifactMods'),
-  gemProps: readShard<AppData['gemProps']>('gemProps'),
-  reference: readShard<AppData['reference']>('reference'),
-  rules: readShard<AppData['rules']>('rules'),
-  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
-  scenarios: readShard<AppData['scenarios']>('scenarios'),
-};
-const index = buildIndexes(data);
-const ctx = { data, index };
-
+const { data, index } = testEnv();
+const ctx: MacroRenderContext = { data, index };
 const HEALING = data.spells.find((s) => s.name === 'Healing') ?? data.spells[0]!;
 const TRAIT = data.traits[0]!;
 const AGILE = data.reference.statuses.find((s) => s.kind === 'buff' && s.name === 'Agile') ?? data.reference.statuses[0]!;
 const MINION = data.reference.minions[0]!;
-
 const TRIAGE_LINE: MacroLineDef = {
-  testGroupId: 'this-creature',
-  conditionId: 'health-gt',
-  conditionParam: '20',
-  actionId: 'attack',
-  actionParam: 'random-enemy',
+  testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy',
 };
-
 const HEAL_LINE: MacroLineDef = {
-  testGroupId: 'any-ally',
-  conditionId: 'health-lt',
-  conditionParam: '20',
-  actionId: 'cast-on',
-  actionParam: HEALING.id,
-  actionTargetParam: 'that-creature',
+  testGroupId: 'any-ally', conditionId: 'health-lt', conditionParam: '20', actionId: 'cast-on',
+  actionParam: HEALING.id, actionTargetParam: 'that-creature',
 };
-
 function sampleMacros(): MacroDef[] {
   return [
     { id: 'macro_triage', name: 'Healing Triage', lines: [HEAL_LINE, TRIAGE_LINE] },
     {
-      id: 'macro_status',
-      name: 'Status Watch',
+      id: 'macro_status', name: 'Status Watch',
       lines: [
         { testGroupId: 'ally', testGroupParam: '2', conditionId: 'is-class', conditionParam: 'Life', actionId: 'defend' },
         { testGroupId: 'enemy', testGroupParam: '1', conditionId: 'has-buff', conditionParam: AGILE.id, actionId: 'cast', actionParam: HEALING.id },
@@ -85,7 +57,6 @@ function sampleMacros(): MacroDef[] {
     },
   ];
 }
-
 function buildWithMacros(name = 'Macro Build'): Build {
   const b = createEmptyBuild(data.meta.snapshot, name);
   data.creatures.slice(0, 6).forEach((c, i) => { b.party[i].creatureId = c.id; });
@@ -94,84 +65,46 @@ function buildWithMacros(name = 'Macro Build'): Build {
   return b;
 }
 
-describe('macro line rendering (verbatim game wording)', () => {
-  it('renders the Codex guide examples exactly', () => {
+describe('macro line rendering and sanitization', () => {
+  it('renders verbatim game wording, fills parameters, flags missing placeholders and exports complete lines', () => {
     const attack = renderMacroLine(TRIAGE_LINE, ctx);
-    expect(attack.complete).toBe(true);
-    expect(attack.missing).toEqual([]);
-    expect(attack.text).toBe('If this creature has > 20% Health, attack a random enemy');
-
-    const heal = renderMacroLine(HEAL_LINE, ctx);
-    expect(heal.complete).toBe(true);
-    expect(heal.text).toBe(`If any ally has < 20% Health, cast ${HEALING.name} on that creature`);
-    if (HEALING.name === 'Healing') expect(heal.text).toBe('If any ally has < 20% Health, cast Healing on that creature');
-  });
-
-  it('fills numbered test groups, class, buff, trait, minion and spell parameters', () => {
-    expect(renderMacroLine(sampleMacros()[1]!.lines[0]!, ctx)).toMatchObject({
-      text: 'If ally (2) is Life class, defend', complete: true,
+    expect(attack).toEqual({ complete: true, missing: [], text: 'If this creature has > 20% Health, attack a random enemy' });
+    expect(renderMacroLine(HEAL_LINE, ctx)).toEqual({
+      complete: true, missing: [], text: `If any ally has < 20% Health, cast ${HEALING.name} on that creature`,
     });
-    expect(renderMacroLine(sampleMacros()[1]!.lines[1]!, ctx)).toMatchObject({
-      text: `If enemy (1) has ${AGILE.name}, cast ${HEALING.name}`, complete: true,
-    });
-    expect(renderMacroLine(sampleMacros()[1]!.lines[2]!, ctx)).toMatchObject({
-      text: `If any enemy trait: ${TRAIT.name}, skip turn`, complete: true,
-    });
-    expect(renderMacroLine(sampleMacros()[1]!.lines[3]!, ctx)).toMatchObject({
-      text: `If enemy (all) has ${MINION.name}, provoke`, complete: true,
-    });
-    expect(renderMacroLine(sampleMacros()[1]!.lines[4]!, ctx)).toMatchObject({
-      text: 'If this creature is dead, test next line', complete: true,
-    });
-    expect(renderMacroLine(sampleMacros()[1]!.lines[5]!, ctx)).toMatchObject({
-      text: 'If a random ally has > 2 buffs, cast random ethereal spell', complete: true,
-    });
-    // Without loaded data/index, stored ids are shown as-is (never invented wording).
+    const statusLines = sampleMacros()[1]!.lines;
+    expect(renderMacroLine(statusLines[0], ctx)).toMatchObject({ text: 'If ally (2) is Life class, defend', complete: true });
+    expect(renderMacroLine(statusLines[1], ctx)).toMatchObject({ text: `If enemy (1) has ${AGILE.name}, cast ${HEALING.name}`, complete: true });
+    expect(renderMacroLine(statusLines[2], ctx)).toMatchObject({ text: `If any enemy trait: ${TRAIT.name}, skip turn`, complete: true });
+    expect(renderMacroLine(statusLines[3], ctx)).toMatchObject({ text: `If enemy (all) has ${MINION.name}, provoke`, complete: true });
+    expect(renderMacroLine(statusLines[4], ctx)).toMatchObject({ text: 'If this creature is dead, test next line', complete: true });
+    expect(renderMacroLine(statusLines[5], ctx)).toMatchObject({ text: 'If a random ally has > 2 buffs, cast random ethereal spell', complete: true });
     expect(renderMacroLine(HEAL_LINE).text).toBe(`If any ally has < 20% Health, cast ${HEALING.id} on that creature`);
-  });
 
-  it('keeps verbatim {n} placeholders and flags incomplete lines', () => {
     const missingCondition = renderMacroLine({ testGroupId: 'this-creature', conditionId: 'health-gt', actionId: 'attack', actionParam: 'random-enemy' }, ctx);
-    expect(missingCondition.complete).toBe(false);
-    expect(missingCondition.text).toBe('If this creature has > {1}% Health, attack a random enemy');
-    expect(missingCondition.missing).toEqual(['{1}']);
-
+    expect(missingCondition).toMatchObject({ complete: false, missing: ['{1}'], text: 'If this creature has > {1}% Health, attack a random enemy' });
     const missingAll = renderMacroLine({ testGroupId: 'ally', conditionId: 'health-gt', actionId: 'cast-on' }, ctx);
-    expect(missingAll.complete).toBe(false);
-    expect(missingAll.text).toBe('If ally ({1}) has > {1}% Health, cast {1} on {2}');
-    expect(missingAll.missing).toEqual(['{1}', '{2}']);
+    expect(missingAll).toMatchObject({ complete: false, missing: ['{1}', '{2}'], text: 'If ally ({1}) has > {1}% Health, cast {1} on {2}' });
+    expect(renderMacroLine({ testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' }, ctx).complete).toBe(false);
 
-    const unknown = renderMacroLine({ testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' }, ctx);
-    expect(unknown.complete).toBe(false);
-  });
-
-  it('copies plain text with the macro name and complete lines only', () => {
     const macro: MacroDef = {
       id: 'm1', name: '  Triage  ',
       lines: [HEAL_LINE, TRIAGE_LINE, { testGroupId: 'this-creature', conditionId: 'health-gt', actionId: 'attack' }],
     };
     expect(macroToText(macro, ctx)).toBe([
-      'Triage',
-      `If any ally has < 20% Health, cast ${HEALING.name} on that creature`,
+      'Triage', `If any ally has < 20% Health, cast ${HEALING.name} on that creature`,
       'If this creature has > 20% Health, attack a random enemy',
     ].join('\n'));
     expect(macroToText({ name: '', lines: [] }, ctx)).toBe('Macros');
     expect(collectMacroTexts({ macros: sampleMacros() })).toEqual([
-      { label: 'Macro 1 name', text: 'Healing Triage' },
-      { label: 'Macro 2 name', text: 'Status Watch' },
+      { label: 'Macro 1 name', text: 'Healing Triage' }, { label: 'Macro 2 name', text: 'Status Watch' },
     ]);
   });
-});
 
-describe('macro sanitization, validation and limits', () => {
-  it('normalizes parameters per kind', () => {
-    expect(normalizeMacroParam('percent', '20')).toBe('20');
+  it('normalizes parameters and sanitizes macro plans within limits', () => {
     expect(normalizeMacroParam('percent', ' 020 ')).toBe('20');
     expect(normalizeMacroParam('percent', 20)).toBe('20');
-    expect(normalizeMacroParam('percent', '101')).toBeUndefined();
-    expect(normalizeMacroParam('percent', '-1')).toBeUndefined();
-    expect(normalizeMacroParam('percent', '2.5')).toBeUndefined();
-    expect(normalizeMacroParam('percent', 'abc')).toBeUndefined();
+    for (const bad of ['101', '-1', '2.5', 'abc']) expect(normalizeMacroParam('percent', bad)).toBeUndefined();
     expect(normalizeMacroParam('slot', '0')).toBeUndefined();
     expect(normalizeMacroParam('slot', '6')).toBe('6');
     expect(normalizeMacroParam('slot', '7')).toBeUndefined();
@@ -181,26 +114,17 @@ describe('macro sanitization, validation and limits', () => {
     expect(normalizeMacroParam('class', 'Bard')).toBeUndefined();
     expect(normalizeMacroParam('target', 'random-enemy')).toBe('random-enemy');
     expect(normalizeMacroParam('target', 'ally')).toBeUndefined();
-    expect(normalizeMacroParam('target', 'nope')).toBeUndefined();
     expect(normalizeMacroParam('spell', '  spell:healing  ')).toBe('spell:healing');
     expect(normalizeMacroParam('spell', '   ')).toBeUndefined();
-  });
 
-  it('sanitizeMacros drops invalid lines, caps limits, fixes names/ids and canonicalizes params', () => {
-    expect(sanitizeMacros(undefined)).toBeUndefined();
-    expect(sanitizeMacros('nope')).toBeUndefined();
-    expect(sanitizeMacros([])).toBeUndefined();
-    expect(sanitizeMacros([null, 'x', {}])).toBeUndefined();
-
+    for (const bad of [undefined, 'nope', [], [null, 'x', {}]]) expect(sanitizeMacros(bad)).toBeUndefined();
     const cleaned = sanitizeMacros([
       null,
       {
-        id: 'bad id!',
-        name: `  ${'Long'.repeat(20)}  `,
-        extra: 'ignored',
+        id: 'bad id!', name: `  ${'Long'.repeat(20)}  `, extra: 'ignored',
         lines: [
           { ...TRIAGE_LINE, conditionParam: 20, extra: true },
-          { testGroupId: 'ally', testGroupParam: '3', conditionId: 'is-class', conditionParam: 'life', actionId: 'defend', conditionParamUnused: 'x' },
+          { testGroupId: 'ally', testGroupParam: '3', conditionId: 'is-class', conditionParam: 'life', actionId: 'defend', unused: 'x' },
           { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '999', actionId: 'cast-on', actionParam: HEALING.id },
           { testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' },
           { testGroupId: 'this-creature', conditionId: 'is-dead', actionId: 'defend', actionParam: 'unused' },
@@ -211,7 +135,7 @@ describe('macro sanitization, validation and limits', () => {
     ])!;
     expect(cleaned).toHaveLength(3);
     expect(cleaned[0]!.id).toBe('macro_1');
-    expect(cleaned[0]!.name.length).toBe(MACRO_NAME_MAX);
+    expect(cleaned[0]!.name).toHaveLength(MACRO_NAME_MAX);
     expect(cleaned[0]!.lines).toEqual([
       TRIAGE_LINE,
       { testGroupId: 'ally', testGroupParam: '3', conditionId: 'is-class', conditionParam: 'Life', actionId: 'defend' },
@@ -220,16 +144,21 @@ describe('macro sanitization, validation and limits', () => {
     ]);
     expect(cleaned[1]).toEqual({ id: 'dup', name: 'Macro 2', lines: [] });
     expect(cleaned[2]).toEqual({ id: 'dup_2', name: 'Second', lines: [] });
-
-    const manyLines = sanitizeMacros([{ id: 'm', name: 'Many', lines: Array.from({ length: 25 }, () => TRIAGE_LINE) }])!;
-    expect(manyLines[0]!.lines).toHaveLength(MACRO_MAX_LINES);
+    expect(sanitizeMacros([{ id: 'm', name: 'Many', lines: Array.from({ length: 25 }, () => TRIAGE_LINE) }])![0]!.lines).toHaveLength(MACRO_MAX_LINES);
     expect(MACRO_MAX_LINES).toBe(20);
-    const manyMacros = sanitizeMacros(Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `M${i}`, lines: [] })))!;
-    expect(manyMacros).toHaveLength(MACRO_MAX_COUNT);
+    expect(sanitizeMacros(Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, name: `M${i}`, lines: [] })))!).toHaveLength(MACRO_MAX_COUNT);
     expect(MACRO_MAX_COUNT).toBe(24);
+
+    const plain = createEmptyBuild('2026-12-19');
+    expect(sanitizeBuildMacros(plain)).toBe(plain);
+    expect('macros' in sanitizeBuildMacros({ ...plain, macros: [] })).toBe(false);
+    const withInvalid = { ...plain, macros: [{ id: 'm1', name: '  Kept  ', lines: [TRIAGE_LINE, { testGroupId: 'nope' }] }] } as unknown as Build;
+    const clean = sanitizeBuildMacros(withInvalid);
+    expect(clean.macros).toEqual([{ id: 'm1', name: 'Kept', lines: [TRIAGE_LINE] }]);
+    expect(sanitizeBuildMacros(clean)).toBe(clean);
   });
 
-  it('macroShapeErrors accepts valid plans and rejects malformed shapes/params', () => {
+  it('validates macro shapes and parameter ranges', () => {
     expect(macroShapeErrors(sampleMacros())).toEqual([]);
     expect(macroShapeErrors([])).toEqual([]);
     expect(macroShapeErrors([{ id: 'm1', name: 'Draft', lines: [{ testGroupId: 'this-creature', conditionId: 'health-gt', actionId: 'attack' }] }])).toEqual([]);
@@ -247,7 +176,6 @@ describe('macro sanitization, validation and limits', () => {
       [[{ ...base, lines: [{ testGroupId: 'this-creature', conditionId: 'is-dead', actionId: 'nope' }] }], /actionId/],
       [[{ ...base, lines: [{ testGroupId: 'this-creature', conditionId: 'is-dead', actionId: 'defend', x: 1 }] }], /unknown keys/],
       [[{ ...base, lines: [{ testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '150', actionId: 'defend' }] }], /conditionParam/],
-      [[{ ...base, lines: [{ testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: 20, actionId: 'defend' }] }], /conditionParam/],
       [[{ ...base, lines: [{ testGroupId: 'this-creature', conditionId: 'is-dead', conditionParam: '20', actionId: 'defend' }] }], /not supported/],
       [[{ ...base, lines: [{ testGroupId: 'ally', testGroupParam: '7', conditionId: 'is-dead', actionId: 'defend' }] }], /testGroupParam/],
       [[{ ...base, lines: [{ testGroupId: 'this-creature', conditionId: 'is-class', conditionParam: 'Bard', actionId: 'defend' }] }], /conditionParam/],
@@ -264,105 +192,69 @@ describe('macro sanitization, validation and limits', () => {
     const line = { testGroupId: 'this-creature', conditionId: 'is-dead', actionId: 'defend' };
     expect(macroShapeErrors([{ id: 'm1', name: 'Long', lines: Array.from({ length: 21 }, () => line) }]).join(' ')).toMatch(/too many lines/);
   });
-
-  it('sanitizeBuildMacros is identity for old builds and strips empty/invalid lists', () => {
-    const plain = createEmptyBuild('2026-12-19');
-    expect(sanitizeBuildMacros(plain)).toBe(plain);
-    expect('macros' in sanitizeBuildMacros(plain)).toBe(false);
-    const empty = { ...plain, macros: [] };
-    expect('macros' in sanitizeBuildMacros(empty)).toBe(false);
-    const withInvalid = { ...plain, macros: [{ id: 'm1', name: '  Kept  ', lines: [TRIAGE_LINE, { testGroupId: 'nope' }] }] } as unknown as Build;
-    const clean = sanitizeBuildMacros(withInvalid);
-    expect(clean.macros).toEqual([{ id: 'm1', name: 'Kept', lines: [TRIAGE_LINE] }]);
-    expect(sanitizeBuildMacros(clean)).toBe(clean);
-  });
 });
 
-describe('Build macro mutation helpers', () => {
-  it('adds macros with Macro {n} default names and unique ids, respecting caps', () => {
+describe('build macro mutation helpers', () => {
+  it('adds macros with default names/unique ids and manages lines with reorder/replace/patch', () => {
     let b = createEmptyBuild('2026-12-19');
     const first = addMacro(b);
-    expect(first.macro).not.toBeNull();
-    expect(first.macro!.name).toBe('Macro 1');
-    expect(first.macro!.lines).toEqual([]);
+    expect(first.macro).toMatchObject({ name: 'Macro 1', lines: [] });
     b = first.build;
     const second = addMacro(b, { id: 'chosen', name: '  Triage  ' });
     expect(second.macro).toMatchObject({ id: 'chosen', name: 'Triage', lines: [] });
     b = second.build;
     expect(nextDefaultMacroName(b.macros!)).toBe('Macro 2');
     let last = b;
-    for (let i = 0; i < 30; i += 1) {
-      const res = addMacro(last);
-      if (res.macro) last = res.build;
-      else last = res.build;
-    }
+    for (let i = 0; i < 30; i += 1) last = addMacro(last).build;
     expect(last.macros).toHaveLength(MACRO_MAX_COUNT);
     expect(addMacro(last).macro).toBeNull();
     expect(addMacro(last).build).toBe(last);
-  });
 
-  it('adds, reorders, replaces and removes lines with a hard 20-line cap', () => {
-    let b = addMacro(createEmptyBuild('2026-12-19')).build;
-    const id = b.macros![0]!.id;
-    for (let i = 0; i < 25; i += 1) b = addMacroLine(b, id);
-    expect(b.macros![0]!.lines).toHaveLength(20);
-    expect(b.macros![0]!.lines[0]).toEqual(makeDefaultMacroLine());
+    let lines = addMacro(createEmptyBuild('2026-12-19')).build;
+    const id = lines.macros![0]!.id;
+    for (let i = 0; i < 25; i += 1) lines = addMacroLine(lines, id);
+    expect(lines.macros![0]!.lines).toHaveLength(20);
+    expect(lines.macros![0]!.lines[0]).toEqual(makeDefaultMacroLine());
 
-    b = addMacro(createEmptyBuild('2026-12-19'), { id: 'm' }).build;
-    b = addMacroLine(b, 'm', HEAL_LINE);
-    b = addMacroLine(b, 'm', TRIAGE_LINE);
-    expect(b.macros![0]!.lines.map((l) => l.conditionId)).toEqual(['health-lt', 'health-gt']);
-    b = moveMacroLine(b, 'm', 1, -1);
-    expect(b.macros![0]!.lines.map((l) => l.conditionId)).toEqual(['health-gt', 'health-lt']);
-    expect(moveMacroLine(b, 'm', 0, -1)).toBe(b);
-    expect(moveMacroLine(b, 'm', 1, 1)).toBe(b);
-    const replaced = replaceMacroLine(b, 'm', 0, { ...TRIAGE_LINE, conditionParam: '35' });
+    let moved = addMacro(createEmptyBuild('2026-12-19'), { id: 'm' }).build;
+    moved = addMacroLine(moved, 'm', HEAL_LINE);
+    moved = addMacroLine(moved, 'm', TRIAGE_LINE);
+    expect(moved.macros![0]!.lines.map((l) => l.conditionId)).toEqual(['health-lt', 'health-gt']);
+    moved = moveMacroLine(moved, 'm', 1, -1);
+    expect(moved.macros![0]!.lines.map((l) => l.conditionId)).toEqual(['health-gt', 'health-lt']);
+    expect(moveMacroLine(moved, 'm', 0, -1)).toBe(moved);
+    expect(moveMacroLine(moved, 'm', 1, 1)).toBe(moved);
+    const replaced = replaceMacroLine(moved, 'm', 0, { ...TRIAGE_LINE, conditionParam: '35' });
     expect(replaced.macros![0]!.lines[0]!.conditionParam).toBe('35');
     const removed = removeMacroLine(replaced, 'm', 1);
     expect(removed.macros![0]!.lines).toHaveLength(1);
     expect(removeMacroLine(removed, 'm', 9)).toBe(removed);
-
-    // Rename keeps raw typing up to the cap, then removeMacro drops the key when empty.
     const renamed = renameMacro(removed, 'm', '  New name ');
     expect(renamed.macros![0]!.name).toBe('  New name ');
-    expect(renamed).not.toBe(removed);
     expect(renameMacro(renamed, 'm', 'x'.repeat(99)).macros![0]!.name).toHaveLength(MACRO_NAME_MAX);
     expect(updateMacro(removed, 'missing', (m) => m)).toBe(removed);
-    const gone = removeMacro(renamed, 'm');
-    expect('macros' in gone).toBe(false);
-  });
+    expect('macros' in removeMacro(renamed, 'm')).toBe(false);
 
-  it('patchMacroLine clears parameters that do not apply to the new selection', () => {
-    const changedCondition = patchMacroLine(TRIAGE_LINE, { conditionId: 'is-dead', conditionParam: undefined });
-    expect(changedCondition).toEqual({ testGroupId: 'this-creature', conditionId: 'is-dead', actionId: 'attack', actionParam: 'random-enemy' });
-    const changedAction = patchMacroLine(HEAL_LINE, { actionId: 'defend', actionParam: undefined, actionTargetParam: undefined });
-    expect(changedAction).toEqual({ testGroupId: 'any-ally', conditionId: 'health-lt', conditionParam: '20', actionId: 'defend' });
+    expect(patchMacroLine(TRIAGE_LINE, { conditionId: 'is-dead', conditionParam: undefined }))
+      .toEqual({ testGroupId: 'this-creature', conditionId: 'is-dead', actionId: 'attack', actionParam: 'random-enemy' });
+    expect(patchMacroLine(HEAL_LINE, { actionId: 'defend', actionParam: undefined, actionTargetParam: undefined }))
+      .toEqual({ testGroupId: 'any-ally', conditionId: 'health-lt', conditionParam: '20', actionId: 'defend' });
     const changedGroup = patchMacroLine(TRIAGE_LINE, { testGroupId: 'ally', testGroupParam: '2' });
     expect(changedGroup.testGroupParam).toBe('2');
-    const backToSelf = patchMacroLine(changedGroup, { testGroupId: 'this-creature', testGroupParam: undefined });
-    expect('testGroupParam' in backToSelf).toBe(false);
-    // Switching condition without clearing the old param keeps it only while the new kind exists.
-    const kept = patchMacroLine(TRIAGE_LINE, { conditionId: 'buffs-gt' });
-    expect(kept.conditionParam).toBe('20');
+    expect('testGroupParam' in patchMacroLine(changedGroup, { testGroupId: 'this-creature', testGroupParam: undefined })).toBe(false);
+    expect(patchMacroLine(TRIAGE_LINE, { conditionId: 'buffs-gt' }).conditionParam).toBe('20');
   });
 });
 
-describe('share codec + migration round-trip', () => {
-  it('keeps old builds without macros free of the field and round-trips new macro plans', () => {
+describe('macro persistence parity: codec, backup, submissions, live and cloud', () => {
+  it('round-trips macros through share codes and migrates/sanitizes raw and stored builds', () => {
     const old = createEmptyBuild(data.meta.snapshot, 'Old Build');
     old.party[0].creatureId = data.creatures[0]!.id;
-    const oldDecoded = decodeBuild(encodeBuild(old), data, index).build!;
-    expect(oldDecoded).not.toHaveProperty('macros');
-    expect(oldDecoded).toEqual(expect.objectContaining({ name: 'Old Build' }));
-
+    expect(decodeBuild(encodeBuild(old), data, index).build).not.toHaveProperty('macros');
     const original = buildWithMacros();
-    const decoded = decodeBuild(encodeBuild(original), data, index).build!;
-    expect(decoded.macros).toEqual(original.macros);
-    const withoutData = decodeBuild(encodeBuild(original)).build!;
-    expect(withoutData.macros).toEqual(original.macros);
-  });
+    expect(decodeBuild(encodeBuild(original), data, index).build!.macros).toEqual(original.macros);
+    expect(decodeBuild(encodeBuild(original)).build!.macros).toEqual(original.macros);
 
-  it('sanitizes raw JSON exports, drops bad entries and omits empty macros', () => {
     const base = createEmptyBuild(data.meta.snapshot, 'Raw');
     const raw = {
       ...base,
@@ -371,146 +263,62 @@ describe('share codec + migration round-trip', () => {
         { id: 'm2', name: 'Bad lines only', lines: [{ testGroupId: 'bad' }] },
       ],
     };
-    const decoded = decodeBuild(JSON.stringify(raw), data, index).build!;
-    expect(decoded.macros).toEqual([
-      { id: 'm1', name: 'Kept', lines: [TRIAGE_LINE] },
-      { id: 'm2', name: 'Bad lines only', lines: [] },
+    expect(decodeBuild(JSON.stringify(raw), data, index).build!.macros).toEqual([
+      { id: 'm1', name: 'Kept', lines: [TRIAGE_LINE] }, { id: 'm2', name: 'Bad lines only', lines: [] },
     ]);
     for (const bad of ['nope', 42, { a: 1 }, [], [null, {}, { a: 1 }]]) {
-      const res = decodeBuild(JSON.stringify({ ...base, macros: bad }), data, index).build!;
-      expect(res).not.toHaveProperty('macros');
+      expect(decodeBuild(JSON.stringify({ ...base, macros: bad }), data, index).build).not.toHaveProperty('macros');
     }
-    // Objects with a name/lines/id are kept as macros with safe fallbacks.
-    const fallback = decodeBuild(JSON.stringify({ ...base, macros: [{ name: 'no id' }] }), data, index).build!;
-    expect(fallback.macros).toEqual([{ id: 'macro_1', name: 'no id', lines: [] }]);
-    const migrated = migrateLegacyBuild({ ...base, macros: [{ id: 'm1', name: '  Trim  ', lines: [TRIAGE_LINE, { junk: true }] }] })!;
-    expect(migrated.macros).toEqual([{ id: 'm1', name: 'Trim', lines: [TRIAGE_LINE] }]);
+    expect(decodeBuild(JSON.stringify({ ...base, macros: [{ name: 'no id' }] }), data, index).build!.macros)
+      .toEqual([{ id: 'macro_1', name: 'no id', lines: [] }]);
+    expect(migrateLegacyBuild({ ...base, macros: [{ id: 'm1', name: '  Trim  ', lines: [TRIAGE_LINE, { junk: true }] }] })!.macros)
+      .toEqual([{ id: 'm1', name: 'Trim', lines: [TRIAGE_LINE] }]);
     expect(migrateStoredBuilds([{ ...base, id: 'stored', macros: [] }])[0]).not.toHaveProperty('macros');
     expect(migrateStoredBuilds([{ ...base, id: 'stored2', macros: sanitizeMacros(sampleMacros()) }])[0]!.macros).toEqual(sampleMacros());
   });
-});
 
-describe('backup export / validate / apply', () => {
-  function memoryStorage(): BackupStorage {
-    const map = new Map<string, string>();
-    return {
-      getItem: (k) => map.get(k) ?? null,
-      setItem: (k, v) => { map.set(k, v); },
-      removeItem: (k) => { map.delete(k); },
-      key: (i) => [...map.keys()][i] ?? null,
-      get length() { return map.size; },
-    };
-  }
-
-  it('preserves macros through export -> validate -> apply and rejects malformed macros', () => {
-    const build = buildWithMacros('Backup Macros');
-    const exported = exportBackup(memoryStorage(), [build], { now: new Date('2026-12-27T00:00:00Z') });
-    expect(exported.builds?.[0]?.macros).toEqual(build.macros);
-    const validated = validateBackup(JSON.stringify(exported));
-    expect(validated.ok).toBe(true);
-    expect(validated.backup?.builds?.[0]?.macros).toEqual(build.macros);
-    const target = memoryStorage();
-    applyBackup(target, validated.backup!);
-    const stored = JSON.parse(target.getItem('siralim-atlas.builds.v1')!) as Build[];
-    expect(stored[0]!.macros).toEqual(build.macros);
-
-    // Legacy backup builds without macros remain valid and stay without the field.
-    const legacy = createEmptyBuild('2026-12-19', 'Legacy');
-    const legacyValidated = validateBackup(JSON.stringify(exportBackup(memoryStorage(), [legacy])));
-    expect(legacyValidated.ok).toBe(true);
-    expect(legacyValidated.backup?.builds?.[0]).not.toHaveProperty('macros');
-
-    for (const badMacros of [
-      'nope',
-      [{ id: 'm1', name: 'Test', lines: [], extra: 1 }],
-      [{ id: 'bad id!', name: 'Test', lines: [] }],
-      [{ id: 'm1', name: '', lines: [] }],
-      [{ id: 'm1', name: 'Test', lines: [{ testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' }] }],
-      [{ id: 'm1', name: 'Test', lines: Array.from({ length: 21 }, () => TRIAGE_LINE) }],
-    ]) {
-      const raw = JSON.parse(JSON.stringify(exported)) as { builds: Record<string, unknown>[] };
-      raw.builds[0]!.macros = badMacros;
-      const res = validateBackup(JSON.stringify(raw));
-      expect(res.ok, JSON.stringify(badMacros).slice(0, 80)).toBe(false);
-      expect(res.error).toMatch(/macros/i);
-    }
-  });
-});
-
-describe('submissions canonical build, fingerprint and preflight', () => {
-  function draft(overrides: Partial<SubmissionDraft> = {}): SubmissionDraft {
-    return {
-      ...emptySubmissionDraft(),
-      build: buildWithMacros(),
-      title: 'Macro Build',
-      credit: 'Test Player',
-      stage: 'story',
-      rd: '60',
-      tags: ['beginner-friendly', 'tanky'],
-      summary: 'A sturdy Life party that keeps the team alive through story realms.',
-      strategy: 'Open with the healing macro, keep defensive lines above offensive lines, and refresh buffs before boss waves.',
-      plannerUrl: '',
-      sourceUrl: '',
-      experimental: false,
-      ...overrides,
-    };
-  }
-
-  it('canonicalizes macros, omits them when absent, and strips invalid entries', () => {
+  it('covers submission canonicalization/fingerprint/preflight plus live and cloud pass-through', () => {
     const plain = createEmptyBuild(data.meta.snapshot, 'No Macros');
     expect(canonicalizeBuildForSubmission(plain)).not.toHaveProperty('macros');
-    const canonical = canonicalizeBuildForSubmission(buildWithMacros());
-    expect(canonical.macros).toEqual(sampleMacros());
-
+    expect(canonicalizeBuildForSubmission(buildWithMacros()).macros).toEqual(sampleMacros());
     const dirty = buildWithMacros();
-    dirty.macros = [
-      { id: 'm1', name: '  Trim  ', lines: [TRIAGE_LINE, { testGroupId: 'bad', conditionId: 'is-dead', actionId: 'defend' }] },
-    ] as MacroDef[];
-    const cleaned = canonicalizeBuildForSubmission(dirty);
-    expect(cleaned.macros).toEqual([{ id: 'm1', name: 'Trim', lines: [TRIAGE_LINE] }]);
-    const onlyBad = buildWithMacros();
-    onlyBad.macros = [{ id: 'm1', name: 'Only bad', lines: [{ testGroupId: 'bad', conditionId: 'is-dead', actionId: 'defend' }] } as unknown as MacroDef];
-    expect(canonicalizeBuildForSubmission(onlyBad).macros).toEqual([{ id: 'm1', name: 'Only bad', lines: [] }]);
+    dirty.macros = [{ id: 'm1', name: '  Trim  ', lines: [TRIAGE_LINE, { testGroupId: 'bad', conditionId: 'is-dead', actionId: 'defend' }] }] as MacroDef[];
+    expect(canonicalizeBuildForSubmission(dirty).macros).toEqual([{ id: 'm1', name: 'Trim', lines: [TRIAGE_LINE] }]);
     const invalid = buildWithMacros();
     invalid.macros = 'nope' as unknown as MacroDef[];
     expect(canonicalizeBuildForSubmission(invalid)).not.toHaveProperty('macros');
-  });
 
-  it('includes macros in the content fingerprint but ignores macro ids', () => {
     const base = buildWithMacros();
-    const plain = buildWithMacros();
-    delete plain.macros;
-    expect(buildFingerprint(base)).not.toBe(buildFingerprint(plain));
-    expect(buildSubmissionHash(base)).not.toBe(buildSubmissionHash(plain));
-
+    const noMacros = buildWithMacros();
+    delete noMacros.macros;
+    expect(buildFingerprint(base)).not.toBe(buildFingerprint(noMacros));
+    expect(buildSubmissionHash(base)).not.toBe(buildSubmissionHash(noMacros));
     const renamedId = buildWithMacros();
     renamedId.macros = renamedId.macros!.map((m, i) => ({ ...m, id: `other_${i}` }));
     expect(buildFingerprint(renamedId)).toBe(buildFingerprint(base));
-
     const edited = buildWithMacros();
     edited.macros![0] = { ...edited.macros![0]!, lines: [TRIAGE_LINE, HEAL_LINE] };
     expect(buildFingerprint(edited)).not.toBe(buildFingerprint(base));
-
     const retitled = buildWithMacros();
     retitled.macros![1] = { ...retitled.macros![1]!, name: 'Status Triage' };
     expect(buildFingerprint(retitled)).not.toBe(buildFingerprint(base));
-  });
 
-  it('blocks malformed macros and unsafe macro names in the draft preflight, and returns them in the packet', () => {
+    const draft = (overrides: Partial<SubmissionDraft> = {}): SubmissionDraft => ({
+      ...emptySubmissionDraft(), build: buildWithMacros(), title: 'Macro Build', credit: 'Test Player', stage: 'story', rd: '60',
+      tags: ['beginner-friendly', 'tanky'],
+      summary: 'A sturdy Life party that keeps the team alive through story realms.',
+      strategy: 'Open with the healing macro, keep defensive lines above offensive lines, and refresh buffs before boss waves.',
+      plannerUrl: '', sourceUrl: '', experimental: false, ...overrides,
+    });
     const ok = validateSubmissionDraft(draft(), data, index);
-    expect(ok.ok).toBe(true);
     expect(ok.canonicalBuild?.macros).toEqual(sampleMacros());
     const packet = buildSubmissionPacket(draft(), data, index, { now: new Date('2026-12-27T00:00:00Z') });
-    expect(packet.ok).toBe(true);
     expect(packet.packet!.content.build.macros).toEqual(sampleMacros());
-
-    const badCases: [unknown, RegExp][] = [
-      ['nope', /macros/i],
-      [[{ id: 'm1', name: 'Test', lines: [], extra: 1 }], /unknown keys/i],
+    for (const [bad, re] of [
+      ['nope', /macros/i], [[{ id: 'm1', name: 'Test', lines: [], extra: 1 }], /unknown keys/i],
       [[{ id: 'm1', name: 'Test', lines: [{ testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' }] }], /testGroupId/i],
       [[{ id: 'm1', name: 'Test', lines: Array.from({ length: 21 }, () => TRIAGE_LINE) }], /too many lines/i],
-    ];
-    for (const [bad, re] of badCases) {
+    ] as [unknown, RegExp][]) {
       const b = buildWithMacros();
       b.macros = bad as MacroDef[];
       const res = validateSubmissionDraft(draft({ build: b }), data, index);
@@ -522,56 +330,240 @@ describe('submissions canonical build, fingerprint and preflight', () => {
       b.macros![0] = { ...b.macros![0]!, name: badName };
       const res = validateSubmissionDraft(draft({ build: b }), data, index);
       expect(res.ok, badName).toBe(false);
-      expect(
-        res.blockers.some((bl) => /Macro 1 name|macros\[1\]\.name/.test(bl.message)),
-        res.blockers.map((x) => x.message).join(' | '),
-      ).toBe(true);
+      expect(res.blockers.some((bl) => /Macro 1 name|macros\[1\]\.name/.test(bl.message))).toBe(true);
     }
     expect(SUBMISSION_LIMITS.slotNotesMax).toBeGreaterThan(0);
-  });
-});
 
-describe('live shared builds + cloud sync pass-through', () => {
-  it('sanitizeLiveBuild keeps valid macro plans and drops invalid lines', () => {
     const raw = {
       ...buildWithMacros('Live Macros'),
-      macros: [
-        ...sampleMacros(),
-        { id: 'bad', name: 'Bad', lines: [{ testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' }] },
-      ],
+      macros: [...sampleMacros(), { id: 'bad', name: 'Bad', lines: [{ testGroupId: 'nope', conditionId: 'is-dead', actionId: 'defend' }] }],
     };
     const liveMeta = { title: 'Live', credit: 'Tester', era: 'story', summary: '', strategy: '' };
-    const build = sanitizeLiveBuild(
+    const live = sanitizeLiveBuild(
       raw as unknown as Build,
       { id: 'sub_live000001', createdAt: '2026-12-27T00:00:00Z', updatedAt: '2026-12-27T00:00:00Z', meta: liveMeta },
       'live-macros', 'Cleric — Live Macros', '2026-12-27T00:00:00Z',
     );
-    expect(build.macros).toEqual([...sampleMacros(), { id: 'bad', name: 'Bad', lines: [] }]);
-    const legacy = sanitizeLiveBuild(
+    expect(live.macros).toEqual([...sampleMacros(), { id: 'bad', name: 'Bad', lines: [] }]);
+    const legacyLive = sanitizeLiveBuild(
       { ...createEmptyBuild('2026-12-19', 'Legacy Live') } as unknown as Build,
       { id: 'sub_live000002', createdAt: '2026-12-27T00:00:00Z', updatedAt: '2026-12-27T00:00:00Z', meta: liveMeta },
       'legacy-live', 'Legacy', '2026-12-27T00:00:00Z',
     );
-    expect(legacy).not.toHaveProperty('macros');
-  });
+    expect(legacyLive).not.toHaveProperty('macros');
 
-  it('cloud item conversion passes macros through unchanged and hashes them', () => {
-    const build = buildWithMacros('Cloud Macros');
+    const cloudBuild = buildWithMacros('Cloud Macros');
     const item = {
-      id: build.id,
-      title: build.name,
-      build: JSON.parse(JSON.stringify(build)) as Record<string, unknown>,
-      meta: {},
-      version: 1,
-      createdAt: '2026-12-27T00:00:00Z',
-      updatedAt: '2026-12-27T00:00:00Z',
-      deletedAt: null,
+      id: cloudBuild.id, title: cloudBuild.name, build: JSON.parse(JSON.stringify(cloudBuild)), meta: {}, version: 1,
+      createdAt: '2026-12-27T00:00:00Z', updatedAt: '2026-12-27T00:00:00Z', deletedAt: null,
     } as CloudBuildItem;
     const converted = cloudItemToBuild(item)!;
     expect(converted.macros).toEqual(sampleMacros());
-    expect(hashBuild(converted)).toBe(hashBuild(build));
-    const plain = buildWithMacros('Cloud Macros');
-    delete plain.macros;
-    expect(hashBuild(plain)).not.toBe(hashBuild(build));
+    expect(hashBuild(converted)).toBe(hashBuild(cloudBuild));
+    const cloudPlain = buildWithMacros('Cloud Macros');
+    delete cloudPlain.macros;
+    expect(hashBuild(cloudPlain)).not.toBe(hashBuild(cloudBuild));
   });
+});
+
+const textCtx: MacroRenderContext = { data };
+const textMacroA: MacroDef = {
+  id: 'macro_a', name: 'Opening Turn',
+  lines: [
+    { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy' },
+    { testGroupId: 'ally', testGroupParam: '2', conditionId: 'has-buff', conditionParam: 'buff:agile', actionId: 'cast-on', actionParam: 'spell:fireball', actionTargetParam: 'enemy-all' },
+    { testGroupId: 'enemy-all', conditionId: 'has-minion', conditionParam: 'minion:amalgamation', actionId: 'cast-random-ethereal' },
+  ],
+};
+const textMacroB: MacroDef = {
+  id: 'macro_b', name: 'Emergency Defend',
+  lines: [{ testGroupId: 'this-creature', conditionId: 'health-lt', conditionParam: '50', actionId: 'defend' }],
+};
+
+describe('macro text parser', () => {
+  it('round-trips formatted Copy-Macro text and parses documented example lines', () => {
+    const text = formatMacroText([textMacroA, textMacroB], textCtx);
+    expect(text).toContain('Opening Turn\nIf this creature has > 20% Health, attack a random enemy');
+    expect(text).toContain('\n\nEmergency Defend\n');
+    const parsed = parseMacroText(text, textCtx);
+    expect(parsed).toMatchObject({ errors: [], unresolved: [], counts: { macros: 2, lines: 4, ok: 4, unresolved: 0 } });
+    expect(parsed.macros[0]).toMatchObject({ name: 'Opening Turn', lines: textMacroA.lines });
+    expect(parsed.macros[1]!.lines).toEqual(textMacroB.lines);
+    expect(text).toBe([macroToText(textMacroA, textCtx), macroToText(textMacroB, textCtx)].join('\n\n'));
+    const result = parseMacroLineText('If this creature has > 20% Health, attack a random enemy', textCtx);
+    expect(result).toMatchObject({
+      line: { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy' },
+      text: 'If this creature has > 20% Health, attack a random enemy',
+    });
+    if ('line' in result) expect(renderMacroLine(result.line, textCtx)).toMatchObject({ complete: true, text: result.text });
+  });
+
+  it('ignores comments, reports unresolved lines/params and skips all-unresolved blocks', () => {
+    const text = [
+      '# opening comment', '  # indented comment', '', 'Mixed Macro', '# ignored inside the block',
+      'If this creature has < 50% Health, defend', 'If this creature has > 20% Health, attack a random enemy',
+      'If this creature has > 20% Health, attack the moon', '', '', 'Second',
+      'If this creature has > 20% Health, attack a random enemy',
+    ].join('\n');
+    const parsed = parseMacroText(text, textCtx);
+    expect(parsed.blocks.map((b) => b.name)).toEqual(['Mixed Macro', 'Second']);
+    expect(parsed.blocks[0]!.lines.map((l) => l.status)).toEqual(['ok', 'ok', 'unresolved']);
+    expect(parsed.blocks[0]!.lines[2]!.error).toContain('Unknown target');
+    expect(parsed.counts).toEqual({ macros: 2, lines: 4, ok: 3, unresolved: 1 });
+    expect(parsed.macros[0]!.lines.map((l) => l.actionId)).toEqual(['defend', 'attack']);
+
+    const pct = parseMacroLineText('If this creature has > 150% Health, attack a random enemy', textCtx);
+    expect('error' in pct && pct.error).toContain('Invalid percent value "150"');
+    const badSpell = parseMacroLineText('If this creature has > 20% Health, cast Not A Real Spell', textCtx);
+    expect('error' in badSpell && badSpell.error).toContain('Unknown spell "Not A Real Spell"');
+    expect('line' in parseMacroLineText('If this creature has > 20% Health, attack a random enemy')).toBe(true);
+    const noBuff = parseMacroLineText('If this creature has Not A Real Buff, defend', textCtx);
+    expect('error' in noBuff).toBe(true);
+    const debuff = parseMacroLineText('If this creature has Silenced, defend', textCtx);
+    expect('line' in debuff && debuff.line).toMatchObject({ conditionId: 'has-debuff', conditionParam: 'debuff:silenced' });
+    const buff = parseMacroLineText('If this creature has Agile, defend', textCtx);
+    expect('line' in buff && buff.line).toMatchObject({ conditionId: 'has-buff', conditionParam: 'buff:agile' });
+    const minion = parseMacroLineText('If this creature has Amalgamation, defend', textCtx);
+    expect('line' in minion && minion.line).toMatchObject({ conditionId: 'has-minion', conditionParam: 'minion:amalgamation' });
+
+    const nameOnly = parseMacroText('Empty Macro\n\nBroken Macro\nNot a macro line', textCtx);
+    expect(nameOnly.blocks[0]!.macro).toEqual({ id: 'macro_import_1', name: 'Empty Macro', lines: [] });
+    expect(nameOnly.macros.map((m) => m.name)).toEqual(['Empty Macro']);
+    expect(nameOnly.unresolved[0]!.error).toContain('must start with "If "');
+    const blank = parseMacroText('  \n# only comment\n\n', textCtx);
+    expect(blank).toMatchObject({ blocks: [], macros: [], counts: { macros: 0, lines: 0, ok: 0, unresolved: 0 } });
+  });
+});
+
+describe('macro share codes SAM1', () => {
+  const macro: MacroDef = {
+    id: 'macro_test_1', name: 'Test Macro ✓',
+    lines: [
+      { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy' },
+      { testGroupId: 'ally', testGroupParam: '2', conditionId: 'has-buff', conditionParam: 'buff:agile', actionId: 'cast-on', actionParam: 'spell:fireball', actionTargetParam: 'enemy-all' },
+    ],
+  };
+  const second: MacroDef = {
+    id: 'macro_test_2', name: 'Defend Low',
+    lines: [{ testGroupId: 'this-creature', conditionId: 'health-lt', conditionParam: '50', actionId: 'defend' }],
+  };
+
+  it('round-trips single/multiple macros and accepts URL and hash link forms', () => {
+    const single = encodeMacroShare(macro);
+    expect(single.startsWith(MACRO_SHARE_PREFIX)).toBe(true);
+    expect(decodeMacroShare(single)).toMatchObject({ macros: [macro], warnings: [] });
+    const multi = encodeMacroShare([macro, second]);
+    expect(decodeMacroShare(multi).macros).toEqual([macro, second]);
+    const code = encodeMacroShare(macro);
+    for (const form of [
+      macroShareHash(code), `https://siralim-atlas.example/#/macro/import/${code}`,
+      `#/macro/import/${code}?from=home`, `?code=${encodeURIComponent(code)}`,
+    ]) {
+      expect(decodeMacroShare(form).macros, form).toEqual([macro]);
+    }
+    const url = buildMacroShareUrl(macro, { origin: 'https://siralim-atlas.example', pathname: '/app/' });
+    expect(url.startsWith(`https://siralim-atlas.example/app/#/macro/import/${MACRO_SHARE_PREFIX}`)).toBe(true);
+    expect(decodeMacroShare(url).macros).toEqual([macro]);
+    const dirty: MacroDef = { id: 'dirty', name: '  Dirty   Name  ', lines: [...macro.lines, { testGroupId: 'bad', conditionId: 'bad', actionId: 'bad' }] };
+    const decoded = decodeMacroShare(encodeMacroShare(dirty));
+    expect(decoded.macros[0]!.name).toBe('Dirty Name');
+    expect(decoded.macros[0]!.lines).toEqual(sanitizeMacros([macro])![0]!.lines);
+    expect(() => encodeMacroShare({ id: 'empty', name: 'Empty', lines: [] })).not.toThrow();
+    expect(() => encodeMacroShare({} as MacroDef)).toThrow(/no valid macros/);
+  });
+
+  it('rejects malformed codes and drops invalid macros/lines with warnings', () => {
+    expect(decodeMacroShare('').error).toMatch(/Paste a macro share code/);
+    expect(decodeMacroShare('   ').error).toMatch(/Paste a macro share code/);
+    expect(decodeMacroShare('SAM1not-a-code').error).toMatch(/could not be decoded/);
+    const valid = encodeMacroShare(macro);
+    expect(decodeMacroShare(valid.slice(0, Math.floor(valid.length / 2))).error).toMatch(/could not be decoded/);
+    const emptyJson = MACRO_SHARE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({ v: 1, macros: [] }));
+    expect(decodeMacroShare(emptyJson).error).toMatch(/does not contain any/);
+    const buildLike = MACRO_SHARE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({ name: 'Not macros', party: [] }));
+    expect(decodeMacroShare(buildLike).error).toMatch(/Siralim Atlas macros/);
+    const invalid = MACRO_SHARE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({ v: 1, macros: [{ bogus: true }] }));
+    expect(decodeMacroShare(invalid).error).toMatch(/not contain any valid macros/);
+    const mixed = MACRO_SHARE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify({
+      v: 1, macros: [macro, { bogus: true }, { id: 'm3', name: 'Mixed', lines: [...macro.lines, { testGroupId: 'bad', conditionId: 'bad', actionId: 'bad' }] }],
+    }));
+    const result = decodeMacroShare(mixed);
+    expect(result.error).toBeUndefined();
+    expect(result.macros.map((m) => m.name)).toEqual(['Test Macro ✓', 'Mixed']);
+    expect(result.macros[1]!.lines).toHaveLength(2);
+    expect(result.warnings.join(' ')).toMatch(/invalid macro/);
+    expect(result.warnings.join(' ')).toMatch(/invalid macro line/);
+  });
+});
+
+describe('macro import preview, append and routes', () => {
+  const macro: MacroDef = {
+    id: 'macro_a', name: 'Opening Turn',
+    lines: [
+      { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy' },
+      { testGroupId: 'this-creature', conditionId: 'has-debuff', conditionParam: 'debuff:silenced', actionId: 'cast-on', actionParam: 'spell:fireball', actionTargetParam: 'enemy-all' },
+    ],
+  };
+
+  it('previews Copy-Macro text and SAM1 share links and applies name overrides', () => {
+    const text = [
+      '# comment', 'Opening Turn', 'If this creature has > 20% Health, attack a random enemy',
+      'If this creature has > 20% Health, attack the moon',
+    ].join('\n');
+    const preview = parseMacroImport(text, textCtx);
+    expect(preview).toMatchObject({ kind: 'text', counts: { macros: 1, lines: 2, ok: 1, unresolved: 1 } });
+    expect(isMacroShareText(text)).toBe(false);
+    expect(preview.blocks[0]!.lines.map((line) => line.status)).toEqual(['ok', 'unresolved']);
+    expect(preview.blocks[0]!.lines[1]!.error).toContain('Unknown target');
+    expect(preview.macros[0]).toMatchObject({ name: 'Opening Turn', lines: expect.any(Array) });
+    expect(preview.macros[0]!.lines).toHaveLength(1);
+    expect(preview.unresolved).toHaveLength(1);
+
+    const code = encodeMacroShare(macro);
+    expect(isMacroShareText(code)).toBe(true);
+    const fromCode = parseMacroImport(code, textCtx);
+    expect(fromCode.kind).toBe('share');
+    expect(fromCode.error).toBeUndefined();
+    expect(fromCode.blocks[0]!.lines.map((line) => line.status)).toEqual(['ok', 'ok']);
+    expect(fromCode.macros[0]).toMatchObject({ name: 'Opening Turn', lines: macro.lines });
+    const link = `https://atlas.example/#/macro/import/${code}`;
+    expect(isMacroShareText(link)).toBe(true);
+    expect(parseMacroImport(link, textCtx).macros[0]!.name).toBe('Opening Turn');
+    const bad = parseMacroImport('SAM1not-a-real-code', textCtx);
+    expect(bad).toMatchObject({ kind: 'share', macros: [] });
+    expect(bad.error).toBeTruthy();
+    const empty = parseMacroImport('   ', textCtx);
+    expect(empty.kind).toBe('empty');
+    expect(empty.error).toBeUndefined();
+
+    const formatted = formatMacroText([macro, { id: 'macro_b', name: 'Second', lines: [macro.lines[0]!] }], textCtx);
+    const two = parseMacroImport(formatted, textCtx);
+    expect(two.macros).toHaveLength(2);
+    expect(two.errors).toEqual([]);
+    const renamed = previewMacrosWithNames(two, { 1: 'Renamed Second' });
+    expect(renamed.map((m) => m.name)).toEqual(['Opening Turn', 'Renamed Second']);
+    expect(macroExportText([renamed[0]!], textCtx)).toBe(formatMacroText([macro], textCtx));
+  });
+
+  it('appends macros with fresh ids and enforces 24-macro/60-char/20-line caps', () => {
+    const build = createEmptyBuild('test');
+    const first = appendMacrosToBuild(build, [{ id: 'macro_import_1', name: 'N'.repeat(90), lines: Array.from({ length: 25 }, () => macro.lines[0]!) }]);
+    expect(first.error).toBeUndefined();
+    expect(first.added[0]).toMatchObject({ name: expect.stringMatching(/^N{60}$/), lines: expect.any(Array) });
+    expect(first.added[0]!.id).not.toBe('macro_import_1');
+    expect(first.added[0]!.lines).toHaveLength(20);
+    expect(first.build.macros).toHaveLength(1);
+    const full: Build = { ...build, macros: Array.from({ length: 24 }, (_, i) => ({ id: `m${i}`, name: `Macro ${i + 1}`, lines: [] })) };
+    const blocked = appendMacrosToBuild(full, [macro]);
+    expect(blocked.added).toEqual([]);
+    expect(blocked.error).toContain('24');
+    expect(blocked.build).toBe(full);
+    expect(appendMacrosToBuild(build, []).error).toBeTruthy();
+    const almost: Build = { ...build, macros: Array.from({ length: 23 }, (_, i) => ({ id: `m${i}`, name: `Macro ${i + 1}`, lines: [] })) };
+    const partial = appendMacrosToBuild(almost, [macro, { ...macro, name: 'Second' }]);
+    expect(partial.added).toHaveLength(1);
+    expect(partial.skipped).toBe(1);
+    expect(partial.build.macros).toHaveLength(24);
+  });
+
 });

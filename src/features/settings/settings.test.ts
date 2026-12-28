@@ -1,0 +1,858 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { StorageLike } from '../../lib/playbookStore';
+import type { BackupStorage } from '../../lib/backup';
+import { BUILDS_STORAGE_KEY } from '../../lib/backup';
+import { estimateAppDataBytes } from '../../lib/backup';
+import { normalizeSimOptions } from '../../lib/sim/settings';
+import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../lib/sim/types';
+import { OPTIMIZER_GOAL_PRESETS as SHARED_GOAL_PRESETS } from '../../lib/sim/optimizerPresets';
+import { OPTIMIZE_JOBS_KEY } from '../../lib/optimizeJobsCore';
+import { OPTIMIZE_PRESETS_KEY, saveOptimizePreset } from '../../lib/optimizeStore';
+import { saveComparePicks, loadComparePicks } from '../../lib/compare';
+import { loadCompareScenarioSet, saveCompareScenarioSet } from '../../lib/compareShare';
+import { defaultPlaybookConfig, PLAYBOOK_SECTIONS } from '../../lib/playbookStore';
+import {
+  ADVISOR_DISMISSED_PREFIX, ADVISOR_PREFS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY,
+  COMPARE_DEFAULTS_KEY, COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX, OPTIMIZE_CONFIG_GLOBAL_KEY,
+  PLAYBOOK_CONFIG_GLOBAL_KEY, PLAYBOOK_DEFAULTS_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY,
+  LEGACY_SIM_OPTIONS_KEY, OPTIMIZER_GOAL_PRESETS, applyCompareDefaultsToSession, applyGlobalOptimizePreset,
+  applyOptimizerGoalPreset, applyPlaybookDefaultPreset, captureCompareSessionDefaults, clearAdvisorDismissals,
+  clearCompareSavedPicksAndSets, copySimDefaultsToCompareBase, defaultGlobalOptimizeConfig,
+  deleteGlobalOptimizePreset, listGlobalOptimizePresets, movePlaybookDefaultSection, normalizeGlobalOptimizeConfig,
+  readAdvisorDefaults, readAdvisorDismissalStats, readCompareDefaultPicks, readCompareDefaultSet,
+  readCompareDefaults, readCompareSessionSummary, readGlobalOptimizeConfig, readPlaybookDefaults,
+  readReplayDefaults, readSimDefaults, resetAdvisorDefaults, resetCompareDefaults, resetGlobalOptimizeConfig,
+  resetPlaybookDefaults, resetReplayDefaults, resetSimDefaults, resolveCompareBaseDefaults,
+  resolveCompareDefaults, saveGlobalOptimizePreset, setPlaybookDefaultSection, toggleAdvisorHiddenCategory,
+  writeAdvisorDefaults, writeCompareDefaultPicks, writeCompareDefaultSet, writeCompareDefaults,
+  writeGlobalOptimizeConfig, writePlaybookDefaults, writeReplayDefaults, writeSimDefaults,
+} from './settingsDefaults';
+import {
+  APP_SHELL_CACHE_PREFIX, LAST_EXPORT_KEY, SPRITE_CACHE_PREFIX, clearLocalStorageGroup,
+  clearSessionStorage, clearSpriteCaches, clearTableGroup, classifyLocalStorageKey, mergeStorageSnapshots,
+  readAppShellCacheNames, readLastExport, readSessionStorageStats, readSpriteCacheNames,
+  readStorageBreakdown, readStorageGroupStats, readTableGroupStats, resetSettingsKeepBuilds,
+  restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotAllSessionKeys, snapshotLocalKeys,
+  snapshotSessionKeys, writeLastExport, type CacheStorageLike,
+} from './settingsDataTools';
+import { FAVORITES_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, PLAYBOOK_PROGRESS_PREFIX, PLAYBOOK_SNAPSHOT_PREFIX, RECENTS_KEY } from './settingsDefaults';
+import {
+  DEFAULT_SETTINGS_SECTION, SETTINGS_GROUPS, SETTINGS_LAST_SECTION_KEY, SETTINGS_SECTION_ALIASES,
+  SETTINGS_SECTION_IDS, SETTINGS_SECTIONS, normalizeSettingsSection, readSettingsSectionFromSearch,
+  readStoredSettingsSection, resolveSettingsSection, settingsGroupLabel, settingsSectionDomId,
+  settingsSectionLabel, settingsSectionPath, writeStoredSettingsSection,
+} from './settingsSections';
+import { SETTINGS_SEARCH_FIELDS, highlightParts, searchSettings, tokenizeSettingsQuery } from './settingsSearch';
+import { WORKBENCH_SHORTCUTS } from '../workbench/workbenchHelpers';
+import { SHORTCUT_GROUPS, SHORTCUT_OVERLAY_GROUPS, SHORTCUT_OVERLAY_GROUP_IDS } from './shortcutsData';
+import {
+  backupSummaryLine, buildNamesPreview, formatBackupDate, formatBytes, formatDateTime, pluralize, readLocalStats,
+} from './settingsUtils';
+
+class MemoryStorage implements StorageLike, BackupStorage {
+  data = new Map<string, string>();
+  constructor(initial: Record<string, string> = {}) {
+    for (const [key, value] of Object.entries(initial)) this.data.set(key, value);
+  }
+  get length(): number { return this.data.size; }
+  key(i: number): string | null { return Array.from(this.data.keys())[i] ?? null; }
+  getItem(key: string): string | null { return this.data.has(key) ? this.data.get(key)! : null; }
+  setItem(key: string, value: string): void { this.data.set(key, String(value)); }
+  removeItem(key: string): void { this.data.delete(key); }
+  keys(): string[] { return Array.from(this.data.keys()).sort(); }
+}
+
+const BUILD_KEY = 'siralim-atlas.builds.v1';
+const API_VOTE_KEY = 'siralim-atlas.iru.votes.v1:12';
+const API_PENDING_KEY = 'siralim-atlas.iru.pending.v1';
+
+function seededLocal(): MemoryStorage {
+  return new MemoryStorage({
+    [BUILD_KEY]: JSON.stringify([{ id: 'b1' }, { id: 'b2' }]),
+    [SIM_OPTIONS_KEY]: '{"level":100}',
+    [REPLAY_SPEED_STORAGE_KEY]: '2',
+    [OPTIMIZE_CONFIG_GLOBAL_KEY]: '{"version":1}',
+    [OPTIMIZE_PRESETS_KEY]: '[]',
+    [OPTIMIZE_RESULT_GLOBAL_KEY]: '{}',
+    'atlas.optimize.config.build.b1.v1': '{}',
+    [PLAYBOOK_DEFAULTS_KEY]: '[]',
+    [PLAYBOOK_CONFIG_GLOBAL_KEY]: '{}',
+    [`${PLAYBOOK_PROGRESS_PREFIX}b1.v1`]: '{"steps":[]}',
+    [ADVISOR_PREFS_KEY]: '{}',
+    [`${ADVISOR_DISMISSED_PREFIX}b1`]: '["h"]',
+    [COMPARE_DEFAULTS_KEY]: '{"version":1}',
+    [COMPARE_DEFAULT_PICKS_KEY]: '["mine:b1"]',
+    [COMPARE_DEFAULT_SET_KEY]: '{}',
+    [FAVORITES_KEY]: '{"creatures":["creature:1"]}',
+    [RECENTS_KEY]: '[]',
+    'siralim.atlas.picker.recents.creature': '["creature:1"]',
+    'siralim-atlas.submissions.v1': '[]',
+    'siralim-atlas.submit-draft.v1': '{}',
+    'siralim-atlas.submit-drafts.v2': '{"b1":{}}',
+    'siralim.atlas.home.view': 'cards',
+    [LAST_EXPORT_KEY]: '2026-12-22T09:30:00.000Z',
+    [API_VOTE_KEY]: '{"savedAt":1,"data":{}}',
+    [API_PENDING_KEY]: '{"savedAt":1,"data":{"pending":[]}}',
+    unrelated: 'keep',
+  });
+}
+
+function seededSession(): MemoryStorage {
+  return new MemoryStorage({
+    [`${COMPARE_PICKS_PREFIX}global`]: '["mine:b1"]',
+    [`${COMPARE_PICKS_PREFIX}build:b1`]: '[]',
+    [`${COMPARE_SET_PREFIX}global`]: '{}',
+    [`${PLAYBOOK_SNAPSHOT_PREFIX}b1`]: '{}',
+    'siralim-atlas.numbers.scenario.v1:b1': '{}',
+    'siralim.atlas.wb.specSkipped.b1': '1',
+    'siralim.atlas.wb.slotClipboard': '{"slot":1}',
+    unrelated: 'keep',
+  });
+}
+
+describe('Sim, replay and optimizer defaults', () => {
+  it('clamps/normalises Sim defaults, reads legacy v1 and resets while syncing optimizer snapshot', () => {
+    const storage = new MemoryStorage();
+    expect(readSimDefaults(storage)).toEqual(normalizeSimOptions(DEFAULT_SIM_OPTIONS));
+    const raw = {
+      ...DEFAULT_SIM_OPTIONS, level: 0, horizon: 99, gearMode: 'bogus',
+      baseline: { guildBonuses: true, mastery: false, knowledge: true, personality: true },
+      scenario: 'realm', realmDepth: 0,
+    } as unknown as SimOptions;
+    const saved = writeSimDefaults(raw, storage);
+    expect(saved).toMatchObject({
+      level: 1, horizon: 20, gearMode: 'benchmark', scenario: 'realm', realmDepth: 1,
+      baseline: { guildBonuses: true, mastery: false, knowledge: true, personality: true },
+    });
+    expect(JSON.parse(storage.getItem(SIM_OPTIONS_KEY) ?? '{}')).toEqual(saved);
+    expect(readSimDefaults(storage)).toEqual(saved);
+
+    const next: SimOptions = {
+      ...DEFAULT_SIM_OPTIONS, level: 420, horizon: 7, gearMode: 'max', scenario: 'boss',
+      baseline: { guildBonuses: true, mastery: true, knowledge: false, personality: true },
+    };
+    expect(readSimDefaults(storage)).toEqual(saved);
+    const nextSaved = writeSimDefaults(next, storage);
+    expect(nextSaved.level).toBe(420);
+    expect(readSimDefaults(storage)).toEqual(nextSaved);
+    const legacy = new MemoryStorage({ [LEGACY_SIM_OPTIONS_KEY]: JSON.stringify({ level: 55, horizon: 3, gearMode: 'max' }) });
+    expect(readSimDefaults(legacy)).toMatchObject({ level: 55, horizon: 3, gearMode: 'max' });
+
+    const resetStore = new MemoryStorage({
+      [SIM_OPTIONS_KEY]: JSON.stringify({ level: 999 }),
+      [LEGACY_SIM_OPTIONS_KEY]: JSON.stringify({ level: 50 }),
+    });
+    expect(resetSimDefaults(resetStore)).toEqual(normalizeSimOptions(DEFAULT_SIM_OPTIONS));
+    expect(resetStore.getItem(SIM_OPTIONS_KEY)).toBeNull();
+    expect(resetStore.getItem(LEGACY_SIM_OPTIONS_KEY)).toBeNull();
+
+    const syncStore = new MemoryStorage();
+    writeGlobalOptimizeConfig({ ...defaultGlobalOptimizeConfig(), gearPolicy: 'keep' }, syncStore);
+    const updated = writeSimDefaults({ ...DEFAULT_SIM_OPTIONS, level: 333, horizon: 8 }, syncStore);
+    const stored = JSON.parse(syncStore.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY) ?? '{}') as { gearPolicy: string; sim: SimOptions };
+    expect(stored.gearPolicy).toBe('keep');
+    expect(stored.sim).toMatchObject({ level: 333, horizon: 8 });
+    expect(updated.level).toBe(333);
+    resetSimDefaults(syncStore);
+    const afterReset = JSON.parse(syncStore.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY) ?? '{}') as { sim: SimOptions };
+    expect(afterReset.sim).toEqual(normalizeSimOptions(DEFAULT_SIM_OPTIONS));
+  });
+
+  it('reads/writes/clamps replay speed and resets the stored key', () => {
+    const storage = new MemoryStorage();
+    expect(readReplayDefaults(storage)).toBe(1);
+    expect(writeReplayDefaults(4, storage)).toBe(4);
+    expect(storage.getItem(REPLAY_SPEED_STORAGE_KEY)).toBe('4');
+    expect(readReplayDefaults(storage)).toBe(4);
+    expect(writeReplayDefaults(0.5, storage)).toBe(0.5);
+    expect(readReplayDefaults(storage)).toBe(0.5);
+    expect(writeReplayDefaults(9, storage)).toBe(1);
+    expect(readReplayDefaults(storage)).toBe(1);
+    storage.setItem(REPLAY_SPEED_STORAGE_KEY, 'banana');
+    expect(readReplayDefaults(storage)).toBe(1);
+    storage.setItem(REPLAY_SPEED_STORAGE_KEY, '2');
+    expect(readReplayDefaults(storage)).toBe(2);
+    expect(resetReplayDefaults(storage)).toBe(1);
+    expect(storage.getItem(REPLAY_SPEED_STORAGE_KEY)).toBeNull();
+  });
+
+  it('reads/writes global optimizer config with defaults, normalisation and build-scope isolation', () => {
+    const storage = new MemoryStorage();
+    const config = readGlobalOptimizeConfig(storage);
+    expect(config).toMatchObject({
+      preset: 'balanced', gearPolicy: 'free', fusionPolicy: 'prefer', specMode: 'lock', hardRd: 240, maxCost: 100000,
+    });
+    expect(Object.values(config.moves).every((v) => v === false)).toBe(true);
+    expect(config.sim).toEqual(normalizeSimOptions(DEFAULT_SIM_OPTIONS));
+    expect(config.sim).toMatchObject({ horizon: 20, scenario: 'library', baseline: { personality: true }, gearMode: 'benchmark' });
+
+    const buildKey = 'atlas.optimize.config.build.build_1.v1';
+    const store = new MemoryStorage({ [buildKey]: '{"keep":true}' });
+    const saved = writeGlobalOptimizeConfig({
+      ...defaultGlobalOptimizeConfig(),
+      goals: { damage: 999, ttk: -5, survivability: 4, consistency: 3, speed: 2, acquisition: 0, control: 12 },
+      presets: [], gearPolicy: 'upgrade', fusionPolicy: 'require-all', partnerPoolScope: 'any', hardRd: 999999, maxCost: -50,
+      stageId: 'mid', moves: { ...defaultGlobalOptimizeConfig().moves, gems: false }, preset: 'dodge-control', version: 1,
+    } as unknown as ReturnType<typeof defaultGlobalOptimizeConfig>, store);
+    expect(saved.goals).toMatchObject({ damage: 10, ttk: 0, control: 10 });
+    expect(saved).toMatchObject({ hardRd: 99999, maxCost: 0, gearPolicy: 'upgrade', fusionPolicy: 'require-all', partnerPoolScope: 'any', stageId: 'mid' });
+    expect(saved.moves).toMatchObject({ gems: false, roster: false });
+    expect(store.getItem(buildKey)).toBe('{"keep":true}');
+    expect(store.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeTruthy();
+    expect(readGlobalOptimizeConfig(store)).toEqual(saved);
+  });
+
+  it('applies goal presets, objective/survival round-trips and migrates v4.1 preset ids', () => {
+    const storage = new MemoryStorage();
+    writeSimDefaults({ ...DEFAULT_SIM_OPTIONS, level: 250, horizon: 12 }, storage);
+    const base = readGlobalOptimizeConfig(storage);
+    const neverDie = applyOptimizerGoalPreset(base, 'never-die');
+    expect(neverDie).toMatchObject({ preset: 'never-die', goals: { worstSurvival: 10, survivability: 8 } });
+    expect(neverDie.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5 });
+    expect(OPTIMIZER_GOAL_PRESETS.find((p) => p.id === 'never-die')?.tagline).toContain('zero deaths');
+    expect(OPTIMIZER_GOAL_PRESETS.every((p) => p.tagline.length > 10 && p.sacrifices.length > 3)).toBe(true);
+    expect(OPTIMIZER_GOAL_PRESETS).toBe(SHARED_GOAL_PRESETS);
+    const turn0 = applyOptimizerGoalPreset(neverDie, 'turn0-clear');
+    expect(turn0).toMatchObject({ preset: 'turn0-clear', goals: { ttk: 10, damage: 9 }, sim: { objective: 'clear' } });
+    expect(applyOptimizerGoalPreset(turn0, 'not-a-preset').preset).toBe('custom');
+
+    const survivalConfig = normalizeGlobalOptimizeConfig({
+      ...base, sim: { ...base.sim, objective: 'survival', survivalTurns: 17 },
+    }, base);
+    expect(survivalConfig.sim).toMatchObject({ objective: 'survival', survivalTurns: 17 });
+    const survNever = applyOptimizerGoalPreset(survivalConfig, 'never-die');
+    expect(survNever.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5 });
+    expect(applyOptimizerGoalPreset(survNever, 'balanced').sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+    expect(applyOptimizerGoalPreset(survivalConfig, 'turn0-clear').sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+    expect(applyOptimizerGoalPreset(survivalConfig, 'dot-attrition').sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+
+    const saved = writeGlobalOptimizeConfig(neverDie, storage);
+    expect(saved.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5, level: 250, horizon: 12 });
+    const readBack = readGlobalOptimizeConfig(storage);
+    expect(readBack).toMatchObject({ preset: 'never-die', goals: { worstSurvival: 10 } });
+    expect(readBack.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5, level: 250, horizon: 12 });
+    writeGlobalOptimizeConfig(applyOptimizerGoalPreset(readBack, 'balanced'), storage);
+    expect(readGlobalOptimizeConfig(storage).sim).toMatchObject({ objective: 'clear', survivalTurns: 5, level: 250, horizon: 12 });
+    const customSurvival = normalizeGlobalOptimizeConfig({
+      ...readBack, preset: 'custom', sim: { ...readBack.sim, objective: 'survival', survivalTurns: 12 },
+    }, readBack);
+    writeGlobalOptimizeConfig(customSurvival, storage);
+    expect(readGlobalOptimizeConfig(storage).sim).toMatchObject({ objective: 'survival', survivalTurns: 12, level: 250, horizon: 12 });
+
+    const migrate = (preset: string) => normalizeGlobalOptimizeConfig({
+      ...defaultGlobalOptimizeConfig(), preset,
+      goals: { damage: 10, ttk: 4, survivability: 1, consistency: 1, speed: 1, acquisition: 0, control: 2 },
+      sim: { ...defaultGlobalOptimizeConfig().sim, objective: 'survival', survivalTurns: 12 },
+    }, defaultGlobalOptimizeConfig());
+    expect(migrate('damage')).toMatchObject({ preset: 'boss-killer', goals: { damage: 9, ttk: 8, worstSurvival: 2 }, sim: { objective: 'clear', survivalTurns: 5 } });
+    expect(migrate('safe')).toMatchObject({ preset: 'never-die', goals: { worstSurvival: 10 }, sim: { objective: 'no-loss', survivalTurns: 5 } });
+    expect(migrate('control')).toMatchObject({ preset: 'dodge-control', goals: { control: 8 } });
+    expect(migrate('budget')).toMatchObject({ preset: 'balanced', softCost: false, hardRdEnabled: false });
+    expect(migrate('never-die').preset).toBe('never-die');
+    expect(migrate('custom').preset).toBe('custom');
+    expect(migrate('legacy-unknown').preset).toBe('balanced');
+    const migratedStore = new MemoryStorage({ [OPTIMIZE_CONFIG_GLOBAL_KEY]: JSON.stringify({ ...defaultGlobalOptimizeConfig(), preset: 'safe' }) });
+    expect(readGlobalOptimizeConfig(migratedStore)).toMatchObject({ preset: 'never-die', sim: { objective: 'no-loss' } });
+  });
+
+  it('saves, applies and deletes named presets and resets only the global config key', () => {
+    const storage = new MemoryStorage();
+    const custom = writeGlobalOptimizeConfig(
+      { ...defaultGlobalOptimizeConfig(), preset: 'custom', gearPolicy: 'keep' }, storage,
+    );
+    const presets = saveGlobalOptimizePreset('  Late game  ', storage, '2026-12-22T00:00:00.000Z');
+    expect(presets).toHaveLength(1);
+    expect(presets[0].name).toBe('Late game');
+    expect(JSON.parse(storage.getItem(OPTIMIZE_PRESETS_KEY) ?? '[]')[0].config.gearPolicy).toBe('keep');
+    expect(listGlobalOptimizePresets(storage)).toHaveLength(1);
+    writeGlobalOptimizeConfig({ ...custom, gearPolicy: 'free' }, storage);
+    expect(applyGlobalOptimizePreset('late GAME', storage)?.gearPolicy).toBe('keep');
+    expect(readGlobalOptimizeConfig(storage).gearPolicy).toBe('keep');
+    expect(applyGlobalOptimizePreset('missing', storage)).toBeNull();
+    expect(deleteGlobalOptimizePreset('Late game', storage)).toEqual([]);
+
+    const resetStore = new MemoryStorage();
+    saveOptimizePreset('Keep me', { ...defaultGlobalOptimizeConfig(), gearPolicy: 'upgrade' }, resetStore);
+    writeGlobalOptimizeConfig({ ...defaultGlobalOptimizeConfig(), gearPolicy: 'keep' }, resetStore);
+    expect(resetGlobalOptimizeConfig(resetStore).gearPolicy).toBe('free');
+    expect(resetStore.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeNull();
+    expect(listGlobalOptimizePresets(resetStore)).toHaveLength(1);
+  });
+});
+
+describe('Playbook, advisor and compare defaults', () => {
+  it('round-trips Playbook defaults, reads legacy section lists, resets and toggles sections', () => {
+    const storage = new MemoryStorage();
+    expect(readPlaybookDefaults(storage)).toEqual(defaultPlaybookConfig());
+    const compact = applyPlaybookDefaultPreset(defaultPlaybookConfig(), 'compact');
+    const moved = movePlaybookDefaultSection(compact, 'summary', 1);
+    const toggled = setPlaybookDefaultSection(moved, 'notes', true);
+    const saved = writePlaybookDefaults({
+      ...toggled, pageSize: 'letter', margins: 'narrow', colorMode: 'ink', hideCompleted: true,
+      includeConfigInJson: true, detail: { ...toggled.detail, printTicks: true },
+    }, storage);
+    expect(saved).toMatchObject({
+      pageSize: 'letter', margins: 'narrow', colorMode: 'ink', hideCompleted: true, includeConfigInJson: true,
+      detail: { ...saved.detail, printTicks: true },
+    });
+    expect(saved.sections).toContain('notes');
+    expect(saved.sections[0]).toBe('overview');
+    expect(readPlaybookDefaults(storage)).toEqual(saved);
+    expect(JSON.parse(storage.getItem(PLAYBOOK_DEFAULTS_KEY) ?? '[]')).toEqual(saved.sections);
+    expect(storage.getItem(PLAYBOOK_CONFIG_GLOBAL_KEY)).toBeTruthy();
+
+    const legacy = new MemoryStorage({ [PLAYBOOK_DEFAULTS_KEY]: JSON.stringify(['summary', 'numbers']) });
+    expect(readPlaybookDefaults(legacy).sections).toEqual(['summary', 'numbers']);
+    expect(resetPlaybookDefaults(legacy)).toEqual(defaultPlaybookConfig());
+    expect(legacy.getItem(PLAYBOOK_DEFAULTS_KEY)).toBeNull();
+    expect(legacy.getItem(PLAYBOOK_CONFIG_GLOBAL_KEY)).toBeNull();
+
+    const base = defaultPlaybookConfig();
+    const off = setPlaybookDefaultSection(base, 'summary', false);
+    expect(off.sections).not.toContain('summary');
+    const on = setPlaybookDefaultSection(off, 'summary', true);
+    expect(on.sections[on.sections.length - 1]).toBe('summary');
+    expect(on.sections.filter((s) => s === 'summary')).toHaveLength(1);
+    expect(movePlaybookDefaultSection(base, 'summary', -1)).toEqual(base);
+    expect(movePlaybookDefaultSection(base, 'numbers', 1)).toEqual(base);
+    expect(PLAYBOOK_SECTIONS.length).toBeGreaterThan(5);
+  });
+
+  it('persists advisor prefs, toggles categories uniquely and clears per-build dismissals only', () => {
+    const storage = new MemoryStorage();
+    expect(readAdvisorDefaults(storage)).toEqual({ modeledOnly: false, hiddenCategories: [], scope: 'all' });
+    const saved = writeAdvisorDefaults({ modeledOnly: true, hiddenCategories: ['verify', 'bogus' as never], scope: 'team' }, storage);
+    expect(saved).toEqual({ modeledOnly: true, hiddenCategories: ['verify'], scope: 'team' });
+    expect(readAdvisorDefaults(storage)).toEqual(saved);
+    expect(storage.getItem(ADVISOR_PREFS_KEY)).toBeTruthy();
+    expect(resetAdvisorDefaults(storage)).toEqual({ modeledOnly: false, hiddenCategories: [], scope: 'all' });
+    expect(storage.getItem(ADVISOR_PREFS_KEY)).toBeNull();
+    const base = { modeledOnly: false, hiddenCategories: [] as ('fix' | 'improve' | 'verify')[], scope: 'all' as const };
+    const hidden = toggleAdvisorHiddenCategory(base, 'fix', true);
+    expect(hidden.hiddenCategories).toEqual(['fix']);
+    expect(toggleAdvisorHiddenCategory(hidden, 'fix', true).hiddenCategories).toEqual(['fix']);
+    expect(toggleAdvisorHiddenCategory(hidden, 'fix', false).hiddenCategories).toEqual([]);
+
+    const seeded = new MemoryStorage({
+      [`${ADVISOR_DISMISSED_PREFIX}build_1`]: JSON.stringify(['h1', 'h2']),
+      [`${ADVISOR_DISMISSED_PREFIX}build_2`]: JSON.stringify(['h3']),
+      [ADVISOR_PREFS_KEY]: JSON.stringify({ modeledOnly: true }),
+      other: 'keep',
+    });
+    expect(readAdvisorDismissalStats(seeded)).toEqual({ buildCount: 2, hashCount: 3 });
+    expect(clearAdvisorDismissals(seeded)).toEqual([`${ADVISOR_DISMISSED_PREFIX}build_1`, `${ADVISOR_DISMISSED_PREFIX}build_2`]);
+    expect(readAdvisorDismissalStats(seeded)).toEqual({ buildCount: 0, hashCount: 0 });
+    expect(seeded.getItem(ADVISOR_PREFS_KEY)).toBeTruthy();
+    expect(seeded.getItem('other')).toBe('keep');
+  });
+
+  it('sanitises Compare defaults/picks/sets and resolves base settings plus resets', () => {
+    const plan = {
+      version: 1 as const, mode: 'custom' as const,
+      picks: [{ kind: 'dummy' as const }, { kind: 'enemy-attack' as const }], gateDifficulty: 2,
+    };
+    const storage = new MemoryStorage();
+    expect(readCompareDefaults(storage)).toEqual({ version: 1, scenarioMode: 'auto', baseMode: 'sim', baseSettings: null });
+    const written = writeCompareDefaults({ scenarioMode: 'custom', baseMode: 'custom' }, storage);
+    expect(written.baseMode).toBe('sim');
+    expect(readCompareDefaults(storage).baseMode).toBe('sim');
+    expect(JSON.parse(storage.getItem(COMPARE_DEFAULTS_KEY) ?? '{}').scenarioMode).toBe('custom');
+    expect(readCompareDefaultPicks(storage)).toEqual([]);
+    const picks = writeCompareDefaultPicks([' mine:b1 ', 'bad', 'mine:b1', 'lib:shared:1'], storage);
+    expect(picks).toEqual(['mine:b1', 'lib:shared:1']);
+    expect(readCompareDefaultPicks(storage)).toEqual(picks);
+    writeCompareDefaultPicks([], storage);
+    expect(storage.getItem(COMPARE_DEFAULT_PICKS_KEY)).toBeNull();
+    expect(readCompareDefaultSet(storage)).toBeNull();
+    writeCompareDefaultSet(plan, storage);
+    expect(readCompareDefaultSet(storage)).toEqual(plan);
+    writeCompareDefaultSet(null, storage);
+    expect(storage.getItem(COMPARE_DEFAULT_SET_KEY)).toBeNull();
+
+    const baseStore = new MemoryStorage();
+    writeSimDefaults({ ...DEFAULT_SIM_OPTIONS, level: 321, horizon: 9 }, baseStore);
+    expect(resolveCompareBaseDefaults(baseStore)).toEqual({
+      mode: 'sim', options: normalizeSimOptions({ ...DEFAULT_SIM_OPTIONS, level: 321, horizon: 9 }),
+    });
+    const copied = copySimDefaultsToCompareBase(baseStore);
+    expect(copied).toMatchObject({ baseMode: 'custom', baseSettings: { level: 321 } });
+    expect(resolveCompareBaseDefaults(baseStore).mode).toBe('custom');
+    writeCompareDefaults({ baseMode: 'custom', baseSettings: { ...DEFAULT_SIM_OPTIONS, horizon: 99 } }, baseStore);
+    expect(resolveCompareBaseDefaults(baseStore).options.horizon).toBe(20);
+    writeCompareDefaultPicks(['mine:b1'], baseStore);
+    writeCompareDefaultSet(plan, baseStore);
+    expect(resetCompareDefaults(baseStore)).toEqual({ version: 1, scenarioMode: 'auto', baseMode: 'sim', baseSettings: null });
+    expect(baseStore.getItem(COMPARE_DEFAULTS_KEY)).toBeNull();
+    expect(baseStore.getItem(COMPARE_DEFAULT_PICKS_KEY)).toBeNull();
+    expect(baseStore.getItem(COMPARE_DEFAULT_SET_KEY)).toBeNull();
+  });
+
+  it('captures/applies Compare session defaults, clears saved picks/sets and resolves launch defaults', () => {
+    const plan = {
+      version: 1 as const, mode: 'custom' as const,
+      picks: [{ kind: 'dummy' as const }, { kind: 'enemy-attack' as const }], gateDifficulty: 2,
+    };
+    const local = new MemoryStorage();
+    const session = new MemoryStorage();
+    expect(readCompareSessionSummary(session)).toEqual({ picksCount: 0, hasSet: false, setMode: null, scenarioCount: 0 });
+    expect(captureCompareSessionDefaults(local, session).saved).toBe(false);
+    saveComparePicks('global', ['mine:b1', 'lib:shared:2'], session);
+    saveCompareScenarioSet('global', plan, session);
+    expect(readCompareSessionSummary(session)).toEqual({ picksCount: 2, hasSet: true, setMode: 'custom', scenarioCount: 2 });
+    const captured = captureCompareSessionDefaults(local, session);
+    expect(captured.saved).toBe(true);
+    expect(captured.defaults.scenarioMode).toBe('custom');
+    expect(captured.picks).toEqual(['mine:b1', 'lib:shared:2']);
+    expect(captured.scenarioSet?.picks).toHaveLength(2);
+    expect(readCompareDefaultPicks(local)).toEqual(['mine:b1', 'lib:shared:2']);
+    expect(readCompareDefaultSet(local)?.gateDifficulty).toBe(2);
+    const nextSession = new MemoryStorage();
+    expect(applyCompareDefaultsToSession(local, nextSession)).toEqual({ picks: 2, scenarioSet: true });
+    expect(loadComparePicks('global', nextSession)).toEqual(['mine:b1', 'lib:shared:2']);
+    expect(loadCompareScenarioSet('global', nextSession)?.plan?.mode).toBe('custom');
+    writeCompareDefaults({ scenarioMode: 'auto' }, local);
+    const autoSession = new MemoryStorage();
+    saveCompareScenarioSet('global', plan, autoSession);
+    expect(applyCompareDefaultsToSession(local, autoSession)).toEqual({ picks: 2, scenarioSet: false });
+    expect(loadCompareScenarioSet('global', autoSession)).toBeNull();
+
+    const clearLocal = new MemoryStorage();
+    const clearSession = new MemoryStorage();
+    writeCompareDefaults({ scenarioMode: 'custom', baseMode: 'custom', baseSettings: { ...DEFAULT_SIM_OPTIONS, level: 250 } }, clearLocal);
+    writeCompareDefaultPicks(['mine:b1'], clearLocal);
+    writeCompareDefaultSet(plan, clearLocal);
+    saveComparePicks('global', ['mine:b1'], clearSession);
+    saveComparePicks('build:b1', ['lib:x'], clearSession);
+    saveCompareScenarioSet('global', plan, clearSession);
+    clearSession.setItem('other.session', 'keep');
+    const removed = clearCompareSavedPicksAndSets(clearLocal, clearSession);
+    expect(removed).not.toContain(COMPARE_DEFAULTS_KEY);
+    expect(clearLocal.getItem(COMPARE_DEFAULT_PICKS_KEY)).toBeNull();
+    expect(clearLocal.getItem(COMPARE_DEFAULT_SET_KEY)).toBeNull();
+    expect(readCompareDefaults(clearLocal)).toMatchObject({ scenarioMode: 'auto', baseMode: 'custom', baseSettings: { level: 250 } });
+    expect(removed).toEqual(expect.arrayContaining([
+      COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY, `${COMPARE_PICKS_PREFIX}global`,
+      `${COMPARE_PICKS_PREFIX}build:b1`, `${COMPARE_SET_PREFIX}global`,
+    ]));
+    expect(clearSession.getItem('other.session')).toBe('keep');
+
+    const launch = new MemoryStorage();
+    expect(resolveCompareDefaults(launch)).toEqual({
+      baseMode: 'sim', baseSettings: normalizeSimOptions(DEFAULT_SIM_OPTIONS), scenarioMode: 'auto', defaultPicks: [], defaultSet: null,
+    });
+    writeSimDefaults({ ...DEFAULT_SIM_OPTIONS, level: 111, horizon: 7 }, launch);
+    writeCompareDefaultPicks(['mine:b1', 'lib:shared:1'], launch);
+    writeCompareDefaultSet(plan, launch);
+    const pickOnly = resolveCompareDefaults(launch);
+    expect(pickOnly).toMatchObject({ baseMode: 'sim', scenarioMode: 'auto', defaultSet: null });
+    expect(pickOnly.baseSettings.level).toBe(111);
+    expect(pickOnly.defaultPicks).toEqual(['mine:b1', 'lib:shared:1']);
+    writeCompareDefaults({ scenarioMode: 'custom' }, launch);
+    expect(resolveCompareDefaults(launch)).toMatchObject({ scenarioMode: 'custom', defaultSet: plan });
+    writeCompareDefaults({ baseMode: 'custom', baseSettings: { ...DEFAULT_SIM_OPTIONS, level: 222 } }, launch);
+    expect(resolveCompareDefaults(launch)).toMatchObject({ baseMode: 'custom', baseSettings: { level: 222 }, scenarioMode: 'custom' });
+    const noSet = new MemoryStorage();
+    writeCompareDefaults({ scenarioMode: 'custom' }, noSet);
+    expect(resolveCompareDefaults(noSet)).toMatchObject({ scenarioMode: 'auto', defaultSet: null });
+  });
+});
+
+describe('settings sections, search, shortcuts and helpers', () => {
+  it('defines settings groups/sections, clean copy, searchable metadata and shortcut tables', () => {
+    expect(SETTINGS_GROUPS.map((g) => [g.id, g.label])).toEqual([['play', 'Play'], ['data', 'Data'], ['app', 'App']]);
+    expect(SETTINGS_SECTIONS.map((s) => [s.id, s.label, s.group])).toEqual([
+      ['sim', 'Sim & replay', 'play'], ['optimize', 'Optimize', 'play'], ['playbook', 'Playbook', 'play'],
+      ['advisor', 'Advisor', 'play'], ['compare', 'Compare', 'play'], ['storage', 'Storage & backup', 'data'],
+      ['account', 'Account & sync', 'app'], ['shortcuts', 'Shortcuts', 'app'], ['about', 'About & updates', 'app'],
+    ]);
+    expect(SETTINGS_SECTION_IDS).toEqual(['sim', 'optimize', 'playbook', 'advisor', 'compare', 'storage', 'account', 'shortcuts', 'about']);
+    expect(settingsSectionLabel('storage')).toBe('Storage & backup');
+    expect(settingsGroupLabel('app')).toBe('App');
+    expect(settingsSectionDomId('sim')).toBe('settings-sec-sim');
+    const copy = SETTINGS_SECTIONS.map((s) => `${s.label} ${s.description} ${s.keywords.join(' ')}`).join(' ');
+    expect(copy).not.toMatch(/Local workspace|Data backup|Data tools|App & updates/);
+    expect(copy).not.toMatch(/atlas\.|siralim-atlas\.|siralim\.atlas\./);
+    for (const section of SETTINGS_SECTIONS) {
+      const fields = SETTINGS_SEARCH_FIELDS[section.id];
+      expect(fields.length).toBeGreaterThan(0);
+      expect(new Set(fields.map((f) => f.id)).size).toBe(fields.length);
+    }
+
+    expect(SHORTCUT_GROUPS.map((g) => g.id)).toEqual(['global', 'builder', 'picker', 'list', 'codex', 'replay']);
+    expect(SHORTCUT_OVERLAY_GROUP_IDS).toEqual(['global', 'builder', 'picker', 'list']);
+    expect(SHORTCUT_OVERLAY_GROUPS.map((g) => g.label)).toEqual(['Global', 'Workbench', 'Pickers', 'Lists']);
+    for (const group of SHORTCUT_GROUPS) {
+      expect(group.label.length).toBeGreaterThan(0);
+      expect(group.rows.length).toBeGreaterThan(0);
+      for (const row of group.rows) {
+        expect(row.keys.length).toBeGreaterThan(0);
+        expect(row.keys.every((k) => k.trim().length > 0)).toBe(true);
+        expect(row.description.trim().length).toBeGreaterThan(0);
+      }
+    }
+    const builder = SHORTCUT_GROUPS.find((g) => g.id === 'builder')!;
+    const derived = WORKBENCH_SHORTCUTS.filter((s) => s.id !== 'toggle-help').map((s) => ({ keys: [...s.keys], description: s.label }));
+    expect(builder.rows.slice(0, derived.length)).toEqual(derived);
+    const builderText = builder.rows.flatMap((r) => r.keys).join(' ');
+    for (const key of ['[', ']', 'Alt+C', 'Alt+V', 'Ctrl/⌘+Z', 'Ctrl+Y', '↑', 'F10']) expect(builderText).toContain(key);
+    expect(builder.rows.some((r) => r.keys.includes('?'))).toBe(false);
+    const allKeys = (id: string) => SHORTCUT_GROUPS.find((g) => g.id === id)!.rows.flatMap((r) => r.keys);
+    expect(allKeys('global')).toEqual(expect.arrayContaining(['Ctrl/⌘+K', 'Ctrl/⌘+,', 'Alt+R', '?', 'Esc']));
+    expect(allKeys('picker')).toEqual(expect.arrayContaining(['↑', '↓', 'Home', 'End', 'PgUp', 'PgDn', 'Enter', 'Alt+Enter', 'Esc']));
+    expect(allKeys('list')).toEqual(expect.arrayContaining(['↑', '↓', 'Enter', 'F2', 'Shift+F10', 'Right-click', 'Esc']));
+    expect(allKeys('codex')).toEqual(expect.arrayContaining(['/', '[', ']', '←', '→', 'Home', 'End']));
+    expect(allKeys('replay')).toEqual(expect.arrayContaining(['←', '→', '↑', '↓', 'Space', 'Home']));
+  });
+
+  it('normalizes section aliases, deep links, resolution precedence and stored section', () => {
+    expect(normalizeSettingsSection('storage')).toBe('storage');
+    expect(normalizeSettingsSection(' SIM ')).toBe('sim');
+    expect(normalizeSettingsSection('optimizer')).toBe('optimize');
+    expect(normalizeSettingsSection('backup')).toBe('storage');
+    expect(normalizeSettingsSection('tools')).toBe('storage');
+    expect(normalizeSettingsSection('app')).toBe('about');
+    expect(normalizeSettingsSection('updates')).toBe('about');
+    expect(normalizeSettingsSection('nope')).toBeNull();
+    expect(normalizeSettingsSection('')).toBeNull();
+    expect(normalizeSettingsSection(null)).toBeNull();
+    expect(SETTINGS_SECTION_ALIASES.backup).toBe('storage');
+    expect(readSettingsSectionFromSearch('?section=storage')).toEqual({ raw: 'storage', section: 'storage' });
+    expect(readSettingsSectionFromSearch('foo=1&section=sim')).toEqual({ raw: 'sim', section: 'sim' });
+    expect(readSettingsSectionFromSearch('?section=backup')).toEqual({ raw: 'backup', section: 'storage' });
+    expect(readSettingsSectionFromSearch('')).toEqual({ raw: null, section: null });
+    expect(readSettingsSectionFromSearch('?section=bogus')).toEqual({ raw: 'bogus', section: null });
+    expect(settingsSectionPath('optimize')).toBe('/settings?section=optimize');
+    expect(settingsSectionPath('storage')).toBe('/settings?section=storage');
+    expect(DEFAULT_SETTINGS_SECTION).toBe('storage');
+    expect(resolveSettingsSection('sim', 'about')).toEqual({ section: 'sim', source: 'query' });
+    expect(resolveSettingsSection(null, 'compare')).toEqual({ section: 'compare', source: 'stored' });
+    expect(resolveSettingsSection(null, null)).toEqual({ section: 'storage', source: 'default' });
+    const storage = new MemoryStorage();
+    expect(readStoredSettingsSection(storage)).toBeNull();
+    writeStoredSettingsSection(storage, 'shortcuts');
+    expect(storage.getItem(SETTINGS_LAST_SECTION_KEY)).toBe('shortcuts');
+    expect(readStoredSettingsSection(storage)).toBe('shortcuts');
+    storage.setItem(SETTINGS_LAST_SECTION_KEY, 'optimizer');
+    expect(readStoredSettingsSection(storage)).toBe('optimize');
+    storage.setItem(SETTINGS_LAST_SECTION_KEY, 'bogus');
+    expect(readStoredSettingsSection(storage)).toBeNull();
+    expect(readStoredSettingsSection(null)).toBeNull();
+    expect(() => writeStoredSettingsSection(null, 'sim')).not.toThrow();
+  });
+
+  it('searches settings fields/sections, handles empty/unknown queries and highlights literal tokens', () => {
+    expect(tokenizeSettingsQuery('   ')).toEqual([]);
+    for (const q of ['', '   ']) {
+      const result = searchSettings(q);
+      expect(result).toMatchObject({ active: false, matches: [], sectionIds: [], totalFields: 0 });
+    }
+    const backup = searchSettings('backup');
+    expect(backup.active).toBe(true);
+    expect(backup.sectionIds).toContain('storage');
+    const storageMatch = backup.matches.find((m) => m.section.id === 'storage')!;
+    expect(storageMatch.fields.map((f) => f.label)).toEqual(expect.arrayContaining(['Export backup', 'Import backup']));
+    expect(storageMatch.fields.map((f) => f.label)).not.toContain('Saved builds');
+    expect(searchSettings('replay speed')).toMatchObject({ sectionIds: ['sim'] });
+    expect(searchSettings('replay speed').matches[0].fields.map((f) => f.label)).toContain('Replay speed');
+    expect(searchSettings('api cache')).toMatchObject({ sectionIds: ['storage'] });
+    expect(searchSettings('api cache').matches[0].fields.map((f) => f.label)).toContain('API cache');
+    expect(searchSettings('ctrl k')).toMatchObject({ sectionIds: ['shortcuts'] });
+    expect(searchSettings('ctrl k').matches[0].fields.map((f) => f.label)).toContain('Command palette');
+    expect(searchSettings('version')).toMatchObject({ sectionIds: ['about'] });
+    expect(searchSettings('version').matches[0].fields.map((f) => f.label)).toContain('Version');
+    const multi = searchSettings('storage export');
+    expect(multi).toMatchObject({ sectionIds: ['storage'] });
+    expect(multi.matches[0].fields.map((f) => f.label)).toContain('Export backup');
+    expect(multi.totalFields).toBeGreaterThan(0);
+    expect(searchSettings('zzzznotasetting')).toMatchObject({ active: true, matches: [], sectionIds: [], totalFields: 0 });
+
+    expect(highlightParts('Export backup', 'backup')).toEqual([
+      { text: 'Export ', match: false }, { text: 'backup', match: true },
+    ]);
+    expect(highlightParts('Export backup', 'EXPORT')).toEqual([
+      { text: 'Export', match: true }, { text: ' backup', match: false },
+    ]);
+    expect(highlightParts('Storage & backup', 'storage backup').filter((p) => p.match).map((p) => p.text)).toEqual(['Storage', 'backup']);
+    expect(highlightParts('Sim & replay', '')).toEqual([{ text: 'Sim & replay', match: false }]);
+    expect(highlightParts('', 'sim')).toEqual([]);
+    expect(highlightParts('Ctrl/⌘+K', 'Ctrl/⌘+K')).toEqual([{ text: 'Ctrl/⌘+K', match: true }]);
+    expect(highlightParts('a.b', '.')).toEqual([
+      { text: 'a', match: false }, { text: '.', match: true }, { text: 'b', match: false },
+    ]);
+  });
+
+  it('formats byte sizes, counts, dates, import summaries and local stats safely', () => {
+    expect(formatBytes(0)).toBe('0 KB');
+    expect(formatBytes(Number.NaN)).toBe('0 KB');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(2048)).toBe('2.0 KB');
+    expect(formatBytes(48 * 1024)).toBe('48 KB');
+    expect(formatBytes(2.5 * 1024 * 1024)).toBe('2.5 MB');
+    expect(pluralize(1, 'build')).toBe('1 build');
+    expect(pluralize(0, 'build')).toBe('0 builds');
+    expect(pluralize(3, 'preference')).toBe('3 preferences');
+    expect(pluralize(2, 'entry', 'entries')).toBe('2 entries');
+    expect(formatBackupDate('2026-12-22T09:30:00.000Z')).toBe('2026-12-22');
+    expect(formatBackupDate('not-a-date')).toBe('not-a-date');
+    const local = new Date(2026, 11, 22, 9, 5, 0);
+    expect(formatDateTime(local.toISOString())).toBe('2026-12-22 09:05');
+    expect(formatDateTime(null)).toBe('Never');
+    expect(formatDateTime(undefined)).toBe('Never');
+    expect(formatDateTime('not-a-date')).toBe('not-a-date');
+    expect(backupSummaryLine({ builds: 1, prefCount: 4 })).toBe('1 build · 4 preferences');
+    expect(backupSummaryLine({ builds: 0, prefCount: 0 })).toBe('0 builds · 0 preferences');
+    expect(buildNamesPreview([])).toBe('');
+    expect(buildNamesPreview(['Alpha', 'Beta'])).toBe('Alpha, Beta');
+    expect(buildNamesPreview(['A', 'B', 'C', 'D'], 3)).toBe('A, B, C +1 more');
+
+    expect(readLocalStats(null)).toEqual({ prefCount: 0, bytes: 0 });
+    const storage = new MemoryStorage({
+      [BUILDS_STORAGE_KEY]: '[]',
+      'siralim-atlas.codex.favorites.v1': '{}',
+      'atlas.sim.options.v2': '{"a":1}',
+      'unrelated.key': 'x'.repeat(500),
+    });
+    const stats = readLocalStats(storage);
+    expect(stats.prefCount).toBe(2);
+    expect(stats.bytes).toBe((
+      (BUILDS_STORAGE_KEY.length + 2) + ('siralim-atlas.codex.favorites.v1'.length + 2) + ('atlas.sim.options.v2'.length + 7)
+    ) * 2);
+    const hostile: BackupStorage = {
+      length: 3,
+      key: () => { throw new Error('blocked'); },
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+      removeItem: () => { throw new Error('blocked'); },
+    };
+    expect(readLocalStats(hostile)).toEqual({ prefCount: 0, bytes: 0 });
+  });
+});
+
+describe('settings storage data tools', () => {
+  it('groups local storage keys into rows and keeps API cache separate from app data estimates', () => {
+    const empty = readStorageBreakdown(null);
+    expect(empty).toMatchObject({ totalKeys: 0, totalBytes: 0, prefCount: 0, buildCount: 0 });
+    expect(empty.rows.map((r) => r.id)).toEqual([
+      'builds', 'sim', 'optimizer', 'playbook', 'advisor', 'compare', 'codex', 'picker', 'submissions', 'other', 'apiCache',
+    ]);
+    const storage = seededLocal();
+    const breakdown = readStorageBreakdown(storage);
+    const byId = Object.fromEntries(breakdown.rows.map((r) => [r.id, r]));
+    expect(byId.builds).toMatchObject({ count: 1, keys: [BUILD_KEY] });
+    expect(breakdown.buildCount).toBe(2);
+    expect(byId.sim.count).toBe(2);
+    expect(byId.optimizer.count).toBe(4);
+    expect(byId.playbook.count).toBe(3);
+    expect(byId.advisor.count).toBe(2);
+    expect(byId.compare.count).toBe(3);
+    expect(byId.codex.count).toBe(2);
+    expect(byId.picker.count).toBe(1);
+    expect(byId.submissions.count).toBe(3);
+    expect(byId.other.keys).toEqual(['siralim.atlas.home.view', LAST_EXPORT_KEY].sort());
+    expect(byId.apiCache.keys).toEqual([API_PENDING_KEY, API_VOTE_KEY].sort());
+    expect(breakdown.totalKeys).toBe(25);
+    expect(breakdown.prefCount).toBe(22);
+    const cacheBytes = ([API_VOTE_KEY, API_PENDING_KEY]).reduce((sum, key) => (
+      sum + (key.length + (storage.getItem(key)?.length ?? 0)) * 2
+    ), 0);
+    expect(breakdown.totalBytes - estimateAppDataBytes(storage)).toBe(cacheBytes);
+    expect(breakdown.totalBytes).toBeGreaterThan(0);
+  });
+
+  it('classifies keys, handles hostile/missing storage and reads group stats', () => {
+    expect(classifyLocalStorageKey(API_VOTE_KEY)).toBe('apiCache');
+    expect(classifyLocalStorageKey('siralim-atlas.iru.pending.v1')).toBe('apiCache');
+    expect(classifyLocalStorageKey('atlas.sim.options.v2')).toBe('sim');
+    expect(classifyLocalStorageKey('unrelated')).toBeNull();
+    const hostile: BackupStorage = {
+      length: 4,
+      key: () => { throw new Error('blocked'); },
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const breakdown = readStorageBreakdown(hostile);
+    expect(breakdown).toMatchObject({ totalKeys: 0, totalBytes: 0 });
+    expect(readSessionStorageStats(hostile)).toEqual({ count: 0, bytes: 0, keys: [] });
+    expect(clearTableGroup('codex', hostile, hostile)).toEqual([]);
+    expect(readStorageGroupStats('codex', null, null)).toEqual({ count: 0, bytes: 0, keys: [] });
+    expect(readSessionStorageStats(null)).toEqual({ count: 0, bytes: 0, keys: [] });
+    expect(clearLocalStorageGroup('codex', null)).toEqual([]);
+    expect(clearSessionStorage(null)).toEqual([]);
+    expect(resetSettingsKeepBuilds(null)).toEqual([]);
+
+    const local = seededLocal();
+    const session = seededSession();
+    expect(readStorageGroupStats('optimizer', local).count).toBe(4);
+    expect(readTableGroupStats('session', local, session).count).toBe(7);
+    expect(readTableGroupStats('apiCache', local, session).count).toBe(2);
+    expect(readSessionStorageStats(session).keys).toContain('siralim.atlas.wb.slotClipboard');
+    expect(readStorageGroupStats('codex', null).count).toBe(0);
+  });
+
+  it('clears each local table group without touching other groups, Playbook/Compare session state or builds', () => {
+    const local = seededLocal();
+    expect(clearTableGroup('codex', local, null)).toEqual([FAVORITES_KEY, RECENTS_KEY].sort());
+    expect(local.getItem(FAVORITES_KEY)).toBeNull();
+    expect(local.getItem(SIM_OPTIONS_KEY)).not.toBeNull();
+    const picker = seededLocal();
+    expect(clearTableGroup('picker', picker, null)).toEqual(['siralim.atlas.picker.recents.creature']);
+    expect(picker.getItem('siralim.atlas.picker.recents.creature')).toBeNull();
+    const opt = seededLocal();
+    expect(clearTableGroup('optimizer', opt, null)).toEqual([
+      OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_PRESETS_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, 'atlas.optimize.config.build.b1.v1',
+    ].sort());
+    expect(opt.getItem(OPTIMIZE_PRESETS_KEY)).toBeNull();
+    expect(opt.getItem(SIM_OPTIONS_KEY)).not.toBeNull();
+    const adv = seededLocal();
+    expect(clearTableGroup('advisor', adv, null)).toEqual([ADVISOR_PREFS_KEY, `${ADVISOR_DISMISSED_PREFIX}b1`].sort());
+    const subs = seededLocal();
+    expect(clearTableGroup('submissions', subs, null)).toEqual([
+      'siralim-atlas.submissions.v1', 'siralim-atlas.submit-draft.v1', 'siralim-atlas.submit-drafts.v2',
+    ].sort());
+    expect(subs.getItem('siralim.atlas.home.view')).toBe('cards');
+
+    const pbLocal = seededLocal();
+    const pbSession = seededSession();
+    expect(clearTableGroup('playbook', pbLocal, pbSession)).toEqual([
+      PLAYBOOK_CONFIG_GLOBAL_KEY, PLAYBOOK_DEFAULTS_KEY, `${PLAYBOOK_PROGRESS_PREFIX}b1.v1`,
+    ].sort());
+    expect(pbSession.getItem(`${PLAYBOOK_SNAPSHOT_PREFIX}b1`)).toBe('{}');
+    expect(pbLocal.getItem(COMPARE_DEFAULTS_KEY)).not.toBeNull();
+    expect(clearTableGroup('compare', pbLocal, pbSession)).toEqual([
+      COMPARE_DEFAULTS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY,
+    ].sort());
+    expect(pbSession.getItem(`${COMPARE_PICKS_PREFIX}global`)).not.toBeNull();
+
+    const apiLocal = seededLocal();
+    const apiSession = seededSession();
+    expect(clearTableGroup('apiCache', apiLocal, apiSession)).toEqual([API_PENDING_KEY, API_VOTE_KEY].sort());
+    expect(apiLocal.getItem(BUILD_KEY)).not.toBeNull();
+    expect(apiLocal.getItem(LAST_EXPORT_KEY)).not.toBeNull();
+    expect(readTableGroupStats('apiCache', apiLocal, apiSession).count).toBe(0);
+    expect(clearSessionStorage(apiSession)).toHaveLength(7);
+    expect([...apiSession.data.keys()]).toEqual(['unrelated']);
+
+    const other = seededLocal();
+    expect(clearTableGroup('other', other, null)).toEqual(['siralim.atlas.home.view', LAST_EXPORT_KEY].sort());
+    expect(other.getItem(BUILD_KEY)).not.toBeNull();
+    expect(other.getItem(ADVISOR_PREFS_KEY)).not.toBeNull();
+    const builds = seededLocal();
+    expect(clearTableGroup('builds', builds, null)).toEqual([BUILD_KEY]);
+    expect(builds.getItem(BUILD_KEY)).toBeNull();
+    expect(builds.getItem(SIM_OPTIONS_KEY)).not.toBeNull();
+
+    const resetLocal = seededLocal();
+    const removed = resetSettingsKeepBuilds(resetLocal);
+    expect(removed).toEqual(expect.arrayContaining([SIM_OPTIONS_KEY, FAVORITES_KEY, ADVISOR_PREFS_KEY]));
+    expect(removed).not.toContain(BUILD_KEY);
+    expect(removed).not.toContain(API_VOTE_KEY);
+    expect(removed).not.toContain('unrelated');
+    expect(resetLocal.getItem(BUILD_KEY)).not.toBeNull();
+    expect(resetLocal.getItem(API_VOTE_KEY)).not.toBeNull();
+    expect(resetLocal.getItem(SIM_OPTIONS_KEY)).toBeNull();
+    expect(resetLocal.getItem('unrelated')).toBe('keep');
+  });
+
+  it('captures and restores exact/prefixed local and session snapshots including reset undo', () => {
+    const local = new MemoryStorage({ a: '1', b: '2' });
+    const snapshot = snapshotLocalKeys(local, ['a', 'missing']);
+    local.removeItem('a');
+    local.setItem('missing', 'new');
+    local.setItem('c', 'keep');
+    expect(restoreStorageSnapshot(local, null, snapshot).local).toEqual(['a', 'missing']);
+    expect(local.getItem('a')).toBe('1');
+    expect(local.getItem('missing')).toBeNull();
+    expect(local.getItem('c')).toBe('keep');
+
+    const prefLocal = seededLocal();
+    const prefSession = seededSession();
+    const prefSnapshot = mergeStorageSnapshots(
+      snapshotLocalKeys(prefLocal, [], [ADVISOR_DISMISSED_PREFIX]),
+      snapshotSessionKeys(prefSession, [], [COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX]),
+    );
+    expect(Object.keys(prefSnapshot.local)).toEqual([`${ADVISOR_DISMISSED_PREFIX}b1`]);
+    clearLocalStorageGroup('advisor', prefLocal);
+    clearSessionStorage(prefSession);
+    restoreStorageSnapshot(prefLocal, prefSession, prefSnapshot);
+    expect(prefLocal.getItem(`${ADVISOR_DISMISSED_PREFIX}b1`)).toBe('["h"]');
+    expect(prefSession.getItem(`${COMPARE_PICKS_PREFIX}global`)).toBe('["mine:b1"]');
+    expect(prefSession.getItem('siralim.atlas.wb.slotClipboard')).toBeNull();
+
+    const undoLocal = seededLocal();
+    const undoSession = seededSession();
+    const localSnapshot = snapshotAllLocalPrefKeys(undoLocal);
+    const sessionSnapshot = snapshotAllSessionKeys(undoSession);
+    expect(resetSettingsKeepBuilds(undoLocal).length).toBeGreaterThan(0);
+    clearSessionStorage(undoSession);
+    restoreStorageSnapshot(undoLocal, undoSession, mergeStorageSnapshots(localSnapshot, sessionSnapshot));
+    expect(undoLocal.getItem(SIM_OPTIONS_KEY)).toBe('{"level":100}');
+    expect(undoLocal.getItem(FAVORITES_KEY)).toBe('{"creatures":["creature:1"]}');
+    expect(undoSession.getItem('siralim.atlas.wb.slotClipboard')).toBe('{"slot":1}');
+    expect(undoLocal.getItem(BUILD_KEY)).not.toBeNull();
+
+    const simLocal = new MemoryStorage();
+    writeSimDefaults({ ...DEFAULT_SIM_OPTIONS, level: 333, horizon: 8 }, simLocal);
+    writeReplayDefaults(4, simLocal);
+    writeGlobalOptimizeConfig({ ...defaultGlobalOptimizeConfig(), gearPolicy: 'keep' }, simLocal);
+    const simSnapshot = snapshotLocalKeys(simLocal, [SIM_OPTIONS_KEY, REPLAY_SPEED_STORAGE_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY]);
+    resetSimDefaults(simLocal);
+    resetReplayDefaults(simLocal);
+    expect(readSimDefaults(simLocal).level).not.toBe(333);
+    expect(readReplayDefaults(simLocal)).toBe(1);
+    restoreStorageSnapshot(simLocal, null, simSnapshot);
+    expect(readSimDefaults(simLocal)).toMatchObject({ level: 333, horizon: 8 });
+    expect(readReplayDefaults(simLocal)).toBe(4);
+    expect(JSON.parse(simLocal.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY) ?? '{}')).toMatchObject({ gearPolicy: 'keep' });
+  });
+
+  it('writes/reads last export timestamps and lists/deletes scoped sprite/app-shell caches', async () => {
+    const local = new MemoryStorage();
+    expect(readLastExport(local)).toBeNull();
+    expect(writeLastExport(local, new Date('2026-12-22T09:30:00.000Z'))).toBe('2026-12-22T09:30:00.000Z');
+    expect(local.getItem(LAST_EXPORT_KEY)).toBe('2026-12-22T09:30:00.000Z');
+    expect(readLastExport(local)).toBe('2026-12-22T09:30:00.000Z');
+    local.setItem(LAST_EXPORT_KEY, 'not-a-date');
+    expect(readLastExport(local)).toBeNull();
+    expect(readLastExport(null)).toBeNull();
+    expect(writeLastExport(null, new Date('2026-12-22T09:30:00.000Z'))).toBe('2026-12-22T09:30:00.000Z');
+    expect(writeLastExport(local, 'bad')).toBeNull();
+
+    const store: CacheStorageLike = {
+      keys: vi.fn(async () => [
+        `${SPRITE_CACHE_PREFIX}-v2`, `${APP_SHELL_CACHE_PREFIX}-v2-http://x`, 'other-cache', `${SPRITE_CACHE_PREFIX}-v1`,
+      ]),
+      delete: vi.fn(async () => true),
+    };
+    expect(await readSpriteCacheNames(store)).toEqual([`${SPRITE_CACHE_PREFIX}-v1`, `${SPRITE_CACHE_PREFIX}-v2`]);
+    expect(await readAppShellCacheNames(store)).toEqual([`${APP_SHELL_CACHE_PREFIX}-v2-http://x`]);
+    expect(await readSpriteCacheNames(null)).toBeNull();
+    expect(await readAppShellCacheNames(null)).toBeNull();
+    expect(await clearSpriteCaches(null)).toBeNull();
+    const deleted: string[] = [];
+    const clearStore: CacheStorageLike = {
+      keys: vi.fn(async () => [`${SPRITE_CACHE_PREFIX}-v2`, 'workbox-precache-v2-http://x', `${SPRITE_CACHE_PREFIX}-v1`]),
+      delete: vi.fn(async (name: string) => { deleted.push(name); return true; }),
+    };
+    expect(await clearSpriteCaches(clearStore)).toEqual([`${SPRITE_CACHE_PREFIX}-v1`, `${SPRITE_CACHE_PREFIX}-v2`]);
+    expect(deleted).toEqual([`${SPRITE_CACHE_PREFIX}-v2`, `${SPRITE_CACHE_PREFIX}-v1`]);
+    expect(clearStore.delete).not.toHaveBeenCalledWith('workbox-precache-v2-http://x');
+    const failingKeys: CacheStorageLike = { keys: async () => { throw new Error('blocked'); }, delete: async () => true };
+    expect(await clearSpriteCaches(failingKeys)).toEqual([]);
+    expect(await readSpriteCacheNames(failingKeys)).toEqual([]);
+    const failingDelete: CacheStorageLike = { keys: async () => [`${SPRITE_CACHE_PREFIX}-v1`], delete: async () => { throw new Error('nope'); } };
+    expect(await clearSpriteCaches(failingDelete)).toEqual([]);
+  });
+
+  it('counts and clears persisted optimizer jobs with the optimizer storage row', () => {
+    const local = seededLocal();
+    local.setItem(OPTIMIZE_JOBS_KEY, '[]');
+    expect(classifyLocalStorageKey(OPTIMIZE_JOBS_KEY)).toBe('optimizer');
+    expect(readStorageGroupStats('optimizer', local).keys).toContain(OPTIMIZE_JOBS_KEY);
+    const removed = clearTableGroup('optimizer', local, null);
+    expect(removed).toContain(OPTIMIZE_JOBS_KEY);
+    expect(local.getItem(OPTIMIZE_JOBS_KEY)).toBeNull();
+    expect(local.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeNull();
+    expect(local.getItem(OPTIMIZE_PRESETS_KEY)).toBeNull();
+  });
+});

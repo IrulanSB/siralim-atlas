@@ -4,7 +4,7 @@ import type { AppData, Build, SharedBuildRecord } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import { createEmptyBuild, makeEmptyGem } from '../../lib/build';
 
-export function readShard<T>(name: string): T {
+function readShard<T>(name: string): T {
   const url = new URL(`../../../public/data/${name}.json`, import.meta.url);
   return JSON.parse(fs.readFileSync(url, 'utf8')) as T;
 }
