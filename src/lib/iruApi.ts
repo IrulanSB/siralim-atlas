@@ -23,6 +23,7 @@ import { stageFilterFor } from './sharedBuilds';
 import { normalizeManualGemSlotBonus } from './gems';
 import { sanitizeBuildItemNotes, sanitizeItemNotes } from './itemNotes';
 import { sanitizeBuildMacros, sanitizeMacros } from './macros';
+import { sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone } from './acquisition';
 
 export const IRU_API_CONFIG_FILE = 'api-config.json';
 export const DEFAULT_IRU_API_TIMEOUT_MS = 3000;
@@ -1937,6 +1938,7 @@ export function sanitizeLiveBuild(
   const dataVersion = trimmedOrEmpty(src.dataVersion) || trimmedOrEmpty(detail.meta?.era) || 'live';
   const itemNotes = sanitizeItemNotes(src.itemNotes);
   const macros = sanitizeMacros(src.macros);
+  const acquisitionDone = sanitizeAcquisitionDone(src.acquisitionDone);
   const build: Build = {
     id: trimmedOrEmpty(src.id) || detail.id,
     name: trimmedOrEmpty(src.name) || buildName || slug,
@@ -1957,8 +1959,9 @@ export function sanitizeLiveBuild(
     guildTargets: numberMap(src.guildTargets),
     ...(Object.keys(itemNotes).length > 0 ? { itemNotes } : {}),
     ...(macros ? { macros } : {}),
+    ...(acquisitionDone ? { acquisitionDone } : {}),
   };
-  return sanitizeBuildMacros(sanitizeBuildItemNotes(build));
+  return sanitizeBuildAcquisitionDone(sanitizeBuildMacros(sanitizeBuildItemNotes(build)));
 }
 
 function liveSharedExtras(build: Build): SharedBuildExtras {

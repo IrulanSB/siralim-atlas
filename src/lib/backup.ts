@@ -23,6 +23,7 @@ import type { Build } from './types';
 import { migrateStoredBuilds } from './buildMigration';
 import { canonicalItemNoteKey, ITEM_NOTE_KEY_MAX, ITEM_NOTES_MAX_ENTRIES, ITEM_NOTE_MAX } from './itemNotes';
 import { macroShapeErrors } from './macros';
+import { acquisitionDoneShapeErrors } from './acquisition';
 
 export const APP_VERSION = '4.2.3';
 
@@ -299,6 +300,10 @@ function buildShapeIssue(raw: unknown, index: number): string | null {
   if (raw.macros !== undefined && raw.macros !== null) {
     const macroErrors = macroShapeErrors(raw.macros);
     if (macroErrors.length > 0) return `${label} has invalid macros: ${macroErrors[0]}`;
+  }
+  if (raw.acquisitionDone !== undefined && raw.acquisitionDone !== null) {
+    const doneErrors = acquisitionDoneShapeErrors(raw.acquisitionDone);
+    if (doneErrors.length > 0) return `${label} has invalid acquisition progress: ${doneErrors[0]}`;
   }
   return null;
 }

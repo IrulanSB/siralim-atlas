@@ -64,6 +64,7 @@ if str(_PIPELINE_DIR) not in sys.path:
 from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
+    canonical_acquisition_done,
     canonical_item_notes,
     canonical_macros,
     gem_class_permission,
@@ -73,6 +74,7 @@ from shared_fields import (
     issue_number_from_url,
     normalize_personality_id,
     personality_id_set,
+    validate_acquisition_done,
     validate_evidence,
     validate_issue_number,
     validate_item_notes,
@@ -175,7 +177,7 @@ BUILD_REQUIRED = {"party", "specializationId"}
 BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
-    "itemNotes", "macros",
+    "itemNotes", "macros", "acquisitionDone",
 }
 SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -683,6 +685,9 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
     if "macros" in raw:
         for msg in validate_macros(raw.get("macros")):
             err(f"macros {msg}")
+    if "acquisitionDone" in raw:
+        for msg in validate_acquisition_done(raw.get("acquisitionDone")):
+            err(f"acquisitionDone {msg}")
 
     # --- specialization ---
     spec_id = raw.get("specializationId")
@@ -1601,6 +1606,9 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
     macros = canonical_macros(raw_build.get("macros"))
     if macros:
         record_build["macros"] = macros
+    acquisition_done = canonical_acquisition_done(raw_build.get("acquisitionDone"))
+    if acquisition_done:
+        record_build["acquisitionDone"] = acquisition_done
     return record_build
 
 
@@ -1798,6 +1806,9 @@ def validate_approved_record_shape(record: dict, slug: str) -> list[str]:
         if "macros" in build:
             for msg in validate_macros(build.get("macros")):
                 errors.append(f"generated build macros {msg}")
+        if "acquisitionDone" in build:
+            for msg in validate_acquisition_done(build.get("acquisitionDone")):
+                errors.append(f"generated build acquisitionDone {msg}")
     blob = json.dumps(record, ensure_ascii=False)
     if "\ufffd" in blob:
         errors.append("generated record contains a replacement character (mojibake).")

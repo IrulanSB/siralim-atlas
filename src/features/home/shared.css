@@ -649,3 +649,55 @@
   .shared-primary-btn { min-height: 44px; }
   .shared-back-link { min-height: 36px; display: inline-flex; align-items: center; }
 }
+
+/* Acquisition how-to on shared build info (Workstream G) */
+.shared-acq-reset-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  color: var(--ink-soft, #c9c7bb);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.shared-acq-reset-opt input { width: 14px; height: 14px; accent-color: var(--gold, #c0a25c); flex: none; }
+.shared-acq-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.shared-acq-groups { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.shared-acq-group {
+  border: 1px solid var(--obs-line, #2b3026);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--panel, #111511);
+  min-width: 0;
+}
+.shared-acq-group > summary {
+  padding: 6px 8px;
+  color: var(--gold-bright, #e0c88f);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shared-acq-count { color: var(--muted, #9aa08e); font: 650 11px/1 var(--font-mono, monospace); }
+.shared-acq-list { list-style: none; margin: 0; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.shared-acq-item { border-top: 1px solid var(--obs-line, #2b3026); padding-top: 4px; min-width: 0; }
+.shared-acq-item > details > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-height: 26px;
+  color: var(--ink, #e6e4d8);
+  font-size: 11.5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.shared-acq-qty { color: var(--gold-bright, #e0c88f); font: 650 11px/1.2 var(--font-mono, monospace); }
+.shared-acq-where { color: var(--muted, #9aa08e); font-size: 11px; overflow-wrap: anywhere; }
+.shared-acq-body { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px 8px; border-left: 2px solid var(--obs-gold-line, #4a442e); min-width: 0; }
+.shared-acq-meta { margin: 0; color: var(--muted, #9aa08e); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+.shared-acq-steps { margin: 0; padding-left: 14px; color: var(--ink-soft, #c9c7bb); font-size: 11px; line-height: 1.4; }
+.shared-acq-steps li { overflow-wrap: anywhere; }
+@media (pointer: coarse), (max-width: 720px) {
+  .shared-acq-reset-opt { min-height: 40px; }
+  .shared-acq-item > details > summary { min-height: 40px; }
+}

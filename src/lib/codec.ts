@@ -5,6 +5,7 @@ import { normalizeManualGemSlotBonus } from './gems';
 import { normalizePersonalityId } from './personality';
 import { sanitizeBuildItemNotes, sanitizeItemNotes } from './itemNotes';
 import { sanitizeBuildMacros, sanitizeMacros } from './macros';
+import { sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone } from './acquisition';
 import type { AppData, DataIndexes } from './types';
 import {
   migrateLegacyBuild,
@@ -133,6 +134,7 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
   const perkOrder = sanitizePerkOrderInput(obj.perkOrder);
   const itemNotes = sanitizeItemNotes(obj.itemNotes);
   const macros = sanitizeMacros(obj.macros);
+  const acquisitionDone = sanitizeAcquisitionDone(obj.acquisitionDone);
   const build: Build = {
     ...base,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : 'Imported build',
@@ -158,10 +160,11 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     guildTargets: isObject(obj.guildTargets) ? Object.fromEntries(Object.entries(obj.guildTargets).filter(([, v]) => typeof v === 'number')) as Record<string, number> : {},
     ...(Object.keys(itemNotes).length > 0 ? { itemNotes } : {}),
     ...(macros ? { macros } : {}),
+    ...(acquisitionDone ? { acquisitionDone } : {}),
   };
   // drop sample flag on imported copies
   delete build.isSample;
-  const normalized = sanitizeBuildMacros(sanitizeBuildItemNotes(build));
+  const normalized = sanitizeBuildAcquisitionDone(sanitizeBuildMacros(sanitizeBuildItemNotes(build)));
   return { build: data && index ? normalizeBuildGems(normalized, data, index) : normalized };
 }
 

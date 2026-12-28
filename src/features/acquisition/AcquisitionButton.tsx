@@ -1,62 +1,55 @@
 /**
- * In-app Acquisition checklist — interactive, non-print companion to the
- * Playbook's Acquisition route + Shopping list.
+ * Unified Acquisition checklist (Workstream G).
  *
- * Exports:
- *   <AcquisitionButton ... />  compact trigger + modal (header actions)
- *   <AcquisitionPanel ... />   panel body for a drawer or tabbed bottom panel
+ * One cross-tracked list per build covering every needed item; ticks live on the
+ * build (`Build.acquisitionDone`) so progress persists locally + cloud sync and
+ * travels in share codes, backups and submissions. Sourcing details come from
+ * the snapshot claims/rules via `src/lib/acquisition.ts` — nothing invented.
  */
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { Check, ExternalLink, ListChecks, RotateCcw } from 'lucide-react';
+import { Check, ExternalLink, ListChecks, RotateCcw, Search, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
 import { EVIDENCE_KINDS } from '../../lib/format';
 import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
 import {
-  buildAcquisitionChecklist,
-  summarizeAcquisitionProgress,
-  type AcquisitionChecklist,
+  buildAcquisitionTasks,
+  sanitizeAcquisitionDone,
+  setAcquisitionDone,
+  summarizeAcquisitionTasks,
   type AcquisitionClaimView,
-  type AcquisitionProgressSummary,
-  type AcquisitionShopItemView,
   type AcquisitionSourceSummary,
-  type AcquisitionStepView,
-} from './acquisitionModel';
+  type AcquisitionTask,
+  type AcquisitionTaskProgress,
+} from '../../lib/acquisition';
 import {
-  defaultAcquisitionStorage,
-  loadAcquisitionProgress,
-  resetAcquisitionProgress,
-  subscribeAcquisitionProgress,
-  toggleAcquisitionKey,
-  writeAcquisitionProgress,
-  type AcquisitionProgress,
-  type StorageLike,
-} from './acquisitionStore';
+  defaultAcquisitionUiStorage,
+  readAcquisitionUiState,
+  writeAcquisitionUiState,
+  type AcquisitionUiState,
+  type AcquisitionUiStorage,
+} from './acquisitionUi';
 import './acquisition.css';
-
-export type AcquisitionTab = 'route' | 'shopping';
 
 export interface AcquisitionPanelProps {
   build: Build;
   data: AppData;
   index: DataIndexes;
-  /** Override storage (tests); omit to use window.localStorage, null to keep ticks in memory only. */
-  storage?: StorageLike | null;
+  /** Persist ticks on the build (store updateBuild). Omit for read-only/local fallback in tests. */
+  onUpdate?: (updater: (build: Build) => Build) => void;
+  /** Override UI-preference storage (tests); omit for localStorage, null for memory only. */
+  storage?: AcquisitionUiStorage | null;
   className?: string;
-  /** Initial tab; defaults to Route unless the build has no route steps. */
-  initialTab?: AcquisitionTab;
-  /** Fill a fixed-height host (tabbed bottom panel / drawer) and scroll the list inside it. */
+  /** Fill a fixed-height host and scroll the checklist inside it. */
   fill?: boolean;
   /** Called with the reconciled progress whenever ticks load, toggle or reset. */
-  onProgressChange?: (progress: AcquisitionProgress) => void;
+  onProgressChange?: (progress: AcquisitionTaskProgress) => void;
 }
 
 export interface AcquisitionButtonProps {
@@ -64,70 +57,11 @@ export interface AcquisitionButtonProps {
   data: AppData;
   index: DataIndexes;
   className?: string;
-  /** Visible label (default "Acquisition"). */
   label?: string;
-  /** "compact" header button or "menu" row for an actions popover. */
   variant?: 'compact' | 'menu';
-  /** Optional hook fired before the checklist modal opens (e.g. close a parent actions menu). */
   onOpen?: () => void;
-  storage?: StorageLike | null;
-}
-
-function useChecklist(build: Build, data: AppData, index: DataIndexes): AcquisitionChecklist {
-  return useMemo(() => buildAcquisitionChecklist(build, data, index), [build, data, index]);
-}
-
-function useChecklistProgress(
-  buildId: string,
-  checklist: AcquisitionChecklist,
-  storage: StorageLike | null,
-  onProgressChange?: (progress: AcquisitionProgress) => void,
-): {
-  progress: AcquisitionProgress;
-  summary: AcquisitionProgressSummary;
-  toggle: (kind: keyof AcquisitionProgress, key: string) => void;
-  reset: () => void;
-} {
-  const validity = useMemo(() => ({
-    steps: checklist.stepKeys,
-    shop: checklist.shopKeys,
-    legacyStepMap: checklist.legacyStepMap,
-  }), [checklist]);
-  const [progress, setProgress] = useState<AcquisitionProgress>(() => loadAcquisitionProgress(
-    buildId, validity, checklist.contentHash, storage,
-  ).progress);
-  const onChangeRef = useRef(onProgressChange);
-  onChangeRef.current = onProgressChange;
-
-  useEffect(() => {
-    const load = () => loadAcquisitionProgress(buildId, validity, checklist.contentHash, storage).progress;
-    const loaded = load();
-    setProgress(loaded);
-    onChangeRef.current?.(loaded);
-    return subscribeAcquisitionProgress((changedId) => {
-      if (changedId !== buildId) return;
-      const next = load();
-      setProgress(next);
-      onChangeRef.current?.(next);
-    });
-  }, [buildId, checklist.contentHash, validity, storage]);
-
-  const toggle = useCallback((kind: keyof AcquisitionProgress, key: string) => {
-    const next = toggleAcquisitionKey(progress, kind, key);
-    setProgress(next);
-    writeAcquisitionProgress(buildId, next, checklist.contentHash, storage);
-    onChangeRef.current?.(next);
-  }, [progress, buildId, checklist.contentHash, storage]);
-
-  const reset = useCallback(() => {
-    resetAcquisitionProgress(buildId, storage);
-    const next: AcquisitionProgress = { steps: [], shop: [] };
-    setProgress(next);
-    onChangeRef.current?.(next);
-  }, [buildId, storage]);
-
-  const summary = useMemo(() => summarizeAcquisitionProgress(checklist, progress), [checklist, progress]);
-  return { progress, summary, toggle, reset };
+  storage?: AcquisitionUiStorage | null;
+  onUpdate?: (updater: (build: Build) => Build) => void;
 }
 
 function SourceChips({ summary }: { summary: AcquisitionSourceSummary[] }) {
@@ -145,7 +79,11 @@ function SourceChips({ summary }: { summary: AcquisitionSourceSummary[] }) {
 
 function ClaimList({ views }: { views: AcquisitionClaimView[] }) {
   if (views.length === 0) {
-    return <p className="acq-claim-empty">No source claim recorded for this entry in the snapshot.</p>;
+    return (
+      <p className="acq-claim-empty">
+        Unknown — no source claim is recorded for this entry in the snapshot. Rules-derived details above come from snapshot rules.
+      </p>
+    );
   }
   return (
     <ul className="acq-claims">
@@ -169,7 +107,7 @@ function ClaimList({ views }: { views: AcquisitionClaimView[] }) {
             ) : null}
             {view.url ? (
               <a className="acq-claim-link" href={view.url} target="_blank" rel="noreferrer noopener">
-                {view.linkLabel ?? view.url} <ExternalLink size={11} aria-hidden="true" />
+                {view.url} <ExternalLink size={11} aria-hidden="true" />
               </a>
             ) : null}
           </li>
@@ -179,112 +117,79 @@ function ClaimList({ views }: { views: AcquisitionClaimView[] }) {
   );
 }
 
-function StepDetails({ step }: { step: AcquisitionStepView }) {
-  const hasBullets = step.bullets.length > 0;
-  const hasItems = step.items.length > 0;
-  const hasClaims = step.claimViews.length > 0;
-  if (!hasBullets && !hasItems && !hasClaims) return null;
-  const partCount = step.bullets.length + step.items.length;
-  const summaryLabel = partCount > 0
-    ? `How-to${hasClaims ? ` & sources (${step.claimViews.length})` : ''}`
-    : `Sources (${step.claimViews.length})`;
+function TaskRow({
+  task, checked, onToggle,
+}: { task: AcquisitionTask; checked: boolean; onToggle: (id: string) => void }) {
+  const claimCount = task.claims.length;
   return (
-    <details className="acq-details">
-      <summary className="acq-details-summary">{summaryLabel}</summary>
-      <div className="acq-details-body">
-        {hasBullets ? (
-          <ul className="acq-bullets">
-            {step.bullets.map((bullet, i) => <li key={i}>{bullet}</li>)}
-          </ul>
-        ) : null}
-        {hasItems ? (
-          <ul className="acq-items">
-            {step.items.map((item, i) => (
-              <li key={i} className="acq-item">
-                <span className="acq-item-label">{item.label}</span>
-                {item.detail ? <span className="acq-item-detail">{item.detail}</span> : null}
-                {item.stat ? <span className="acq-item-stat">{item.stat}</span> : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {hasClaims ? <ClaimList views={step.claimViews} /> : null}
-      </div>
-    </details>
-  );
-}
-
-function StepRow({
-  step, checked, onToggle,
-}: { step: AcquisitionStepView; checked: boolean; onToggle: (key: string) => void }) {
-  const hasMeta = !!(step.where || step.cost || step.gate);
-  return (
-    <li className={`acq-row acq-step${checked ? ' is-done' : ''}`} data-acq-key={step.key}>
+    <li
+      className={`acq-row acq-task${checked ? ' is-done' : ''}`}
+      data-acq-id={task.id}
+      data-acq-category={task.category}
+      data-acq-type={task.type}
+    >
       <button
         type="button"
         role="checkbox"
         aria-checked={checked}
-        aria-label={`${checked ? 'Uncheck' : 'Check'} step ${step.number}: ${step.title}`}
+        aria-label={`${checked ? 'Uncheck' : 'Check'} ${task.title}${task.qty ? ` (${task.qty})` : ''}`}
         className={`acq-check${checked ? ' is-done' : ''}`}
-        onClick={() => onToggle(step.key)}
+        onClick={() => onToggle(task.id)}
       >
         {checked ? <Check size={13} aria-hidden="true" /> : null}
       </button>
       <div className="acq-row-main">
         <div className="acq-row-title">
-          <span className="acq-step-no" aria-hidden="true">{step.number}</span>
-          <strong>{step.title}</strong>
+          <strong>{task.title}</strong>
+          {task.qty ? <span className="acq-qty">{task.qty}</span> : null}
         </div>
-        {hasMeta ? (
+        {task.subtitle ? <p className="acq-row-sub">{task.subtitle}</p> : null}
+        {(task.where || task.cost || task.gate) ? (
           <div className="acq-row-meta">
-            {step.where ? <span className="acq-meta-where">{step.where}</span> : null}
-            {step.cost ? <span className="acq-meta-cost">{step.cost}</span> : null}
-            {step.gate ? <span className="acq-meta-gate">{step.gate}</span> : null}
+            {task.where ? <span className="acq-meta-where">{task.where}</span> : null}
+            {task.cost ? <span className="acq-meta-cost">{task.cost}</span> : null}
+            {task.gate ? <span className="acq-meta-gate">{task.gate}</span> : null}
           </div>
         ) : null}
-        {step.sourceSummary.length > 0 ? (
-          <div className="acq-row-tags"><SourceChips summary={step.sourceSummary} /></div>
+        {task.sourceSummary.length > 0 ? (
+          <div className="acq-row-tags"><SourceChips summary={task.sourceSummary} /></div>
         ) : null}
-        <StepDetails step={step} />
-      </div>
-    </li>
-  );
-}
-
-function ShopRow({
-  item, checked, onToggle,
-}: { item: AcquisitionShopItemView; checked: boolean; onToggle: (key: string) => void }) {
-  return (
-    <li className={`acq-row acq-shop${checked ? ' is-done' : ''}`} data-acq-key={item.key}>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={checked}
-        aria-label={`${checked ? 'Uncheck' : 'Check'} shopping item ${item.name} (${item.qty})`}
-        className={`acq-check${checked ? ' is-done' : ''}`}
-        onClick={() => onToggle(item.key)}
-      >
-        {checked ? <Check size={13} aria-hidden="true" /> : null}
-      </button>
-      <div className="acq-row-main">
-        <div className="acq-shop-line">
-          <strong className="acq-shop-name">{item.name}</strong>
-          <span className="acq-qty">{item.qty}</span>
-        </div>
-        <div className="acq-row-meta">
-          <span className="acq-meta-where">{item.where}</span>
-          {item.cost ? <span className="acq-meta-cost">{item.cost}</span> : null}
-        </div>
-        {item.note ? <p className="acq-note">{item.note}</p> : null}
-        {item.sourceSummary.length > 0 ? (
-          <div className="acq-row-tags"><SourceChips summary={item.sourceSummary} /></div>
-        ) : null}
-        {item.claimViews.length > 0 ? (
-          <details className="acq-details">
-            <summary className="acq-details-summary">Source claims ({item.claimViews.length})</summary>
-            <div className="acq-details-body"><ClaimList views={item.claimViews} /></div>
-          </details>
-        ) : null}
+        <details className="acq-details">
+          <summary className="acq-details-summary">
+            How to get &amp; sources{claimCount > 0 ? ` (${claimCount})` : ' · unknown source'}
+          </summary>
+          <div className="acq-details-body">
+            {task.uses.length > 0 ? (
+              <div className="acq-detail-group">
+                <span className="acq-detail-kicker">Needed for</span>
+                <ul className="acq-bullets">
+                  {task.uses.map((use) => <li key={use}>{use}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            {task.steps.length > 0 ? (
+              <div className="acq-detail-group">
+                <span className="acq-detail-kicker">How to get</span>
+                <ul className="acq-bullets">
+                  {task.steps.map((step) => <li key={step}>{step}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            {(task.prerequisites.length > 0 || task.notes.length > 0) ? (
+              <div className="acq-detail-group">
+                <span className="acq-detail-kicker">Requirements &amp; notes</span>
+                <ul className="acq-bullets">
+                  {task.prerequisites.map((prereq) => <li key={`req-${prereq}`}>{prereq}</li>)}
+                  {task.notes.map((note) => <li key={`note-${note}`}>{note}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            <div className="acq-detail-group">
+              <span className="acq-detail-kicker">Source claims</span>
+              <ClaimList views={task.claimViews} />
+            </div>
+          </div>
+        </details>
       </div>
     </li>
   );
@@ -294,43 +199,87 @@ export function AcquisitionPanel({
   build,
   data,
   index,
+  onUpdate,
   storage,
   className = '',
-  initialTab,
   fill = false,
   onProgressChange,
 }: AcquisitionPanelProps) {
-  const checklist = useChecklist(build, data, index);
-  const activeStorage = storage === undefined ? defaultAcquisitionStorage() : storage;
-  const { progress, summary, toggle, reset } = useChecklistProgress(build.id, checklist, activeStorage, onProgressChange);
-  const [tab, setTab] = useState<AcquisitionTab>(() => (
-    initialTab ?? (checklist.route.length === 0 && checklist.shopping.length > 0 ? 'shopping' : 'route')
-  ));
-  const [hideDone, setHideDone] = useState(false);
-  const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const routeTabId = `${baseId}-tab-route`;
-  const shopTabId = `${baseId}-tab-shopping`;
-  const routePanelId = `${baseId}-panel-route`;
-  const shopPanelId = `${baseId}-panel-shopping`;
+  const tasks = useMemo(() => buildAcquisitionTasks(build, data, index), [build, data, index]);
+  const taskIds = useMemo(() => new Set(tasks.map((task) => task.id)), [tasks]);
+  const rawDone = build.acquisitionDone;
+  const persistedDone = useMemo(() => sanitizeAcquisitionDone(rawDone) ?? [], [rawDone]);
+  const validDone = useMemo(() => persistedDone.filter((id) => taskIds.has(id)), [persistedDone, taskIds]);
+  const [done, setDone] = useState<string[]>(validDone);
 
-  const checkedSteps = useMemo(() => new Set(progress.steps), [progress.steps]);
-  const checkedShop = useMemo(() => new Set(progress.shop), [progress.shop]);
+  useEffect(() => {
+    setDone(validDone);
+  }, [validDone]);
 
-  const onTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
-    e.preventDefault();
-    let next: AcquisitionTab = tab;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') next = tab === 'route' ? 'shopping' : 'route';
-    else if (e.key === 'Home') next = 'route';
-    else next = 'shopping';
-    setTab(next);
-    const id = next === 'route' ? routeTabId : shopTabId;
-    document.getElementById(id)?.focus();
-  };
+  const needsPrune = useMemo(() => {
+    if (!Array.isArray(rawDone)) return false;
+    if (rawDone.length !== validDone.length) return true;
+    return rawDone.some((id, i) => id !== validDone[i]);
+  }, [rawDone, validDone]);
 
-  if (checklist.empty) {
+  useEffect(() => {
+    if (!onUpdate || !needsPrune) return;
+    onUpdate((b) => setAcquisitionDone(b, validDone));
+  }, [onUpdate, needsPrune, validDone]);
+
+  const commitDone = useCallback((next: string[]) => {
+    const clean = sanitizeAcquisitionDone(next) ?? [];
+    setDone(clean);
+    onUpdate?.((b) => setAcquisitionDone(b, clean));
+  }, [onUpdate]);
+
+  const toggleTask = useCallback((taskId: string) => {
+    const next = done.includes(taskId) ? done.filter((id) => id !== taskId) : [...done, taskId];
+    commitDone(next);
+  }, [commitDone, done]);
+
+  const progress = useMemo(() => summarizeAcquisitionTasks(tasks, done), [tasks, done]);
+  const progressRef = useRef(onProgressChange);
+  progressRef.current = onProgressChange;
+  useEffect(() => {
+    progressRef.current?.(progress);
+  }, [progress]);
+
+  const activeStorage = storage === undefined ? defaultAcquisitionUiStorage() : storage;
+  const [ui, setUi] = useState<AcquisitionUiState>(() => readAcquisitionUiState(build.id, activeStorage));
+  useEffect(() => {
+    setUi(readAcquisitionUiState(build.id, activeStorage));
+  }, [build.id, activeStorage]);
+
+  const patchUi = useCallback((patch: Partial<AcquisitionUiState>) => {
+    setUi((prev) => {
+      const next = { ...prev, ...patch };
+      writeAcquisitionUiState(build.id, next, activeStorage);
+      return next;
+    });
+  }, [build.id, activeStorage]);
+
+  const [search, setSearch] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+  useEffect(() => {
+    setSearch('');
+    setConfirmReset(false);
+  }, [build.id]);
+
+  const doneSet = useMemo(() => new Set(done), [done]);
+  const tokens = useMemo(() => search.trim().toLowerCase().split(/\s+/).filter(Boolean), [search]);
+  const filteredTasks = useMemo(() => tasks.filter((task) => {
+    if (ui.category !== 'all' && task.category !== ui.category) return false;
+    if (ui.hideDone && doneSet.has(task.id)) return false;
+    if (tokens.length > 0 && !tokens.every((token) => task.searchText.includes(token))) return false;
+    return true;
+  }), [tasks, ui.category, ui.hideDone, doneSet, tokens]);
+
+  const baseClass = `acq-panel${fill ? ' acq-panel-fill' : ''}${className ? ` ${className}` : ''}`.trim();
+
+  if (tasks.length === 0) {
     return (
-      <div className={`acq-panel acq-empty${fill ? ' acq-panel-fill' : ''} ${className}`.trim()} role="region" aria-label="Acquisition checklist">
+      <div className={`${baseClass} acq-empty`.trim()} role="region" aria-label="Acquisition checklist">
         <p className="acq-empty-title">Nothing to acquire yet</p>
         <p className="acq-empty-body">
           Add a specialization, creatures, Artifacts, Spell Gems or team targets to the build.
@@ -339,181 +288,193 @@ export function AcquisitionPanel({
     );
   }
 
-  const visibleRoute = checklist.route
-    .map((phase) => ({
-      phase,
-      steps: hideDone ? phase.steps.filter((s) => !checkedSteps.has(s.key)) : phase.steps,
-    }))
-    .filter((entry) => entry.steps.length > 0);
-  const visibleShopping = checklist.shopping
-    .map((group) => ({
-      group,
-      items: hideDone ? group.items.filter((item) => !checkedShop.has(item.key)) : group.items,
-    }))
-    .filter((entry) => entry.items.length > 0);
+  const hasActiveFilters = ui.category !== 'all' || ui.hideDone || tokens.length > 0;
+  const visibleIds = new Set(filteredTasks.map((task) => task.id));
+  const visibleDone = done.filter((id) => visibleIds.has(id)).length;
+  const onReset = () => {
+    commitDone([]);
+    setConfirmReset(false);
+  };
 
   return (
-    <div className={`acq-panel${fill ? ' acq-panel-fill' : ''} ${className}`.trim()} role="region" aria-label="Acquisition checklist">
+    <div className={baseClass} role="region" aria-label="Acquisition checklist">
       <div className="acq-panel-head">
         <div className="acq-progress-block">
           <div className="acq-progress-top">
             <span className="acq-progress-count" role="status" aria-live="polite">
-              <strong>{summary.done}</strong>/{summary.total} done
+              <strong>{progress.done}</strong>/{progress.total} done
             </span>
-            <span className="acq-progress-pct">{summary.pct}%</span>
+            <span className="acq-progress-pct">{progress.pct}%</span>
             <InfoTip
               placement="bottom"
               label="About the Acquisition checklist"
-              content={`Interactive checklist for ${checklist.buildName || 'this build'}, derived from the same 2.0 snapshot acquisition route and shopping list as the Playbook.`}
+              content={`One unified checklist for ${build.name || 'this build'}, derived from the 2.0 snapshot acquisition claims and rules. Ticks are saved with the build, cloud sync, share codes, backups and submissions.`}
             />
           </div>
           <div
             className="acq-progress-track"
             role="progressbar"
             aria-valuemin={0}
-            aria-valuemax={summary.total}
-            aria-valuenow={summary.done}
-            aria-label={`Acquisition checklist progress: ${summary.done} of ${summary.total} done`}
+            aria-valuemax={progress.total}
+            aria-valuenow={progress.done}
+            aria-label={`Acquisition checklist progress: ${progress.done} of ${progress.total} done`}
           >
-            <span className="acq-progress-fill" style={{ width: `${summary.pct}%` }} aria-hidden="true" />
+            <span className="acq-progress-fill" style={{ width: `${progress.pct}%` }} aria-hidden="true" />
           </div>
           <div className="acq-progress-sub">
-            <span>Route {summary.stepsDone}/{summary.stepsTotal}</span>
+            <span>Saved with this build</span>
             <span aria-hidden="true"> · </span>
-            <span>Shopping {summary.shopDone}/{summary.shopTotal}</span>
+            <span>Snapshot {data.meta.snapshot}</span>
             <span aria-hidden="true"> · </span>
-            <span>Snapshot {checklist.snapshot}</span>
+            <span>{progress.categories.length} categor{progress.categories.length === 1 ? 'y' : 'ies'}</span>
           </div>
         </div>
         <div className="acq-panel-actions">
           <button
             type="button"
-            className={`acq-toggle-done${hideDone ? ' is-on' : ''}`}
-            aria-pressed={hideDone}
-            onClick={() => setHideDone((v) => !v)}
+            className={`acq-toggle-done${ui.hideDone ? ' is-on' : ''}`}
+            aria-pressed={ui.hideDone}
+            onClick={() => patchUi({ hideDone: !ui.hideDone })}
           >
-            {hideDone ? 'Show done' : 'Hide done'}
+            {ui.hideDone ? 'Show done' : 'Hide done'}
           </button>
-          <button
-            type="button"
-            className="acq-reset"
-            onClick={reset}
-            disabled={summary.done === 0}
-            aria-label="Reset acquisition checklist"
-          >
-            <RotateCcw size={12} aria-hidden="true" /> Reset
-          </button>
+          {confirmReset ? (
+            <span className="acq-reset-confirm" role="group" aria-label="Confirm reset acquisition progress">
+              <span className="acq-reset-q">Clear {progress.done} tick{progress.done === 1 ? '' : 's'}?</span>
+              <button type="button" className="acq-reset acq-reset-yes" onClick={onReset}>Confirm reset</button>
+              <button type="button" className="acq-reset" onClick={() => setConfirmReset(false)}>Cancel</button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="acq-reset"
+              onClick={() => setConfirmReset(true)}
+              disabled={progress.done === 0}
+              aria-label="Reset acquisition progress"
+            >
+              <RotateCcw size={12} aria-hidden="true" /> Reset progress
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="acq-tabs" role="tablist" aria-label="Acquisition checklist views">
-        <button
-          type="button"
-          id={routeTabId}
-          role="tab"
-          aria-selected={tab === 'route'}
-          aria-controls={routePanelId}
-          tabIndex={tab === 'route' ? 0 : -1}
-          className={`acq-tab${tab === 'route' ? ' is-active' : ''}`}
-          onClick={() => setTab('route')}
-          onKeyDown={onTabKeyDown}
-        >
-          <span>Route</span>
-          <span className="acq-tab-count">{summary.stepsDone}/{summary.stepsTotal}</span>
-        </button>
-        <button
-          type="button"
-          id={shopTabId}
-          role="tab"
-          aria-selected={tab === 'shopping'}
-          aria-controls={shopPanelId}
-          tabIndex={tab === 'shopping' ? 0 : -1}
-          className={`acq-tab${tab === 'shopping' ? ' is-active' : ''}`}
-          onClick={() => setTab('shopping')}
-          onKeyDown={onTabKeyDown}
-        >
-          <span>Shopping list</span>
-          <span className="acq-tab-count">{summary.shopDone}/{summary.shopTotal}</span>
-        </button>
+      <div className="acq-toolbar">
+        <div className="acq-search" role="search">
+          <Search size={13} aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search items, categories, sources, slots…"
+            aria-label="Search acquisition items"
+            spellCheck={false}
+          />
+          {search ? (
+            <button type="button" className="acq-search-clear" onClick={() => setSearch('')} aria-label="Clear search">
+              <X size={12} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+        <span className="acq-filter-count" role="status">
+          Showing {filteredTasks.length} of {progress.total}{visibleDone > 0 ? ` · ${visibleDone} done` : ''}
+        </span>
       </div>
 
-      {tab === 'route' ? (
-        <div
-          id={routePanelId}
-          role="tabpanel"
-          aria-labelledby={routeTabId}
-          className="acq-view"
+      <div className="acq-filters" role="group" aria-label="Filter acquisition by category">
+        <button
+          type="button"
+          className={`acq-chip${ui.category === 'all' ? ' is-active' : ''}`}
+          aria-pressed={ui.category === 'all'}
+          onClick={() => patchUi({ category: 'all' })}
         >
-          {visibleRoute.length === 0 ? (
-            <p className="acq-all-done">All acquisition route steps are checked off.</p>
-          ) : visibleRoute.map(({ phase, steps }) => {
-            const phaseProgress = summary.phases.find((p) => p.phaseId === phase.meta.id);
+          All <span className="acq-chip-count">{progress.total}</span>
+        </button>
+        {progress.categories.map((cat) => (
+          <button
+            key={cat.category}
+            type="button"
+            className={`acq-chip${ui.category === cat.category ? ' is-active' : ''}`}
+            aria-pressed={ui.category === cat.category}
+            onClick={() => patchUi({ category: cat.category })}
+          >
+            {cat.label} <span className="acq-chip-count">{cat.done}/{cat.total}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="acq-view">
+        {filteredTasks.length === 0 ? (
+          <div className="acq-no-matches">
+            {ui.hideDone && done.length > 0 && progress.done === progress.total ? (
+              <p className="acq-all-done">All acquisition items are checked off.</p>
+            ) : (
+              <p className="acq-all-done">No acquisition items match these filters.</p>
+            )}
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                className="acq-clear-filters"
+                onClick={() => {
+                  setSearch('');
+                  patchUi({ category: 'all', hideDone: false });
+                }}
+              >
+                Clear search &amp; filters
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          progress.categories.map((cat) => {
+            const catTasks = filteredTasks.filter((task) => task.category === cat.category);
+            if (catTasks.length === 0) return null;
+            const headingId = `acq-cat-${cat.category}`;
             return (
-              <section className="acq-phase" key={phase.meta.id} aria-labelledby={`${baseId}-phase-${phase.meta.id}`}>
-                <div className="acq-phase-head">
-                  <div className="acq-phase-title-row">
-                    <span className="acq-phase-band">{phase.meta.band}</span>
-                    <h3 id={`${baseId}-phase-${phase.meta.id}`}>{phase.meta.title}</h3>
-                    {phaseProgress ? (
-                      <span className="acq-phase-count">{phaseProgress.done}/{phaseProgress.total} done</span>
-                    ) : null}
-                  </div>
-                  <p className="acq-phase-summary">{phase.meta.summary}</p>
-                  {phase.meta.milestones.length > 0 ? (
-                    <p className="acq-milestones">{phase.meta.milestones.join(' · ')}</p>
-                  ) : null}
-                </div>
-                <ol className="acq-list">
-                  {steps.map((step) => (
-                    <StepRow
-                      key={step.key}
-                      step={step}
-                      checked={checkedSteps.has(step.key)}
-                      onToggle={(key) => toggle('steps', key)}
+              <section className="acq-cat" key={cat.category} aria-labelledby={headingId}>
+                <header className="acq-cat-head">
+                  <h3 id={headingId}>{cat.label}</h3>
+                  <span className="acq-cat-count">{cat.done}/{cat.total} done</span>
+                </header>
+                <ul className="acq-list">
+                  {catTasks.map((task) => (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      checked={doneSet.has(task.id)}
+                      onToggle={toggleTask}
                     />
                   ))}
-                </ol>
+                </ul>
               </section>
             );
-          })}
-        </div>
-      ) : (
-        <div
-          id={shopPanelId}
-          role="tabpanel"
-          aria-labelledby={shopTabId}
-          className="acq-view"
-        >
-          {visibleShopping.length === 0 ? (
-            <p className="acq-all-done">All shopping list items are checked off.</p>
-          ) : visibleShopping.map(({ group, items }) => (
-            <section className="acq-shop-group" key={group.category} aria-label={`${group.category} shopping items`}>
-              <h3 className="acq-shop-cat">
-                <span>{group.category}</span>
-                <span className="acq-shop-cat-count">{group.items.length} item{group.items.length === 1 ? '' : 's'}</span>
-              </h3>
-              <ul className="acq-list">
-                {items.map((item) => (
-                  <ShopRow
-                    key={item.key}
-                    item={item}
-                    checked={checkedShop.has(item.key)}
-                    onToggle={(key) => toggle('shop', key)}
-                  />
+          })
+        )}
+
+        {progress.phases.length > 0 ? (
+          <details className="acq-route-summary">
+            <summary className="acq-details-summary">
+              Route summary by phase ({progress.done}/{progress.total})
+            </summary>
+            <div className="acq-details-body">
+              <p className="acq-route-note">
+                Generated from this same checklist and ticks — there is no separate route progress.
+              </p>
+              <ul className="acq-route-list">
+                {progress.phases.map((phase) => (
+                  <li key={phase.phase} className="acq-route-row">
+                    <span className="acq-phase-band">{phase.band}</span>
+                    <span className="acq-route-title">{phase.title}</span>
+                    <span className="acq-route-count">{phase.done}/{phase.total} · {phase.pct}%</span>
+                  </li>
                 ))}
               </ul>
-            </section>
-          ))}
-        </div>
-      )}
+            </div>
+          </details>
+        ) : null}
+      </div>
 
       <p className="acq-footnote">
-        Per-build checklist · separate from the printed Playbook. Totals: {checklist.totals.creatures} creature{checklist.totals.creatures === 1 ? '' : 's'}
-        {checklist.totals.fusions > 0 ? ` · ${checklist.totals.fusions} fusion${checklist.totals.fusions === 1 ? '' : 's'}` : ''}
-        {checklist.totals.relics > 0 ? ` · ${checklist.totals.relics} relic${checklist.totals.relics === 1 ? '' : 's'}` : ''}
-        {checklist.totals.anointments > 0 ? ` · ${checklist.totals.anointments} anointment${checklist.totals.anointments === 1 ? '' : 's'}` : ''}
-        {checklist.totals.guildTargets > 0 ? ` · ${checklist.totals.guildTargets} guild target${checklist.totals.guildTargets === 1 ? '' : 's'}` : ''}
-        {checklist.totals.cards > 0 ? ` · ${checklist.totals.cards} cards` : ''}.
+        Per-build checklist · ticks save with this build, cloud sync, share codes, backups and shared builds.
+        {' '}Snapshot {data.meta.snapshot}.
       </p>
     </div>
   );
@@ -528,30 +489,15 @@ export function AcquisitionButton({
   variant = 'compact',
   onOpen,
   storage,
+  onUpdate,
 }: AcquisitionButtonProps) {
-  const checklist = useChecklist(build, data, index);
-  const activeStorage = storage === undefined ? defaultAcquisitionStorage() : storage;
   const [open, setOpen] = useState(false);
-  const [progress, setProgress] = useState<AcquisitionProgress>(() => loadAcquisitionProgress(
-    build.id,
-    { steps: checklist.stepKeys, shop: checklist.shopKeys, legacyStepMap: checklist.legacyStepMap },
-    checklist.contentHash,
-    activeStorage,
-  ).progress);
-
-  useEffect(() => {
-    const validity = { steps: checklist.stepKeys, shop: checklist.shopKeys, legacyStepMap: checklist.legacyStepMap };
-    const load = () => loadAcquisitionProgress(build.id, validity, checklist.contentHash, activeStorage).progress;
-    setProgress(load());
-    return subscribeAcquisitionProgress((changedId) => {
-      if (changedId === build.id) setProgress(load());
-    });
-  }, [build.id, checklist.contentHash, checklist.stepKeys, checklist.shopKeys, checklist.legacyStepMap, activeStorage]);
-
-  const summary = summarizeAcquisitionProgress(checklist, progress);
-  const countLabel = summary.total > 0 ? `${summary.done}/${summary.total}` : '';
-  const ariaLabel = summary.total > 0
-    ? `Open Acquisition checklist for ${build.name || 'Untitled build'}: ${summary.done} of ${summary.total} done`
+  const tasks = useMemo(() => buildAcquisitionTasks(build, data, index), [build, data, index]);
+  const done = useMemo(() => sanitizeAcquisitionDone(build.acquisitionDone) ?? [], [build.acquisitionDone]);
+  const progress = useMemo(() => summarizeAcquisitionTasks(tasks, done), [tasks, done]);
+  const countLabel = progress.total > 0 ? `${progress.done}/${progress.total}` : '';
+  const ariaLabel = progress.total > 0
+    ? `Open Acquisition checklist for ${build.name || 'Untitled build'}: ${progress.done} of ${progress.total} done`
     : `Open Acquisition checklist for ${build.name || 'Untitled build'}`;
 
   return (
@@ -566,13 +512,13 @@ export function AcquisitionButton({
       >
         <ListChecks size={14} aria-hidden="true" />
         <span className="acq-btn-label">{label}</span>
-        {summary.total > 0 ? <span className="acq-btn-count" aria-hidden="true">{countLabel}</span> : null}
+        {progress.total > 0 ? <span className="acq-btn-count" aria-hidden="true">{countLabel}</span> : null}
       </button>
       <Modal
         open={open}
         onClose={() => setOpen(false)}
         title="Acquisition checklist"
-        subtitle={`${build.name || 'Untitled build'} · in-game checklist`}
+        subtitle={`${build.name || 'Untitled build'} · unified checklist`}
         size="lg"
         className="acq-modal"
         bodyClassName="acq-modal-body"
@@ -582,7 +528,7 @@ export function AcquisitionButton({
           data={data}
           index={index}
           storage={storage}
-          onProgressChange={setProgress}
+          onUpdate={onUpdate}
         />
       </Modal>
     </>

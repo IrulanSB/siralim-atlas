@@ -19,6 +19,7 @@ from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
     personality_id_set,
+    validate_acquisition_done,
     validate_evidence,
     validate_issue_number,
     validate_item_notes,
@@ -590,6 +591,7 @@ SHARED_BUILD_FIELDS = {
 }
 SHARED_BUILD_OPTIONAL_FIELDS = {"itemNotes"}
 SHARED_BUILD_OPTIONAL_FIELDS.add("macros")
+SHARED_BUILD_OPTIONAL_FIELDS.add("acquisitionDone")
 SHARED_SLOT_FIELDS = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
 SHARED_SLOT_OPTIONAL_FIELDS = {"gemSlotBonus", "personality"}
 SHARED_ARTIFACT_FIELDS = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -874,6 +876,9 @@ def validate_shared_build(owner: str, slug: str, build, record_extras):
     if "macros" in build:
         for msg in validate_macros(build.get("macros")):
             err(f"sharedBuilds:{owner}: build.macros {msg}")
+    if "acquisitionDone" in build:
+        for msg in validate_acquisition_done(build.get("acquisitionDone")):
+            err(f"sharedBuilds:{owner}: build.acquisitionDone {msg}")
     if build.get("id") != f"shared-{slug}":
         err(f"sharedBuilds:{owner}: build.id must be shared-{slug}")
     if not shared_nonempty_str(build.get("name")):

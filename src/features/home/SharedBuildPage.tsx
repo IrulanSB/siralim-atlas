@@ -8,6 +8,9 @@ import { useBuilds } from '../../lib/store';
 import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { selectedPerksInOrder } from '../../lib/perkOrder';
+import {
+  ACQUISITION_CATEGORIES, ACQUISITION_CATEGORY_LABELS, buildAcquisitionTasks, clearAcquisitionDone,
+} from '../../lib/acquisition';
 import { sharedBuildEntry, sharedBuildsOf, sharedSpecLabel, stageFilterFor } from '../../lib/sharedBuilds';
 import { formatDate } from '../../lib/format';
 import {
@@ -452,6 +455,8 @@ export function SharedBuildPage() {
   // Saved-copy state
   const [savedCopyId, setSavedCopyId] = useState<string | null>(null);
   useEffect(() => { setSavedCopyId(null); }, [routeKey]);
+  const [resetCopyProgress, setResetCopyProgress] = useState(false);
+  useEffect(() => { setResetCopyProgress(false); }, [routeKey]);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -573,6 +578,19 @@ export function SharedBuildPage() {
 
   const copyBuild = approved?.build ?? build;
   const canSaveCopy = !!copyBuild && !!copyBuild.party;
+  const copyHasProgress = (copyBuild?.acquisitionDone?.length ?? 0) > 0;
+  const acqTasks = useMemo(
+    () => (copyBuild && copyBuild.party ? buildAcquisitionTasks(copyBuild, data, index) : []),
+    [copyBuild, data, index],
+  );
+  const acqGroups = useMemo(
+    () => ACQUISITION_CATEGORIES.map((category) => ({
+      category,
+      label: ACQUISITION_CATEGORY_LABELS[category],
+      tasks: acqTasks.filter((task) => task.category === category),
+    })).filter((group) => group.tasks.length > 0),
+    [acqTasks],
+  );
 
   const saveCopy = () => {
     if (!copyBuild) return;
@@ -585,7 +603,12 @@ export function SharedBuildPage() {
       name = `${baseName} (${n})`;
       n += 1;
     }
-    const created = importBuild({ ...source, name });
+    const copied = { ...source, name };
+    const created = importBuild(
+      resetCopyProgress
+        ? clearAcquisitionDone(copied)
+        : copied,
+    );
     setSavedCopyId(created.id);
     setNotice(`Saved “${created.name}” to Builds.`);
   };
@@ -767,6 +790,16 @@ export function SharedBuildPage() {
                   <Save size={14} aria-hidden="true" /> Save a copy
                 </button>
               )
+            )}
+            {canSaveCopy && !savedCopyId && copyHasProgress && (
+              <label className="shared-acq-reset-opt">
+                <input
+                  type="checkbox"
+                  checked={resetCopyProgress}
+                  onChange={(e) => setResetCopyProgress(e.target.checked)}
+                />
+                <span>Reset acquisition progress</span>
+              </label>
             )}
             <button type="button" className="btn btn-sm btn-ghost shared-copy-link-btn" onClick={() => void copyLink()}>
               <Copy size={12} aria-hidden="true" /> Copy link
@@ -971,6 +1004,58 @@ export function SharedBuildPage() {
                 </section>
               </div>
             </details>
+            {acqGroups.length > 0 && (
+              <section className="shared-card obs-panel shared-acq-card" aria-label="Acquisition how-to">
+                <div className="shared-card-head">
+                  <h2>Acquisition how-to</h2>
+                  <span className="shared-card-meta">{acqTasks.length} item{acqTasks.length === 1 ? '' : 's'}</span>
+                </div>
+                <p className="shared-muted">
+                  How to get every piece of this build — generated from the same snapshot sourcing data as the
+                  Playbook and the unified Acquisition checklist.
+                </p>
+                <div className="shared-acq-groups">
+                  {acqGroups.map((group) => (
+                    <details key={group.category} className="shared-acq-group">
+                      <summary>
+                        {group.label} <span className="shared-acq-count">{group.tasks.length}</span>
+                      </summary>
+                      <ul className="shared-acq-list">
+                        {group.tasks.map((task) => (
+                          <li key={task.id} className="shared-acq-item">
+                            <details>
+                              <summary>
+                                <strong>{task.title}</strong>
+                                {task.qty ? <span className="shared-acq-qty">{task.qty}</span> : null}
+                                <span className="shared-acq-where">{task.where}</span>
+                              </summary>
+                              <div className="shared-acq-body">
+                                <p className="shared-acq-meta">
+                                  {[task.cost, task.gate].filter(Boolean).join(' · ')}
+                                </p>
+                                {task.steps.length > 0 && (
+                                  <ul className="shared-acq-steps">
+                                    {task.steps.map((step) => <li key={step}>{step}</li>)}
+                                  </ul>
+                                )}
+                                {task.prerequisites.length > 0 && (
+                                  <p className="shared-acq-meta">Requires: {task.prerequisites.join(' · ')}</p>
+                                )}
+                                <p className="shared-acq-meta">
+                                  Source: {task.sourceSummary.length > 0
+                                    ? task.sourceSummary.map((s) => s.label).join(', ')
+                                    : 'Unknown — no source claim recorded in the snapshot'}
+                                </p>
+                              </div>
+                            </details>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ))}
+                </div>
+              </section>
+            )}
           </main>
 
           <aside className="shared-side-col">

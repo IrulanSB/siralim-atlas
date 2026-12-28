@@ -44,6 +44,7 @@ if str(_PIPELINE_DIR) not in sys.path:
 from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
+    canonical_acquisition_done,
     canonical_item_notes,
     canonical_macros,
     clean_evidence,
@@ -51,6 +52,7 @@ from shared_fields import (
     clean_revision_history,
     normalize_personality_id,
     personality_id_set,
+    validate_acquisition_done,
     validate_evidence,
     validate_issue_number,
     validate_item_notes,
@@ -171,7 +173,7 @@ INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
 BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "isSample", "originSharedId", "notes",
     "specializationId", "party", "perkRanks", "anointments", "ascensionAllSpecs", "relics",
-    "cardTargets", "guildTargets", "itemNotes", "macros",
+    "cardTargets", "guildTargets", "itemNotes", "macros", "acquisitionDone",
 }
 SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -888,6 +890,11 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         for msg in validate_macros(raw_macros):
             fail(f"build.macros {msg}")
             return None
+    raw_acquisition_done = raw.get("acquisitionDone")
+    if raw_acquisition_done is not None:
+        for msg in validate_acquisition_done(raw_acquisition_done):
+            fail(f"build.acquisitionDone {msg}")
+            return None
 
     spec_id = raw.get("specializationId")
     spec_name = None
@@ -1071,6 +1078,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
 
     item_notes = canonical_item_notes(raw.get("itemNotes"), {"party": party})
     macros = canonical_macros(raw.get("macros"))
+    acquisition_done = canonical_acquisition_done(raw.get("acquisitionDone"))
     build = {
         "id": f"shared-{slug}",
         "name": "",  # filled by caller with buildName
@@ -1088,6 +1096,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         "guildTargets": dict(sorted(guild_targets.items())),
         **({"itemNotes": item_notes} if item_notes else {}),
         **({"macros": macros} if macros else {}),
+        **({"acquisitionDone": acquisition_done} if acquisition_done else {}),
     }
     return spec_id, spec_name, build, extras
 

@@ -6,6 +6,7 @@ import {
   ITEM_NOTE_MAX, sanitizeItemNotes, slotNoteKey,
 } from './itemNotes';
 import { collectMacroTexts, macroShapeErrors, sanitizeMacros } from './macros';
+import { acquisitionDoneShapeErrors, sanitizeAcquisitionDone } from './acquisition';
 import type {
   AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, SharedBuildEvidence, SharedBuildReactions,
   SharedBuildRevision, ValidationIssue,
@@ -795,6 +796,9 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
   // (and their fingerprints) stay unchanged.
   const macros = sanitizeMacros(buildIn.macros);
   if (macros) out.macros = macros;
+  // Additive unified acquisition ticks: carried in shared/exported canonical builds; omitted when empty.
+  const acquisitionDone = sanitizeAcquisitionDone(buildIn.acquisitionDone);
+  if (acquisitionDone) out.acquisitionDone = acquisitionDone;
   return out;
 }
 
@@ -994,6 +998,13 @@ export function validateSubmissionDraft(
     if (rawMacros != null) {
       for (const msg of macroShapeErrors(rawMacros)) {
         addBlocker('build', `Macros: ${msg}`, 'macros-invalid');
+      }
+    }
+    // Validate raw acquisition ticks before canonicalization drops invalid entries.
+    const rawAcquisitionDone = (draft.build as Build).acquisitionDone;
+    if (rawAcquisitionDone != null) {
+      for (const msg of acquisitionDoneShapeErrors(rawAcquisitionDone)) {
+        addBlocker('build', `Acquisition progress: ${msg}`, 'acquisition-done-invalid');
       }
     }
     const buildForValidation = overlay ? applySlotNotesOverlay(draft.build, overlay) : draft.build;

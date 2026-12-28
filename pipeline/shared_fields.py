@@ -1055,6 +1055,65 @@ def canonical_macros(raw) -> list[dict]:
     return clean_macros(raw)
 
 
+# ---------------------------------------------------------------------------
+# Additive unified acquisition checklist ticks (`build.acquisitionDone`, Workstream G)
+# ---------------------------------------------------------------------------
+# Mirrors src/lib/acquisition.ts. Task ids are stable `type:normalized-key` strings
+# (e.g. creature:asura-bonebreaker, spell:flame-lash, mod:attackdamage).
+# Optional field: approved records / shared builds written before it remain valid.
+ACQUISITION_DONE_MAX = 400
+ACQUISITION_DONE_ID_MAX = 120
+ACQUISITION_DONE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,119}$")
+
+
+def validate_acquisition_done(raw) -> list[str]:
+    """Validate optional build.acquisitionDone. Returns error messages (empty when valid)."""
+    errors: list[str] = []
+    if not isinstance(raw, list):
+        return ["must be a list of task ids."]
+    if len(raw) > ACQUISITION_DONE_MAX:
+        errors.append(f"has too many task ids (max {ACQUISITION_DONE_MAX}).")
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    for index, item in enumerate(raw):
+        label = f"acquisitionDone[{index + 1}]"
+        if not isinstance(item, str):
+            errors.append(f"{label} must be a task id string.")
+            continue
+        if len(item) > ACQUISITION_DONE_ID_MAX:
+            errors.append(f"{label} must be at most {ACQUISITION_DONE_ID_MAX} characters.")
+            continue
+        if not ACQUISITION_DONE_ID_RE.match(item):
+            errors.append(f"{label} must be a lowercase task id (letters, digits, _ . : -).")
+            continue
+        if item in seen:
+            duplicates.add(item)
+        seen.add(item)
+    if duplicates:
+        errors.append(f"contains duplicate task ids: {', '.join(sorted(duplicates))}.")
+    return errors
+
+
+def clean_acquisition_done(raw) -> list[str]:
+    """Sanitized sorted unique tick list; invalid entries dropped."""
+    if not isinstance(raw, list):
+        return []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        task_id = item.strip()
+        if len(task_id) > ACQUISITION_DONE_ID_MAX or not ACQUISITION_DONE_ID_RE.match(task_id):
+            continue
+        seen.add(task_id)
+    return sorted(seen)[:ACQUISITION_DONE_MAX]
+
+
+def canonical_acquisition_done(raw) -> list[str]:
+    """Canonical acquisition ticks for approved records / shared library output (empty when none)."""
+    return clean_acquisition_done(raw)
+
+
 def allowed_gem_slots(
     build: dict[str, Any],
     slot: Any,

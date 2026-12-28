@@ -12,6 +12,7 @@ import { homeTabFromParam, homeTabParam, type HomeTab } from './homeTabs';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { decodeBuild } from '../../lib/codec';
+import { clearAcquisitionDone } from '../../lib/acquisition';
 import {
   SHARED_STAGE_FILTERS, sharedBuildEntry, sharedBuildsOf, sharedOriginOf, sharedSpecLabel, stageFilterFor,
 } from '../../lib/sharedBuilds';
@@ -627,6 +628,7 @@ export function HomePage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [importResetProgress, setImportResetProgress] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Build | null>(null);
   const [shareTarget, setShareTarget] = useState<Build | null>(null);
@@ -651,8 +653,18 @@ export function HomePage() {
   const apiEnabled = !!apiBase;
   const activeSegment: SharedSegment = apiEnabled ? sharedSegment : 'approved';
 
+  const resetImportState = () => {
+    setImportOpen(false);
+    setImportError(null);
+    setImportResetProgress(false);
+    setDragActive(false);
+    dragDepth.current = 0;
+  };
   const openImport = () => { setImportError(null); setDragActive(false); dragDepth.current = 0; setImportOpen(true); };
-  const closeImport = () => { setImportOpen(false); setImportError(null); setDragActive(false); dragDepth.current = 0; };
+  const closeImport = () => {
+    resetImportState();
+    if (code) navigate('/', { replace: true });
+  };
   const startNewBuild = () => { const b = createBuild(); navigate(`/build/${b.id}`, { state: { chooseSpec: true } }); };
 
   const setTabParam = (next: HomeTab) => {
@@ -731,17 +743,30 @@ export function HomePage() {
   const tryImport = (raw: string) => {
     const res = decodeBuild(raw, data, index);
     if (!res.build) { setImportError(res.error ?? 'Could not read that build.'); return; }
-    const created = importBuild(res.build);
-    closeImport();
+    const imported = importResetProgress ? clearAcquisitionDone(res.build) : res.build;
+    const created = importBuild(imported);
+    resetImportState();
     setImportText('');
     navigate(`/build/${created.id}`);
   };
+
+  useEffect(() => {
+    autoImported.current = false;
+  }, [code]);
 
   useEffect(() => {
     if (!code || autoImported.current) return;
     autoImported.current = true;
     const res = decodeBuild(code, data, index);
     if (res.build) {
+      // Shared links carrying checklist ticks pause in the import modal so the optional
+      // reset checkbox is offered (default keeps ticks; no data loss).
+      if (Array.isArray(res.build.acquisitionDone) && res.build.acquisitionDone.length > 0) {
+        setImportText(code);
+        setImportError(null);
+        setImportOpen(true);
+        return;
+      }
       const created = importBuild(res.build);
       navigate(`/build/${created.id}`, { replace: true });
     } else {
@@ -2012,6 +2037,17 @@ export function HomePage() {
             aria-label="Build code, share link, or JSON"
           />
           {importError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {importError}</div>}
+          <label className="import-reset-option">
+            <input
+              type="checkbox"
+              checked={importResetProgress}
+              onChange={(e) => setImportResetProgress(e.target.checked)}
+            />
+            <span>Reset acquisition progress after import</span>
+          </label>
+          <p className="import-reset-hint">
+            Off by default: checklist ticks saved in the imported build are kept. Tick this to start the checklist fresh.
+          </p>
           <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-ghost" onClick={closeImport}>Cancel</button>
             <button type="button" className="btn btn-primary" onClick={() => tryImport(importText)} disabled={!importText.trim()}>

@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  AlertTriangle, ArrowLeft, BookOpen, Dna, Gem, Info, PanelRightClose, Search, Sparkles,
+  AlertTriangle, ArrowLeft, BookOpen, Dna, Gem, Info, ListChecks, PanelRightClose, Search, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import type { AdvicePickerTarget } from '../../lib/advisor';
@@ -18,6 +18,9 @@ import { ChecksBody, SourcesBody } from './SourcesAside';
 import type { IssueQuickAction } from './SourcesAside';
 import { buildSlotSourceEntries, traitFocus } from './sources';
 import { boxFocusHeader } from './BoxInspector';
+import {
+  acquisitionScopeKey, buildAcquisitionTasks, summarizeAcquisitionScopes, type AcquisitionBoxKind,
+} from '../../lib/acquisition';
 import type { AsideTab, BoxFocus, PickerRequest, SourceFocus, TraitSlotKind } from './types';
 
 function pad2(n: number): string {
@@ -474,6 +477,17 @@ export function InspectorPanel({
   const sourceCount = sourceFocus ? 1 : slot ? buildSlotSourceEntries(slot, data, index).length : 0;
   const activeTab: AsideTab = tab;
   const focusHeader = boxFocus ? boxFocusHeader(boxFocus, build, index) : null;
+  const focusAcq = React.useMemo(() => {
+    if (!boxFocus) return null;
+    const box = boxFocus.box;
+    if (!['spec', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds'].includes(box)) return null;
+    const scopedSlot = box === 'artifact' || box === 'nether' || box === 'gems'
+      ? (boxFocus.slotIndex ?? safeSlotIndex)
+      : undefined;
+    const tasks = buildAcquisitionTasks(build, data, index);
+    const scopes = summarizeAcquisitionScopes(tasks, build.acquisitionDone);
+    return scopes[acquisitionScopeKey(box as AcquisitionBoxKind, scopedSlot)] ?? null;
+  }, [boxFocus, build, data, index, safeSlotIndex]);
   const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
@@ -550,6 +564,14 @@ export function InspectorPanel({
                 <span>{focusHeader?.backLabel ?? 'Back to creature'}</span>
               </button>
               <span className="wb-insp-focus-kicker">{focusHeader?.kicker}</span>
+              {focusAcq && focusAcq.total > 0 ? (
+                <span
+                  className={`wb-insp-acq${focusAcq.done >= focusAcq.total ? ' is-done' : ''}`}
+                  aria-label={`Acquisition checklist for this box: ${focusAcq.done} of ${focusAcq.total} done`}
+                >
+                  <ListChecks size={11} aria-hidden="true" /> Acquisition {focusAcq.done}/{focusAcq.total}
+                </span>
+              ) : null}
             </div>
             {boxDetail}
           </div>

@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { AppData, Build } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import { createEmptyBuild } from '../../lib/build';
-import { AcquisitionButton, AcquisitionPanel, AcquisitionWorkspace, buildAcquisitionChecklist } from './index';
+import { buildAcquisitionTasks, setAcquisitionDone } from '../../lib/acquisition';
+import { AcquisitionButton, AcquisitionPanel, AcquisitionWorkspace } from './index';
 import { TeamWorkspace } from '../workbench/TeamWorkspace';
 import type { TeamWorkspaceProps } from '../workbench/TeamWorkspace';
 import type { SlotTools } from '../workbench/SlotMore';
@@ -87,11 +88,11 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
   };
 }
 
-describe('Acquisition lives on the top workspace rail (v4.2.4 workstream A)', () => {
-  it('AcquisitionButton component remains a compact dialog trigger (not mounted in the header)', () => {
+describe('Unified Acquisition checklist (Workstream G)', () => {
+  it('AcquisitionButton remains a compact dialog trigger (not mounted in the header)', () => {
     const build = richBuild();
-    const checklist = buildAcquisitionChecklist(build, data, index);
-    const total = checklist.stepKeys.length + checklist.shopKeys.length;
+    const tasks = buildAcquisitionTasks(build, data, index);
+    const total = tasks.length;
     expect(total).toBeGreaterThan(0);
     const html = renderToStaticMarkup(createElement(AcquisitionButton, {
       build, data, index, className: 'wb-acq-btn',
@@ -110,22 +111,24 @@ describe('Acquisition lives on the top workspace rail (v4.2.4 workstream A)', ()
     expect(pageSource).not.toContain('wb-acq-btn');
   });
 
-  it('Grouped Sheet boxes no longer include Acquisition and never render the checklist', () => {
+  it('Grouped Sheet boxes no longer include an Acquisition tab and show per-box progress mirrors', () => {
     const build = richBuild();
     const html = renderToStaticMarkup(createElement(MemoryRouter, null,
       createElement(TeamWorkspace, teamProps(build))));
     expect(html).not.toContain('data-team-tab="acquisition"');
     expect(html).not.toContain('data-team-panel="acquisition"');
     expect(html).not.toContain('team-panel-acquisition');
-    expect(html).not.toContain('acquisition');
     expect(html).not.toContain('role="tab"');
     expect(html).toContain('data-box="spec"');
     expect(html).toContain('data-box="notes"');
     expect(html).toContain('data-box="relics"');
     expect(html).toContain('Build-wide');
+    // The Spec box mirrors unified checklist progress when the build has scoped tasks.
+    expect(html).toContain('class="wb-box-acq"');
+    expect(html).toContain('Acquisition checklist: 0 of');
   });
 
-  it('AcquisitionWorkspace hosts the checklist on the workspace rail at /build/:id/acquisition', () => {
+  it('AcquisitionWorkspace hosts the unified checklist on the workspace rail at /build/:id/acquisition', () => {
     const build = richBuild();
     const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/build/${build.id}/acquisition`] },
       createElement(AcquisitionWorkspace, { build, data, index })));
@@ -137,36 +140,75 @@ describe('Acquisition lives on the top workspace rail (v4.2.4 workstream A)', ()
     expect(html).toContain('Workspace tabs — Acquisition');
     expect(html).toContain('class="acq-panel"');
     expect(html).toContain('aria-label="Acquisition checklist"');
-    expect(html).toContain('role="tablist" aria-label="Acquisition checklist views"');
-    expect(html).toContain('Route');
-    expect(html).toContain('Shopping list');
+    expect(html).toContain('role="search"');
+    expect(html).toContain('aria-label="Search acquisition items"');
+    expect(html).toContain('Filter acquisition by category');
     expect(html).toContain('Hide done');
-    expect(html).toContain('Reset');
+    expect(html).toContain('Reset progress');
+    expect(html).toContain('How to get &amp; sources');
+    expect(html).toContain('Creatures');
+    expect(html).toContain('Spec, perks &amp; anointments');
+    expect(html).not.toContain('Acquisition checklist views');
+    expect(html).not.toContain('Shopping list');
     expect(html).toContain('0/');
     expect(html).toContain(' done');
+    // No native title tooltips in the unified checklist markup.
+    expect(html).not.toMatch(/\stitle="/);
   });
 
-  it('AcquisitionPanel fill prop keeps progress/tabs and reports an empty build honestly', () => {
+  it('AcquisitionPanel fill prop keeps progress and reports an empty build honestly', () => {
     const build = richBuild();
     const filled = renderToStaticMarkup(createElement(AcquisitionPanel, { build, data, index, fill: true }));
     expect(filled).toContain('acq-panel-fill');
     expect(filled).toContain('role="progressbar"');
     expect(filled).toContain('acq-progress-fill');
-    // Persistence + printed-Playbook distinction is stated once, in the footnote.
-    expect(filled).toContain('Per-build checklist · separate from the printed Playbook.');
-    expect(filled.match(/printed Playbook/g) ?? []).toHaveLength(1);
-    expect(filled.match(/Per-build checklist/g) ?? []).toHaveLength(1);
-    expect(filled).not.toContain('Saved on this device');
-    expect(filled).toContain('Totals:');
+    expect(filled).toContain('Per-build checklist');
+    expect(filled).toContain('Saved with this build');
+    expect(filled).toContain('Snapshot');
     const inline = renderToStaticMarkup(createElement(AcquisitionPanel, { build, data, index }));
     expect(inline).toContain('class="acq-panel"');
     expect(inline).not.toContain('acq-panel-fill');
 
     const empty = createEmptyBuild(data.meta.snapshot, 'Empty checklist');
     const emptyHtml = renderToStaticMarkup(createElement(AcquisitionPanel, { build: empty, data, index, fill: true }));
-    expect(emptyHtml).toContain('acq-panel acq-empty acq-panel-fill');
+    expect(emptyHtml).toContain('acq-panel acq-panel-fill acq-empty');
     expect(emptyHtml).toContain('Nothing to acquire yet');
-    expect(emptyHtml).not.toContain('Playbook');
-    expect(emptyHtml).not.toContain('this device');
+    expect(emptyHtml).not.toContain('role="progressbar"');
+  });
+
+  it('mirrors per-box checklist progress from Build.acquisitionDone in the Workbench', () => {
+    const build = richBuild();
+    build.party[0].artifact = {
+      typeId: 'sword', tier: 15, extraUpgrade: false,
+      statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: 'spell:flame-lash',
+    };
+    build.party[0].gems = [{ spellId: 'spell:flame-lash', tier: 5, propertyIds: ['gemprop:increaseddamage', null, null] }];
+    build.relics = [{ id: 'r1', relicId: 'relic:vitreous', bearer: 0, rank: 10 }];
+    const tasks = buildAcquisitionTasks(build, data, index);
+    const artifact0 = tasks.filter((t) => t.scopes.some((s) => s.box === 'artifact' && s.slotIndex === 0));
+    expect(artifact0.length).toBeGreaterThan(1);
+    const done = setAcquisitionDone(build, [artifact0[0]!.id]);
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null,
+      createElement(TeamWorkspace, teamProps(done))));
+    expect(html).toContain(`aria-label="Acquisition checklist: 1 of ${artifact0.length} done"`);
+    expect(html).toContain('wb-box-acq');
+    const relicScope = tasks.filter((t) => t.scopes.some((s) => s.box === 'relics')).length;
+    expect(html).toContain(`aria-label="Acquisition checklist: 0 of ${relicScope} done"`);
+    // Spec box counts unified tasks (spec unlock) as well.
+    const specScope = tasks.filter((t) => t.scopes.some((s) => s.box === 'spec')).length;
+    expect(specScope).toBeGreaterThan(0);
+    expect(html).toContain(`aria-label="Acquisition checklist: 0 of ${specScope} done"`);
+  });
+
+  it('renders saved ticks from Build.acquisitionDone into progress and checked rows', () => {
+    const base = richBuild();
+    const tasks = buildAcquisitionTasks(base, data, index);
+    const first = tasks[0]!;
+    const build = setAcquisitionDone(base, [first.id]);
+    const html = renderToStaticMarkup(createElement(AcquisitionPanel, { build, data, index }));
+    expect(html).toContain(`data-acq-id="${first.id}"`);
+    expect(html).toContain(`<strong>1</strong>/${tasks.length} done`);
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain('1/');
   });
 });

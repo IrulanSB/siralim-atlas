@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, Plus, ScrollText, Shield, Sparkles, Sword, Wand2,
+  ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, ListChecks, Plus, ScrollText, Shield, Sparkles, Sword, Wand2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
@@ -17,6 +17,10 @@ import { GameIcon } from '../../components/GameIcon';
 import { NoteField } from '../../components/NoteField';
 import { MACRO_LABELS } from '../../data/macroReference';
 import { MACRO_MAX_LINES, addMacro, newMacroId, renderMacroLine } from '../../lib/macros';
+import {
+  acquisitionScopeKey, buildAcquisitionTasks, summarizeAcquisitionScopes,
+  type AcquisitionBoxKind, type AcquisitionScopeProgress,
+} from '../../lib/acquisition';
 import { specMeta } from './specChooserHelpers';
 import { SlotMenu } from './SlotMore';
 import type { SlotTools } from './SlotMore';
@@ -72,6 +76,8 @@ interface BoxShellProps {
   className?: string;
   /** Non-interactive visual summary shown inside the clickable box button. */
   summary: ReactNode;
+  /** Unified acquisition checklist progress for tasks scoped to this box/slot. */
+  acq?: AcquisitionScopeProgress | null;
   /** Optional rich rows (buttons / inline NoteFields) rendered outside the button. */
   children?: ReactNode;
   /** Inline NoteField row rendered below the body. */
@@ -79,7 +85,7 @@ interface BoxShellProps {
 }
 
 function BoxShell({
-  box, title, meta, icon, selected, onOpen, anchor, className = '', summary, children, footer,
+  box, title, meta, icon, selected, onOpen, anchor, className = '', summary, acq, children, footer,
 }: BoxShellProps) {
   const handleArticleClick = (e: React.MouseEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
@@ -106,6 +112,14 @@ function BoxShell({
             <span className="wb-box-name">{title}</span>
           </span>
           {meta ? <span className="wb-box-meta">{meta}</span> : null}
+          {acq && acq.total > 0 ? (
+            <span
+              className={`wb-box-acq${acq.done >= acq.total ? ' is-done' : ''}`}
+              aria-label={`Acquisition checklist: ${acq.done} of ${acq.total} done`}
+            >
+              <ListChecks size={11} aria-hidden="true" /> {acq.done}/{acq.total}
+            </span>
+          ) : null}
         </span>
         <span className="wb-box-body">{summary}</span>
         <span className="wb-box-foot">
@@ -122,8 +136,9 @@ function BoxShell({
 // Group 1 — Creature & Spec
 // ---------------------------------------------------------------------------
 
-function SpecBox({ build, data, index, selected, onFocus }: {
+function SpecBox({ build, data, index, selected, onFocus, acq }: {
   build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const meta = spec ? specMeta(spec.id) : null;
@@ -141,6 +156,7 @@ function SpecBox({ build, data, index, selected, onFocus }: {
       icon={<Sparkles size={14} />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={`${points.spent} pts · ${build.anointments.length}/${cap} anointed`}
       summary={spec ? (
         <>
@@ -220,9 +236,10 @@ function SlotNoteBox({ build, index, slotIndex, selected, onFocus, onNote }: {
 // Group 2 — Loadout
 // ---------------------------------------------------------------------------
 
-function ArtifactBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
+function ArtifactBox({ build, index, data, slotIndex, selected, onFocus, onNote, acq }: {
   build: Build; index: DataIndexes; data: AppData; slotIndex: number; selected: boolean; onFocus?: () => void;
   onNote: (key: string, value: string) => void;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const slot = build.party[slotIndex];
   const art = slot?.artifact;
@@ -250,6 +267,7 @@ function ArtifactBox({ build, index, data, slotIndex, selected, onFocus, onNote 
       icon={<TypeIcon size={14} aria-hidden="true" />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={`T${art?.tier ?? 1}${art?.extraUpgrade ? '+' : ''} · ${formatNumber(cost.total)} Brimstone`}
       summary={artType || summaryParts.length > 0 ? (
         <>
@@ -309,9 +327,10 @@ function SlotPips({ count, max }: { count: number; max: number }) {
   );
 }
 
-function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
+function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote, acq }: {
   build: Build; index: DataIndexes; data: AppData; slotIndex: number; selected: boolean; onFocus?: () => void;
   onNote: (key: string, value: string) => void;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const slot = build.party[slotIndex];
   const nether = slot?.nether;
@@ -331,6 +350,7 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote }:
       icon={<Sparkles size={14} aria-hidden="true" />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={(
         <>
           {on ? <span className="wb-box-badge is-gold">Rarity {formatNumber(nether?.rarity ?? 0)}</span> : null}
@@ -390,9 +410,10 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote }:
   );
 }
 
-function GemsBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
+function GemsBox({ build, index, data, slotIndex, selected, onFocus, onNote, acq }: {
   build: Build; index: DataIndexes; data: AppData; slotIndex: number; selected: boolean; onFocus?: () => void;
   onNote: (key: string, value: string) => void;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const slot = build.party[slotIndex];
   const key = slotNoteKey('gems', slotIndex);
@@ -411,6 +432,7 @@ function GemsBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
       icon={<Gem size={14} aria-hidden="true" />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={`${filled} / ${total}`}
       summary={filled > 0 ? (
         <>
@@ -459,10 +481,11 @@ function GemsBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
 // Group 3 — Build-wide
 // ---------------------------------------------------------------------------
 
-function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker }: {
+function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker, acq }: {
   build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
   onNote: (key: string, value: string) => void;
   onOpenPicker: OpenPicker;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const planned = build.relics.filter((r) => r.relicId);
   const total = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
@@ -474,6 +497,7 @@ function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker
       icon={<GameIcon kind="relic" id={planned[0]?.relicId ?? 'relic'} size={14} decorative />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={`${planned.length} planned`}
       anchor="relics"
       summary={planned.length > 0 ? (
@@ -543,10 +567,11 @@ function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker
   );
 }
 
-function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker }: {
+function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker, acq }: {
   build: Build; index: DataIndexes; selected: boolean; onFocus?: () => void;
   onNote: (key: string, value: string) => void;
   onOpenPicker: OpenPicker;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const entries = Object.entries(build.cardTargets).filter(([, tier]) => (tier ?? 0) > 0);
   return (
@@ -556,6 +581,7 @@ function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker }: {
       icon={<GameIcon kind="emblem" id="card" size={14} decorative />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={`${entries.length} set${entries.length === 1 ? '' : 's'}`}
       anchor="cards"
       summary={entries.length > 0 ? (
@@ -610,9 +636,10 @@ function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker }: {
   );
 }
 
-function GuildsBox({ build, data, selected, onFocus, onNote }: {
+function GuildsBox({ build, data, selected, onFocus, onNote, acq }: {
   build: Build; data: AppData; selected: boolean; onFocus?: () => void;
   onNote: (key: string, value: string) => void;
+  acq?: AcquisitionScopeProgress | null;
 }) {
   const entries = Object.entries(build.guildTargets).filter(([, rank]) => (rank ?? 0) > 0);
   return (
@@ -622,6 +649,7 @@ function GuildsBox({ build, data, selected, onFocus, onNote }: {
       icon={<GameIcon kind="resource" id="chaos" size={14} decorative />}
       selected={selected}
       onOpen={onFocus}
+      acq={acq}
       meta={`${entries.length} / ${data.reference.guilds.length} targeted`}
       anchor="guilds"
       summary={entries.length > 0 ? (
@@ -792,6 +820,12 @@ export function TeamWorkspace({
     openBox('macros', id);
   };
   const noteCount = itemNoteCount(build);
+  const acqScopes = useMemo(() => {
+    const tasks = buildAcquisitionTasks(build, data, index);
+    return summarizeAcquisitionScopes(tasks, build.acquisitionDone);
+  }, [build, data, index]);
+  const acqFor = (box: AcquisitionBoxKind, slotIndex?: number): AcquisitionScopeProgress | null =>
+    acqScopes[acquisitionScopeKey(box, slotIndex)] ?? null;
 
   return (
     <div className="teamw teamw-boxgrid" data-selected-box={selectedBox?.box ?? ''}>
@@ -835,7 +869,7 @@ export function TeamWorkspace({
             <span className="teamw-group-hint">Specialization · slot note</span>
           </header>
           <div className="teamw-boxes teamw-boxes--creature">
-            <SpecBox build={build} data={data} index={index} selected={isSelected('spec')} onFocus={() => openBox('spec')} />
+            <SpecBox build={build} data={data} index={index} selected={isSelected('spec')} onFocus={() => openBox('spec')} acq={acqFor('spec')} />
             {selectedSlot ? (
               <SlotNoteBox
                 build={build}
@@ -864,6 +898,7 @@ export function TeamWorkspace({
               selected={isSelected('artifact')}
               onFocus={() => openBox('artifact')}
               onNote={writeNote}
+              acq={acqFor('artifact', selectedSlotIndex)}
             />
             <NetherBox
               build={build}
@@ -873,6 +908,7 @@ export function TeamWorkspace({
               selected={isSelected('nether')}
               onFocus={() => openBox('nether')}
               onNote={writeNote}
+              acq={acqFor('nether', selectedSlotIndex)}
             />
             <GemsBox
               build={build}
@@ -882,6 +918,7 @@ export function TeamWorkspace({
               selected={isSelected('gems')}
               onFocus={() => openBox('gems')}
               onNote={writeNote}
+              acq={acqFor('gems', selectedSlotIndex)}
             />
           </div>
         </section>
@@ -901,6 +938,7 @@ export function TeamWorkspace({
               onFocus={() => openBox('relics')}
               onNote={writeNote}
               onOpenPicker={onOpenPicker}
+              acq={acqFor('relics')}
             />
             <CardsBox
               build={build}
@@ -909,6 +947,7 @@ export function TeamWorkspace({
               onFocus={() => openBox('cards')}
               onNote={writeNote}
               onOpenPicker={onOpenPicker}
+              acq={acqFor('cards')}
             />
             <GuildsBox
               build={build}
@@ -916,6 +955,7 @@ export function TeamWorkspace({
               selected={isSelected('guilds')}
               onFocus={() => openBox('guilds')}
               onNote={writeNote}
+              acq={acqFor('guilds')}
             />
             <MacrosBox
               build={build}

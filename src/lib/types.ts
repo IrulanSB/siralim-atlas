@@ -889,6 +889,12 @@ export interface Build {
    * so older builds, share codes, backups and approved records remain valid.
    */
   macros?: MacroDef[];
+  /**
+   * Unified Acquisition checklist task ids ticked done (Workstream G). Stable `type:key` ids
+   * derived from the build; omitted/empty when nothing is ticked so older builds, share codes,
+   * backups and approved records remain valid. Saved with the build (local + cloud sync).
+   */
+  acquisitionDone?: string[];
 }
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
