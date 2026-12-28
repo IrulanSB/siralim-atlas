@@ -470,7 +470,7 @@ describe('Home import detection precedence', () => {
   };
   const MACRO_TEXT = 'Opening Turn\nIf this creature has > 20% Health, attack a random enemy';
 
-  it('classifies planner, macro share, build codes/JSON and macro vs guide text', () => {
+  it('classifies planner, macro share, build codes and macro vs guide text (no build JSON)', () => {
     expect(detectImportInput(PLANNER_SAMPLE).kind).toBe('planner');
     expect(detectImportInput(`?b=2788f563ce507b8ec7_______________&s=DE`).kind).toBe('planner');
     expect(detectImportInput('b=2788f563ce507b8ec7_______________').kind).toBe('planner');
@@ -490,8 +490,8 @@ describe('Home import detection precedence', () => {
     expect(looksLikeBuildShareInput(buildCode)).toBe(true);
     expect(detectImportInput(buildCode).kind).toBe('build-code');
     expect(detectImportInput(`https://atlas.example/#/import/${buildCode}`).kind).toBe('build-code');
-    expect(detectImportInput('{"version":1,"builds":[]}').kind).toBe('build-json');
-    expect(detectImportInput('  { "name": "x" }').kind).toBe('build-json');
+    expect(detectImportInput('{"version":1,"builds":[]}').kind).toBe('unknown');
+    expect(detectImportInput('  { "name": "x" }').kind).toBe('unknown');
 
     expect(detectImportInput(MACRO_TEXT).kind).toBe('macro-text');
     expect(detectImportInput(`# comment\n\n${MACRO_TEXT}`).kind).toBe('macro-text');
@@ -525,7 +525,7 @@ describe('Home import detection precedence', () => {
     expect(detectImportInput('Spell Gems are crafted at Rhea.').kind).toBe('unknown');
     expect(detectImportInput(PLANNER_SAMPLE).kind).toBe('planner');
     expect(detectImportInput(encodeMacroShare(MACRO)).kind).toBe('macro-share');
-    expect(detectImportInput('{"version":1,"builds":[]}').kind).toBe('build-json');
+    expect(detectImportInput('{"version":1,"builds":[]}').kind).toBe('unknown');
     expect(detectImportInput(encodeBuild(createEmptyBuild('test'))).kind).toBe('build-code');
     expect(detectImportInput(`${MACRO_TEXT}\nSpell Gems: Rapture\nInnate Trait: Brilliant Creation`).kind).toBe('macro-text');
   });

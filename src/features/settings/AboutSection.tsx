@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BookOpen, ExternalLink, FileText, Github, RefreshCw, Tag } from 'lucide-react';
+import { ExternalLink, FileText, Github, RefreshCw, Tag } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { APP_VERSION } from '../../lib/backup';
-import { EXTERNAL_LINKS } from '../tutorial/tutorialData';
+import { EXTERNAL_LINKS } from '../../lib/externalLinks';
 import { readAppShellCacheNames } from './settingsDataTools';
 import { InfoTip, SettingsSectionHeader } from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
@@ -146,7 +145,7 @@ export function AboutSection() {
         <p className="settings-hint">
           App-shell cache: clear it with your browser&apos;s site-data controls; Atlas rebuilds it on the next visit.
           <InfoTip label="App-shell cache">
-            The service worker stores the app shell for offline use. Clearing site data removes it along with local builds and preferences, so export a backup first.
+            The service worker stores the app shell for offline use; clearing site data removes it.
           </InfoTip>
         </p>
       </div>
@@ -166,10 +165,6 @@ export function AboutSection() {
             <span className="settings-link-main"><Github size={14} aria-hidden="true" /> GitHub</span>
             <span className="settings-link-meta">Source and issues <ExternalLink size={12} aria-hidden="true" /></span>
           </a>
-          <Link className="settings-link-row" to="/tutorial">
-            <span className="settings-link-main"><BookOpen size={14} aria-hidden="true" /> Tutorial</span>
-            <span className="settings-link-meta">Walkthrough and lessons</span>
-          </Link>
         </div>
       </div>
     </section>

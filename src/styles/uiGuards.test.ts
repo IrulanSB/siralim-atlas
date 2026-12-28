@@ -327,19 +327,22 @@ describe('honesty + copy guards', () => {
     const app = read('src/App.tsx');
     expect(html).toContain('<title>Siralim Atlas — Siralim Ultimate Build Planner</title>');
     expect(html).toContain('content="Siralim Atlas — Siralim Ultimate Build Planner"');
-    expect(app).toContain('<span className="brand-name">Siralim Atlas</span>');
-    expect(app).toContain('<span className="footer-tag">Siralim Ultimate Build Planner</span>');
+    expect(app).toContain('<span className="footer-title">Siralim Atlas</span>');
+    expect(app).toContain('aria-label="Siralim Atlas — Builds"');
     expect(app).not.toMatch(/\bSourcebook\b/i);
     const footerStart = app.indexOf('function ShellFooter()');
     const footerEnd = app.indexOf('function RoutedApp()');
     expect(footerStart).toBeGreaterThan(0);
     expect(footerEnd).toBeGreaterThan(footerStart);
     const footer = app.slice(footerStart, footerEnd);
-    for (const needle of ['GitHub', 'Changelog', 'Owner', 'Siralim Wiki', 'Snapshot',
-      'An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios.']) {
+    for (const needle of ['Siralim Atlas', 'GitHub', 'Owner']) {
       expect(footer, needle).toContain(needle);
     }
-    for (const banned of ['to="/codex?tab=data">Data</Link>', 'to="/settings">Settings</Link>', 'No accounts', 'No tracking', 'stay on this device', 'to="/tutorial"']) {
+    for (const banned of [
+      'Changelog', 'Siralim Wiki', 'Siralim Ultimate Build Planner', 'An unofficial fan-made planner',
+      'Snapshot', 'to="/codex?tab=data">Data</Link>', 'to="/settings">Settings</Link>', 'No accounts',
+      'No tracking', 'stay on this device', 'to="/tutorial"',
+    ]) {
       expect(footer, banned).not.toContain(banned);
     }
   });

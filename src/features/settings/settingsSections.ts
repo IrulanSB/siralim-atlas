@@ -75,7 +75,7 @@ export const SETTINGS_SECTIONS = [
     label: 'About & updates',
     group: 'app',
     description: 'Version, data snapshot, links and offline status.',
-    keywords: ['about', 'updates', 'version', 'snapshot', 'ruleset', 'offline', 'cache', 'changelog', 'docs', 'github', 'tutorial', 'help'],
+    keywords: ['about', 'updates', 'version', 'snapshot', 'ruleset', 'offline', 'cache', 'changelog', 'docs', 'github', 'help'],
   },
 ] as const;
 

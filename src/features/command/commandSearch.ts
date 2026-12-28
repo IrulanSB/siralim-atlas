@@ -301,12 +301,10 @@ interface PlaceDef {
 }
 
 const PLACE_DEFS: readonly PlaceDef[] = [
-  { id: 'home', label: 'Home', sublabel: 'Builds, shared builds and compare tabs', to: '/', icon: 'home', keywords: 'home root saved library shared compare builds' },
   { id: 'builds', label: 'Builds', sublabel: 'Saved builds, shared builds and compare', to: '/builds', icon: 'hammer', keywords: 'saved library shared builds compare' },
   { id: 'compare', label: 'Compare', sublabel: 'Builds → Compare tab', to: '/builds?tab=compare', icon: 'scale', keywords: 'compare versus arena builds' },
   { id: 'codex', label: 'Codex', sublabel: 'Creatures, traits, spells, relics, perks, reference', to: '/codex', icon: 'library', keywords: 'codex creatures traits spells relics perks reference' },
   { id: 'data', label: 'Data', sublabel: 'Coverage, sources, scenarios, materials', to: '/codex?tab=data', icon: 'database', keywords: 'data explorer coverage sources trust scenarios materials records' },
-  { id: 'tutorial', label: 'Tutorial', sublabel: 'Walkthrough video and step-by-step tutorials', to: '/tutorial', icon: 'cap', keywords: 'tutorial help guide learn walkthrough video steps' },
   { id: 'settings', label: 'Settings', sublabel: 'Backup, sim, optimizer, playbook, shortcuts, updates', to: '/settings', icon: 'settings', keywords: 'settings preferences config options backup storage updates about' },
 ];
 
@@ -324,7 +322,7 @@ export const BUILD_TOOL_DEFS: readonly BuildToolDef[] = [
   { id: 'upgrade', label: 'Upgrade', description: 'Paste a code or link and apply upgrades', icon: 'upload', keywords: 'upgrade migrate update paste target snapshot' },
   { id: 'playbook', label: 'Playbook', description: 'Print, save PDF, or export a playbook', icon: 'book', keywords: 'playbook print pdf export sheet share' },
   { id: 'compare', label: 'Compare', description: 'Compare this build against another', icon: 'scale', keywords: 'compare versus diff arena build' },
-  { id: 'share', label: 'Share', description: 'Copy a share link or code', icon: 'share', keywords: 'share link code copy export' },
+  { id: 'share', label: 'Share', description: 'Copy a share link', icon: 'share', keywords: 'share link copy' },
   { id: 'submit', label: 'Submit', description: 'Submit this build for review', icon: 'send', keywords: 'submit publish review community shared' },
 ];
 
@@ -350,10 +348,10 @@ const ACTION_DEFS: readonly ActionDef[] = [
   {
     id: 'import-build',
     label: 'Import build',
-    sublabel: 'Paste a share code, share link, or .atlas.json',
+    sublabel: 'Share link, planner link, macro or game export',
     icon: 'upload',
-    action: { type: 'navigate', to: '/?import=1' },
-    keywords: 'import load paste share code json file build',
+    action: { type: 'navigate', to: '/builds?import=1' },
+    keywords: 'import load paste share link code planner macro game export build',
   },
   {
     id: 'open-riddle',

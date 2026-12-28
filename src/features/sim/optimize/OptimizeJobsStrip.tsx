@@ -6,6 +6,7 @@ import {
 import type { OptimizeJob } from '../../../lib/optimizeJobsCore';
 import type { CancelJobResult } from '../../../lib/optimizeJobs';
 import { useOptimizeJobs } from '../../../lib/optimizeJobs';
+import { InfoTip } from '../../../components/InfoTip';
 import { formatJobElapsed } from './optimizeUi';
 import './jobsStrip.css';
 
@@ -340,30 +341,33 @@ export function TopbarJobsMenu({
   const triggerLabel = activeJob
     ? `Background jobs: ${activeJob.buildName || 'Build'} ${stateText}${jobs.length > 1 ? `, ${jobs.length} jobs` : ''}. ${open ? 'Close' : 'Open'} jobs.`
     : `Background jobs (${jobs.length}). ${open ? 'Close' : 'Open'} jobs.`;
+  const badgeText = running ? `${activePct}%` : jobs.length > 0 ? String(jobs.length) : null;
+  const tipContent = activeJob
+    ? `Background jobs — ${activeJob.buildName || 'Build'} ${stateText}${jobs.length > 1 ? ` (${jobs.length})` : ''}`
+    : `Background jobs (${jobs.length})`;
 
   return (
     <div className="topbar-jobs-wrap" ref={wrapRef}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={`topbar-tool topbar-jobs-trigger${activeJob ? ' is-active' : ''}${running ? ' is-running' : ''}`}
-        aria-label={triggerLabel}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls="topbar-jobs-pop"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ListTodo size={15} aria-hidden="true" />
-        <span className="topbar-jobs-label">
-          {activeJob ? (running ? `${activePct}%` : paused ? 'Paused' : 'Queued') : 'Jobs'}
-        </span>
-        {jobs.length > 0 && <span className="topbar-jobs-count" aria-hidden="true">{jobs.length}</span>}
-        {running && (
-          <span className="topbar-jobs-bar" aria-hidden="true">
-            <i style={{ width: `${activePct}%` }} />
-          </span>
-        )}
-      </button>
+      <InfoTip asChild content={tipContent} label={triggerLabel} placement="bottom">
+        <button
+          ref={triggerRef}
+          type="button"
+          className={`topbar-tool topbar-jobs-trigger${activeJob ? ' is-active' : ''}${running ? ' is-running' : ''}`}
+          aria-label={triggerLabel}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls="topbar-jobs-pop"
+          onClick={() => setOpen((v) => !v)}
+        >
+          <ListTodo size={15} aria-hidden="true" />
+          {badgeText && <span className="topbar-jobs-count" aria-hidden="true">{badgeText}</span>}
+          {running && (
+            <span className="topbar-jobs-bar" aria-hidden="true">
+              <i style={{ width: `${activePct}%` }} />
+            </span>
+          )}
+        </button>
+      </InfoTip>
 
       {open && (
         <div

@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, Eye, FileJson, GraduationCap, Inbox,
+  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Eye, Inbox,
   MoreHorizontal, Pencil, Plus, RefreshCw, Scale, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
   XCircle,
 } from 'lucide-react';
@@ -132,18 +132,6 @@ export function savedSubmissionStatuses(
   return out;
 }
 
-function downloadJson(build: Build) {
-  const blob = new Blob([JSON.stringify(build, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${build.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'siralim-build'}.atlas.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 function sharedPartyBadge(rec: SharedBuildRecord): { text: string; partial: boolean } {
   const count = sharedCreatureCount(rec);
   return count < 6
@@ -170,7 +158,7 @@ function savedSubmissionTone(status: SavedSubmissionStatus): 'success' | 'gold' 
 }
 
 // ---------------------------------------------------------------------------
-// Saved builds row: dense single-line row, Open + one lean 5-item menu
+// Saved builds row: dense single-line row, Open + one lean 4-item menu
 // ---------------------------------------------------------------------------
 
 export interface SavedBuildRowProps {
@@ -194,19 +182,18 @@ export interface SavedBuildRowProps {
   onCloseMenu: () => void;
   onShare: (build: Build) => void;
   onDuplicate: (build: Build) => void;
-  onExport: (build: Build) => void;
   onDelete: (build: Build) => void;
   /** Context-menu Open / Submit navigation (falls back to hash navigation when omitted). */
   onOpen?: (build: Build) => void;
   onSubmit?: (build: Build) => void;
 }
 
-/** One Saved builds row: Open + ⋯ menu with Share…, Export JSON, Duplicate build, Submit build…, Delete build…. */
+/** One Saved builds row: Open + ⋯ menu with Share…, Duplicate build, Submit build…, Delete build…. */
 export function SavedBuildRow({
   build: b, sum, originInfo, submissionStatus = null, tiles, specName, position,
   isRenaming, menuOpen, renameDraft,
   onRenameDraft, onBeginRename, onCommitRename, onCancelRename,
-  onTitleClick, onTitleDoubleClick, onToggleMenu, onCloseMenu, onShare, onDuplicate, onExport, onDelete,
+  onTitleClick, onTitleDoubleClick, onToggleMenu, onCloseMenu, onShare, onDuplicate, onDelete,
   onOpen, onSubmit,
 }: SavedBuildRowProps) {
   const filled = b.party.filter((s) => s.creatureId).length;
@@ -229,7 +216,6 @@ export function SavedBuildRow({
       menuSeparator('build'),
       menuItem('duplicate', 'Duplicate', () => { onCloseMenu(); onDuplicate(b); }, { icon: <Copy size={12} /> }),
       menuItem('share', 'Share…', () => { onCloseMenu(); onShare(b); }, { icon: <Share2 size={12} /> }),
-      menuItem('export', 'Export JSON', () => { onCloseMenu(); onExport(b); }, { icon: <Download size={12} /> }),
       menuItem('submit', 'Submit…', submit, { icon: <Send size={12} /> }),
       menuSeparator('danger'),
       menuItem('delete', 'Delete…', () => { onCloseMenu(); onDelete(b); }, { icon: <Trash2 size={12} />, danger: true }),
@@ -258,14 +244,6 @@ export function SavedBuildRow({
             onClick={() => { onCloseMenu(); onShare(b); }}
           >
             <Share2 size={12} aria-hidden="true" /><span>Share…</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="card-menu-item home-export-action"
-            onClick={() => { onCloseMenu(); onExport(b); }}
-          >
-            <Download size={12} aria-hidden="true" /><span>Export JSON</span>
           </button>
           <button
             type="button"
@@ -538,17 +516,10 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
   );
 }
 
-/** Home toolbar actions: Tutorial ghost, Import and New build (Submit is a per-build action). */
+/** Home toolbar actions: Import and New build (Submit is a per-build action). */
 export function HomeHeadActions({ onImport, onNew }: { onImport: () => void; onNew: () => void }) {
   return (
     <div className="section-actions home-head-actions">
-      <Link
-        to="/tutorial"
-        className="btn btn-sm btn-ghost home-tutorial-link"
-        aria-label="Open the Tutorial"
-      >
-        <GraduationCap size={13} aria-hidden="true" /><span className="home-act-label">Tutorial</span>
-      </Link>
       <button
         type="button"
         className="btn btn-ghost home-import-btn"
@@ -621,13 +592,13 @@ function SharedTableHead({
   );
 }
 
-function CompactEmpty({ icon, title, line }: { icon: ReactNode; title: string; line: string }) {
+function CompactEmpty({ icon, title, line }: { icon: ReactNode; title: string; line?: string }) {
   return (
     <div className="home-empty-panel" role="status">
       <span className="home-empty-icon" aria-hidden="true">{icon}</span>
       <div>
         <strong className="home-empty-title">{title}</strong>
-        <p className="home-empty-line">{line}</p>
+        {line ? <p className="home-empty-line">{line}</p> : null}
       </div>
     </div>
   );
@@ -693,7 +664,6 @@ export function HomePage() {
   const [macroTargetBuildId, setMacroTargetBuildId] = useState('');
   const [macroCopyStatus, setMacroCopyStatus] = useState<string | null>(null);
   const [macroImportError, setMacroImportError] = useState<string | null>(null);
-  const [dragActive, setDragActive] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Build | null>(null);
   const [shareTarget, setShareTarget] = useState<Build | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -701,9 +671,7 @@ export function HomePage() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const autoImported = useRef(false);
-  const dragDepth = useRef(0);
   const renameActiveRef = useRef<string | null>(null);
   const titleNavTimer = useRef<number | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -725,8 +693,6 @@ export function HomePage() {
     setImportNames({});
     setMacroCopyStatus(null);
     setMacroImportError(null);
-    setDragActive(false);
-    dragDepth.current = 0;
   };
 
   const deferredImportText = useDeferredValue(importText);
@@ -765,7 +731,7 @@ export function HomePage() {
     if (!importOpen) return;
     setMacroTargetBuildId((current) => (current && builds.some((b) => b.id === current) ? current : (builds[0]?.id ?? '')));
   }, [importOpen, builds]);
-  const openImport = () => { setImportError(null); setDragActive(false); dragDepth.current = 0; setImportOpen(true); };
+  const openImport = () => { setImportError(null); setImportOpen(true); };
   const closeImport = () => {
     resetImportState();
     if (code) navigate('/', { replace: true });
@@ -950,11 +916,15 @@ export function HomePage() {
       return;
     }
     if (detection.kind === 'in-game-text') {
-      setImportError('That looks like pasted game text, not a build, Copy-Macro or Siralim in-game export. Paste a build share code/link, a Siralim Planner link, Copy-Macro text (name line then “If ” lines), or a Siralim in-game export (CHARACTER / CREATURES sections).');
+      setImportError('Unrecognised paste — share link, planner link, macro or game export.');
       return;
     }
     if (detection.kind === 'macro-share' || detection.kind === 'macro-text') {
       setImportError(null);
+      return;
+    }
+    if (detection.kind === 'unknown' && /^[\[{]/.test(raw.trim())) {
+      setImportError('Unrecognised paste — share link, planner link, macro or game export.');
       return;
     }
     const res = decodeBuild(raw, data, index);
@@ -1548,25 +1518,6 @@ export function HomePage() {
     if (titleNavTimer.current != null) window.clearTimeout(titleNavTimer.current);
   }, []);
 
-  const onFile = async (file: File | null | undefined) => {
-    if (!file) return;
-    try {
-      const text = await file.text();
-      setImportText(text);
-      setImportError(null);
-    } catch {
-      setImportError('That file could not be read.');
-    }
-  };
-
-  const onDropFiles = (e: ReactDragEvent<HTMLLabelElement>) => {
-    e.preventDefault();
-    dragDepth.current = 0;
-    setDragActive(false);
-    const file = e.dataTransfer?.files?.[0];
-    if (file) void onFile(file);
-  };
-
   const beginRename = (build: Build) => {
     setMenuOpenId(null);
     renameActiveRef.current = build.id;
@@ -1749,7 +1700,6 @@ export function HomePage() {
           <CompactEmpty
             icon={<Inbox size={16} />}
             title="No submissions in review"
-            line="Pending submissions appear here while they wait for review."
           />
         </div>
       );
@@ -1760,7 +1710,6 @@ export function HomePage() {
           <CompactEmpty
             icon={<AlertTriangle size={16} />}
             title="No submissions need changes"
-            line="Submissions with reviewer-requested changes appear here."
           />
         </div>
       );
@@ -1771,7 +1720,6 @@ export function HomePage() {
           <CompactEmpty
             icon={<XCircle size={16} />}
             title="No declined submissions"
-            line="Declined submissions appear here with the reviewer’s note."
           />
         </div>
       );
@@ -1782,7 +1730,6 @@ export function HomePage() {
           <CompactEmpty
             icon={<ShieldCheck size={16} />}
             title="No shared builds yet"
-            line={apiEnabled ? 'Approved and reviewed community submissions appear here.' : 'Approved builds ship in the data snapshot.'}
           />
         </div>
       );
@@ -1792,7 +1739,6 @@ export function HomePage() {
         <CompactEmpty
           icon={<ShieldCheck size={16} />}
           title={apiEnabled ? 'No approved builds yet' : 'No shared builds yet'}
-          line={apiEnabled ? 'Approved community builds appear here.' : 'Approved builds ship in the data snapshot.'}
         />
       </div>
     );
@@ -2330,10 +2276,6 @@ export function HomePage() {
                           const copy = duplicateBuild(build.id);
                           if (copy) setNotice(`Duplicated as “${copy.name}”.`);
                         }}
-                        onExport={(build) => {
-                          downloadJson(build);
-                          setNotice('Build exported as JSON.');
-                        }}
                         onDelete={(build) => setDeleteTarget(build)}
                         onOpen={(build) => navigate(`/build/${build.id}`)}
                         onSubmit={(build) => navigate(`/build/${build.id}/submit`)}
@@ -2368,54 +2310,16 @@ export function HomePage() {
         open={importOpen}
         onClose={closeImport}
         title="Import"
-        subtitle="Build code/link, .atlas.json, Siralim Planner link, macro text/SAM1 code, or Siralim in-game export text."
+        subtitle="Share link, planner link, macro or game export."
         size="md"
       >
         <div className="stack">
-          <label
-            className={`import-drop${dragActive ? ' is-dragging' : ''}`}
-            htmlFor="build-file"
-            onDragEnter={(e) => {
-              e.preventDefault();
-              dragDepth.current += 1;
-              setDragActive(true);
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-              if (!dragActive) setDragActive(true);
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              dragDepth.current = Math.max(0, dragDepth.current - 1);
-              if (dragDepth.current === 0) setDragActive(false);
-            }}
-            onDrop={onDropFiles}
-          >
-            <FileJson size={18} aria-hidden="true" />
-            <div>
-              <strong>{dragActive ? 'Drop file to load it' : 'Drag & drop or choose a file'}</strong>
-              <span>JSON export from Siralim Atlas (.atlas.json)</span>
-            </div>
-            <input
-              id="build-file"
-              ref={fileRef}
-              type="file"
-              accept=".json,.atlas.json,application/json,text/plain"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void onFile(file);
-                e.target.value = '';
-              }}
-            />
-            <span className="btn btn-sm">Browse</span>
-          </label>
-          <div className="rule-labelled"><span>or paste</span></div>
+          <label className="share-field-label" htmlFor="home-import-text">Paste</label>
           <textarea
+            id="home-import-text"
             className="input import-textarea obs-field"
             rows={6}
-            placeholder="Paste SA1… build code/link, Siralim Planner link, SAM1… macro code/link, Copy-Macro text, Siralim in-game export text, or JSON…"
+            placeholder="Share link or SA1… code, Siralim Planner link, SAM1… macro, Copy-Macro text, or Siralim in-game export…"
             value={importText}
             onChange={(e) => {
               setImportText(e.target.value);
@@ -2425,7 +2329,7 @@ export function HomePage() {
               setMacroImportError(null);
             }}
             spellCheck={false}
-            aria-label="Build code, share link, Siralim Planner link, macro text or SAM1 code, Siralim in-game export text, or JSON"
+            aria-label="Share link, Siralim Planner link, macro text or SAM1 code, or Siralim in-game export"
           />
           {importError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {importError}</div>}
           {isPlannerImport && plannerPreview ? (
@@ -2465,7 +2369,7 @@ export function HomePage() {
               {macroImportError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {macroImportError}</div>}
               {macroCopyStatus ? <p className="import-macro-status" role="status">{macroCopyStatus}</p> : null}
               <p className="import-macro-hint">
-                Macros are added to the chosen build as one Undo step; the 24-macro and 20-line caps apply. In-game Copy Macro text needs a macro name line followed by lines starting with “If ”.
+                Caps: 24 macros, 20 lines.
               </p>
             </div>
           ) : null}
@@ -2475,19 +2379,14 @@ export function HomePage() {
             </p>
           ) : null}
           {!isMacroImport && !isPlannerImport && !isExportImport ? (
-            <>
-              <label className="import-reset-option">
-                <input
-                  type="checkbox"
-                  checked={importResetProgress}
-                  onChange={(e) => setImportResetProgress(e.target.checked)}
-                />
-                <span>Reset acquisition progress after import</span>
-              </label>
-              <p className="import-reset-hint">
-                Off by default: checklist ticks saved in the imported build are kept. Tick this to start the checklist fresh.
-              </p>
-            </>
+            <label className="import-reset-option">
+              <input
+                type="checkbox"
+                checked={importResetProgress}
+                onChange={(e) => setImportResetProgress(e.target.checked)}
+              />
+              <span>Reset acquisition progress after import</span>
+            </label>
           ) : null}
           <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-ghost" onClick={closeImport}>Cancel</button>
@@ -2527,7 +2426,7 @@ export function HomePage() {
         title="Delete this build?"
         size="sm"
       >
-        <p className="muted">“{deleteTarget?.name}” will be removed from Builds. Submission receipts stay. Export a build copy first to keep it.</p>
+        <p className="muted">“{deleteTarget?.name}” will be removed from Builds. Submission receipts stay. Share a link first to keep a copy.</p>
         <div className="row-wrap" style={{ justifyContent: 'flex-end', marginTop: 12, gap: 5 }}>
           <button type="button" className="btn btn-ghost" onClick={() => setDeleteTarget(null)}>Cancel</button>
           <button

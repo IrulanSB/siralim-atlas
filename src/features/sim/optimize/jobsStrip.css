@@ -408,18 +408,15 @@
    -------------------------------------------------------------------------- */
 @media (max-width: 720px) {
   .topbar-tools .topbar-tool.topbar-jobs-trigger {
-    width: 40px;
+    width: auto;
     min-width: 40px;
-    padding: 0;
+    padding: 0 5px;
+    gap: 2px;
     justify-content: center;
   }
-  .topbar-jobs-trigger .topbar-jobs-label { display: none; }
   .topbar-jobs-count {
-    position: absolute;
-    top: 2px;
-    right: 2px;
     min-width: 15px;
-    height: 15px;
+    height: 16px;
     padding: 0 3px;
     font-size: 11px;
   }

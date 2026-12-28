@@ -178,7 +178,7 @@ describe('home saved-build origin, rows and party helpers', () => {
       tiles: savedPartyTiles(b, testIndex), specName: 'Evoker', position: 0, isRenaming: false, menuOpen: false,
       renameDraft: '', onRenameDraft: noop, onBeginRename: noop, onCommitRename: noop, onCancelRename: noop,
       onTitleClick: noop, onTitleDoubleClick: noop, onToggleMenu: noop, onCloseMenu: noop, onShare: noop,
-      onDuplicate: noop, onExport: noop, onDelete: noop,
+      onDuplicate: noop, onDelete: noop,
     };
     const html = inRouter(createElement(SavedBuildRow, props));
     expect(html).toContain('hl-row hl-tr hl-saved-row');
@@ -199,8 +199,9 @@ describe('home saved-build origin, rows and party helpers', () => {
     const openHtml = inRouter(createElement(SavedBuildRow, { ...props, menuOpen: true }));
     expect(openHtml).toContain('card-menu-pop');
     expect(openHtml).toContain('role="menu"');
-    expect((openHtml.match(/role="menuitem"/g) ?? []).length).toBe(5);
-    for (const item of ['Share…', 'Export JSON', 'Duplicate build', 'Submit build…', 'Delete build…']) expect(openHtml).toContain(item);
+    expect((openHtml.match(/role="menuitem"/g) ?? []).length).toBe(4);
+    for (const item of ['Share…', 'Duplicate build', 'Submit build…', 'Delete build…']) expect(openHtml).toContain(item);
+    expect(openHtml).not.toContain('Export JSON');
     for (const stale of ['Optimize', 'Upgrade plan', 'Compare', 'Playbook', 'Numbers', 'Submit for review', 'Submit, Share, Optimize']) {
       expect(openHtml).not.toContain(stale);
     }

@@ -6,7 +6,7 @@
  * Planner preview, macro preview, Siralim in-game export preview, or build flow. Order:
  *   1. Siralim Planner link / bare ?b= query
  *   2. SAM1 macro share code or #/macro/import/SAM1… link
- *   3. build share code (SA1… / #/import/…) or JSON
+ *   3. build share code (SA1… / #/import/…)
  *   4. Copy-Macro text (name line, then lines starting with the verbatim "If " label)
  *   5. Siralim in-game export text (CHARACTER/CREATURES headers, or Spell Gems: + Innate Trait:)
  *   6. anything else multiline (e.g. copied in-game guide text) → guidance
@@ -36,7 +36,6 @@ export type ImportInputKind =
   | 'empty'
   | 'planner'
   | 'macro-share'
-  | 'build-json'
   | 'build-code'
   | 'macro-text'
   | 'siralim-export'
@@ -82,7 +81,6 @@ export function detectImportInput(raw: string): ImportInputDetection {
 
   if (looksLikeSiralimPlannerInput(text)) return { kind: 'planner' };
   if (looksLikeMacroShareInput(text)) return { kind: 'macro-share' };
-  if (text.startsWith('{')) return { kind: 'build-json' };
   if (looksLikeBuildShareInput(text)) return { kind: 'build-code' };
 
   const lines = text

@@ -1,8 +1,8 @@
 /* ==========================================================================
    App shell (v4 Siralim Industrial)
-   Flat 36px sticky top bar (#101310), 34px workspace bar token, 3-tab primary nav
-   with a 2px brass underline glider, full pinned footer, 3-tab 44px mobile nav,
-   jobs + Search + OS-aware Ctrl/⌘ K + Settings tools at every width, and a fixed
+   Flat 36px sticky top bar (#101310), 34px workspace bar token, icon-only
+   topbar tools (InfoTip + aria-label) and Builds/Codex nav with a 2px brass
+   underline glider, minimal footer, 2-icon 44px mobile nav, and a fixed
    stacking budget for mobile nav < topbar < palette < modal < toast.
    ========================================================================== */
 
@@ -95,18 +95,11 @@
 }
 .brand:hover .brand-mark { filter: brightness(1.08); }
 .brand-mark svg { width: 24px; height: 24px; display: block; }
-.brand-text { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
-.brand-name {
-  font-family: var(--font-display);
-  font-size: 13px;
-  letter-spacing: 0;
-  font-weight: 700;
-  white-space: nowrap;
-  color: var(--ink);
-}
+.topbar-inner > .info-tip { flex: none; }
 
 /* Primary top nav + 2px brass underline glider */
 .topnav { position: relative; display: flex; align-items: center; gap: 0; height: 100%; flex-wrap: nowrap; margin-left: 2px; }
+.topnav > .info-tip { height: 100%; flex: none; }
 .topnav-link {
   position: relative;
   z-index: 1;
@@ -153,36 +146,12 @@
     width 160ms var(--obs-ease-out),
     opacity 100ms ease;
 }
-.topbar-meta { margin-left: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.snapshot-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: #1a201b;
-  border: 1px solid #5a5639;
-  color: #d5cba8;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-.snapshot-pill strong { font-family: var(--font-mono); font-weight: 700; color: var(--gold-bright); }
-/* Snapshot pill is an InfoTip custom trigger: keep it flush with the 22–24px pill instead of control sizing. */
-.topbar-meta .info-tip-trigger.is-custom { padding: 0; margin-block: 0; }
-.topbar-meta .info-tip-trigger.is-custom:hover { background: transparent; border-color: transparent; }
-.live-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 1px;
-  background: var(--info);
-  flex: none;
-}
-
-/* Topbar tools: Jobs, Riddle, Search + OS-aware Ctrl/⌘ K trigger, Account and Settings gear. */
+/* Topbar tools: left = Search + OS-aware Ctrl/⌘ K, shortcuts, Riddle;
+   right = Jobs, Account and Settings. Icon-only with InfoTip + aria-label. */
 .topbar-tools { display: flex; align-items: center; gap: 3px; flex: none; }
+.topbar-tools-left { margin-left: 4px; }
+.topbar-tools-right { margin-left: auto; }
+.topbar-tools .info-tip { flex: none; }
 .topbar-tools .topbar-tool {
   display: inline-flex;
   align-items: center;
@@ -212,23 +181,8 @@
   background: #1b211c;
   border-color: var(--obs-gold-line-strong);
 }
-/* Riddle solver toolbar trigger: always visible (desktop label, compact icon on narrow screens). */
-.topbar-tools .topbar-tool.riddle-trigger { padding: 0 6px; }
-.riddle-trigger-label {
-  font: 600 11px/1 var(--font-sans);
-  letter-spacing: 0.02em;
-  color: inherit;
-  white-space: nowrap;
-}
-@media (max-width: 1100px) {
-  .riddle-trigger-label { display: none; }
-  .topbar-tools .topbar-tool.riddle-trigger { width: 28px; padding: 0; }
-}
-.cmdk-trigger-label {
-  font: 600 11px/1 var(--font-sans);
-  letter-spacing: 0.02em;
-  color: inherit;
-}
+/* Riddle solver toolbar trigger is icon-only at every width. */
+.topbar-tools .topbar-tool.riddle-trigger { width: 28px; padding: 0; }
 .topbar-tools .cmdk-trigger-hint {
   display: inline-flex;
   align-items: center;
@@ -261,7 +215,7 @@
 /* Mobile nav (default hidden) */
 .mobile-nav { display: none; }
 
-/* --- Footer — complete, wrapped disclaimer, pinned by the flex shell -------- */
+/* --- Footer — minimal brand + GitHub/Owner links, pinned by the flex shell -- */
 .site-footer {
   position: relative;
   flex: none;
@@ -289,7 +243,6 @@
   white-space: nowrap;
   letter-spacing: 0.01em;
 }
-.footer-tag { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .footer-links { display: flex; align-items: center; gap: 2px 12px; flex-wrap: wrap; margin-left: auto; }
 .footer-link {
   color: var(--muted);
@@ -302,25 +255,6 @@
 }
 .footer-link:hover { color: var(--gold-bright); text-decoration: none; border-bottom-color: var(--gold); }
 .footer-link:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
-.footer-note {
-  margin: 0;
-  color: var(--faint);
-  font-size: 11px;
-  line-height: 1.4;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.footer-meta {
-  display: flex;
-  align-items: center;
-  gap: 4px 10px;
-  flex-wrap: wrap;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.35;
-}
-.footer-meta > span + span::before { content: '·'; margin-right: 8px; color: #6a623c; }
-.footer-meta strong { color: var(--ink-soft); font-weight: 600; font-family: var(--font-mono); font-size: 11px; }
 
 /* --- Generic page container shared by Home / Codex / Data / Playbook -------- */
 .page-wrap {
@@ -352,8 +286,6 @@
     padding-right: max(12px, var(--shell-safe-right));
     gap: 8px;
   }
-  .topbar-meta { display: none; }
-  .topnav { margin-left: auto; }
   .topnav-link { padding: 0 7px; gap: 3px; }
   .topnav-link svg { width: 13px; height: 13px; }
 }
@@ -371,21 +303,18 @@
   .brand { gap: 5px; padding: 2px 2px 2px 0; }
   .brand-mark { width: 24px; height: 24px; }
   .brand-mark svg { width: 24px; height: 24px; }
-  .brand-name { font-size: 12.5px; }
   .topnav { display: none; }
-  .topbar-meta { display: flex; margin-left: auto; }
-  .snapshot-pill { font-size: 11px; height: 24px; padding: 0 6px; gap: 4px; }
-  .topbar-tools { margin-left: 0; gap: 4px; }
-  .topbar-tools .topbar-tool { height: 40px; min-width: 40px; padding: 0 8px; }
+  .topbar-tools { gap: 4px; }
+  .topbar-tools-left { margin-left: 0; }
+  .topbar-tools-right { margin-left: auto; }
+  .topbar-tools .topbar-tool { height: 40px; min-width: 40px; padding: 0; }
   .topbar-tools .topbar-tool svg { width: 17px; height: 17px; }
-  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 8px 0 9px; gap: 5px; }
+  .topbar-tools .topbar-tool.cmdk-trigger { width: 40px; padding: 0; gap: 5px; }
   /* Touch topbars do not show keyboard shortcut hints; keeps room for jobs/search/settings. */
   .topbar-tools .cmdk-trigger-hint { display: none; }
   .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
   .topbar-tools .topbar-tool.riddle-trigger { width: 40px; padding: 0; }
   .topbar-tools .topbar-tool.topbar-shortcuts { width: 40px; padding: 0; }
-  .cmdk-trigger-label { font-size: 11.5px; }
-  .topbar-tools .cmdk-trigger-hint .kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 11px; }
 
   .page-wrap {
     padding-left: max(10px, var(--shell-safe-left));
@@ -406,11 +335,19 @@
     background: #101310;
     border-top: 1px solid #5a5639;
   }
+  .mobile-nav > .info-tip {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--shell-mobile-nav-h);
+    display: flex;
+    align-items: stretch;
+  }
   .mobile-nav-glider { top: 0; z-index: 2; height: 2px; border-radius: 0; }
   .mobile-nav-link {
     position: relative;
     z-index: 1;
     flex: 1;
+    width: 100%;
     min-width: 0;
     min-height: var(--shell-mobile-nav-h);
     display: flex;
@@ -437,11 +374,8 @@
     padding: 8px max(10px, var(--shell-safe-right)) 9px max(10px, var(--shell-safe-left));
   }
   .footer-top { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .footer-tag { white-space: normal; }
   .footer-links { margin-left: 0; width: 100%; gap: 0 14px; }
   .footer-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: 11.5px; }
-  .footer-meta { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .footer-meta > span + span::before { content: none; }
 
   /* Toasts sit above the fixed mobile nav. */
   .toast {
@@ -452,8 +386,6 @@
 }
 
 @media (max-width: 600px) {
-  .topbar-meta { display: none; }
-  .topbar-tools { margin-left: auto; }
   /* Keyboard-only affordance: hide on phones to keep the topbar within 390px. */
   .topbar-tools .topbar-tool.topbar-shortcuts { display: none; }
 }
@@ -464,8 +396,7 @@
     padding-left: max(8px, var(--shell-safe-left));
     padding-right: max(8px, var(--shell-safe-right));
   }
-  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px; gap: 4px; }
-  .brand-name { font-size: 12px; }
+  .topbar-tools .topbar-tool.cmdk-trigger { gap: 4px; }
 }
 
 /* --- Shared layout primitives (v4.2) ---------------------------------------

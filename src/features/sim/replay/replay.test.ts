@@ -872,7 +872,7 @@ describe('engine causal trace annotations', () => {
 
   it('honors traceLimit defaults/full caps without changing engine truth', async () => {
     // @ts-ignore -- seed helper is plain ESM outside src
-    const { seedBuilds } = await import('../../../../scripts/tutorial/seed.mjs');
+    const { seedBuilds } = await import('../../../../scripts/lib/seed.mjs');
     const builds = seedBuilds() as Build[];
     const build = builds.find((b) => b.id === 'demo_anim_end');
     expect(build).toBeTruthy();

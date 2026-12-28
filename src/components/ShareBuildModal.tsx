@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Copy, Send } from 'lucide-react';
 import type { Build } from '../lib/types';
-import { buildShareUrl, encodeBuild } from '../lib/codec';
+import { buildShareUrl } from '../lib/codec';
 import { copyTextToClipboard } from '../lib/submissions';
-import { downloadBuildJson } from '../features/plan/export';
 import { Modal } from './ui';
 import './shareModal.css';
 
@@ -15,25 +15,21 @@ export interface ShareBuildModalProps {
   onNotice?: (message: string) => void;
 }
 
-type ShareTarget = 'url' | 'code';
 type NoticeTone = 'ok' | 'warn';
 
 export function ShareBuildModal({ build, open, onClose, onNotice }: ShareBuildModalProps) {
   const urlId = useId();
-  const codeId = useId();
   const urlRef = useRef<HTMLTextAreaElement>(null);
-  const codeRef = useRef<HTMLTextAreaElement>(null);
-  const [copied, setCopied] = useState<ShareTarget | null>(null);
+  const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<NoticeTone>('ok');
 
   const show = open && !!build;
   const shareUrl = useMemo(() => (show && build ? buildShareUrl(build) : ''), [show, build]);
-  const shareCode = useMemo(() => (show && build ? encodeBuild(build) : ''), [show, build]);
 
   useEffect(() => {
     if (!show) return;
-    setCopied(null);
+    setCopied(false);
     setNotice(null);
     setNoticeTone('ok');
   }, [show, build?.id]);
@@ -44,35 +40,21 @@ export function ShareBuildModal({ build, open, onClose, onNotice }: ShareBuildMo
     onNotice?.(message);
   };
 
-  const copy = async (kind: ShareTarget) => {
-    const text = kind === 'url' ? shareUrl : shareCode;
-    const ok = await copyTextToClipboard(text);
+  const copy = async () => {
+    const ok = await copyTextToClipboard(shareUrl);
     if (ok) {
-      setCopied(kind);
-      announce(kind === 'url' ? 'Share link copied.' : 'Share code copied.', 'ok');
+      setCopied(true);
+      announce('Share link copied.', 'ok');
       return;
     }
-    setCopied(null);
-    const target = kind === 'url' ? urlRef.current : codeRef.current;
-    target?.focus();
-    target?.select();
+    setCopied(false);
+    urlRef.current?.focus();
+    urlRef.current?.select();
     announce('Clipboard is blocked — the text is selected; copy it manually with Ctrl/Cmd+C.', 'warn');
   };
 
-  const exportJson = () => {
-    if (!build) return;
-    downloadBuildJson(build);
-    announce('Build exported as .atlas.json.', 'ok');
-  };
-
   return (
-    <Modal
-      open={show}
-      onClose={onClose}
-      title="Share this build"
-      subtitle="Share a link, code, or exported file to move a build to another device."
-      size="md"
-    >
+    <Modal open={show} onClose={onClose} title="Share build" size="md">
       {build && (
         <div className="share-modal">
           <div className="share-field">
@@ -87,32 +69,6 @@ export function ShareBuildModal({ build, open, onClose, onNotice }: ShareBuildMo
               aria-label="Share link"
               onFocus={(e) => e.currentTarget.select()}
             />
-            <div className="share-field-actions">
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => void copy('url')}>
-                {copied === 'url' ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                {copied === 'url' ? 'Copied' : 'Copy link'}
-              </button>
-            </div>
-          </div>
-
-          <div className="share-field">
-            <label className="share-field-label" htmlFor={codeId}>Share code</label>
-            <textarea
-              id={codeId}
-              ref={codeRef}
-              className="input share-textarea"
-              readOnly
-              rows={3}
-              value={shareCode}
-              aria-label="Share code"
-              onFocus={(e) => e.currentTarget.select()}
-            />
-            <div className="share-field-actions">
-              <button type="button" className="btn btn-sm" onClick={() => void copy('code')}>
-                {copied === 'code' ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-                {copied === 'code' ? 'Copied' : 'Copy code'}
-              </button>
-            </div>
           </div>
 
           {notice && (
@@ -122,10 +78,17 @@ export function ShareBuildModal({ build, open, onClose, onNotice }: ShareBuildMo
           )}
 
           <div className="share-modal-actions">
-            <button type="button" className="btn btn-sm" onClick={exportJson}>
-              <Download size={13} aria-hidden="true" /> Export .atlas.json
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void copy()}>
+              {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+              {copied ? 'Copied' : 'Copy link'}
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Close</button>
+            <Link
+              className="btn btn-sm"
+              to={`/build/${encodeURIComponent(build.id)}/submit`}
+              onClick={onClose}
+            >
+              <Send size={13} aria-hidden="true" /> Submit build
+            </Link>
           </div>
         </div>
       )}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, Copy, Download, FileQuestion,
+  AlertTriangle, ArrowLeft, CheckCircle2, Copy, FileQuestion,
   MoreHorizontal, Pencil, Search, Share2, Send, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
 import { useKeywordSearch } from '../search/KeywordSearchContext';
@@ -28,7 +28,6 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { EmptyState, Modal } from '../../components/ui';
 import { InkSaveSigil } from '../../components/Motion';
 import { GameIcon } from '../../components/GameIcon';
-import { downloadBuildJson } from '../plan/export';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
 import { describePicker } from './pickerConfig';
 import { Roster } from './Roster';
@@ -2445,17 +2444,12 @@ export function WorkbenchPage() {
         ? `Saved ${formatSavedTime(saveStatus.at)}`
         : 'Saved';
   const saveStatusTitle = saveStatus.state === 'error'
-    ? `Changes could not be saved${saveStatus.error ? `: ${saveStatus.error}` : ''}. Export the build as JSON to preserve it.`
+    ? `Changes could not be saved${saveStatus.error ? `: ${saveStatus.error}` : ''}.`
     : saveStatus.state === 'saving'
       ? 'Saving changes…'
       : 'Changes save automatically.';
   const submitHref = `/build/${encodeURIComponent(build.id)}/submit`;
 
-  const handleExport = () => {
-    setActionsOpen(false);
-    downloadBuildJson(build);
-    showNotice('Build exported as JSON.');
-  };
   const handleDuplicate = () => {
     setActionsOpen(false);
     const copy = duplicateBuild(build.id);
@@ -2628,9 +2622,6 @@ export function WorkbenchPage() {
                     >
                       <Share2 size={13} aria-hidden="true" /><span>Share…</span>
                     </button>
-                    <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleExport}>
-                      <Download size={13} aria-hidden="true" /><span>Export JSON</span>
-                    </button>
                     <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleDuplicate}>
                       <Copy size={13} aria-hidden="true" /><span>Duplicate build</span>
                     </button>
@@ -2661,13 +2652,6 @@ export function WorkbenchPage() {
           <span>
             <strong>Save failed.</strong> Changes aren&apos;t saved{saveStatus.error ? ` (${saveStatus.error})` : ''}.
           </span>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => { downloadBuildJson(build); showNotice('Build exported as JSON.'); }}
-          >
-            <Download size={12} aria-hidden="true" /> Export JSON
-          </button>
         </div>
       ) : null}
 
@@ -2856,7 +2840,7 @@ export function WorkbenchPage() {
           <p className="wb-confirm-summary">
             “{build.name || 'Untitled build'}” will be removed from Saved builds. This cannot be undone.
           </p>
-          <p className="wb-confirm-note">Export JSON first if you want to keep a copy.</p>
+          <p className="wb-confirm-note">Share a link first if you want to keep a copy.</p>
         </div>
       </Modal>
 

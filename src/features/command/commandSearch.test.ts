@@ -121,10 +121,10 @@ describe('command palette index + search', () => {
 
     const [places, tools, actions, settingsGroup, dataTools] = result.groups;
     expect(places.label).toBe('Places');
-    expect(labels(places.items)).toEqual(['Home', 'Builds', 'Compare', 'Codex', 'Data', 'Tutorial', 'Settings']);
+    expect(labels(places.items)).toEqual(['Builds', 'Compare', 'Codex', 'Data', 'Settings']);
     expect(places.items.map((i) => i.action)).toEqual([
-      { type: 'navigate', to: '/' }, { type: 'navigate', to: '/builds' }, { type: 'navigate', to: '/builds?tab=compare' },
-      { type: 'navigate', to: '/codex' }, { type: 'navigate', to: '/codex?tab=data' }, { type: 'navigate', to: '/tutorial' },
+      { type: 'navigate', to: '/builds' }, { type: 'navigate', to: '/builds?tab=compare' },
+      { type: 'navigate', to: '/codex' }, { type: 'navigate', to: '/codex?tab=data' },
       { type: 'navigate', to: '/settings' },
     ]);
     expect(tools.label).toBe('Build tools');
@@ -134,7 +134,7 @@ describe('command palette index + search', () => {
     expect(labels(actions.items)).toEqual(['New build', 'Import build', 'Riddle solver', 'Keyword search', 'Submit build', 'Export backup', 'Open settings', 'Check updates']);
     const byLabel = (label: string) => actions.items.find((i) => i.label === label);
     expect(byLabel('New build')?.action).toEqual({ type: 'new-build' });
-    expect(byLabel('Import build')?.action).toEqual({ type: 'navigate', to: '/?import=1' });
+    expect(byLabel('Import build')?.action).toEqual({ type: 'navigate', to: '/builds?import=1' });
     expect(byLabel('Riddle solver')?.action).toEqual({ type: 'open-riddle' });
     expect(byLabel('Riddle solver')?.shortcut).toEqual(['Alt', 'R']);
     expect(byLabel('Keyword search')?.action).toEqual({ type: 'open-keywords' });
@@ -162,7 +162,7 @@ describe('command palette index + search', () => {
     expect(result.totalMatches).toBe(total);
     expect(result.typeTabs).toEqual([
       { id: 'all', label: 'All', count: total },
-      { id: 'places', label: 'Places', count: 7 },
+      { id: 'places', label: 'Places', count: 5 },
       { id: 'tools', label: 'Tools', count: 7 },
       { id: 'actions', label: 'Actions', count: 8 },
       { id: 'settings', label: 'Settings', count: SETTINGS_SECTIONS.length },

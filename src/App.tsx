@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Hammer, House, Keyboard, Library, Puzzle, Search, Settings } from 'lucide-react';
-import { DataProvider, useAppData, useEnsureAppDataShards, type DeferredShard } from './lib/data';
+import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Hammer, Keyboard, Library, Puzzle, Search, Settings } from 'lucide-react';
+import { DataProvider, useEnsureAppDataShards, type DeferredShard } from './lib/data';
 import { isTypingTarget, matchGlobalHotkey } from './lib/hotkeys';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { BuildsProvider } from './lib/store';
@@ -31,7 +31,6 @@ const ComparePage = lazy(() => import('./features/sim/ComparePage').then((m) => 
 const CodexPage = lazy(() => import('./features/codex/CodexPage').then((m) => ({ default: m.CodexPage })));
 const SubmitPage = lazy(() => import('./features/submit/SubmitPage').then((m) => ({ default: m.SubmitPage })));
 const UpgradePage = lazy(() => import('./features/upgrade/UpgradePage').then((m) => ({ default: m.UpgradePage })));
-const TutorialPage = lazy(() => import('./features/tutorial/TutorialPage').then((m) => ({ default: m.TutorialPage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AcquisitionPage = lazy(() => import('./features/acquisition/AcquisitionPage').then((m) => ({ default: m.AcquisitionPage })));
 const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').then((m) => ({ default: m.SharedBuildPage })));
@@ -203,7 +202,7 @@ function detectModKey(platform = '', userAgent = ''): '⌘' | 'Ctrl' {
 }
 
 function isBuildsSectionPath(pathname: string): boolean {
-  return pathname === '/builds' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
+  return pathname === '/' || pathname === '/builds' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
 }
 
 function Topbar({
@@ -217,90 +216,96 @@ function Topbar({
   onOpenRiddle: () => void;
   onOpenShortcuts: () => void;
 }) {
-  const { data } = useAppData();
   const { pathname } = useLocation();
-  const homeActive = pathname === '/';
   const buildsActive = isBuildsSectionPath(pathname);
+  const codexActive = pathname.startsWith('/codex');
   const glider = useSlidingGlider('.topnav-link.is-active', [pathname], 'bottom', 10);
   const paletteShortcutLabel = modKey === '⌘' ? '⌘K' : 'Ctrl+K';
   const settingsShortcutLabel = modKey === '⌘' ? '⌘,' : 'Ctrl+,';
   return (
     <header className={`topbar${inBuild ? ' is-build' : ''}`}>
       <div className="topbar-inner">
-        <NavLink to="/" className="brand" aria-label="Siralim Atlas home">
-          <BrandMark />
-          <span className="brand-text">
-            <span className="brand-name">Siralim Atlas</span>
-          </span>
-        </NavLink>
+        <InfoTip asChild content="Siralim Atlas — Builds" placement="bottom">
+          <Link to="/builds" className="brand" aria-label="Siralim Atlas — Builds">
+            <BrandMark />
+          </Link>
+        </InfoTip>
         <nav ref={glider.ref} className="topnav" aria-label="Primary">
-          <NavLink to="/" end className={() => `topnav-link${homeActive ? ' is-active' : ''}`}>
-            <House size={15} aria-hidden="true" /> <span>Home</span>
-          </NavLink>
-          <NavLink to="/builds" className={() => `topnav-link${buildsActive ? ' is-active' : ''}`}>
-            <Hammer size={15} aria-hidden="true" /> <span>Builds</span>
-          </NavLink>
-          <NavLink to="/codex" className={() => `topnav-link${pathname.startsWith('/codex') ? ' is-active' : ''}`}>
-            <Library size={15} aria-hidden="true" /> <span>Codex</span>
-          </NavLink>
+          <InfoTip asChild content="Builds" placement="bottom">
+            <Link
+              to="/builds"
+              className={`topnav-link${buildsActive ? ' is-active' : ''}`}
+              aria-label="Builds"
+              aria-current={buildsActive ? 'page' : undefined}
+            >
+              <Hammer size={15} aria-hidden="true" />
+            </Link>
+          </InfoTip>
+          <InfoTip asChild content="Codex" placement="bottom">
+            <Link
+              to="/codex"
+              className={`topnav-link${codexActive ? ' is-active' : ''}`}
+              aria-label="Codex"
+              aria-current={codexActive ? 'page' : undefined}
+            >
+              <Library size={15} aria-hidden="true" />
+            </Link>
+          </InfoTip>
           <span className="topnav-glider" aria-hidden="true" style={glider.style} />
         </nav>
-        <div className="topbar-meta">
-          <InfoTip
-            content={`Data snapshot ${data.meta.snapshot} · Steam build ${data.meta.steamBuildId || 'unknown'}`}
-            label={`Data snapshot ${data.meta.snapshot}, Steam build ${data.meta.steamBuildId || 'unknown'}`}
-            placement="bottom"
-          >
-            <span className="snapshot-pill">
-              <span className="live-dot" aria-hidden="true" /> 2.0 · build <strong>{data.meta.steamBuildId || '20548371'}</strong>
-            </span>
+        <div className="topbar-tools topbar-tools-left">
+          <InfoTip asChild content={`Search and jump (${paletteShortcutLabel})`} placement="bottom">
+            <button
+              type="button"
+              className="topbar-tool cmdk-trigger"
+              aria-label={`Search and jump (${paletteShortcutLabel})`}
+              aria-haspopup="dialog"
+              onClick={onOpenPalette}
+            >
+              <Search size={15} aria-hidden="true" />
+              <span className="cmdk-trigger-hint" aria-hidden="true"><Kbd>{modKey}</Kbd><Kbd>K</Kbd></span>
+            </button>
+          </InfoTip>
+          <InfoTip asChild content="Keyboard shortcuts (?)" placement="bottom">
+            <button
+              type="button"
+              className="topbar-tool topbar-shortcuts"
+              aria-label="Keyboard shortcuts (?)"
+              aria-keyshortcuts="?"
+              aria-haspopup="dialog"
+              onClick={onOpenShortcuts}
+            >
+              <Keyboard size={15} aria-hidden="true" />
+            </button>
+          </InfoTip>
+          <InfoTip asChild content="Riddle solver (Alt+R)" placement="bottom">
+            <button
+              type="button"
+              className="topbar-tool riddle-trigger"
+              aria-label="Riddle solver (Alt+R)"
+              aria-keyshortcuts="Alt+R"
+              aria-haspopup="dialog"
+              onClick={onOpenRiddle}
+            >
+              <Puzzle size={15} aria-hidden="true" />
+            </button>
           </InfoTip>
         </div>
-        <div className="topbar-tools">
+        <div className="topbar-tools topbar-tools-right">
           <TopbarJobs />
-          <button
-            type="button"
-            className="topbar-tool topbar-shortcuts"
-            aria-label="Keyboard shortcuts (?)"
-            aria-keyshortcuts="?"
-            aria-haspopup="dialog"
-            onClick={onOpenShortcuts}
-          >
-            <Keyboard size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="topbar-tool riddle-trigger"
-            aria-label="Riddle solver (Alt+R)"
-            aria-keyshortcuts="Alt+R"
-            aria-haspopup="dialog"
-            onClick={onOpenRiddle}
-          >
-            <Puzzle size={15} aria-hidden="true" />
-            <span className="riddle-trigger-label">Riddle</span>
-          </button>
-          <button
-            type="button"
-            className="topbar-tool cmdk-trigger"
-            aria-label={`Search and jump (${paletteShortcutLabel})`}
-            aria-haspopup="dialog"
-            onClick={onOpenPalette}
-          >
-            <Search size={15} aria-hidden="true" />
-            <span className="cmdk-trigger-label">Search</span>
-            <span className="cmdk-trigger-hint" aria-hidden="true"><Kbd>{modKey}</Kbd><Kbd>K</Kbd></span>
-          </button>
           <AccountMenu />
-          <button
-            type="button"
-            className={`topbar-tool topbar-settings${settingsRoute ? ' is-active' : ''}`}
-            aria-label="Settings"
-            aria-current={settingsRoute ? 'page' : undefined}
-            aria-keyshortcuts={settingsShortcutLabel === '⌘,' ? 'Meta+,' : 'Control+,'}
-            onClick={onOpenSettings}
-          >
-            <Settings size={15} aria-hidden="true" />
-          </button>
+          <InfoTip asChild content={settingsShortcutLabel === '⌘,' ? 'Settings (⌘,)' : 'Settings (Ctrl+,)'} placement="bottom">
+            <button
+              type="button"
+              className={`topbar-tool topbar-settings${settingsRoute ? ' is-active' : ''}`}
+              aria-label="Settings"
+              aria-current={settingsRoute ? 'page' : undefined}
+              aria-keyshortcuts={settingsShortcutLabel === '⌘,' ? 'Meta+,' : 'Control+,'}
+              onClick={onOpenSettings}
+            >
+              <Settings size={15} aria-hidden="true" />
+            </button>
+          </InfoTip>
         </div>
       </div>
     </header>
@@ -309,27 +314,37 @@ function Topbar({
 
 function MobileNav() {
   const { pathname } = useLocation();
-  const homeActive = pathname === '/';
   const buildsActive = isBuildsSectionPath(pathname);
+  const codexActive = pathname.startsWith('/codex');
   const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname], 'top', 12);
   return (
     <nav ref={glider.ref} className="mobile-nav" aria-label="Primary mobile">
-      <NavLink to="/" end className={() => `mobile-nav-link${homeActive ? ' is-active' : ''}`}>
-        <House size={18} aria-hidden="true" /><span>Home</span>
-      </NavLink>
-      <NavLink to="/builds" className={() => `mobile-nav-link${buildsActive ? ' is-active' : ''}`}>
-        <Hammer size={18} aria-hidden="true" /><span>Builds</span>
-      </NavLink>
-      <NavLink to="/codex" className={() => `mobile-nav-link${pathname.startsWith('/codex') ? ' is-active' : ''}`}>
-        <Library size={18} aria-hidden="true" /><span>Codex</span>
-      </NavLink>
+      <InfoTip asChild content="Builds" placement="top">
+        <Link
+          to="/builds"
+          className={`mobile-nav-link${buildsActive ? ' is-active' : ''}`}
+          aria-label="Builds"
+          aria-current={buildsActive ? 'page' : undefined}
+        >
+          <Hammer size={18} aria-hidden="true" />
+        </Link>
+      </InfoTip>
+      <InfoTip asChild content="Codex" placement="top">
+        <Link
+          to="/codex"
+          className={`mobile-nav-link${codexActive ? ' is-active' : ''}`}
+          aria-label="Codex"
+          aria-current={codexActive ? 'page' : undefined}
+        >
+          <Library size={18} aria-hidden="true" />
+        </Link>
+      </InfoTip>
       <span className="mobile-nav-glider" aria-hidden="true" style={glider.style} />
     </nav>
   );
 }
 
 function ShellFooter() {
-  const { data } = useAppData();
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
@@ -337,18 +352,11 @@ function ShellFooter() {
           <div className="footer-brand">
             <BrandMark />
             <span className="footer-title">Siralim Atlas</span>
-            <span className="footer-tag">Siralim Ultimate Build Planner</span>
           </div>
           <nav className="footer-links" aria-label="Project and app links">
             <a className="footer-link" href={EXTERNAL_LINKS.github.href} target="_blank" rel="noreferrer noopener">GitHub</a>
-            <a className="footer-link" href={EXTERNAL_LINKS.changelog.href} target="_blank" rel="noreferrer noopener">Changelog</a>
             <Link className="footer-link" to="/owner">Owner</Link>
-            <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
           </nav>
-        </div>
-        <p className="footer-note">An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios. Siralim Ultimate and its content belong to Thylacine Studios.</p>
-        <div className="footer-meta">
-          <span>Snapshot <strong>{data.meta.snapshot}</strong> · build <strong>{data.meta.steamBuildId || 'unknown'}</strong></span>
         </div>
       </div>
     </footer>
@@ -469,7 +477,6 @@ function RoutedApp() {
               <Route path="/codex" element={<ShardGate shards={CODEX_SHARDS}><CodexPage /></ShardGate>} />
               <Route path="/data" element={<DataRedirect />} />
               <Route path="/submit" element={<Navigate to="/" replace />} />
-              <Route path="/tutorial" element={<TutorialPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/profile" element={<AccountPage />} />
               <Route path="/account" element={<Navigate to="/profile" replace />} />

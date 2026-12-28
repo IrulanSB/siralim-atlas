@@ -492,11 +492,17 @@ export interface InfoTipProps {
   hoverOpen?: boolean;
   /** Open on keyboard focus (default true). Keep true for tooltips. */
   focusOpen?: boolean;
-  /** Initial open state (uncontrolled). Mainly for stories/tests. */
+  /** Optional controlled or initial state. */
   defaultOpen?: boolean;
   /** Controlled open state; pair with onOpenChange. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * Use the single child element (a real link/button) as the trigger instead of
+   * rendering InfoTip's own button. Hover/focus/tooltip behavior is shared; the
+   * child keeps its own click action and accessible name.
+   */
+  asChild?: boolean;
   disabled?: boolean;
   id?: string;
   className?: string;
@@ -557,6 +563,7 @@ export function InfoTip({
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
+  asChild = false,
   disabled = false,
   id,
   className = '',
@@ -583,8 +590,22 @@ export function InfoTip({
   const isOpen = controlled ? Boolean(controlledOpen) : state.open;
 
   const rootRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const asChildActive = asChild && React.isValidElement(children);
+  const childRef = asChildActive
+    ? (children as React.ReactElement<{ ref?: React.Ref<HTMLElement> }>).props.ref
+    : undefined;
+  const setTriggerRef = useCallback((node: HTMLElement | null) => {
+    triggerRef.current = node;
+    if (typeof childRef === 'function') childRef(node);
+    else if (childRef && typeof childRef === 'object') {
+      (childRef as React.MutableRefObject<HTMLElement | null>).current = node;
+    }
+  }, [childRef]);
+  const setButtonTriggerRef = useCallback((node: HTMLButtonElement | null) => {
+    triggerRef.current = node;
+  }, []);
   const leaveTimerRef = useRef<number | null>(null);
   const lastPointerRef = useRef<TipPoint | null>(null);
   const pointerLeftDocRef = useRef(false);
@@ -853,31 +874,40 @@ export function InfoTip({
 
   const triggerClasses = cx('info-tip-trigger', children ? 'is-custom' : 'is-icon', plain && 'is-plain', triggerClassName);
 
+  const childTrigger = asChildActive
+    ? React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
+        ref: setTriggerRef,
+        ...(isOpen ? { 'aria-describedby': tipId, 'aria-controls': tipId } : {}),
+      })
+    : null;
+
   return (
     <span
       ref={rootRef}
-      className={cx('info-tip', plain && 'is-plain', className)}
+      className={cx('info-tip', plain && 'is-plain', asChildActive && 'is-as-child', className)}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      <button
-        ref={triggerRef}
-        id={triggerId}
-        type="button"
-        className={triggerClasses}
-        aria-label={ariaLabel}
-        aria-describedby={isOpen ? tipId : undefined}
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? tipId : undefined}
-        aria-haspopup={variant === 'dialog' ? 'dialog' : undefined}
-        disabled={disabled}
-        onClick={onTriggerClick}
-        onKeyDown={onTriggerKeyDown}
-      >
-        {children ?? <Info size={14} aria-hidden="true" focusable="false" className="info-tip-glyph" />}
-      </button>
+      {asChildActive ? childTrigger : (
+        <button
+          ref={setButtonTriggerRef}
+          id={triggerId}
+          type="button"
+          className={triggerClasses}
+          aria-label={ariaLabel}
+          aria-describedby={isOpen ? tipId : undefined}
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? tipId : undefined}
+          aria-haspopup={variant === 'dialog' ? 'dialog' : undefined}
+          disabled={disabled}
+          onClick={onTriggerClick}
+          onKeyDown={onTriggerKeyDown}
+        >
+          {children ?? <Info size={14} aria-hidden="true" focusable="false" className="info-tip-glyph" />}
+        </button>
+      )}
       {tooltipNode}
     </span>
   );

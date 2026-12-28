@@ -24,18 +24,12 @@
 .topbar-tools .topbar-tool.topbar-account {
   position: relative;
   gap: 5px;
-  padding: 0 7px;
+  padding: 0;
 }
 .topbar-tools .topbar-tool.topbar-account.is-active {
   color: var(--gold-bright);
   background: #1b211c;
   border-color: var(--obs-gold-line-strong);
-}
-.topbar-account-label {
-  font: 600 11px/1 var(--font-sans);
-  letter-spacing: 0.02em;
-  color: inherit;
-  white-space: nowrap;
 }
 .topbar-account-avatar {
   width: 20px;
@@ -932,8 +926,6 @@
 
 /* --- Responsive ------------------------------------------------------------ */
 @media (max-width: 960px) {
-  .topbar-account-label { display: none; }
-  .topbar-tools .topbar-tool.topbar-account { padding: 0; width: 28px; }
   .account-auth-layout { grid-template-columns: minmax(0, 1fr); }
   .account-columns { grid-template-columns: minmax(0, 1fr); }
 }

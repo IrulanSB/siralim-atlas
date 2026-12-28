@@ -1,8 +1,8 @@
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-// @ts-ignore -- plain Node ESM fixture module (tutorial seed builds).
-import { seedBuilds } from '../../../scripts/tutorial/seed.mjs';
+// @ts-ignore -- plain Node ESM fixture module (demo seed builds).
+import { seedBuilds } from '../../../scripts/lib/seed.mjs';
 import { createEmptyBuild } from '../build';
 import { myBuildEntry } from '../compare';
 import type { StorageLike } from '../playbookStore';

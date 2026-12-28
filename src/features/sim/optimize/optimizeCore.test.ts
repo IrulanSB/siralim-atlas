@@ -512,24 +512,27 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     ];
     const menu = renderMenu(menuProps({ jobs, activeJobId: 'active', workerLimit: 3 }));
     for (const text of [
-      'topbar-jobs-wrap', 'topbar-jobs-trigger', 'is-active', 'is-running', '42%', 'topbar-jobs-count', '>3<',
+      'info-tip is-as-child', 'topbar-jobs-wrap', 'topbar-jobs-trigger', 'is-active', 'is-running', '42%', 'topbar-jobs-count',
       'topbar-jobs-bar', 'width:42%', 'aria-expanded="false"', 'aria-haspopup="dialog"',
       'Background jobs: Active Build running 42%, 3 jobs. Open jobs.',
     ]) expect(menu).toContain(text);
-    for (const absent of ['opt-jobstrip', 'All jobs (', 'title=']) expect(menu).not.toContain(absent);
+    for (const absent of ['opt-jobstrip', 'All jobs (', 'title=', 'topbar-jobs-label', '>Jobs<', '>3<']) expect(menu).not.toContain(absent);
     const paused = renderMenu(menuProps({ jobs: [job({ id: 'paused', buildName: 'Paused Build', status: 'paused', progress: { phase: 'Searching Relics', pct: 51 } })], activeJobId: 'paused' }));
-    expect(paused).toContain('Paused');
+    expect(paused).toContain('Background jobs: Paused Build paused. Open jobs.');
+    expect(paused).toContain('>1<');
     expect(paused).toContain('is-active');
     expect(paused).not.toContain('is-running');
     expect(paused).not.toContain('topbar-jobs-bar');
+    expect(paused).not.toContain('>Paused<');
     const queuedHtml = renderMenu(menuProps({ jobs: [job({ id: 'q', buildName: 'Queued Build', status: 'queued', progress: { phase: 'Queued', pct: 0 } })], activeJobId: 'q' }));
-    expect(queuedHtml).toContain('Jobs');
-    expect(queuedHtml).not.toContain('topbar-jobs-bar');
     expect(queuedHtml).toContain('Background jobs (1). Open jobs.');
+    expect(queuedHtml).toContain('>1<');
+    expect(queuedHtml).not.toContain('>Jobs<');
+    expect(queuedHtml).not.toContain('topbar-jobs-bar');
     const idle = renderMenu(menuProps({ jobs: [job({ id: 'done', buildName: 'Done Build', status: 'done', finishedAt: 2000 })] }));
-    expect(idle).toContain('Jobs');
     expect(idle).toContain('Background jobs (1). Open jobs.');
     expect(idle).toContain('>1<');
+    expect(idle).not.toContain('>Jobs<');
 
     const list = renderList(listProps({
       jobs: [

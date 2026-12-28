@@ -3,12 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, RefreshCw, User } from 'lucide-react';
 import { logout } from '../../lib/accountApi';
 import { initials } from '../../lib/format';
+import { InfoTip } from '../../components/InfoTip';
 import { useAccountSyncSummary, useCloudSyncStatus } from './CloudSyncProvider';
 import './account.css';
 
 /**
  * Compact top-bar account entry:
- * - signed out: a single compact "Sign in" button that opens the profile route
+ * - signed out: a single icon button that opens the profile route
  * - signed in: initials avatar button opening a small menu (Profile / Sync now / Log out)
  */
 export function AccountMenu() {
@@ -42,15 +43,17 @@ export function AccountMenu() {
 
   if (!session || !user) {
     return (
-      <button
-        type="button"
-        className={`topbar-tool topbar-account${pathname === '/profile' ? ' is-active' : ''}`}
-        aria-label="Sign in or create account"
-        onClick={() => navigate('/profile')}
-      >
-        <User size={15} aria-hidden="true" />
-        <span className="topbar-account-label">Sign in</span>
-      </button>
+      <InfoTip asChild content="Sign in or create account" placement="bottom">
+        <button
+          type="button"
+          className={`topbar-tool topbar-account${pathname === '/profile' ? ' is-active' : ''}`}
+          aria-label="Sign in or create account"
+          aria-current={pathname === '/profile' ? 'page' : undefined}
+          onClick={() => navigate('/profile')}
+        >
+          <User size={15} aria-hidden="true" />
+        </button>
+      </InfoTip>
     );
   }
 
@@ -81,18 +84,21 @@ export function AccountMenu() {
 
   return (
     <div className="topbar-account-wrap" ref={wrapRef}>
-      <button
-        type="button"
-        className={`topbar-tool topbar-account${open || pathname === '/profile' ? ' is-active' : ''}`}
-        aria-label={`Account menu for ${name} (@${user.username})`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls="topbar-account-menu"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="topbar-account-avatar" aria-hidden="true">{initials(name)}</span>
-        {hasAttention ? <span className="topbar-account-dot" aria-hidden="true" /> : null}
-      </button>
+      <InfoTip asChild content={`Account menu for ${name} (@${user.username})`} placement="bottom">
+        <button
+          type="button"
+          className={`topbar-tool topbar-account${open || pathname === '/profile' ? ' is-active' : ''}`}
+          aria-label={`Account menu for ${name} (@${user.username})`}
+          aria-current={pathname === '/profile' && !open ? 'page' : undefined}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls="topbar-account-menu"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="topbar-account-avatar" aria-hidden="true">{initials(name)}</span>
+          {hasAttention ? <span className="topbar-account-dot" aria-hidden="true" /> : null}
+        </button>
+      </InfoTip>
       {open ? (
         <div className="topbar-account-menu" id="topbar-account-menu" role="menu" aria-label="Account menu">
           <div className="topbar-account-menu-head">
