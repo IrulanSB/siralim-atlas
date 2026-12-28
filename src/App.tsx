@@ -1,23 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Hammer, Library, Scale, Search, Settings } from 'lucide-react';
-import { DataProvider, useAppData } from './lib/data';
-import { BuildsProvider, useBuilds } from './lib/store';
+import { DataProvider, useAppData, useEnsureAppDataShards, type DeferredShard } from './lib/data';
+import { BuildsProvider, useHasBuild } from './lib/store';
 import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
 import { InfoTip } from './components/InfoTip';
 import { Kbd } from './components/obsidian';
-import { HomePage } from './features/home/HomePage';
-import { EXTERNAL_LINKS } from './features/tutorial/tutorialData';
-import { detectModKey } from './features/command/commandSearch';
-import { CommandPalette } from './features/command/CommandPalette';
+import { EXTERNAL_LINKS } from './lib/externalLinks';
 import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
 import { CloudSyncProvider } from './features/account/CloudSyncProvider';
 import { AccountMenu } from './features/account/AccountMenu';
 
-// Route-level code splitting: Home stays in the initial shell for first paint; every other
-// page loads on demand. Workbox precaches all built JS chunks, so offline navigation still works.
+// Route-level code splitting: the shell, Workbench route helpers and Home each load on
+// demand. Workbox precaches all built JS chunks, so offline navigation still works.
+const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
+const CommandPalette = lazy(() => import('./features/command/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 const WorkbenchPage = lazy(() => import('./features/workbench/WorkbenchPage').then((m) => ({ default: m.WorkbenchPage })));
 const PlaybookPage = lazy(() => import('./features/playbook/PlaybookPage').then((m) => ({ default: m.PlaybookPage })));
 const NumbersPage = lazy(() => import('./features/sim/NumbersPage').then((m) => ({ default: m.NumbersPage })));
@@ -154,12 +153,46 @@ function BrandMark() {
  * to that build's Compare page; outside builds (or when the build is missing) it points to
  * global `/compare`. `active` mirrors NavLink's prefix matching for the resolved target.
  */
-function compareNavTarget(pathname: string, builds: readonly { id: string }[]): { to: string; active: boolean } {
+function compareNavTarget(pathname: string, hasBuild: boolean): { to: string; active: boolean } {
   const buildMatch = matchPath('/build/:id/*', pathname);
   const buildId = buildMatch?.params.id;
-  const to = buildId && builds.some((build) => build.id === buildId) ? `/build/${buildId}/compare` : '/compare';
+  const to = buildId && hasBuild ? `/build/${buildId}/compare` : '/compare';
   const active = matchPath({ path: to, end: false }, pathname) != null;
   return { to, active };
+}
+
+/** Shell-safe compare target: subscribes only to build-id membership, not build content. */
+function useCompareNavTarget(pathname: string): { to: string; active: boolean } {
+  const buildMatch = matchPath('/build/:id/*', pathname);
+  const hasBuild = useHasBuild(buildMatch?.params.id);
+  return compareNavTarget(pathname, hasBuild);
+}
+
+const SCENARIO_SHARDS: readonly DeferredShard[] = ['scenarios'];
+const CODEX_SHARDS: readonly DeferredShard[] = ['materials', 'scenarios'];
+
+/** Waits for lazy data shards before mounting a route that reads them. */
+function ShardGate({ shards, children }: { shards: readonly DeferredShard[]; children: ReactNode }) {
+  const { ready, error, retry } = useEnsureAppDataShards(shards);
+  if (error) {
+    return (
+      <div className="route-fallback" role="alert">
+        <div className="boot-card">
+          <div className="eyebrow">Data load failed</div>
+          <h1>Some archive data could not be opened.</h1>
+          <p>{error}</p>
+          <button type="button" className="btn btn-sm btn-primary" onClick={retry}>Retry</button>
+        </div>
+      </div>
+    );
+  }
+  if (!ready) return <RouteFallback />;
+  return <>{children}</>;
+}
+
+function detectModKey(platform = '', userAgent = ''): '⌘' | 'Ctrl' {
+  const haystack = `${platform} ${userAgent}`;
+  return /Mac|iPhone|iPad|iPod/i.test(haystack) ? '⌘' : 'Ctrl';
 }
 
 function Topbar({
@@ -173,9 +206,8 @@ function Topbar({
   onOpenSettings: () => void;
 }) {
   const { data } = useAppData();
-  const { builds } = useBuilds();
   const { pathname } = useLocation();
-  const compare = compareNavTarget(pathname, builds);
+  const compare = useCompareNavTarget(pathname);
   const glider = useSlidingGlider('.topnav-link.is-active', [pathname, buildsSection, compare.to, compare.active], 'bottom', 10);
   const paletteShortcutLabel = modKey === '⌘' ? '⌘K' : 'Ctrl+K';
   const settingsShortcutLabel = modKey === '⌘' ? '⌘,' : 'Ctrl+,';
@@ -251,9 +283,8 @@ function Topbar({
 }
 
 function MobileNav() {
-  const { builds } = useBuilds();
   const { pathname } = useLocation();
-  const compare = compareNavTarget(pathname, builds);
+  const compare = useCompareNavTarget(pathname);
   const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
   const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname, buildsSection, compare.to, compare.active], 'top', 12);
   return (
@@ -306,8 +337,12 @@ function RoutedApp() {
   const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
   const settingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteMounted, setPaletteMounted] = useState(false);
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
+  useEffect(() => {
+    if (paletteOpen) setPaletteMounted(true);
+  }, [paletteOpen]);
 
   const modKey = useMemo(() => {
     if (typeof navigator === 'undefined') return 'Ctrl' as const;
@@ -364,19 +399,19 @@ function RoutedApp() {
               <Route path="/guides/:slug" element={<Navigate to="/" replace />} />
               <Route path="/guides/:slug/:stageId" element={<Navigate to="/" replace />} />
               <Route path="/build/:id" element={<WorkbenchPage />} />
-              <Route path="/build/:id/submit" element={<SubmitPage />} />
+              <Route path="/build/:id/submit" element={<ShardGate shards={SCENARIO_SHARDS}><SubmitPage /></ShardGate>} />
               <Route path="/build/:id/fusion" element={<FusionRedirect />} />
-              <Route path="/build/:id/numbers" element={<NumbersPage />} />
-              <Route path="/build/:id/optimize" element={<OptimizePage />} />
+              <Route path="/build/:id/numbers" element={<ShardGate shards={SCENARIO_SHARDS}><NumbersPage /></ShardGate>} />
+              <Route path="/build/:id/optimize" element={<ShardGate shards={SCENARIO_SHARDS}><OptimizePage /></ShardGate>} />
               <Route path="/build/:id/upgrade" element={<UpgradePage />} />
-              <Route path="/build/:id/playbook" element={<PlaybookPage />} />
+              <Route path="/build/:id/playbook" element={<ShardGate shards={SCENARIO_SHARDS}><PlaybookPage /></ShardGate>} />
               <Route path="/build/:id/acquisition" element={<AcquisitionPage />} />
-              <Route path="/build/:id/compare" element={<CompareRoute />} />
-              <Route path="/build/:id/replay" element={<ReplayPage />} />
+              <Route path="/build/:id/compare" element={<ShardGate shards={SCENARIO_SHARDS}><CompareRoute /></ShardGate>} />
+              <Route path="/build/:id/replay" element={<ShardGate shards={SCENARIO_SHARDS}><ReplayPage /></ShardGate>} />
               <Route path="/build/:id/plan" element={<PlaybookRedirect />} />
               <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
-              <Route path="/compare" element={<CompareRoute />} />
-              <Route path="/codex" element={<CodexPage />} />
+              <Route path="/compare" element={<ShardGate shards={SCENARIO_SHARDS}><CompareRoute /></ShardGate>} />
+              <Route path="/codex" element={<ShardGate shards={CODEX_SHARDS}><CodexPage /></ShardGate>} />
               <Route path="/data" element={<Navigate to="/codex?tab=data" replace />} />
               <Route path="/submit" element={<Navigate to="/" replace />} />
               <Route path="/tutorial" element={<TutorialPage />} />
@@ -393,7 +428,11 @@ function RoutedApp() {
       </div>
       {!inBuild && <ShellFooter />}
       {!inBuild && <MobileNav />}
-      <CommandPalette open={paletteOpen} onClose={closePalette} />
+      {paletteMounted && (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onClose={closePalette} />
+        </Suspense>
+      )}
     </div>
   );
 }

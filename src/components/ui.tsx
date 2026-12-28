@@ -50,7 +50,7 @@ export function CreatureSprite({
   return (
     <span className={`sprite sprite-${size} ${className}`} style={style} data-klass={klass ?? undefined} aria-hidden="true">
       {showImg ? (
-        <img src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
+        <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
       ) : (
         <span className="sprite-fallback">{initials(name || '?')}</span>
       )}

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { AppData, Build, DataIndexes } from './types';
 import { useAppData } from './data';
 import { createEmptyBuild, normalizeBuildGems } from './build';
@@ -48,13 +48,20 @@ interface BuildsContextValue {
   applySyncedBuilds: (updater: (builds: Build[]) => Build[]) => { builds: Build[]; persisted: boolean };
 }
 
-const BuildsContext = createContext<BuildsContextValue | null>(null);
+type BuildActions = Pick<
+  BuildsContextValue,
+  'createBuild' | 'importBuild' | 'updateBuild' | 'patchBuild' | 'deleteBuild' | 'duplicateBuild'
+  | 'undoBuild' | 'redoBuild' | 'canUndo' | 'canRedo' | 'applySyncedBuilds'
+>;
 
-function loadStoredRaw(): unknown {
+const DEFAULT_SAVED_STATUS: BuildSaveStatus = Object.freeze({ state: 'saved' });
+const EMPTY_BUILDS: Build[] = Object.freeze([]) as unknown as Build[];
+
+function loadStoredRaw(): { value: unknown; raw: string } | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw);
+    return { value: JSON.parse(raw), raw };
   } catch {
     return null;
   }
@@ -78,9 +85,28 @@ function describeStorageError(err: unknown): string {
 
 type SaveResult = { ok: true } | { ok: false; error: string };
 
-function saveStored(builds: Build[]): SaveResult {
+/**
+ * Serializes the library in the same single-array JSON format as before, but caches each
+ * build's string by object identity so unchanged builds are never re-stringified on save.
+ */
+function serializeBuilds(builds: readonly Build[], cache: WeakMap<Build, string>): string {
+  const parts = new Array<string>(builds.length);
+  for (let i = 0; i < builds.length; i += 1) {
+    const build = builds[i];
+    let json = cache.get(build);
+    if (json === undefined) {
+      json = JSON.stringify(build);
+      cache.set(build, json);
+    }
+    parts[i] = json;
+  }
+  return `[${parts.join(',')}]`;
+}
+
+function saveStored(builds: readonly Build[], cache?: WeakMap<Build, string>): SaveResult {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(builds));
+    const json = cache ? serializeBuilds(builds, cache) : JSON.stringify(builds);
+    window.localStorage.setItem(STORAGE_KEY, json);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: describeStorageError(err) };
@@ -102,13 +128,14 @@ function loadInitialStore(data: AppData, index: DataIndexes): InitialStore {
   // community origins/generated notes (keeping user notes) and normalize gem arrays.
   let migrated: Build[];
   try {
-    migrated = migrateStoredBuilds(stored);
+    migrated = migrateStoredBuilds(stored.value);
   } catch {
     migrated = [];
   }
   let changed = false;
   try {
-    changed = JSON.stringify(migrated) !== JSON.stringify(stored);
+    const serialized = serializeBuilds(migrated, new WeakMap());
+    changed = serialized !== stored.raw;
   } catch {
     changed = true;
   }
@@ -126,182 +153,230 @@ interface LibraryState {
   history: Record<string, BuildHistoryState>;
 }
 
-export function BuildsProvider({ children }: { children: React.ReactNode }) {
-  const { data, index } = useAppData();
-  const [initial] = useState<InitialStore>(() => loadInitialStore(data, index));
-  const [library, setLibrary] = useState<LibraryState>(() => ({ builds: initial.builds, history: {} }));
-  const [saveStatuses, setSaveStatuses] = useState<Record<string, BuildSaveStatus>>(() => (
-    Object.fromEntries(initial.builds.map((b) => [b.id, { state: 'saved' as const, at: initial.loadedAt }]))
-  ));
-  const { builds } = library;
+interface StoreState extends LibraryState {
+  saveStatuses: Record<string, BuildSaveStatus>;
+}
 
-  const buildsRef = useRef(builds);
-  buildsRef.current = builds;
-  const mountedRef = useRef(true);
-  const initialSaveRef = useRef(initial.needsInitialSave);
-  const prevBuildsRef = useRef<Build[] | null>(null);
-  const pendingSaveRef = useRef(false);
-  const pendingIdsRef = useRef<Set<string>>(new Set());
-  const saveTimerRef = useRef<number | null>(null);
+function markStatusesSaving(
+  prev: Record<string, BuildSaveStatus>,
+  ids: readonly string[],
+): Record<string, BuildSaveStatus> {
+  let next: Record<string, BuildSaveStatus> | null = null;
+  for (const id of ids) {
+    const existing = prev[id];
+    if (existing?.state === 'saving') continue;
+    if (!next) next = { ...prev };
+    next[id] = { state: 'saving', at: existing?.at };
+  }
+  return next ?? prev;
+}
 
-  const flushSave = useCallback(() => {
-    if (saveTimerRef.current != null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    if (!pendingSaveRef.current) return;
-    pendingSaveRef.current = false;
-    const snapshot = buildsRef.current;
-    const pendingIds = pendingIdsRef.current;
-    pendingIdsRef.current = new Set();
-    const result = saveStored(snapshot);
-    if (!mountedRef.current) return;
-    const now = Date.now();
-    setSaveStatuses((prev) => {
-      const next: Record<string, BuildSaveStatus> = {};
-      for (const b of snapshot) {
-        const existing = prev[b.id];
-        if (result.ok) {
-          next[b.id] = { state: 'saved', at: now };
-        } else if (pendingIds.has(b.id) || existing?.state === 'error' || existing?.state === 'saving' || !existing) {
-          next[b.id] = { state: 'error', at: existing?.at, error: result.error };
-        } else if (existing) {
-          next[b.id] = existing;
-        }
+class BuildStore {
+  private data: AppData;
+  private index: DataIndexes;
+  private state: StoreState;
+  private full: BuildsContextValue;
+  private readonly actions: BuildActions;
+  private listeners = new Set<() => void>();
+  private pendingIds = new Set<string>();
+  private pendingSave = false;
+  private saveTimer: number | null = null;
+  private buildJsonCache = new WeakMap<Build, string>();
+
+  constructor(initial: InitialStore, data: AppData, index: DataIndexes) {
+    this.data = data;
+    this.index = index;
+    this.state = {
+      builds: initial.builds,
+      history: {},
+      saveStatuses: Object.fromEntries(initial.builds.map((b) => [b.id, { state: 'saved' as const, at: initial.loadedAt }])),
+    };
+    this.actions = {
+      createBuild: this.createBuild,
+      importBuild: this.importBuild,
+      updateBuild: this.updateBuild,
+      patchBuild: this.patchBuild,
+      deleteBuild: this.deleteBuild,
+      duplicateBuild: this.duplicateBuild,
+      undoBuild: this.undoBuild,
+      redoBuild: this.redoBuild,
+      canUndo: this.canUndo,
+      canRedo: this.canRedo,
+      applySyncedBuilds: this.applySyncedBuilds,
+    };
+    this.full = { ...this.actions, builds: this.state.builds, saveStatuses: this.state.saveStatuses };
+    if (initial.needsInitialSave) {
+      // Only write on boot when the stored library was missing or migrated; mark it saved.
+      const result = saveStored(this.state.builds, this.buildJsonCache);
+      const now = Date.now();
+      const nextStatuses: Record<string, BuildSaveStatus> = {};
+      for (const b of this.state.builds) {
+        nextStatuses[b.id] = result.ok
+          ? { state: 'saved', at: now }
+          : { state: 'error', at: initial.loadedAt, error: result.error };
       }
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  useEffect(() => {
-    const prevBuilds = prevBuildsRef.current;
-    prevBuildsRef.current = builds;
-    buildsRef.current = builds;
-
-    if (prevBuilds === null) {
-      // Only write on mount when the stored library was missing or migrated; mark it saved.
-      if (!initialSaveRef.current) return;
-      initialSaveRef.current = false;
-      pendingSaveRef.current = true;
-      pendingIdsRef.current = new Set(builds.map((b) => b.id));
-      flushSave();
-      return;
+      this.state = { ...this.state, saveStatuses: nextStatuses };
+      this.full = { ...this.actions, builds: this.state.builds, saveStatuses: nextStatuses };
     }
+  }
 
-    const prevById = new Map(prevBuilds.map((b) => [b.id, b]));
-    const nextIds = new Set(builds.map((b) => b.id));
-    const changedIds: string[] = [];
-    for (const b of builds) {
-      if (prevById.get(b.id) !== b) changedIds.push(b.id);
+  setSources(data: AppData, index: DataIndexes): void {
+    this.data = data;
+    this.index = index;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  subscribeNoop = (): (() => void) => () => {};
+
+  getFullSnapshot = (): BuildsContextValue => this.full;
+
+  getBuilds = (): Build[] => this.state.builds;
+
+  getEmptyBuilds = (): Build[] => EMPTY_BUILDS;
+
+  getSaveStatuses = (): Record<string, BuildSaveStatus> => this.state.saveStatuses;
+
+  getBuild = (id: string | undefined | null): Build | null => {
+    if (!id) return null;
+    for (const build of this.state.builds) {
+      if (build.id === id) return build;
     }
-    const removedIds = prevBuilds.filter((b) => !nextIds.has(b.id)).map((b) => b.id);
+    return null;
+  };
+
+  hasBuild = (id: string | undefined | null): boolean => {
+    if (!id) return false;
+    for (const build of this.state.builds) {
+      if (build.id === id) return true;
+    }
+    return false;
+  };
+
+  getStatus = (id: string | undefined | null): BuildSaveStatus => {
+    if (!id) return DEFAULT_SAVED_STATUS;
+    return this.state.saveStatuses[id] ?? DEFAULT_SAVED_STATUS;
+  };
+
+  get actionsSnapshot(): BuildActions {
+    return this.actions;
+  }
+
+  private emit(nextState: StoreState): void {
+    const prev = this.state;
+    if (nextState === prev) return;
+    this.state = nextState;
+    if (nextState.builds !== prev.builds || nextState.saveStatuses !== prev.saveStatuses) {
+      this.full = {
+        ...this.actions,
+        builds: nextState.builds,
+        saveStatuses: nextState.saveStatuses,
+      };
+    }
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  private scheduleSave(...changedIds: string[]): void {
+    for (const id of changedIds) this.pendingIds.add(id);
+    this.pendingSave = true;
+    if (typeof window === 'undefined') return;
+    if (this.saveTimer != null) window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = null;
+      this.flushSave();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  private commitLocal(
+    nextLibrary: LibraryState,
+    changedIds: readonly string[],
+    removedIds: readonly string[] = [],
+  ): void {
+    let saveStatuses = markStatusesSaving(this.state.saveStatuses, changedIds);
     if (removedIds.length > 0) {
-      for (const id of removedIds) pendingIdsRef.current.delete(id);
-      setSaveStatuses((prev) => {
-        if (!removedIds.some((id) => id in prev)) return prev;
-        const next = { ...prev };
-        for (const id of removedIds) delete next[id];
-        return next;
-      });
-      // Deletions must reach storage immediately: a debounced timer could be cancelled
-      // by a reload, resurrecting the deleted build on next launch.
-      pendingSaveRef.current = true;
-      flushSave();
-    }
-    if (changedIds.length === 0) return;
-
-    for (const id of changedIds) pendingIdsRef.current.add(id);
-    pendingSaveRef.current = true;
-    setSaveStatuses((prev) => {
       let changed = false;
-      const next = { ...prev };
-      for (const id of changedIds) {
-        const existing = prev[id];
-        if (existing?.state !== 'saving') {
-          next[id] = { state: 'saving', at: existing?.at };
+      let next: Record<string, BuildSaveStatus> | null = null;
+      for (const id of removedIds) {
+        if (id in saveStatuses) {
+          if (!next) next = { ...saveStatuses };
+          delete next[id];
           changed = true;
         }
+        this.pendingIds.delete(id);
       }
-      return changed ? next : prev;
+      if (changed && next) saveStatuses = next;
+    }
+    this.emit({
+      builds: nextLibrary.builds,
+      history: nextLibrary.history,
+      saveStatuses,
     });
-    if (saveTimerRef.current != null) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null;
-      flushSave();
-    }, SAVE_DEBOUNCE_MS);
-  }, [builds, flushSave]);
+    if (changedIds.length > 0) {
+      this.scheduleSave(...changedIds);
+    }
+    if (removedIds.length > 0) {
+      // Deletions must reach storage immediately: a debounced timer could be cancelled
+      // by a reload, resurrecting the deleted build on next launch.
+      this.pendingSave = true;
+      this.flushSave();
+    }
+  }
 
-  useEffect(() => {
-    const onPageHide = () => flushSave();
-    const onBeforeUnload = () => flushSave();
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flushSave();
-    };
-    window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [flushSave]);
-
-  const applySyncedBuilds = useCallback((updater: (builds: Build[]) => Build[]) => {
-    const prev = buildsRef.current;
-    const next = updater(prev);
-    if (next === prev) return { builds: prev, persisted: true };
-    const nextIds = new Set(next.map((b) => b.id));
-    // Keep the store's change detector aligned with the synced snapshot so cloud applies are
-    // not mistaken for new local edits (and never trigger a redundant debounced save).
-    buildsRef.current = next;
-    prevBuildsRef.current = next;
-    setLibrary((cur) => {
-      let historyChanged = false;
-      const history = { ...cur.history };
-      for (const id of Object.keys(history)) {
-        if (!nextIds.has(id)) {
-          delete history[id];
-          historyChanged = true;
-        }
-      }
-      return { builds: next, history: historyChanged ? history : cur.history };
-    });
-    const result = saveStored(next);
+  flushSave = (): void => {
+    if (this.saveTimer != null && typeof window !== 'undefined') {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.pendingSave) return;
+    this.pendingSave = false;
+    const snapshot = this.state.builds;
+    const pendingIds = this.pendingIds;
+    this.pendingIds = new Set();
+    const result = saveStored(snapshot, this.buildJsonCache);
     const now = Date.now();
-    setSaveStatuses((prevStatuses) => {
-      const updated: Record<string, BuildSaveStatus> = {};
-      for (const b of next) {
-        if (result.ok) updated[b.id] = { state: 'saved', at: now };
-        else {
-          const existing = prevStatuses[b.id];
-          updated[b.id] = { state: 'error', ...(existing?.at !== undefined ? { at: existing.at } : {}), error: result.error };
+    const prevStatuses = this.state.saveStatuses;
+    const nextStatuses: Record<string, BuildSaveStatus> = {};
+    let statusesChanged = false;
+    for (const b of snapshot) {
+      const existing = prevStatuses[b.id];
+      if (result.ok) {
+        if (pendingIds.has(b.id) || !existing || existing.state !== 'saved') {
+          nextStatuses[b.id] = { state: 'saved', at: now };
+          statusesChanged = true;
+        } else {
+          nextStatuses[b.id] = existing;
         }
+      } else if (pendingIds.has(b.id) || existing?.state === 'error' || existing?.state === 'saving' || !existing) {
+        nextStatuses[b.id] = { state: 'error', at: existing?.at, error: result.error };
+        statusesChanged = true;
+      } else if (existing) {
+        nextStatuses[b.id] = existing;
       }
-      return updated;
-    });
-    return { builds: next, persisted: result.ok };
-  }, []);
+    }
+    if (Object.keys(prevStatuses).length !== snapshot.length) statusesChanged = true;
+    if (!statusesChanged) return;
+    this.emit({ ...this.state, saveStatuses: nextStatuses });
+  };
 
-  const createBuild = useCallback((name?: string) => {
-    const existingNames = new Set(builds.map((b) => b.name.toLowerCase()));
+  // --- Actions (arrow fields keep stable identities and correct `this`) ---
+
+  createBuild = (name?: string): Build => {
+    const existingNames = new Set(this.state.builds.map((b) => b.name.toLowerCase()));
     let finalName = (name || 'Untitled build').trim() || 'Untitled build';
     if (!name && existingNames.has(finalName.toLowerCase())) {
       let n = 2;
       while (existingNames.has(`untitled build ${n}`)) n += 1;
       finalName = `Untitled build ${n}`;
     }
-    const b = normalizeBuildGems(createEmptyBuild(data.meta.snapshot, finalName), data, index);
-    setLibrary((prev) => ({ builds: [b, ...prev.builds], history: prev.history }));
+    const b = normalizeBuildGems(createEmptyBuild(this.data.meta.snapshot, finalName), this.data, this.index);
+    this.commitLocal({ builds: [b, ...this.state.builds], history: this.state.history }, [b.id]);
     return b;
-  }, [builds, data, index]);
+  };
 
-  const importBuild = useCallback((build: Build) => {
+  importBuild = (build: Build): Build => {
     const now = new Date().toISOString();
     const source = migrateLegacyBuild(build) ?? build;
     const copy: Build = {
@@ -312,45 +387,45 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
       isSample: undefined,
       party: source.party.map((s) => ({ ...s, id: `slot_${Math.random().toString(36).slice(2, 9)}` })),
     };
-    const normalized = normalizeBuildGems(copy, data, index);
-    setLibrary((prev) => ({ builds: [normalized, ...prev.builds], history: prev.history }));
+    const normalized = normalizeBuildGems(copy, this.data, this.index);
+    this.commitLocal({ builds: [normalized, ...this.state.builds], history: this.state.history }, [normalized.id]);
     return normalized;
-  }, [data, index]);
+  };
 
-  const updateBuild = useCallback((id: string, updater: (b: Build) => Build, options?: UpdateBuildOptions) => {
+  updateBuild = (id: string, updater: (b: Build) => Build, options?: UpdateBuildOptions): void => {
     const now = Date.now();
-    setLibrary((prev) => {
-      const idx = prev.builds.findIndex((b) => b.id === id);
-      if (idx < 0) return prev;
-      const previous = prev.builds[idx];
-      const updated = updater(previous);
-      const next: Build = { ...updated, updatedAt: new Date(now).toISOString() };
-      const priorHistory = prev.history[id];
-      const nextHistory = recordBuildEdit(priorHistory, previous, next, { now, coalesceKey: options?.coalesceKey });
-      const buildsNext = prev.builds.slice();
-      buildsNext[idx] = next;
-      return {
-        builds: buildsNext,
-        history: nextHistory === priorHistory ? prev.history : { ...prev.history, [id]: nextHistory },
-      };
-    });
-  }, []);
+    const prev = this.state;
+    const idx = prev.builds.findIndex((b) => b.id === id);
+    if (idx < 0) return;
+    const previous = prev.builds[idx];
+    const updated = updater(previous);
+    const next: Build = { ...updated, updatedAt: new Date(now).toISOString() };
+    const priorHistory = prev.history[id];
+    const nextHistory = recordBuildEdit(priorHistory, previous, next, { now, coalesceKey: options?.coalesceKey });
+    const buildsNext = prev.builds.slice();
+    buildsNext[idx] = next;
+    const history = nextHistory === priorHistory ? prev.history : { ...prev.history, [id]: nextHistory };
+    this.commitLocal({ builds: buildsNext, history }, [id]);
+  };
 
-  const patchBuild = useCallback((id: string, patch: Partial<Build>, options?: UpdateBuildOptions) => {
-    updateBuild(id, (b) => ({ ...b, ...patch }), options);
-  }, [updateBuild]);
+  patchBuild = (id: string, patch: Partial<Build>, options?: UpdateBuildOptions): void => {
+    this.updateBuild(id, (b) => ({ ...b, ...patch }), options);
+  };
 
-  const deleteBuild = useCallback((id: string) => {
-    setLibrary((prev) => {
-      if (!prev.builds.some((b) => b.id === id)) return prev;
-      const history = { ...prev.history };
-      delete history[id];
-      return { builds: prev.builds.filter((b) => b.id !== id), history };
-    });
-  }, []);
+  deleteBuild = (id: string): void => {
+    const prev = this.state;
+    if (!prev.builds.some((b) => b.id === id)) return;
+    const history = { ...prev.history };
+    delete history[id];
+    this.commitLocal(
+      { builds: prev.builds.filter((b) => b.id !== id), history },
+      [],
+      [id],
+    );
+  };
 
-  const duplicateBuild = useCallback((id: string) => {
-    const found = builds.find((b) => b.id === id);
+  duplicateBuild = (id: string): Build | null => {
+    const found = this.getBuild(id);
     if (!found) return null;
     const source = migrateLegacyBuild(found) ?? found;
     const now = new Date().toISOString();
@@ -364,68 +439,165 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
       party: source.party.map((s) => ({ ...s, id: `slot_${Math.random().toString(36).slice(2, 9)}` })),
       relics: source.relics.map((r) => ({ ...r, id: `relic_${Math.random().toString(36).slice(2, 9)}` })),
     };
-    const normalized = normalizeBuildGems(copy, data, index);
-    setLibrary((prev) => ({ builds: [normalized, ...prev.builds], history: prev.history }));
+    const normalized = normalizeBuildGems(copy, this.data, this.index);
+    this.commitLocal({ builds: [normalized, ...this.state.builds], history: this.state.history }, [normalized.id]);
     return normalized;
-  }, [builds, data, index]);
+  };
 
-  const undoBuild = useCallback((id: string) => {
+  undoBuild = (id: string): void => {
     const now = Date.now();
-    setLibrary((prev) => {
-      const idx = prev.builds.findIndex((b) => b.id === id);
-      if (idx < 0) return prev;
-      const current = prev.builds[idx];
-      const result = undoBuildHistory(prev.history[id], current, BUILD_HISTORY_LIMIT);
-      if (!result.build) return prev;
-      const restored: Build = { ...result.build, updatedAt: new Date(now).toISOString() };
-      const buildsNext = prev.builds.slice();
-      buildsNext[idx] = restored;
-      return { builds: buildsNext, history: { ...prev.history, [id]: result.history } };
-    });
-  }, []);
+    const prev = this.state;
+    const idx = prev.builds.findIndex((b) => b.id === id);
+    if (idx < 0) return;
+    const current = prev.builds[idx];
+    const result = undoBuildHistory(prev.history[id], current, BUILD_HISTORY_LIMIT);
+    if (!result.build) return;
+    const restored: Build = { ...result.build, updatedAt: new Date(now).toISOString() };
+    const buildsNext = prev.builds.slice();
+    buildsNext[idx] = restored;
+    this.commitLocal(
+      { builds: buildsNext, history: { ...prev.history, [id]: result.history } },
+      [id],
+    );
+  };
 
-  const redoBuild = useCallback((id: string) => {
+  redoBuild = (id: string): void => {
     const now = Date.now();
-    setLibrary((prev) => {
-      const idx = prev.builds.findIndex((b) => b.id === id);
-      if (idx < 0) return prev;
-      const current = prev.builds[idx];
-      const result = redoBuildHistory(prev.history[id], current, BUILD_HISTORY_LIMIT);
-      if (!result.build) return prev;
-      const restored: Build = { ...result.build, updatedAt: new Date(now).toISOString() };
-      const buildsNext = prev.builds.slice();
-      buildsNext[idx] = restored;
-      return { builds: buildsNext, history: { ...prev.history, [id]: result.history } };
-    });
-  }, []);
+    const prev = this.state;
+    const idx = prev.builds.findIndex((b) => b.id === id);
+    if (idx < 0) return;
+    const current = prev.builds[idx];
+    const result = redoBuildHistory(prev.history[id], current, BUILD_HISTORY_LIMIT);
+    if (!result.build) return;
+    const restored: Build = { ...result.build, updatedAt: new Date(now).toISOString() };
+    const buildsNext = prev.builds.slice();
+    buildsNext[idx] = restored;
+    this.commitLocal(
+      { builds: buildsNext, history: { ...prev.history, [id]: result.history } },
+      [id],
+    );
+  };
 
-  const canUndo = useCallback((id: string) => canUndoBuildHistory(library.history[id]), [library.history]);
-  const canRedo = useCallback((id: string) => canRedoBuildHistory(library.history[id]), [library.history]);
+  canUndo = (id: string): boolean => canUndoBuildHistory(this.state.history[id]);
 
-  const value = useMemo<BuildsContextValue>(() => ({
-    builds, createBuild, importBuild, updateBuild, patchBuild, deleteBuild, duplicateBuild,
-    undoBuild, redoBuild, canUndo, canRedo, saveStatuses, applySyncedBuilds,
-  }), [
-    builds, createBuild, importBuild, updateBuild, patchBuild, deleteBuild, duplicateBuild,
-    undoBuild, redoBuild, canUndo, canRedo, saveStatuses, applySyncedBuilds,
-  ]);
+  canRedo = (id: string): boolean => canRedoBuildHistory(this.state.history[id]);
 
-  return <BuildsContext.Provider value={value}>{children}</BuildsContext.Provider>;
+  applySyncedBuilds = (updater: (builds: Build[]) => Build[]): { builds: Build[]; persisted: boolean } => {
+    const prev = this.state.builds;
+    const next = updater(prev);
+    if (next === prev) return { builds: prev, persisted: true };
+    const nextIds = new Set(next.map((b) => b.id));
+    const prevHistory = this.state.history;
+    let history = prevHistory;
+    for (const id of Object.keys(prevHistory)) {
+      if (!nextIds.has(id)) {
+        if (history === prevHistory) history = { ...prevHistory };
+        delete history[id];
+      }
+    }
+    // A synced snapshot is persisted immediately; cancel any pending debounce for included edits.
+    if (this.saveTimer != null && typeof window !== 'undefined') {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.pendingSave = false;
+    this.pendingIds = new Set();
+    const result = saveStored(next, this.buildJsonCache);
+    const now = Date.now();
+    const prevStatuses = this.state.saveStatuses;
+    const updatedStatuses: Record<string, BuildSaveStatus> = {};
+    for (const b of next) {
+      if (result.ok) {
+        updatedStatuses[b.id] = { state: 'saved', at: now };
+      } else {
+        const existing = prevStatuses[b.id];
+        updatedStatuses[b.id] = {
+          state: 'error',
+          ...(existing?.at !== undefined ? { at: existing.at } : {}),
+          error: result.error,
+        };
+      }
+    }
+    this.emit({ builds: next, history, saveStatuses: updatedStatuses });
+    return { builds: next, persisted: result.ok };
+  };
+}
+
+const BuildsStoreContext = createContext<BuildStore | null>(null);
+
+export function BuildsProvider({ children }: { children: React.ReactNode }) {
+  const { data, index } = useAppData();
+  const [store] = useState(() => new BuildStore(loadInitialStore(data, index), data, index));
+  store.setSources(data, index);
+
+  useEffect(() => {
+    const onFlush = () => store.flushSave();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') store.flushSave();
+    };
+    window.addEventListener('pagehide', onFlush);
+    window.addEventListener('beforeunload', onFlush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', onFlush);
+      window.removeEventListener('beforeunload', onFlush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      store.flushSave();
+    };
+  }, [store]);
+
+  return <BuildsStoreContext.Provider value={store}>{children}</BuildsStoreContext.Provider>;
+}
+
+function useBuildStore(): BuildStore {
+  const store = useContext(BuildsStoreContext);
+  if (!store) throw new Error('useBuilds must be used inside BuildsProvider');
+  return store;
 }
 
 export function useBuilds(): BuildsContextValue {
-  const ctx = useContext(BuildsContext);
-  if (!ctx) throw new Error('useBuilds must be used inside BuildsProvider');
-  return ctx;
+  const store = useBuildStore();
+  return useSyncExternalStore(store.subscribe, store.getFullSnapshot, store.getFullSnapshot);
+}
+
+/** Stable action functions; never triggers re-renders when build content/status changes. */
+export function useBuildActions(): BuildActions {
+  const store = useBuildStore();
+  return store.actionsSnapshot;
+}
+
+/**
+ * Reactive build library list (changes on any build edit/add/remove).
+ * Pass `enabled = false` to pause subscriptions while a consumer is closed/hidden.
+ */
+export function useBuildsList(enabled = true): Build[] {
+  const store = useBuildStore();
+  const subscribe = enabled ? store.subscribe : store.subscribeNoop;
+  const getSnapshot = enabled ? store.getBuilds : store.getEmptyBuilds;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** Reactive save-status map. */
+export function useSaveStatuses(): Record<string, BuildSaveStatus> {
+  const store = useBuildStore();
+  return useSyncExternalStore(store.subscribe, store.getSaveStatuses, store.getSaveStatuses);
+}
+
+/** True only when a build with this id exists; stable across content-only edits. */
+export function useHasBuild(id: string | undefined | null): boolean {
+  const store = useBuildStore();
+  const getSnapshot = useCallback(() => store.hasBuild(id), [store, id]);
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }
 
 export function useBuild(id: string | undefined): Build | null {
-  const { builds } = useBuilds();
-  return builds.find((b) => b.id === id) ?? null;
+  const store = useBuildStore();
+  const getSnapshot = useCallback(() => store.getBuild(id), [store, id]);
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }
 
 export function useBuildSaveStatus(id: string | undefined): BuildSaveStatus {
-  const { saveStatuses } = useBuilds();
-  if (!id) return { state: 'saved' };
-  return saveStatuses[id] ?? { state: 'saved' };
+  const store = useBuildStore();
+  const getSnapshot = useCallback(() => store.getStatus(id), [store, id]);
+  return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }

@@ -1,29 +1,154 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppData, DataIndexes } from './types';
-import { buildIndexes, getClaims, loadAppData } from './sim/dataCore';
+import {
+  buildIndexes, getClaims, loadAppData, loadCoreAppData, loadDeferredShard, mergeDeferredShard,
+  CORE_SHARDS, DEFERRED_SHARDS, type DeferredShard,
+} from './sim/dataCore';
 
-export { buildIndexes, getClaims, loadAppData };
+export { buildIndexes, getClaims, loadAppData, loadCoreAppData, loadDeferredShard, mergeDeferredShard, CORE_SHARDS, DEFERRED_SHARDS };
+export type { DeferredShard };
 
 interface DataContextValue {
   data: AppData;
   index: DataIndexes;
 }
 
+interface ShardState {
+  loaded: Partial<Record<DeferredShard, boolean>>;
+  loading: Partial<Record<DeferredShard, boolean>>;
+  errors: Partial<Record<DeferredShard, string>>;
+  version: number;
+}
+
+interface ShardContextValue {
+  state: ShardState;
+  ensureShards: (names: readonly DeferredShard[]) => void;
+  retryShards: (names: readonly DeferredShard[]) => void;
+}
+
 const DataContext = createContext<DataContextValue | null>(null);
+const ShardContext = createContext<ShardContextValue | null>(null);
+
+const INITIAL_SHARD_STATE: ShardState = { loaded: {}, loading: {}, errors: {}, version: 0 };
+
+function withoutError(
+  errors: Partial<Record<DeferredShard, string>>,
+  name: DeferredShard,
+): Partial<Record<DeferredShard, string>> {
+  if (!(name in errors)) return errors;
+  const next = { ...errors };
+  delete next[name];
+  return next;
+}
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<AppData | null>(null);
+  const [loaded, setLoaded] = useState<DataContextValue | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shardState, setShardState] = useState<ShardState>(INITIAL_SHARD_STATE);
+
+  const loadedRef = useRef<DataContextValue | null>(null);
+  const shardStateRef = useRef<ShardState>(INITIAL_SHARD_STATE);
+  const inFlightRef = useRef<Map<DeferredShard, Promise<void>>>(new Map());
+  const mountedRef = useRef(true);
+
+  const commitShardState = useCallback((updater: (prev: ShardState) => ShardState) => {
+    const prev = shardStateRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    shardStateRef.current = next;
+    setShardState(next);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    loadAppData()
-      .then((d) => { if (!cancelled) setData(d); })
-      .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : String(err)); });
+    loadCoreAppData()
+      .then((data) => {
+        if (cancelled) return;
+        const index = buildIndexes(data);
+        const value: DataContextValue = { data, index };
+        loadedRef.current = value;
+        setLoaded(value);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
     return () => { cancelled = true; };
   }, []);
 
-  const index = useMemo(() => (data ? buildIndexes(data) : null), [data]);
+  const ensureShards = useCallback((names: readonly DeferredShard[]) => {
+    const pending = names.filter((name) => !shardStateRef.current.loaded[name]);
+    const toStart = pending.filter((name) => !inFlightRef.current.has(name));
+    if (toStart.length === 0) return;
+
+    commitShardState((prev) => {
+      let changed = false;
+      const loading = { ...prev.loading };
+      for (const name of toStart) {
+        if (!loading[name]) {
+          loading[name] = true;
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, loading } : prev;
+    });
+
+    for (const name of toStart) {
+      const task = loadDeferredShard(name)
+        .then((value) => {
+          inFlightRef.current.delete(name);
+          if (!mountedRef.current) return;
+          const current = loadedRef.current;
+          if (!current) return;
+          const patch: Partial<Pick<AppData, DeferredShard>> = name === 'materials'
+            ? { materials: value as AppData['materials'] }
+            : { scenarios: value as AppData['scenarios'] };
+          mergeDeferredShard(current.data, current.index, patch);
+          commitShardState((prev) => ({
+            loaded: { ...prev.loaded, [name]: true },
+            loading: { ...prev.loading, [name]: false },
+            errors: withoutError(prev.errors, name),
+            version: prev.version + 1,
+          }));
+        })
+        .catch((err) => {
+          inFlightRef.current.delete(name);
+          if (!mountedRef.current) return;
+          const message = err instanceof Error ? err.message : String(err);
+          commitShardState((prev) => ({
+            ...prev,
+            loading: { ...prev.loading, [name]: false },
+            errors: { ...prev.errors, [name]: message },
+          }));
+        });
+      inFlightRef.current.set(name, task);
+    }
+  }, [commitShardState]);
+
+  const retryShards = useCallback((names: readonly DeferredShard[]) => {
+    commitShardState((prev) => {
+      let changed = false;
+      const errors = { ...prev.errors };
+      for (const name of names) {
+        if (name in errors) {
+          delete errors[name];
+          changed = true;
+        }
+      }
+      return changed ? { ...prev, errors } : prev;
+    });
+    ensureShards(names);
+  }, [commitShardState, ensureShards]);
+
+  const shardValue = useMemo<ShardContextValue>(() => ({
+    state: shardState,
+    ensureShards,
+    retryShards,
+  }), [shardState, ensureShards, retryShards]);
 
   if (error) {
     return (
@@ -37,7 +162,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (!data || !index) {
+  if (!loaded) {
     return (
       <div className="boot-screen">
         <div className="boot-card boot-loading">
@@ -63,11 +188,62 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  return <DataContext.Provider value={{ data, index }}>{children}</DataContext.Provider>;
+  return (
+    <DataContext.Provider value={loaded}>
+      <ShardContext.Provider value={shardValue}>{children}</ShardContext.Provider>
+    </DataContext.Provider>
+  );
 }
 
 export function useAppData(): DataContextValue {
   const ctx = useContext(DataContext);
   if (!ctx) throw new Error('useAppData must be used inside DataProvider');
   return ctx;
+}
+
+export interface EnsureAppDataShardsResult {
+  /** All requested lazy shards are merged into `data`/`index`. */
+  ready: boolean;
+  loading: boolean;
+  error: string | null;
+  /** Increments whenever a deferred shard finishes loading (useful as a memo dependency). */
+  version: number;
+  retry: () => void;
+}
+
+/**
+ * Requests lazy data shards on mount/change and reports their status. Callers must not read
+ * deferred shards (`materials`, `scenarios`) until `ready` is true.
+ */
+export function useEnsureAppDataShards(required: readonly DeferredShard[]): EnsureAppDataShardsResult {
+  const ctx = useContext(ShardContext);
+  const key = required.join(',');
+  const requiredRef = useRef(required);
+  requiredRef.current = required;
+  const ensure = ctx?.ensureShards;
+  const retryShards = ctx?.retryShards;
+
+  useEffect(() => {
+    if (key && ensure) ensure(requiredRef.current);
+  }, [ensure, key]);
+
+  const retry = useCallback(() => {
+    if (retryShards) retryShards(requiredRef.current);
+  }, [retryShards]);
+
+  // Allow isolated SSR/tests to render data panels without the provider; callers pass full data.
+  if (!ctx) return { ready: true, loading: false, error: null, version: 0, retry };
+
+  let error: string | null = null;
+  for (const name of required) {
+    const message = ctx.state.errors[name];
+    if (message) {
+      error = message;
+      break;
+    }
+  }
+  const ready = required.length === 0 || required.every((name) => !!ctx.state.loaded[name]);
+  const loading = !ready && !error;
+
+  return { ready, loading, error, version: ctx.state.version, retry };
 }

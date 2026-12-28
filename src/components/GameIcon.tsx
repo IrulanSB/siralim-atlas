@@ -118,6 +118,7 @@ export function GameIcon({
             src={url as string}
             alt={decorative ? '' : accessibleName}
             loading="lazy"
+            decoding="async"
             draggable={false}
             onError={() => setFailed(true)}
           />

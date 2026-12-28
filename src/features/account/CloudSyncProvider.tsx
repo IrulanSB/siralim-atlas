@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, CloudUpload } from 'lucide-react';
-import { useBuilds } from '../../lib/store';
+import { useBuildActions, useBuildsList } from '../../lib/store';
 import {
   AUTH_STORAGE_KEY, describeAccountError, loadAuthSession, me as fetchMe, pruneAuthSession, subscribeAuthSession,
   type AccountMe, type AccountUser, type AuthSession,
@@ -47,6 +47,37 @@ export interface CloudSyncContextValue {
 
 const CloudSyncContext = createContext<CloudSyncContextValue | null>(null);
 
+/** Stable slice consumed by the top-bar menu and sync summary (excludes upload-candidate churn). */
+interface CloudSyncShellValue {
+  session: AuthSession | null;
+  user: AccountUser | null;
+  syncState: CloudSyncState;
+  syncing: boolean;
+  conflicts: CloudConflict[];
+  pending: PendingChanges;
+  lastError: CloudSyncErrorInfo | null;
+  syncNow: () => Promise<CloudSyncRunResult | null>;
+}
+
+const CloudSyncShellContext = createContext<CloudSyncShellValue | null>(null);
+
+const EMPTY_UPLOAD_CANDIDATES: UploadCandidate[] = [];
+const EMPTY_PENDING: PendingChanges = { newIds: [], changedIds: [], deleteIds: [], pendingCount: 0 };
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function samePendingChanges(a: PendingChanges, b: PendingChanges): boolean {
+  return a.pendingCount === b.pendingCount
+    && sameStringList(a.newIds, b.newIds)
+    && sameStringList(a.changedIds, b.changedIds)
+    && sameStringList(a.deleteIds, b.deleteIds);
+}
+
 /** Reactive auth session (device store + cross-tab storage events + expiry timer). */
 export function useAuthSession(): AuthSession | null {
   const [session, setSession] = useState<AuthSession | null>(() => loadAuthSession());
@@ -82,7 +113,8 @@ export function useAuthSession(): AuthSession | null {
 }
 
 export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
-  const { builds, applySyncedBuilds } = useBuilds();
+  const builds = useBuildsList();
+  const { applySyncedBuilds } = useBuildActions();
   const session = useAuthSession();
   const [syncState, setSyncState] = useState<CloudSyncState>(() => loadCloudSyncState());
   const [syncing, setSyncing] = useState(false);
@@ -248,15 +280,24 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     }
   }, [session, syncState, builds, syncing, me?.limits, commitState]);
 
+  // Signed-out sessions keep constant empty arrays so the context value stays stable across edits.
+  const sessionBuilds = session ? builds : null;
   const uploadCandidates = useMemo(
-    () => (session ? getUploadCandidates(syncState, builds, { limits: me?.limits }) : []),
-    [session, syncState, builds, me?.limits],
+    () => (session && sessionBuilds ? getUploadCandidates(syncState, sessionBuilds, { limits: me?.limits }) : EMPTY_UPLOAD_CANDIDATES),
+    [session, syncState, sessionBuilds, me?.limits],
   );
   const localOnly = useMemo(
-    () => (session ? getLocalOnlyBuilds(syncState, builds, { limits: me?.limits }) : []),
-    [session, syncState, builds, me?.limits],
+    () => (session && sessionBuilds ? getLocalOnlyBuilds(syncState, sessionBuilds, { limits: me?.limits }) : EMPTY_UPLOAD_CANDIDATES),
+    [session, syncState, sessionBuilds, me?.limits],
   );
-  const pending = useMemo(() => derivePendingChanges(syncState, builds), [syncState, builds]);
+  // Guests never sync, so skip hashing every local build on each keystroke.
+  const pendingRaw = useMemo(
+    () => (session ? derivePendingChanges(syncState, builds) : EMPTY_PENDING),
+    [session, syncState, builds],
+  );
+  const pendingRef = useRef(pendingRaw);
+  if (!samePendingChanges(pendingRef.current, pendingRaw)) pendingRef.current = pendingRaw;
+  const pending = pendingRef.current;
   const conflicts = useMemo(
     () => Object.values(syncState.conflicts).sort((a, b) => (
       (b.detectedAt || '').localeCompare(a.detectedAt || '') || a.id.localeCompare(b.id)
@@ -428,10 +469,23 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     refreshMe, runSync, uploadLocal, dismissPrompt, resolveConflict, clearActionFeedback, dismissUploadReport,
   ]);
 
+  const shellValue = useMemo<CloudSyncShellValue>(() => ({
+    session,
+    user: session?.user ?? null,
+    syncState,
+    syncing,
+    conflicts,
+    pending,
+    lastError,
+    syncNow: runSync,
+  }), [session, syncState, syncing, conflicts, pending, lastError, runSync]);
+
   return (
     <CloudSyncContext.Provider value={value}>
-      {children}
-      <CloudSyncOverlays />
+      <CloudSyncShellContext.Provider value={shellValue}>
+        {children}
+        <CloudSyncOverlays />
+      </CloudSyncShellContext.Provider>
     </CloudSyncContext.Provider>
   );
 }
@@ -442,13 +496,20 @@ export function useCloudSync(): CloudSyncContextValue {
   return ctx;
 }
 
+/** Stable shell subset (no upload-candidate churn) for the top-bar account menu/summary. */
+export function useCloudSyncStatus(): CloudSyncShellValue {
+  const ctx = useContext(CloudSyncShellContext);
+  if (!ctx) throw new Error('useCloudSyncStatus must be used inside CloudSyncProvider');
+  return ctx;
+}
+
 /** Global prompts: first-login local upload prompt, upload report, and out-of-profile conflicts. */
 function CloudSyncOverlays() {
   const {
     session, syncState, uploadCandidates, uploadLocal, dismissPrompt, busyAction,
     conflicts, resolveConflict, actionError, lastUploadResult, uploadReportOpen, dismissUploadReport,
   } = useCloudSync();
-  const { builds } = useBuilds();
+  const builds = useBuildsList();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [dismissedConflictSig, setDismissedConflictSig] = useState<string | null>(null);
@@ -585,7 +646,7 @@ function CloudSyncOverlays() {
 
 /** Small helper for the topbar/menu to refresh the account screen after login changes. */
 export function useAccountSyncSummary(): { label: string; tone: 'ok' | 'warn' | 'danger' | 'idle' } {
-  const { session, syncing, conflicts, lastError, pending, syncState } = useCloudSync();
+  const { session, syncing, conflicts, lastError, pending, syncState } = useCloudSyncStatus();
   if (!session) return { label: 'Not signed in', tone: 'idle' };
   if (syncing) return { label: 'Syncing…', tone: 'idle' };
   if (conflicts.length > 0) return { label: `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}`, tone: 'danger' };

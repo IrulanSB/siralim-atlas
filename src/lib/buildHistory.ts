@@ -61,15 +61,44 @@ function collectChangedFields(
     return;
   }
   if (isPlainObject(a) && isPlainObject(b)) {
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-    for (const key of keys) {
+    for (const key of Object.keys(a)) {
       if (out.length >= limit) break;
       if (!path && VOLATILE_TOP_LEVEL_FIELDS.has(key)) continue;
       collectChangedFields(a[key], b[key], path ? `${path}.${key}` : key, out, limit);
     }
+    for (const key of Object.keys(b)) {
+      if (out.length >= limit) break;
+      if (key in a) continue;
+      if (!path && VOLATILE_TOP_LEVEL_FIELDS.has(key)) continue;
+      collectChangedFields(undefined, b[key], path ? `${path}.${key}` : key, out, limit);
+    }
     return;
   }
   out.push(path || 'build');
+}
+
+function hasContentDiff(a: unknown, b: unknown, topLevel: boolean): boolean {
+  if (a === b) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const length = Math.max(a.length, b.length);
+    for (let i = 0; i < length; i += 1) {
+      if (hasContentDiff(a[i], b[i], false)) return true;
+    }
+    return false;
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    for (const key of Object.keys(a)) {
+      if (topLevel && VOLATILE_TOP_LEVEL_FIELDS.has(key)) continue;
+      if (hasContentDiff(a[key], b[key], false)) return true;
+    }
+    for (const key of Object.keys(b)) {
+      if (key in a) continue;
+      if (topLevel && VOLATILE_TOP_LEVEL_FIELDS.has(key)) continue;
+      if (hasContentDiff(undefined, b[key], false)) return true;
+    }
+    return false;
+  }
+  return true;
 }
 
 /** Leaf paths that differ between two builds, ignoring `updatedAt`. Stable enough for coalescing. */
@@ -80,7 +109,7 @@ export function changedBuildFields(prev: Build, next: Build): string[] {
 }
 
 export function sameBuildContent(a: Build, b: Build): boolean {
-  return changedBuildFields(a, b).length === 0;
+  return !hasContentDiff(a, b, true);
 }
 
 /**

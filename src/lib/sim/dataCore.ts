@@ -1,15 +1,34 @@
 import type {
   AppData, ArtifactMod, ArtifactType, CardSet, Creature, DataIndexes, GemProp,
-  Material, Perk, Relic, ScenarioDef, SourceClaim, Spec, Spell, Trait,
+  Material, Perk, Relic, ScenarioDef, ScenariosData, SourceClaim, Spec, Spell, Trait,
 } from '../types';
 
-const SHARDS = [
+/** Shards needed by the Home/Workbench/Playbook shell before first paint. */
+export const CORE_SHARDS = [
+  'meta', 'creatures', 'traits', 'spells', 'specs', 'perks', 'relics',
+  'cards', 'artifactMods', 'gemProps', 'reference', 'rules', 'sharedBuilds',
+] as const;
+
+/**
+ * Heavy shards only needed by simulation/Codex/Data pages. They are fetched on demand by the
+ * DataProvider and merged in place so the boot render only waits for CORE_SHARDS.
+ */
+export const DEFERRED_SHARDS = ['materials', 'scenarios'] as const;
+export type DeferredShard = (typeof DEFERRED_SHARDS)[number];
+
+const ALL_SHARDS = [
   'meta', 'creatures', 'traits', 'materials', 'spells', 'specs', 'perks', 'relics',
   'cards', 'artifactMods', 'gemProps', 'reference', 'rules', 'sharedBuilds', 'scenarios',
 ] as const;
 
 function normKey(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function resolveDataBaseUrl(baseUrl?: string): string {
+  if (baseUrl) return baseUrl;
+  const loc = typeof window !== 'undefined' ? window.location.href : (typeof self !== 'undefined' ? self.location.href : 'http://localhost/');
+  return new URL(import.meta.env.BASE_URL || '/', loc).href;
 }
 
 function loadShard<T>(name: string, baseUrl: string): Promise<T> {
@@ -20,16 +39,64 @@ function loadShard<T>(name: string, baseUrl: string): Promise<T> {
   });
 }
 
+/** Loads all 15 shards. Kept intact for tests and non-shell callers. */
 export async function loadAppData(baseUrl?: string): Promise<AppData> {
-  let base = baseUrl;
-  if (!base) {
-    const loc = typeof window !== 'undefined' ? window.location.href : (typeof self !== 'undefined' ? self.location.href : 'http://localhost/');
-    base = new URL(import.meta.env.BASE_URL || '/', loc).href;
-  }
+  const base = resolveDataBaseUrl(baseUrl);
   const entries = await Promise.all(
-    SHARDS.map(async (name) => [name, await loadShard(name, base!)] as const),
+    ALL_SHARDS.map(async (name) => [name, await loadShard(name, base)] as const),
   );
   return Object.fromEntries(entries) as unknown as AppData;
+}
+
+function emptyScenarios(snapshot = ''): ScenariosData {
+  return {
+    meta: { snapshot, ruleset: '', gameBuildId: '', counts: {} },
+    scenarios: [],
+  };
+}
+
+/**
+ * Loads only the shell-critical shards. Deferred shards are present as empty placeholders so
+ * `buildIndexes` and synchronous consumers stay safe until `loadDeferredShard` fills them in.
+ */
+export async function loadCoreAppData(baseUrl?: string): Promise<AppData> {
+  const base = resolveDataBaseUrl(baseUrl);
+  const entries = await Promise.all(
+    CORE_SHARDS.map(async (name) => [name, await loadShard(name, base)] as const),
+  );
+  const data = Object.fromEntries(entries) as unknown as AppData;
+  data.materials = [];
+  data.scenarios = emptyScenarios(data.meta?.snapshot ?? '');
+  return data;
+}
+
+export async function loadDeferredShard<K extends DeferredShard>(
+  name: K,
+  baseUrl?: string,
+): Promise<AppData[K]> {
+  return loadShard<AppData[K]>(name, resolveDataBaseUrl(baseUrl));
+}
+
+/**
+ * Merges a deferred shard into the existing data/index objects in place. Keeping object identity
+ * avoids re-rendering every `useAppData()` consumer (and recomputing advisor/validation memos)
+ * when a lazy shard arrives.
+ */
+export function mergeDeferredShard(
+  data: AppData,
+  index: DataIndexes,
+  patch: Partial<Pick<AppData, DeferredShard>>,
+): void {
+  if (patch.materials !== undefined) {
+    data.materials = patch.materials;
+    index.materialById.clear();
+    for (const material of patch.materials) index.materialById.set(material.id, material);
+  }
+  if (patch.scenarios !== undefined) {
+    data.scenarios = patch.scenarios;
+    index.scenarioById.clear();
+    for (const scenario of patch.scenarios.scenarios) index.scenarioById.set(scenario.id, scenario);
+  }
 }
 
 export function buildIndexes(data: AppData): DataIndexes {

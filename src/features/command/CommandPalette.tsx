@@ -8,8 +8,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
-import { useAppData } from '../../lib/data';
-import { useBuilds } from '../../lib/store';
+import { useAppData, useEnsureAppDataShards } from '../../lib/data';
+import { useBuildActions, useBuildsList } from '../../lib/store';
 import { highlightText } from '../../lib/searchText';
 import { GameIcon } from '../../components/GameIcon';
 import { Kbd } from '../../components/obsidian';
@@ -119,6 +119,9 @@ export interface CommandPaletteProps {
   onClose: () => void;
 }
 
+const PALETTE_SCENARIO_SHARDS = ['scenarios'] as const;
+const PALETTE_NO_SHARDS: readonly [] = [];
+
 /**
  * Global Ctrl/Cmd+K command center (Go | Builds | Codex | Actions). Mounted once inside the
  * router; owns its closing transition, combobox/listbox keyboard model, typed result tabs,
@@ -126,11 +129,14 @@ export interface CommandPaletteProps {
  */
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const { data, index: dataIndex } = useAppData();
-  const { builds, createBuild } = useBuilds();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [render, setRender] = useState(open);
+  // Only subscribe to build edits while the palette is open or animating closed.
+  const builds = useBuildsList(open || render);
+  const { createBuild } = useBuildActions();
+  const scenarioShards = useEnsureAppDataShards(open ? PALETTE_SCENARIO_SHARDS : PALETTE_NO_SHARDS);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<PaletteScope>('go');
   const [type, setType] = useState<ResultTypeFilter>('all');
@@ -229,7 +235,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     render
       ? buildCommandIndex(data, dataIndex, builds, { currentBuildId, currentBuildName, recentIds })
       : null
-  ), [render, data, dataIndex, builds, currentBuildId, currentBuildName, recentIds]);
+  ), [render, data, dataIndex, builds, currentBuildId, currentBuildName, recentIds, scenarioShards.version]);
 
   const activeScope: PaletteScope = pendingTool ? 'builds' : scope;
   const result = useMemo(() => {

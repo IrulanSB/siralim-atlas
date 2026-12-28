@@ -3,6 +3,7 @@ import {
   AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Info, RotateCcw, ShieldCheck, Sparkles, Wrench, X,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
+import { useEnsureAppDataShards } from '../../lib/data';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
 import type { OptimizerCandidateResultV2, OptimizerResultV2 } from '../../lib/sim/optimizerTypes';
 import { assumptionById } from '../../lib/sim/assumptionRegistry';
@@ -59,9 +60,37 @@ export interface UseAdvisorReportResult {
   clearDismissed: () => void;
 }
 
+const ADVISOR_SCENARIO_SHARDS = ['scenarios'] as const;
+const ADVISOR_DISPLAY_ONLY_FIELDS = new Set(['name', 'notes', 'updatedAt', 'createdAt']);
+
+/** Store updates are immutable, so display-only edits keep every content field by reference. */
+function sameAdvisorContent(prev: Build, next: Build): boolean {
+  if (prev === next) return true;
+  if (prev.id !== next.id) return false;
+  const prevRecord = prev as unknown as Record<string, unknown>;
+  const nextRecord = next as unknown as Record<string, unknown>;
+  const prevKeys = Object.keys(prevRecord);
+  const nextKeys = Object.keys(nextRecord);
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (const key of nextKeys) {
+    if (ADVISOR_DISPLAY_ONLY_FIELDS.has(key)) continue;
+    if (prevRecord[key] !== nextRecord[key]) return false;
+  }
+  return true;
+}
+
+interface AdvisorReportCacheEntry {
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+  simOptions: SimOptions | null;
+  report: AdvisorReport;
+}
+
 export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportResult {
   const { build, data, index, simResult, simOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel } = args;
   const [dismissed, setDismissed] = useState<string[]>(() => loadDismissedAdvice(build.id));
+  const reportCacheRef = useRef<AdvisorReportCacheEntry | null>(null);
   useEffect(() => {
     setDismissed(loadDismissedAdvice(build.id));
   }, [build.id]);
@@ -86,6 +115,24 @@ export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportRe
       ...(benchmarkName ? { benchmarkName } : {}),
       ...(settingsLabel ? { settingsLabel } : {}),
     };
+    const hasMeasured = !!(simResult || optimizeResult || optimizeCandidate || benchmarkName || settingsLabel);
+    if (!hasMeasured) {
+      // Static advice ignores the build's display-only name/notes fields; reuse the last report
+      // (O(1) reference check) while the user types in the name field.
+      const cached = reportCacheRef.current;
+      if (
+        cached
+        && cached.data === data
+        && cached.index === index
+        && cached.simOptions === effectiveSimOptions
+        && sameAdvisorContent(cached.build, build)
+      ) {
+        return cached.report;
+      }
+      const next = buildAdvisorReport(build, data, index, options);
+      reportCacheRef.current = { build, data, index, simOptions: effectiveSimOptions, report: next };
+      return next;
+    }
     return buildAdvisorReport(build, data, index, options);
   }, [build, data, index, simResult, effectiveSimOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel]);
 
@@ -256,19 +303,29 @@ export function AdvisorPanelView({
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [scope, activeSlot, build.id]);
 
+  // Scenario library is lazy-loaded on demand; the chip shows a loading label until it arrives.
+  const scenarioShards = useEnsureAppDataShards(ADVISOR_SCENARIO_SHARDS);
+
   // Current build + scenario context (honest: saved settings resolved with party depth).
   const context = useMemo(() => {
     try {
       const saved = simOptions ?? loadSimOptions();
       const resolvedInput = resolveDefaultSimOptions(saved, build, data);
-      const summary = describeScenario(resolveSimScenario(resolvedInput, data, index));
       const instability = resolveInstabilityMetadata(resolvedInput.instability ?? 0).level;
       const gear = resolvedInput.gearMode === 'max' ? 'Max gear' : 'Benchmark gear';
+      if (!scenarioShards.ready) {
+        return {
+          scenarioLabel: scenarioShards.error ? 'Scenario library unavailable' : 'Loading scenario…',
+          instability,
+          gear,
+        };
+      }
+      const summary = describeScenario(resolveSimScenario(resolvedInput, data, index));
       return { scenarioLabel: summary.label, instability, gear };
     } catch {
       return null;
     }
-  }, [simOptions, build, data, index]);
+  }, [simOptions, build, data, index, scenarioShards.ready, scenarioShards.error]);
 
   // Local quick view filters initialized from Settings defaults; never persisted from the panel.
   const toggleCategory = (cat: AdvisorCategory) => {

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, RefreshCw, User } from 'lucide-react';
 import { logout } from '../../lib/accountApi';
 import { initials } from '../../lib/format';
-import { useAccountSyncSummary, useCloudSync } from './CloudSyncProvider';
+import { useAccountSyncSummary, useCloudSyncStatus } from './CloudSyncProvider';
 import './account.css';
 
 /**
@@ -12,7 +12,7 @@ import './account.css';
  * - signed in: initials avatar button opening a small menu (Profile / Sync now / Log out)
  */
 export function AccountMenu() {
-  const { session, user, syncing, conflicts, pending, syncNow } = useCloudSync();
+  const { session, user, syncing, conflicts, pending, syncNow } = useCloudSyncStatus();
   const summary = useAccountSyncSummary();
   const navigate = useNavigate();
   const { pathname } = useLocation();
