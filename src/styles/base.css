@@ -706,6 +706,12 @@ details > summary:focus-visible { outline: 2px solid var(--gold-bright); outline
   animation: obs-toast-in var(--obs-d2) var(--obs-ease-out) both;
 }
 
+.update-toast { gap: 8px; padding-right: 6px; }
+.update-toast-text { font-size: 12px; }
+.update-toast-btn { flex: none; }
+.turnstile-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.turnstile-retry { flex: none; }
+
 /* Boot screen — flat panel, no pulsing mark */
 .boot-screen { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .boot-card {

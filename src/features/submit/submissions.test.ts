@@ -5,7 +5,7 @@ import {
   MORE_DETAIL_FIELDS, REQUIRED_DESCRIBE_FIELDS, SUBMIT_STEPS, describeSubmitError, emptyMetaState,
   initialSubmitMeta, prefillMetaFromTarget, submitCheckRows, submitGate,
 } from './SubmitPage';
-import { TurnstileBox } from '../home/TurnstileBox';
+import { TurnstileBox, createTurnstileController, type TurnstileApi } from '../home/TurnstileBox';
 import type { RevisionTarget, SharedBuildLike, SubmissionValidation } from '../../lib/submissions';
 import { makeTestBuild } from '../playbook/playbookTestFixtures';
 
@@ -138,5 +138,76 @@ describe('submit flow model', () => {
 describe('TurnstileBox', () => {
   it('renders nothing without a site key instead of loading external script', () => {
     expect(renderToStaticMarkup(createElement(TurnstileBox, { siteKey: null, onToken: noop }))).toBe('');
+  });
+
+  it('mounts once, resets via the Turnstile JS API and removes only on teardown', () => {
+    const calls: string[] = [];
+    let options: Record<string, unknown> = {};
+    const api: TurnstileApi = {
+      render: (_host, opts) => {
+        calls.push('render');
+        options = opts;
+        return 'widget-1';
+      },
+      reset: (id) => { calls.push(`reset:${id}`); },
+      remove: (id) => { calls.push(`remove:${id}`); },
+    };
+    const tokens: string[] = [];
+    let expired = 0;
+    let errors = 0;
+    const controller = createTurnstileController({
+      onToken: (token) => tokens.push(token),
+      onExpired: () => { expired += 1; },
+      onError: () => { errors += 1; },
+    });
+    const host = {} as HTMLElement;
+    expect(controller.mount(api, host, { siteKey: 'site-key', theme: 'dark' })).toBe(true);
+    expect(controller.widgetId).toBe('widget-1');
+    expect(calls).toEqual(['render']);
+    expect(options).toMatchObject({ sitekey: 'site-key', theme: 'dark', appearance: 'interaction-only' });
+    // Already mounted: a re-render request must not tear down or render a second widget.
+    expect(controller.mount(api, host, { siteKey: 'site-key', theme: 'dark' })).toBe(false);
+    expect(calls).toEqual(['render']);
+    expect(controller.reset(api)).toBe(true);
+    expect(calls).toEqual(['render', 'reset:widget-1']);
+    (options.callback as (token: string) => void)('token-1');
+    (options['expired-callback'] as () => void)();
+    (options['timeout-callback'] as () => void)();
+    (options['error-callback'] as () => void)();
+    expect(tokens).toEqual(['token-1']);
+    expect(expired).toBe(2);
+    expect(errors).toBe(1);
+    controller.remove(api);
+    expect(controller.widgetId).toBeNull();
+    expect(calls).toEqual(['render', 'reset:widget-1', 'remove:widget-1']);
+    controller.remove(api);
+    expect(calls).toEqual(['render', 'reset:widget-1', 'remove:widget-1']);
+  });
+
+  it('reports render/reset failures through the error callback instead of throwing', () => {
+    let errors = 0;
+    const controller = createTurnstileController({
+      onToken: noop,
+      onExpired: noop,
+      onError: () => { errors += 1; },
+    });
+    const host = {} as HTMLElement;
+    expect(controller.mount({ render: () => { throw new Error('blocked'); } }, host, { siteKey: 'k', theme: 'light' })).toBe(false);
+    expect(controller.widgetId).toBeNull();
+    expect(errors).toBe(1);
+    expect(controller.reset({
+      render: () => 'unused',
+      reset: () => { throw new Error('gone'); },
+    })).toBe(false);
+    expect(controller.mount({
+      render: () => 'widget-2',
+      reset: () => { throw new Error('gone'); },
+    }, host, { siteKey: 'k', theme: 'light' })).toBe(true);
+    expect(controller.reset({
+      render: () => 'unused',
+      reset: () => { throw new Error('gone'); },
+    })).toBe(false);
+    expect(errors).toBe(2);
+    expect(controller.widgetId).toBe('widget-2');
   });
 });

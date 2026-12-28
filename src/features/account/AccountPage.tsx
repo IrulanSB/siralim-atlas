@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   AlertTriangle, Check, Cloud, Copy, Download, HardDrive, KeyRound, Lock, LogOut, RefreshCw, ShieldCheck,
   Upload, User, UserPlus,
 } from 'lucide-react';
-import { checkAtlasHealth, getIruApiConfig } from '../../lib/iruApi';
+import { getIruApiConfig } from '../../lib/iruApi';
 import {
   changePassword, describeAccountError, login, logout, recover, register, saveAuthSession,
   validateDisplayName, validatePassword, validateUsername,
@@ -14,7 +14,6 @@ import { formatByteSize, type CloudConflict, type ConflictResolution } from '../
 import { formatDateTime, formatNumber, initials, pluralize } from '../../lib/format';
 import { useBuilds } from '../../lib/store';
 import { Accordion, InfoTip } from '../../components/obsidian';
-import { TurnstileBox } from '../home/TurnstileBox';
 import { useAccountSyncSummary, useCloudSync } from './CloudSyncProvider';
 import { ConflictCard, UploadCandidateList, UploadResultList } from './AccountCards';
 import { MySubmissionsPanel } from './MySubmissionsPanel';
@@ -96,7 +95,6 @@ function StatusNotice({ message }: { message?: string | null }) {
 function useConfigState() {
   const [configLoaded, setConfigLoaded] = useState(false);
   const [apiBase, setApiBase] = useState('');
-  const [siteKey, setSiteKey] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -105,29 +103,16 @@ function useConfigState() {
       .then((cfg) => {
         if (cancelled) return;
         setApiBase(cfg.apiBaseUrl);
-        setSiteKey(cfg.turnstileSiteKey || '');
         setConfigLoaded(true);
       })
       .catch(() => {
         if (cancelled) return;
         setApiBase('');
-        setSiteKey('');
         setConfigLoaded(true);
       });
     return () => { cancelled = true; };
   }, [retry]);
-  useEffect(() => {
-    if (!apiBase) return undefined;
-    let cancelled = false;
-    checkAtlasHealth({ apiBaseUrl: apiBase })
-      .then((health) => {
-        if (cancelled) return;
-        if (health.ok && health.turnstileSiteKey) setSiteKey((current) => current || health.turnstileSiteKey!);
-      })
-      .catch(() => { /* Turnstile site key stays config-only */ });
-    return () => { cancelled = true; };
-  }, [apiBase]);
-  return { configLoaded, apiBase, siteKey, retryConfig: () => setRetry((n) => n + 1) };
+  return { configLoaded, apiBase, retryConfig: () => setRetry((n) => n + 1) };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,7 +121,7 @@ function useConfigState() {
 
 export function AccountPage() {
   const session = useCloudSync().session;
-  const { configLoaded, apiBase, siteKey, retryConfig } = useConfigState();
+  const { configLoaded, apiBase, retryConfig } = useConfigState();
   return (
     <main className="page-wrap account-page">
       <header className="account-head">
@@ -158,7 +143,7 @@ export function AccountPage() {
       ) : session ? (
         <SignedInView apiBase={apiBase} session={session} />
       ) : (
-        <SignedOutView apiBase={apiBase} siteKey={siteKey} onRetryConfig={retryConfig} />
+        <SignedOutView apiBase={apiBase} onRetryConfig={retryConfig} />
       )}
     </main>
   );
@@ -181,7 +166,7 @@ function UserBadge({ session }: { session: AuthSession }) {
 // Signed-out: sign in / create account / recover / recovery codes
 // ---------------------------------------------------------------------------
 
-function SignedOutView({ apiBase, siteKey, onRetryConfig }: { apiBase: string; siteKey: string; onRetryConfig: () => void }) {
+function SignedOutView({ apiBase, onRetryConfig }: { apiBase: string; onRetryConfig: () => void }) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [pendingRecovery, setPendingRecovery] = useState<PendingRecovery | null>(null);
 
@@ -249,17 +234,15 @@ function SignedOutView({ apiBase, siteKey, onRetryConfig }: { apiBase: string; s
         </div>
         <div id="account-auth-panel" role="tabpanel" aria-labelledby={mode === 'register' ? 'account-tab-register' : 'account-tab-login'}>
           {mode === 'login' ? (
-            <LoginForm apiBase={apiBase} siteKey={siteKey} onRecover={() => setMode('recover')} />
+            <LoginForm apiBase={apiBase} onRecover={() => setMode('recover')} />
           ) : mode === 'register' ? (
             <RegisterForm
               apiBase={apiBase}
-              siteKey={siteKey}
               onCreated={(payload) => setPendingRecovery(payload)}
             />
           ) : (
             <RecoverForm
               apiBase={apiBase}
-              siteKey={siteKey}
               onBack={() => setMode('login')}
               onRecovered={(payload) => setPendingRecovery(payload)}
             />
@@ -286,43 +269,14 @@ function SignedOutView({ apiBase, siteKey, onRetryConfig }: { apiBase: string; s
 
 interface AuthFormProps {
   apiBase: string;
-  siteKey: string;
 }
 
-function useTurnstile(siteKey: string) {
-  const [token, setToken] = useState<string | null>(null);
-  const [resetKey, setResetKey] = useState(0);
-  const reset = useCallback(() => {
-    setToken(null);
-    if (siteKey) setResetKey((n) => n + 1);
-  }, [siteKey]);
-  return { token, setToken, resetKey, reset };
-}
-
-function TurnstileSlot({
-  siteKey, onToken, resetKey,
-}: {
-  siteKey: string;
-  onToken: (token: string | null) => void;
-  resetKey: number;
-}) {
-  if (!siteKey) {
-    return (
-      <p className="account-hint">
-        Verification widget isn’t configured here. If the server requires verification, the attempt will say so.
-      </p>
-    );
-  }
-  return <TurnstileBox siteKey={siteKey} onToken={onToken} resetKey={resetKey} />;
-}
-
-function LoginForm({ apiBase, siteKey, onRecover }: AuthFormProps & { onRecover: () => void }) {
+function LoginForm({ apiBase, onRecover }: AuthFormProps & { onRecover: () => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { token, setToken, resetKey, reset } = useTurnstile(siteKey);
   const aliveRef = useRef(true);
   useEffect(() => () => { aliveRef.current = false; }, []);
 
@@ -336,18 +290,16 @@ function LoginForm({ apiBase, siteKey, onRecover }: AuthFormProps & { onRecover:
     setGeneral(null);
     if (Object.keys(next).length > 0) return;
     setBusy(true);
-    const res = await login({ username, password, turnstileToken: token }, { apiBaseUrl: apiBase });
+    const res = await login({ username, password }, { apiBaseUrl: apiBase });
     if (!aliveRef.current) return;
     setBusy(false);
     if (!res.ok) {
       if (res.fieldErrors) setErrors(res.fieldErrors);
       setGeneral(describeAccountError(res, 'login'));
-      reset();
       return;
     }
     setPassword('');
     setErrors({});
-    reset();
   };
 
   return (
@@ -388,8 +340,7 @@ function LoginForm({ apiBase, siteKey, onRecover }: AuthFormProps & { onRecover:
         />
         <FieldError id="account-login-password-error" message={errors.password} />
       </div>
-      <TurnstileSlot siteKey={siteKey} onToken={setToken} resetKey={resetKey} />
-      <GeneralError message={general ?? errors.turnstileToken} />
+      <GeneralError message={general} />
       <div className="account-form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
           <User size={13} aria-hidden="true" /> {busy ? 'Signing in…' : 'Sign in'}
@@ -402,7 +353,7 @@ function LoginForm({ apiBase, siteKey, onRecover }: AuthFormProps & { onRecover:
   );
 }
 
-function RegisterForm({ apiBase, siteKey, onCreated }: AuthFormProps & { onCreated: (payload: PendingRecovery) => void }) {
+function RegisterForm({ apiBase, onCreated }: AuthFormProps & { onCreated: (payload: PendingRecovery) => void }) {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -410,7 +361,6 @@ function RegisterForm({ apiBase, siteKey, onCreated }: AuthFormProps & { onCreat
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { token, setToken, resetKey, reset } = useTurnstile(siteKey);
   const aliveRef = useRef(true);
   useEffect(() => () => { aliveRef.current = false; }, []);
 
@@ -430,7 +380,7 @@ function RegisterForm({ apiBase, siteKey, onCreated }: AuthFormProps & { onCreat
     if (Object.keys(next).length > 0) return;
     setBusy(true);
     const res = await register(
-      { username, password, displayName: displayName.trim() || undefined, turnstileToken: token },
+      { username, password, displayName: displayName.trim() || undefined },
       { apiBaseUrl: apiBase, persistSession: false },
     );
     if (!aliveRef.current) return;
@@ -445,13 +395,11 @@ function RegisterForm({ apiBase, siteKey, onCreated }: AuthFormProps & { onCreat
       }
       setErrors(fields);
       setGeneral(describeAccountError(res, 'register'));
-      reset();
       return;
     }
     const data: AuthWithRecoveryCodes = res.data;
     setPassword('');
     setConfirmPassword('');
-    reset();
     onCreated({
       session: { token: data.token, expiresAt: data.expiresAt, user: data.user },
       codes: data.recoveryCodes,
@@ -534,8 +482,7 @@ function RegisterForm({ apiBase, siteKey, onCreated }: AuthFormProps & { onCreat
           <FieldError id="account-register-confirm-error" message={errors.confirmPassword} />
         </div>
       </div>
-      <TurnstileSlot siteKey={siteKey} onToken={setToken} resetKey={resetKey} />
-      <GeneralError message={general ?? errors.turnstileToken} />
+      <GeneralError message={general} />
       <div className="account-form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
           <UserPlus size={13} aria-hidden="true" /> {busy ? 'Creating account…' : 'Create account'}
@@ -547,7 +494,7 @@ function RegisterForm({ apiBase, siteKey, onCreated }: AuthFormProps & { onCreat
 }
 
 function RecoverForm({
-  apiBase, siteKey, onBack, onRecovered,
+  apiBase, onBack, onRecovered,
 }: AuthFormProps & { onBack: () => void; onRecovered: (payload: PendingRecovery) => void }) {
   const [username, setUsername] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
@@ -556,7 +503,6 @@ function RecoverForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { token, setToken, resetKey, reset } = useTurnstile(siteKey);
   const aliveRef = useRef(true);
   useEffect(() => () => { aliveRef.current = false; }, []);
 
@@ -575,7 +521,7 @@ function RecoverForm({
     if (Object.keys(next).length > 0) return;
     setBusy(true);
     const res = await recover(
-      { username, recoveryCode, newPassword, turnstileToken: token },
+      { username, recoveryCode, newPassword },
       { apiBaseUrl: apiBase, persistSession: false },
     );
     if (!aliveRef.current) return;
@@ -590,13 +536,11 @@ function RecoverForm({
       }
       setErrors(fields);
       setGeneral(describeAccountError(res, 'recover'));
-      reset();
       return;
     }
     const data = res.data;
     setNewPassword('');
     setConfirmPassword('');
-    reset();
     onRecovered({
       session: { token: data.token, expiresAt: data.expiresAt, user: data.user },
       codes: data.recoveryCodes,
@@ -679,8 +623,7 @@ function RecoverForm({
           <FieldError id="account-recover-confirm-error" message={errors.confirmPassword} />
         </div>
       </div>
-      <TurnstileSlot siteKey={siteKey} onToken={setToken} resetKey={resetKey} />
-      <GeneralError message={general ?? errors.turnstileToken} />
+      <GeneralError message={general} />
       <div className="account-form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>
           <KeyRound size={13} aria-hidden="true" /> {busy ? 'Resetting password…' : 'Reset password & sign in'}

@@ -12,7 +12,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
+      // Registered manually from UpdatePrompt (prompt mode; user-clicked reload only).
+      injectRegister: null,
       // Workbox's globPatterns picks up the icons and data shards from dist, so includeAssets is
       // intentionally omitted and manifest icons are not re-added: both duplicated every entry.
       includeManifestIcons: false,

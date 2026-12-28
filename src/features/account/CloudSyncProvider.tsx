@@ -158,13 +158,16 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     setMeLoading(true);
     const res = await fetchMe({});
     const still = loadAuthSession();
-    if (!still || still.user.id !== current.user.id) return;
+    if (!still || still.user.id !== current.user.id) {
+      setMeLoading(false);
+      return;
+    }
     if (res.ok) {
       meRef.current = res.data;
       setMe(res.data);
       setMeError(null);
     } else {
-      meRef.current = null;
+      // Keep the last known account/limits on transient errors; only surface a retryable message.
       setMeError(describeAccountError(res));
     }
     setMeLoading(false);

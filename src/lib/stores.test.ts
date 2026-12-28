@@ -18,7 +18,11 @@ import {
 } from './playbookStore';
 import type { PlaybookProgress, StorageLike } from './playbookStore';
 import type { OptimizeConfig, OptimizerResultV2 } from './sim/optimizerTypes';
-import type { Build } from './types';
+import type { AppData, Build, DataIndexes } from './types';
+import {
+  BUILDS_CORRUPT_BACKUP_KEY, BUILDS_STORAGE_KEY, loadInitialStore, readStoredBuildsRaw,
+  type BuildsRawStorage,
+} from './store';
 
 function baseBuild(): Build {
   const b = createEmptyBuild('snap-1', 'Base Build');
@@ -369,5 +373,59 @@ describe('playbookStore', () => {
     expect(readPlaybookProgress('b1', storage)).toEqual({ steps: ['x'], shop: [] });
     expect(readGlobalSections(null)).toEqual(DEFAULT_PLAYBOOK_SECTIONS);
     expect(readBuildSections('b1', null).isOverride).toBe(false);
+  });
+});
+
+describe('build store corrupt storage recovery', () => {
+  function rawStorage(initial: Record<string, string>, failingKeys: string[] = []) {
+    const map = new Map<string, string>(Object.entries(initial));
+    const storage: BuildsRawStorage = {
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => {
+        if (failingKeys.includes(key)) throw new Error('QuotaExceededError');
+        map.set(key, value);
+      },
+    };
+    return { map, storage };
+  }
+
+  it('backs up corrupt/unparseable raw payloads before resetting to an empty library', () => {
+    const corrupt = '[{"id":"build_broken","party":[';
+    const { map, storage } = rawStorage({ [BUILDS_STORAGE_KEY]: corrupt });
+    expect(readStoredBuildsRaw(storage)).toEqual({ value: null, raw: corrupt, corrupt: true, backedUp: true });
+    expect(map.get(BUILDS_CORRUPT_BACKUP_KEY)).toBe(corrupt);
+
+    const loaded = loadInitialStore({} as AppData, {} as DataIndexes, storage);
+    expect(loaded.builds).toEqual([]);
+    expect(loaded.needsInitialSave).toBe(true);
+    expect(map.get(BUILDS_CORRUPT_BACKUP_KEY)).toBe(corrupt);
+
+    // A parseable but non-array value is treated as corrupt too (backed up, not silently dropped).
+    const nonArray = '{"builds":[]}';
+    const second = rawStorage({ [BUILDS_STORAGE_KEY]: nonArray });
+    expect(readStoredBuildsRaw(second.storage)).toMatchObject({ corrupt: true, backedUp: true, raw: nonArray });
+    expect(second.map.get(BUILDS_CORRUPT_BACKUP_KEY)).toBe(nonArray);
+  });
+
+  it('leaves the primary key untouched when the corrupt backup cannot be written', () => {
+    const corrupt = 'not-json';
+    const { map, storage } = rawStorage({ [BUILDS_STORAGE_KEY]: corrupt }, [BUILDS_CORRUPT_BACKUP_KEY]);
+    expect(readStoredBuildsRaw(storage)).toEqual({ value: null, raw: corrupt, corrupt: true, backedUp: false });
+    const loaded = loadInitialStore({} as AppData, {} as DataIndexes, storage);
+    expect(loaded.builds).toEqual([]);
+    expect(loaded.needsInitialSave).toBe(false);
+    expect(map.get(BUILDS_STORAGE_KEY)).toBe(corrupt);
+    expect(map.has(BUILDS_CORRUPT_BACKUP_KEY)).toBe(false);
+  });
+
+  it('keeps normal empty/valid stored arrays working without creating a backup', () => {
+    const valid = rawStorage({ [BUILDS_STORAGE_KEY]: '[]' });
+    expect(readStoredBuildsRaw(valid.storage)).toEqual({ value: [], raw: '[]', corrupt: false, backedUp: false });
+    const loaded = loadInitialStore({} as AppData, {} as DataIndexes, valid.storage);
+    expect(loaded.builds).toEqual([]);
+    expect(loaded.needsInitialSave).toBe(false);
+    expect(valid.map.has(BUILDS_CORRUPT_BACKUP_KEY)).toBe(false);
+    expect(readStoredBuildsRaw(rawStorage({}).storage)).toBeNull();
+    expect(loadInitialStore({} as AppData, {} as DataIndexes, rawStorage({}).storage).needsInitialSave).toBe(true);
   });
 });

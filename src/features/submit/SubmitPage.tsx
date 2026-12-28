@@ -167,9 +167,9 @@ export function describeSubmitError(res: { error: string; reasonCode?: string; s
     case 'open_revision_exists':
       return 'A revision is already awaiting review for this submission.';
     case 'turnstile_required':
-      return 'Verification is required — complete the verification widget and retry.';
+      return 'Verification is required — retry.';
     case 'turnstile_failed':
-      return 'Verification failed — complete the widget again and retry.';
+      return 'Verification failed — retry.';
     case 'turnstile_unavailable':
       return 'Verification is temporarily unavailable — retry in a moment.';
     case 'database_unavailable':
@@ -752,8 +752,10 @@ function SubmitPageInner({ build }: { build: Build }) {
         if (!res.ok) {
           setSubmitError(describeRevisionError(res));
           if (res.error === 'turnstile_failed' || res.error === 'turnstile_required' || /turnstile/i.test(res.error)) {
-            setTurnstileToken(null);
-            setTurnstileReset((n) => n + 1);
+            if (!isRevisionMode) {
+              setTurnstileToken(null);
+              setTurnstileReset((n) => n + 1);
+            }
           }
           if (res.error === 'open_revision_exists' || res.error === 'revision_conflict') {
             setOwnedNonce((n) => n + 1);
@@ -761,7 +763,7 @@ function SubmitPageInner({ build }: { build: Build }) {
           return;
         }
         setRevisionSubmitted({ revision: res.data.revision, title: payload.title || build.name });
-        if (siteKey) {
+        if (!isRevisionMode && siteKey) {
           setTurnstileToken(null);
           setTurnstileReset((n) => n + 1);
         }
@@ -1784,15 +1786,15 @@ function SubmitPageInner({ build }: { build: Build }) {
                   </div>
                 ) : null}
 
-                {siteKey && apiBase && (
+                {siteKey && apiBase && !isRevisionMode && (
                   <div className="submit-turnstile">
                     <TurnstileBox siteKey={siteKey} onToken={setTurnstileToken} resetKey={turnstileReset} />
                   </div>
                 )}
-                {apiBase && turnstileRequired && !siteKey && (
+                {apiBase && turnstileRequired && !siteKey && !isRevisionMode && (
                   <div className="submit-backend-note is-warn" role="status">
                     <Info size={13} aria-hidden="true" />
-                    <span>Verification is required but no Turnstile site key is configured; submitting may be rejected until it is set.</span>
+                    <span>Verification is required, but this site's verification key is missing; submitting may be rejected until it is set.</span>
                   </div>
                 )}
 

@@ -8,7 +8,9 @@ import {
 } from './buildHistory';
 import type { BuildHistoryState } from './buildHistory';
 
-const STORAGE_KEY = 'siralim-atlas.builds.v1';
+export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
+export const BUILDS_CORRUPT_BACKUP_KEY = `${BUILDS_STORAGE_KEY}.corrupt-backup`;
+const STORAGE_KEY = BUILDS_STORAGE_KEY;
 /** Debounce for localStorage writes; short enough to survive a tab close, long enough to batch edits. */
 export const SAVE_DEBOUNCE_MS = 400;
 
@@ -57,14 +59,63 @@ type BuildActions = Pick<
 const DEFAULT_SAVED_STATUS: BuildSaveStatus = Object.freeze({ state: 'saved' });
 const EMPTY_BUILDS: Build[] = Object.freeze([]) as unknown as Build[];
 
-function loadStoredRaw(): { value: unknown; raw: string } | null {
+export interface BuildsRawStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface StoredBuildsRaw {
+  value: unknown;
+  raw: string;
+  /** True when the stored payload was not a parseable array and had to be set aside. */
+  corrupt: boolean;
+  /** True when the corrupt raw payload is safely preserved under BUILDS_CORRUPT_BACKUP_KEY. */
+  backedUp: boolean;
+}
+
+function defaultBuildsStorage(): BuildsRawStorage | null {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    return { value: JSON.parse(raw), raw };
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // hardened/blocked storage
+  }
+  return null;
+}
+
+/** Copies the unreadable payload to the backup key; returns false when storage refuses the write. */
+export function backupCorruptBuildsPayload(storage: BuildsRawStorage, raw: string): boolean {
+  try {
+    storage.setItem(BUILDS_CORRUPT_BACKUP_KEY, raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads the persisted library without destroying an unreadable payload. Corrupt JSON or a
+ * non-array value is copied to BUILDS_CORRUPT_BACKUP_KEY; callers must not overwrite the
+ * primary key when `backedUp` is false.
+ */
+export function readStoredBuildsRaw(storage: BuildsRawStorage | null): StoredBuildsRaw | null {
+  if (!storage) return null;
+  let raw: string | null;
+  try {
+    raw = storage.getItem(STORAGE_KEY);
   } catch {
     return null;
   }
+  if (!raw) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { value: null, raw, corrupt: true, backedUp: backupCorruptBuildsPayload(storage, raw) };
+  }
+  if (!Array.isArray(value)) {
+    return { value, raw, corrupt: true, backedUp: backupCorruptBuildsPayload(storage, raw) };
+  }
+  return { value, raw, corrupt: false, backedUp: false };
 }
 
 function describeStorageError(err: unknown): string {
@@ -113,16 +164,25 @@ function saveStored(builds: readonly Build[], cache?: WeakMap<Build, string>): S
   }
 }
 
-interface InitialStore {
+export interface InitialStore {
   builds: Build[];
   loadedAt: number;
   needsInitialSave: boolean;
 }
 
-function loadInitialStore(data: AppData, index: DataIndexes): InitialStore {
+export function loadInitialStore(
+  data: AppData,
+  index: DataIndexes,
+  storage: BuildsRawStorage | null = defaultBuildsStorage(),
+): InitialStore {
   const loadedAt = Date.now();
-  const stored = loadStoredRaw();
+  const stored = readStoredBuildsRaw(storage);
   if (stored === null) return { builds: [], loadedAt, needsInitialSave: true };
+  if (stored.corrupt) {
+    // Preserve the unreadable payload before replacing it. If the backup write failed,
+    // leave the primary key untouched (no initial save) so nothing is lost.
+    return { builds: [], loadedAt, needsInitialSave: stored.backedUp };
+  }
 
   // One-time migration of the persisted library: drop retired sample builds, strip dead
   // community origins/generated notes (keeping user notes) and normalize gem arrays.
@@ -130,7 +190,8 @@ function loadInitialStore(data: AppData, index: DataIndexes): InitialStore {
   try {
     migrated = migrateStoredBuilds(stored.value);
   } catch {
-    migrated = [];
+    const backedUp = storage ? backupCorruptBuildsPayload(storage, stored.raw) : false;
+    return { builds: [], loadedAt, needsInitialSave: backedUp };
   }
   let changed = false;
   try {

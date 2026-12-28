@@ -669,6 +669,11 @@ describe('accountApi auth flows', () => {
     expect(loginMock.calls[0]).toMatchObject({ url: `${BASE}/v1/auth/login`, body: { username: 'Builder_01', password: 'secret-pass', turnstileToken: 'ts' } });
     expect(loadAuthSession(storage, NOW)?.token).toBe('tok_login');
 
+    // Account sign-in/register/recover no longer send a verification token when none is provided.
+    const noTokenMock = mockFetch(() => jsonResponse({ ok: true, token: 'tok_notoken', expiresAt: FUTURE, user: USER }));
+    expect((await login({ username: 'Builder_01', password: 'secret-pass' }, { ...BASE_OPTIONS, storage: makeStorage(), fetchImpl: noTokenMock.fetchImpl })).ok).toBe(true);
+    expect(noTokenMock.calls[0].body).toEqual({ username: 'Builder_01', password: 'secret-pass' });
+
     const logoutMock = mockFetch(() => jsonResponse({ ok: true, revoked: true }));
     expect(await logout({ ...BASE_OPTIONS, storage, fetchImpl: logoutMock.fetchImpl })).toEqual({ ok: true, status: 200, data: { revoked: true } });
     expect(logoutMock.calls[0]).toMatchObject({ url: `${BASE}/v1/auth/logout`, headers: { Authorization: 'Bearer tok_login' } });
@@ -737,10 +742,30 @@ describe('accountApi profile + cloud builds', () => {
     const offline = await me({ ...BASE_OPTIONS, storage, fetchImpl: mockFetch(() => Promise.reject(new Error('offline'))).fetchImpl });
     expect(offline).toMatchObject({ ok: false, error: 'network_error', network: true });
     if (!offline.ok) expect(describeAccountError(offline)).toMatch(/Network unavailable/);
+    expect(loadAuthSession(storage, NOW)?.token).toBe('tok_net');
     const hang: typeof fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
     expect(await me({ ...BASE_OPTIONS, storage, fetchImpl: hang, timeoutMs: 10 })).toMatchObject({ ok: false, error: 'timeout', network: true });
+    expect(loadAuthSession(storage, NOW)?.token).toBe('tok_net');
     expect(await me({ apiBaseUrl: '', storage, now: () => NOW })).toMatchObject({ ok: false, error: 'disabled', disabled: true });
     expect(await me({ apiBaseUrl: BASE, storage: makeStorage(), now: () => NOW })).toMatchObject({ ok: false, error: 'not_signed_in', status: 401 });
+
+    // Transient/ambiguous failures keep the stored session; only genuine invalid-session codes clear it.
+    for (const [status, body] of [
+      [401, { ok: false, error: 'unauthorized', message: 'Authentication required.' }],
+      [401, { ok: false, error: 'http_401' }],
+      [429, { ok: false, error: 'rate_limited', message: 'Too many requests.' }],
+      [500, { ok: false, error: 'internal_error' }],
+      [503, { ok: false, error: 'database_unavailable' }],
+    ] as const) {
+      saveAuthSession({ token: 'tok_keep', expiresAt: FUTURE, user: USER }, storage);
+      const failed = await me({ ...BASE_OPTIONS, storage, fetchImpl: mockFetch(() => jsonResponse(body, status)).fetchImpl });
+      expect(failed).toMatchObject({ ok: false, status });
+      expect(loadAuthSession(storage, NOW)?.token, `${status} ${JSON.stringify(body)}`).toBe('tok_keep');
+    }
+    saveAuthSession({ token: 'tok_expired_code', expiresAt: FUTURE, user: USER }, storage);
+    expect(await me({ ...BASE_OPTIONS, storage, fetchImpl: mockFetch(() => jsonResponse({ ok: false, error: 'token_expired' }, 401)).fetchImpl }))
+      .toMatchObject({ ok: false, error: 'token_expired' });
+    expect(loadAuthSession(storage, NOW)).toBeNull();
   });
 
   it('maps list/get/put/delete/import builds, bodies, tombstones and conflicts', async () => {

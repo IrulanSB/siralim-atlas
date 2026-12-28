@@ -9,7 +9,7 @@
  *   logged or placed in URLs. `Cache-Control: no-store` is set by the Worker.
  * - The session lives under `siralim-atlas.iru.auth.v1` (the `siralim-atlas.iru.*` namespace is
  *   excluded from backups and cleared by Settings → Storage → API cache / Delete everything).
- *   Expired sessions are dropped on load; authenticated 401 responses clear the session.
+ *   Expired sessions are dropped on load; only explicit invalid/expired-session 401s clear the session.
  * - Base URL comes from the same `api-config.json` as the existing `iruApi` client.
  */
 import { fetchWithTimeout, getIruApiBaseUrl, normalizeApiBaseUrl, type CacheStorage } from './iruApi';
@@ -322,6 +322,29 @@ export function normalizeAuthSession(raw: unknown, now: number = Date.now()): Au
   const session: AuthSession = { token, expiresAt, user };
   if (isAuthSessionExpired(session, now)) return null;
   return session;
+}
+
+/**
+ * True only when the API explicitly reports the bearer token/session is invalid or expired.
+ * Transient failures (network/timeout/5xx/429) and ambiguous 401s must never clear credentials.
+ */
+export function isSessionInvalidErrorCode(code: string | null | undefined): boolean {
+  if (!code) return false;
+  const normalized = code.trim().toLowerCase();
+  switch (normalized) {
+    case 'invalid_session':
+    case 'invalid_token':
+    case 'token_invalid':
+    case 'session_expired':
+    case 'expired_session':
+    case 'token_expired':
+    case 'expired_token':
+    case 'expired':
+    case 'invalid':
+      return true;
+    default:
+      return normalized.startsWith('invalid_session');
+  }
 }
 
 function removeStoredSession(storage: CacheStorage | null): void {
@@ -680,7 +703,7 @@ export function describeAccountError(
     }
     case 'turnstile_failed':
     case 'turnstile_required':
-      return 'Verification failed — complete the verification widget and retry.';
+      return 'Verification failed — retry.';
     case 'turnstile_unavailable':
       return 'Verification is temporarily unavailable — retry in a moment.';
     case 'invalid_credentials':
@@ -766,7 +789,7 @@ interface AccountRequestArgs {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   body?: unknown;
-  /** When true, attaches the stored session bearer token (and clears it on 401). */
+  /** When true, attaches the stored session bearer token (and clears it only on invalid_session/expired). */
   auth: boolean;
   timeoutMs?: number;
 }
@@ -820,10 +843,12 @@ async function accountRequest<T>(
     body = null;
   }
   if (res.status === 401 && args.auth) {
-    // The server rejected the bearer session (expired/revoked): clear local auth immediately.
-    clearAuthSession(storage);
     const failure = parseFailure(res.status, body, headerRetryAfter(res));
-    if (failure.error === 'http_401') failure.error = 'invalid_session';
+    // Only a genuine invalid/expired-session code may clear local credentials; an
+    // ambiguous 401 (e.g. missing/malformed header via a proxy) keeps the stored session.
+    if (isSessionInvalidErrorCode(failure.error)) {
+      clearAuthSession(storage);
+    }
     return failure;
   }
   if (!res.ok || (isRecord(body) && body.ok === false)) {
@@ -845,8 +870,9 @@ async function accountRequest<T>(
   return { ok: true, data: parsed, status: res.status };
 }
 
-function turnstileField(token: string | null | undefined): { turnstileToken: string } {
-  return { turnstileToken: typeof token === 'string' ? token : '' };
+function turnstileField(token: string | null | undefined): { turnstileToken?: string } {
+  // Auth endpoints no longer require Turnstile; keep accepting an optional token for old clients.
+  return typeof token === 'string' && token ? { turnstileToken: token } : {};
 }
 
 // ---------------------------------------------------------------------------

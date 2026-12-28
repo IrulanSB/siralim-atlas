@@ -1112,6 +1112,34 @@ describe('revisionApi and auth-aware submission', () => {
     expect(expired).toMatchObject({ ok: false, status: 401, error: 'invalid_session', reasonCode: 'invalid_session' });
     expect(loadAuthSession(expiredStorage)).toBeNull();
 
+    // Ambiguous/transient auth failures keep the stored session and surface a retryable result.
+    const transientStorage = signedInStorage();
+    for (const [status, body] of [
+      [401, { ok: false, error: 'unauthorized', message: 'Authentication required.' }],
+      [429, { ok: false, error: 'rate_limited', message: 'Too many requests.' }],
+      [503, { ok: false, error: 'database_unavailable', message: 'Try again.' }],
+    ] as const) {
+      const transientMock = mockFetch(() => jsonResponse(body, status));
+      const failed = await submitAtlasSubmissionAuthed(request(), { apiBaseUrl: 'https://api.example', storage: transientStorage, fetchImpl: transientMock.fetchImpl });
+      expect(failed).toMatchObject({ ok: false, status, error: body.error });
+      expect(loadAuthSession(transientStorage)?.token).toBe(SESSION.token);
+    }
+    const transientList = await listOwnSubmissions({}, {
+      apiBaseUrl: 'https://api.example',
+      storage: transientStorage,
+      fetchImpl: mockFetch(() => jsonResponse({ ok: false, error: 'http_401' }, 401)).fetchImpl,
+    });
+    expect(transientList).toMatchObject({ ok: false, status: 401, error: 'http_401' });
+    expect(transientList.ok === false && transientList.sessionExpired).toBeFalsy();
+    expect(loadAuthSession(transientStorage)?.token).toBe(SESSION.token);
+    const unavailableList = await listOwnSubmissions({}, {
+      apiBaseUrl: 'https://api.example',
+      storage: transientStorage,
+      fetchImpl: mockFetch(() => Promise.reject(new Error('offline'))).fetchImpl,
+    });
+    expect(unavailableList).toMatchObject({ ok: false, error: 'network_error', network: true });
+    expect(loadAuthSession(transientStorage)?.token).toBe(SESSION.token);
+
     const build = makeTestBuild({ id: 'build_payload', name: 'Cleric Wall' });
     const { payload, sizeError } = buildRevisionPayload({
       meta: {

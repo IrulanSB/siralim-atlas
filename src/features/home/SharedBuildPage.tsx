@@ -371,6 +371,7 @@ export function SharedBuildPage() {
   // Vote state
   const [voteOverride, setVoteOverride] = useState<VoteView | null>(null);
   const [ballot, setBallot] = useState<AtlasBallotState | null>(null);
+  const [ballotLoadedFor, setBallotLoadedFor] = useState<string | null>(null);
   const [myVote, setMyVote] = useState<'up' | 'down' | null>(null);
   const [myReaction, setMyReaction] = useState<string | null>(null);
   const [votingBusy, setVotingBusy] = useState(false);
@@ -400,6 +401,7 @@ export function SharedBuildPage() {
     setBallot(saved);
     setMyVote(saved?.vote ?? null);
     setMyReaction(saved?.reaction ?? null);
+    setBallotLoadedFor(voteTargetId);
   }, [voteTargetId]);
 
   const castVote = async (nextVote: 'up' | 'down' | null, nextReaction: string | null) => {
@@ -418,6 +420,7 @@ export function SharedBuildPage() {
         if (res.error === 'invalid_ballot' || res.status === 401) {
           clearAtlasBallot(voteTargetId);
           setBallot(null);
+          setTurnstileToken(null);
           setVoteError('Your vote session expired — click again to vote.');
         } else {
           setVoteError(`Could not save vote (${humanizeVoteError(res.error)}).`);
@@ -688,6 +691,11 @@ export function SharedBuildPage() {
   const anyNetworkError = backendConfigured && (detailState === 'error' || detailOffline || (!!approved && votesState === 'error' && !detail?.votes));
   const showOfflineRetry = anyNetworkError || (backendConfigured && !approved && detailState === 'not_found' && !!localReceipt?.snapshot);
   const showSnapshotBadge = !backendConfigured || showOfflineRetry || detailOffline || (!!approved && detailState === 'not_found');
+  // Voting is only possible on live non-terminal submissions; once a ballot token exists
+  // the Worker skips Turnstile for later votes/reactions, so the widget is not needed.
+  const votableStatus = statusId === 'pending' || statusId === 'in_review' || statusId === 'approved';
+  const votingEnabled = !!apiBase && !!voteTargetId && votableStatus && detailState === 'ready' && !detailOffline;
+  const needsTurnstile = votingEnabled && !!siteKey && ballotLoadedFor === voteTargetId && !ballot?.token;
   const snapshotChip = (
     <span className="shared-snapshot-chip-wrap">
       <span className={`shared-snapshot-chip${showOfflineRetry ? ' is-offline' : ''}`}>
@@ -810,7 +818,7 @@ export function SharedBuildPage() {
         <VotingBar
           submissionId={voteTargetId}
           vote={voteSource}
-          apiEnabled={!!apiBase && !!voteTargetId}
+          apiEnabled={votingEnabled}
           myVote={myVote}
           myReaction={myReaction}
           busy={votingBusy}
@@ -818,8 +826,8 @@ export function SharedBuildPage() {
           notice={voteNotice}
           onVote={(next) => void castVote(next, myReaction)}
           onReaction={(next) => void castVote(myVote, next)}
-          turnstileSlot={siteKey ? (
-            <TurnstileBox siteKey={siteKey} onToken={setTurnstileToken} resetKey={turnstileReset} />
+          turnstileSlot={needsTurnstile ? (
+            <TurnstileBox key={voteTargetId ?? routeKey} siteKey={siteKey} onToken={setTurnstileToken} resetKey={turnstileReset} />
           ) : undefined}
         />
 

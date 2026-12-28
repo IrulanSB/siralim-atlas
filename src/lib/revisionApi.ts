@@ -10,7 +10,7 @@
  */
 import { fetchWithTimeout, getIruApiBaseUrl, normalizeApiBaseUrl, normalizeBackendSubmission } from './iruApi';
 import type { AtlasSubmitRequest, AtlasSubmitResult, CacheStorage } from './iruApi';
-import { clearAuthSession, loadAuthSession } from './accountApi';
+import { clearAuthSession, isSessionInvalidErrorCode, loadAuthSession } from './accountApi';
 import {
   SUBMISSION_LIMITS, emptySubmissionDraft, isSubmissionStage, isSubmissionTag, normalizeRd,
   type SubmissionDraft, type SubmissionStage,
@@ -528,7 +528,7 @@ function parseFailure(
   if (retry) failure.retryAfter = retry;
   const openRevision = normalizeOwnedOpenRevision(src.openRevision);
   if (openRevision) failure.openRevision = openRevision;
-  if (sessionAuth && status === 401) failure.sessionExpired = true;
+  if (sessionAuth && status === 401) failure.sessionExpired = isSessionInvalidErrorCode(error);
   return failure;
 }
 
@@ -562,7 +562,7 @@ interface RevisionRequestArgs {
   method: 'GET' | 'POST' | 'PATCH';
   path: string;
   body?: unknown;
-  /** When true, loads the stored session bearer token; 401 clears the local session. */
+  /** When true, loads the stored session bearer token; invalid_session/expired 401 clears it. */
   sessionAuth?: boolean;
   timeoutMs?: number;
 }
@@ -614,12 +614,11 @@ async function revisionRequest<T>(
   } catch {
     body = null;
   }
-  if (res.status === 401 && args.sessionAuth) {
-    // Rejected/expired bearer: clear the local session so the UI returns to signed-out.
-    clearAuthSession(storage);
-  }
   if (!res.ok || (isRecord(body) && body.ok === false)) {
-    return parseFailure(res.status, body, args.sessionAuth === true, headerRetryAfter(res));
+    const failure = parseFailure(res.status, body, args.sessionAuth === true, headerRetryAfter(res));
+    // Rejected/expired bearer: clear local auth only for an explicit invalid/expired-session code.
+    if (failure.sessionExpired) clearAuthSession(storage);
+    return failure;
   }
   if (!isRecord(body)) {
     return { ok: false, error: 'invalid_response', status: res.status, message: 'Unexpected response from the cloud backend.' };
@@ -746,7 +745,7 @@ function parseAtlasError(body: unknown, status: number): { error: string; reason
  * POST /v1/atlas/submissions with optional session ownership:
  * - signed in → `Authorization: Bearer <session>` (submission becomes owned/editable);
  * - signed out → no Authorization header (anonymous guest submission, unchanged);
- * - rejected/expired bearer → 401 `invalid_session`, local session cleared, nothing stored as guest.
+ * - rejected/expired bearer (`invalid_session`/expired code) → 401, local session cleared, nothing stored as guest.
  */
 export async function submitAtlasSubmissionAuthed(
   request: AtlasSubmitRequest,
@@ -788,11 +787,11 @@ export async function submitAtlasSubmissionAuthed(
   }
   if (!res.ok || (isRecord(body) && body.ok === false)) {
     const info = parseAtlasError(body, res.status);
-    if (res.status === 401 && session) {
+    if (res.status === 401 && session && isSessionInvalidErrorCode(info.error)) {
       clearAuthSession(storage);
       return {
         ok: false,
-        error: info.error === 'http_401' ? 'invalid_session' : info.error,
+        error: info.error,
         reasonCode: 'invalid_session',
         ...(info.fieldErrors ? { fieldErrors: info.fieldErrors } : {}),
         status: 401,
@@ -1036,7 +1035,7 @@ export function describeRevisionError(failure: RevisionApiFailure, context: 'loa
       return 'A concurrent revision was created. Reload and try again.';
     case 'turnstile_failed':
     case 'turnstile_required':
-      return 'Verification failed — complete the verification widget and retry.';
+      return 'Verification failed — retry.';
     case 'turnstile_unavailable':
       return 'Verification is temporarily unavailable — retry in a moment.';
     case 'content_rejected':
