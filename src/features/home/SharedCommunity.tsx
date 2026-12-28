@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, History, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ChevronLeft, ChevronRight, History, ShieldCheck } from 'lucide-react';
 import type { Creature, DataIndexes, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
 import type { PendingSubmission } from '../../lib/iruApi';
 import { formatDate, formatNumber } from '../../lib/format';
@@ -8,6 +8,7 @@ import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { MiniParty, pendingPartyTiles } from './PartyStrip';
 import { EvidenceCharts } from './EvidenceCharts';
+import { sharedPageNumbers } from './sharedLibrary';
 import {
   hasRevisionInfo,
   nextSharedSort,
@@ -94,6 +95,78 @@ export function sharedSortThProps(
     onSort: sort && onSort ? () => onSort(nextSharedSort(column, sort)) : undefined,
     sortLabel,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Shared library pagination (bounded page size keeps large libraries fast)
+// ---------------------------------------------------------------------------
+
+export interface SharedPaginationProps {
+  /** Current page (clamped to 1..pageCount). */
+  page: number;
+  pageCount: number;
+  total: number;
+  /** 1-based inclusive row range currently shown. */
+  from: number;
+  to: number;
+  /** Noun phrase after the count, e.g. "shared builds". */
+  noun: string;
+  onPage: (page: number) => void;
+  label?: string;
+}
+
+/** Dense pagination footer: "Showing a–b of N", Prev/Next and a compact page window. */
+export function SharedPagination({ page, pageCount, total, from, to, noun, onPage, label }: SharedPaginationProps) {
+  if (total <= 0) return null;
+  const pages = Math.max(1, pageCount);
+  const current = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+  const pageItems = sharedPageNumbers(current, pages);
+  const rangeLabel = from === to ? formatNumber(from) : `${formatNumber(from)}–${formatNumber(to)}`;
+  return (
+    <nav className="lib-more lib-pagination" aria-label={label ?? 'Shared builds pagination'}>
+      <span className="lib-pagination-count">
+        Showing <strong>{rangeLabel}</strong> of <strong>{formatNumber(total)}</strong> {noun}
+      </span>
+      {pages > 1 ? (
+        <span className="lib-pagination-controls">
+          <button
+            type="button"
+            className="btn btn-sm lib-page-nav"
+            onClick={() => onPage(current - 1)}
+            disabled={current <= 1}
+            aria-label="Previous page"
+          >
+            <ChevronLeft size={12} aria-hidden="true" /> Prev
+          </button>
+          {pageItems.map((item, index) => (
+            item === 'ellipsis' ? (
+              <span className="lib-page-ellipsis" key={`ellipsis-${index}`} aria-hidden="true">…</span>
+            ) : (
+              <button
+                type="button"
+                key={item}
+                className={`btn btn-sm lib-page-btn${item === current ? ' is-current' : ''}`}
+                aria-current={item === current ? 'page' : undefined}
+                aria-label={`Page ${item}${item === current ? ' (current)' : ''}`}
+                onClick={() => onPage(item)}
+              >
+                {item}
+              </button>
+            )
+          ))}
+          <button
+            type="button"
+            className="btn btn-sm lib-page-nav"
+            onClick={() => onPage(current + 1)}
+            disabled={current >= pages}
+            aria-label="Next page"
+          >
+            Next <ChevronRight size={12} aria-hidden="true" />
+          </button>
+        </span>
+      ) : null}
+    </nav>
+  );
 }
 
 // ---------------------------------------------------------------------------

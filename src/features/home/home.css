@@ -663,6 +663,22 @@ button.hl-name-link { appearance: none; cursor: pointer; }
   color: var(--faint);
 }
 .lib-more .btn { height: 24px; font-size: 11px; }
+.lib-more.lib-pagination { justify-content: space-between; gap: 6px 10px; padding: 8px 2px 0; }
+.lib-pagination-count { font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: normal; overflow-wrap: anywhere; }
+.lib-pagination-count strong { color: var(--ink-soft); font-weight: 700; }
+.lib-pagination-controls { display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex-wrap: wrap; min-width: 0; }
+.lib-pagination-controls .btn { height: 24px; padding: 0 7px; font-size: 11px; gap: 3px; }
+.lib-pagination-controls .lib-page-btn { min-width: 24px; padding: 0 5px; font-family: var(--font-mono); }
+.lib-pagination-controls .lib-page-btn.is-current {
+  color: var(--gold-bright);
+  border-color: var(--obs-gold-line-strong);
+  background: rgba(192, 162, 92, 0.14);
+  cursor: default;
+}
+.lib-pagination-controls .btn:disabled { opacity: 0.45; cursor: default; }
+.lib-page-ellipsis { padding: 0 2px; font-family: var(--font-mono); font-size: 11px; color: var(--faint); }
+.shared-credit { color: var(--ink-soft); }
+.shared-panel { scroll-margin-top: 64px; }
 
 /* ==========================================================================
    6. Empty states + import modal
@@ -1290,6 +1306,8 @@ button.hl-name-link { appearance: none; cursor: pointer; }
   .preset-facts > div { flex-direction: column; gap: 1px; }
   .preset-facts dt { flex-basis: auto; }
   .lib-more { padding-top: 6px; }
+  .lib-more.lib-pagination { justify-content: center; }
+  .lib-pagination-count { flex-basis: 100%; text-align: center; }
   .vote-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shared-subhead-note { flex-basis: 100%; order: 3; }
   .pending-refresh-btn { margin-left: 0; }

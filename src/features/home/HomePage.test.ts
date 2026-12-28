@@ -13,7 +13,7 @@ import type { AtlasVoteEntry, PendingPreview, PendingSubmission } from '../../li
 import type { SubmissionReceipt as Receipt } from '../../lib/submissions';
 import {
   EvidenceBlock, PendingDetail, PendingRow, PendingTableHead, ReactionBreakdown, RevisionBadge, RevisionDetails,
-  SortTh, VoteBadge,
+  SharedPagination, SortTh, VoteBadge,
 } from './SharedCommunity';
 import { EvidenceCharts } from './EvidenceCharts';
 import { VotingBar } from './VotingBar';
@@ -1046,5 +1046,84 @@ describe('Shared status buckets and bidirectional sorting', () => {
     expect(changesHtml).toContain('data-pending-status="needs_changes"');
     expect(changesHtml).toContain('review-badge is-needs_changes');
     expect(changesHtml).toContain('Needs changes');
+  });
+});
+
+describe('Shared library pagination + credit hook (Workstream H)', () => {
+  it('renders bounded page controls with count, current page and ellipses for large libraries', () => {
+    const html = renderToStaticMarkup(createElement(SharedPagination, {
+      page: 2, pageCount: 81, total: 2431, from: 31, to: 60, noun: 'shared builds', onPage: noop,
+    }));
+    expect(html).toContain('lib-more lib-pagination');
+    expect(html).toContain('Showing');
+    expect(html).toContain('31–60');
+    expect(html).toContain('2,431');
+    expect(html).toContain('shared builds');
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('aria-label="Page 2 (current)"');
+    expect(html).toContain('aria-label="Previous page"');
+    expect(html).toContain('aria-label="Next page"');
+    expect(html).toContain('lib-page-ellipsis');
+    expect(html).toContain('aria-label="Page 81"');
+    // Only a compact window of page buttons renders (1, 2, 3, 4, 5, 81).
+    expect((html.match(/class="btn btn-sm lib-page-btn/g) ?? []).length).toBe(6);
+    expect(html).not.toMatch(/\stitle=/);
+
+    const middle = renderToStaticMarkup(createElement(SharedPagination, {
+      page: 40, pageCount: 81, total: 2431, from: 1171, to: 1200, noun: 'shared builds', onPage: noop,
+    }));
+    expect(middle).toContain('1,171–1,200');
+    expect((middle.match(/aria-current="page"/g) ?? []).length).toBe(1);
+    expect(middle).toContain('aria-label="Page 40 (current)"');
+    expect((middle.match(/lib-page-ellipsis/g) ?? []).length).toBe(2);
+  });
+
+  it('handles first/last disabled states, single pages and empty lists', () => {
+    const single = renderToStaticMarkup(createElement(SharedPagination, {
+      page: 1, pageCount: 1, total: 4, from: 1, to: 4, noun: 'shared builds', onPage: noop,
+    }));
+    expect(single).toContain('1–4');
+    expect(single).toContain('shared builds');
+    expect(single).not.toContain('lib-pagination-controls');
+    expect(single).not.toContain('Previous page');
+
+    const first = renderToStaticMarkup(createElement(SharedPagination, {
+      page: 1, pageCount: 3, total: 61, from: 1, to: 30, noun: 'shared builds', onPage: noop,
+    }));
+    expect(first).toContain('Previous page');
+    expect(first).toContain('Next page');
+    expect((first.match(/lib-page-btn/g) ?? []).length).toBe(3);
+    // Prev is disabled on page 1, Next is disabled on the last page.
+    expect(first).toMatch(/lib-page-nav"[^>]*disabled=""[^>]*aria-label="Previous page"|aria-label="Previous page"[^>]*disabled=""/);
+    const last = renderToStaticMarkup(createElement(SharedPagination, {
+      page: 3, pageCount: 3, total: 61, from: 61, to: 61, noun: 'shared builds', onPage: noop,
+    }));
+    expect(last).toContain('61');
+    expect(last).toMatch(/lib-page-nav"[^>]*disabled=""[^>]*aria-label="Next page"|aria-label="Next page"[^>]*disabled=""/);
+
+    expect(renderToStaticMarkup(createElement(SharedPagination, {
+      page: 1, pageCount: 0, total: 0, from: 0, to: 0, noun: 'shared builds', onPage: noop,
+    }))).toBe('');
+  });
+
+  it('exposes a clear source-credit hook on SharedBuildRow (author first, then legacy credit)', () => {
+    const rec = makeSharedRecord({ author: 'Author Only', credit: 'Legacy Credit' });
+    const authorHtml = inRouter(createElement(SharedBuildRow, {
+      rec, tiles: sharedPartyTiles(rec, testIndex), position: 0, onSaveCopy: noop,
+    }));
+    expect(authorHtml).toContain('class="shared-credit" data-shared-credit="author">Author Only</span>');
+    expect(authorHtml).not.toContain('Legacy Credit');
+
+    const legacy = makeSharedRecord({ author: '', credit: 'Legacy Credit' });
+    const legacyHtml = inRouter(createElement(SharedBuildRow, {
+      rec: legacy, tiles: sharedPartyTiles(legacy, testIndex), position: 0, onSaveCopy: noop,
+    }));
+    expect(legacyHtml).toContain('class="shared-credit" data-shared-credit="credit">Legacy Credit</span>');
+
+    const unknown = makeSharedRecord({ author: '', credit: '' });
+    const unknownHtml = inRouter(createElement(SharedBuildRow, {
+      rec: unknown, tiles: sharedPartyTiles(unknown, testIndex), position: 0, onSaveCopy: noop,
+    }));
+    expect(unknownHtml).toContain('class="shared-credit" data-shared-credit="unknown">Unknown submitter</span>');
   });
 });

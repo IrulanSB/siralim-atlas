@@ -2,7 +2,10 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AppData } from './types';
-import { detectImportInput, looksLikeBuildShareInput, looksLikeMacroShareInput, looksLikeSiralimPlannerInput, plannerImportBuildName } from './importDetect';
+import {
+  detectImportInput, looksLikeBuildShareInput, looksLikeMacroShareInput, looksLikeSiralimExportInput,
+  looksLikeSiralimPlannerInput, plannerImportBuildName,
+} from './importDetect';
 import { encodeMacroShare } from './macroShare';
 import { importFromSiralimPlanner } from './siralimPlannerImport';
 import { encodeBuild } from './codec';
@@ -75,6 +78,26 @@ describe('Home import detection precedence', () => {
     expect(detectImportInput('some random single line').kind).toBe('unknown');
     expect(detectImportInput('   ').kind).toBe('empty');
     expect(detectImportInput('').kind).toBe('empty');
+  });
+
+  it('detects Siralim in-game export pastes after macro text and before generic in-game text', () => {
+    const flatSample = '========== CHARACTER ========== Iru, Animator Achievement Points: 514 / 5285 (9%) ========== CREATURES ========== Level 611 Animatus Personality: Clever Artifact: Staff (Empty Trait Slot) Death Blossom (Empty Nether Slot) Spell Gems: Rapture Death Blossom Relic: Triumvir (Rank 10)';
+    const labelledOnly = 'Level 3 Animatus\nPersonality: Clever\nInnate Trait: Brilliant Creation\nSpell Gems: Rapture';
+    expect(looksLikeSiralimExportInput(flatSample)).toBe(true);
+    expect(detectImportInput(flatSample).kind).toBe('siralim-export');
+    expect(detectImportInput(labelledOnly).kind).toBe('siralim-export');
+    expect(detectImportInput('========== CREATURES ========== anything').kind).toBe('siralim-export');
+    expect(detectImportInput('========== CHARACTER ==========').kind).toBe('siralim-export');
+    expect(detectImportInput('Spell Gems: Rapture\nInnate Trait: Brilliant Creation').kind).toBe('siralim-export');
+    // Malformed / non-export text keeps the existing fallbacks.
+    expect(detectImportInput('Spell Gems are crafted at Rhea.\nInnate Trait text is shown in the Codex.').kind).toBe('in-game-text');
+    expect(detectImportInput('Spell Gems are crafted at Rhea.').kind).toBe('unknown');
+    // Earlier branches (Planner, SAM1, JSON, SA1, Copy-Macro) keep precedence.
+    expect(detectImportInput(PLANNER_SAMPLE).kind).toBe('planner');
+    expect(detectImportInput(encodeMacroShare(MACRO)).kind).toBe('macro-share');
+    expect(detectImportInput('{"version":1,"builds":[]}').kind).toBe('build-json');
+    expect(detectImportInput(encodeBuild(createEmptyBuild('test'))).kind).toBe('build-code');
+    expect(detectImportInput(`${MACRO_TEXT}\nSpell Gems: Rapture\nInnate Trait: Brilliant Creation`).kind).toBe('macro-text');
   });
 
   it('derives the Planner import build name from the preview spec', () => {

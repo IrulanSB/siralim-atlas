@@ -3,16 +3,20 @@
  *
  * Pure precedence rules shared by the modal UI and tests. Existing build flows stay on
  * `decodeBuild`; this only classifies what the user pasted so the modal can route to the
- * Planner preview, macro preview, or build flow. Order:
+ * Planner preview, macro preview, Siralim in-game export preview, or build flow. Order:
  *   1. Siralim Planner link / bare ?b= query
  *   2. SAM1 macro share code or #/macro/import/SAM1… link
  *   3. build share code (SA1… / #/import/…) or JSON
  *   4. Copy-Macro text (name line, then lines starting with the verbatim "If " label)
- *   5. anything else multiline (e.g. copied in-game guide text) → guidance
+ *   5. Siralim in-game export text (CHARACTER/CREATURES headers, or Spell Gems: + Innate Trait:)
+ *   6. anything else multiline (e.g. copied in-game guide text) → guidance
  */
 import { MACRO_LABELS, MACRO_TEST_GROUPS } from '../data/macroReference';
 import { MACRO_SHARE_PREFIX } from './macroShare';
 import { parseSiralimPlannerLink, type PlannerImportPreview } from './siralimPlannerImport';
+import { looksLikeSiralimExportInput } from './siralimExport';
+
+export { looksLikeSiralimExportInput } from './siralimExport';
 
 /** Static leading text of each captured test group ("this creature", "any ally", "ally (", …). */
 const MACRO_GROUP_PREFIXES = MACRO_TEST_GROUPS
@@ -35,6 +39,7 @@ export type ImportInputKind =
   | 'build-json'
   | 'build-code'
   | 'macro-text'
+  | 'siralim-export'
   | 'in-game-text'
   | 'unknown';
 
@@ -88,8 +93,11 @@ export function detectImportInput(raw: string): ImportInputDetection {
     const first = lines[0]!;
     const hasCommand = lines.slice(1).some(looksLikeMacroCommandLine);
     if (!looksLikeMacroCommandLine(first) && hasCommand) return { kind: 'macro-text' };
-    return { kind: 'in-game-text' };
   }
+  // In-game export paste: section headers or the creature labels. Checked after macro flow
+  // so Copy-Macro text keeps precedence; malformed/non-export prose falls through below.
+  if (looksLikeSiralimExportInput(text)) return { kind: 'siralim-export' };
+  if (lines.length >= 2) return { kind: 'in-game-text' };
   return { kind: 'unknown' };
 }
 

@@ -23,11 +23,12 @@ import {
 } from '../../lib/submissions';
 import { detectImportInput, plannerImportBuildName } from '../../lib/importDetect';
 import { importFromSiralimPlanner } from '../../lib/siralimPlannerImport';
+import { draftToBuild, parseSiralimExport } from '../../lib/siralimExport';
 import {
   appendMacrosToBuild, parseMacroImport, previewMacrosWithNames,
 } from '../../lib/macroImport';
 import { formatMacroText } from '../../lib/macroText';
-import { PlannerImportPreviewPanel } from './ImportPreviewBits';
+import { PlannerImportPreviewPanel, SiralimExportPreviewPanel } from './ImportPreviewBits';
 import { MacroImportPanel } from '../workbench/MacroImportBits';
 import './importPanels.css';
 import {
@@ -47,8 +48,13 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
 import { MiniParty, savedPartyTiles, sharedPartyTiles, type SavedTile } from './PartyStrip';
 import {
-  PendingRow, PendingTableHead, RevisionBadge, SortTh, VoteBadge, sharedSortThProps,
+  PendingRow, PendingTableHead, RevisionBadge, SharedPagination, SortTh, VoteBadge, sharedSortThProps,
 } from './SharedCommunity';
+import {
+  SHARED_PAGE_SIZE, applySharedViewToParams, buildSharedLibraryEntries, filterSharedLibraryEntries,
+  pendingPreviewClasses, readSharedViewParams, sharedClassOptions, sharedPageSlice, sharedRecordCredit,
+  type SharedViewState,
+} from './sharedLibrary';
 import { SubmissionsPanel } from './SubmissionsPanel';
 import {
   SHARED_SEGMENTS, SHARED_SORT_OPTIONS, compareSharedSortValues, isSharedSegment, mergedVoteForShared,
@@ -69,7 +75,6 @@ export type { HomeTab } from './homeTabs';
 export type SavedSubmissionStatus = 'In review' | 'Approved' | 'Needs changes' | 'Declined';
 export type { SharedSegment, SharedSort } from './communityHelpers';
 
-const LIB_PAGE = 30;
 const COMPARE_SHARDS: readonly DeferredShard[] = ['scenarios'];
 const NO_SHARDS: readonly DeferredShard[] = [];
 const ComparePage = lazy(() => import('../sim/ComparePage').then((m) => ({ default: m.ComparePage })));
@@ -454,7 +459,7 @@ export interface SharedBuildRowProps {
 /** One approved Shared builds row: links to the full /shared/:slug page. */
 export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: SharedBuildRowProps) {
   const stageLabel = stageFilterFor(rec.stage).label || rec.stage;
-  const author = rec.author || rec.credit || 'Unknown submitter';
+  const creditInfo = sharedRecordCredit(rec);
   const reviewer = rec.reviewer || 'site owner';
   const approvedDate = formatDate(rec.approvedAt || rec.reviewedAt);
   const partyBadge = sharedPartyBadge(rec);
@@ -484,7 +489,8 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
 
       <div className="hl-cell hl-col-byline" role="cell">
         <span className="lib-byline hl-byline-inner">
-          <strong>{specLabel}</strong><span className="hl-byline-stage"> · {stageLabel}</span> · {author} · {approvedDate}
+          <strong>{specLabel}</strong><span className="hl-byline-stage"> · {stageLabel}</span> ·{' '}
+          <span className="shared-credit" data-shared-credit={creditInfo.source}>{creditInfo.name}</span> · {approvedDate}
         </span>
       </div>
 
@@ -651,21 +657,28 @@ export function HomePage() {
     if (builds.length === 0 && shared.length > 0) return 'shared';
     return 'saved';
   });
-  const [query, setQuery] = useState('');
+  // Shared library view state is deep-linkable through URL params (q/spec/stage/class/sort/page).
+  const initialSharedViewRef = useRef<SharedViewState | null>(null);
+  if (initialSharedViewRef.current === null) initialSharedViewRef.current = readSharedViewParams(searchParams);
+  const initialSharedView = initialSharedViewRef.current;
+  const [query, setQuery] = useState(initialSharedView.query);
   const [savedSpec, setSavedSpec] = useState('all');
   const [savedLegality, setSavedLegality] = useState<'all' | 'errors' | 'legal' | 'warnings'>('all');
   const [savedSort, setSavedSort] = useState<SavedSort>('updated');
-  const [libSpec, setLibSpec] = useState('all');
-  const [libStage, setLibStage] = useState('all');
-  const [sharedSort, setSharedSort] = useState<SharedSort>('default');
+  const [libSpec, setLibSpec] = useState(initialSharedView.spec);
+  const [libStage, setLibStage] = useState(initialSharedView.stage);
+  const [libClass, setLibClass] = useState(initialSharedView.klass);
+  const [sharedSort, setSharedSort] = useState<SharedSort>(initialSharedView.sort);
   const [sharedSegment, setSharedSegment] = useState<SharedSegment>(() => {
     const raw = searchParams.get('status');
     return isSharedSegment(raw) ? raw : 'approved';
   });
-  const [libVisible, setLibVisible] = useState(LIB_PAGE);
-  const [pendingVisible, setPendingVisible] = useState(LIB_PAGE);
-  const [allVisible, setAllVisible] = useState(LIB_PAGE);
+  const [libPage, setLibPage] = useState(initialSharedView.page);
+  const [pendingPage, setPendingPage] = useState(1);
+  const [allPage, setAllPage] = useState(1);
   const [apiBase, setApiBase] = useState<string | null>(null);
+  const [liveSharedStatus, setLiveSharedStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [liveSharedReload, setLiveSharedReload] = useState(0);
   const [liveVotes, setLiveVotes] = useState<Record<string, AtlasVoteEntry>>({});
   const [pending, setPending] = useState<PendingSubmission[] | null>(null);
   const [pendingMeta, setPendingMeta] = useState<{ generatedAt: string; stale: boolean } | null>(null);
@@ -694,6 +707,7 @@ export function HomePage() {
   const renameActiveRef = useRef<string | null>(null);
   const titleNavTimer = useRef<number | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
+  const sharedPanelRef = useRef<HTMLElement>(null);
   const aliveRef = useRef(true);
   const pendingReqRef = useRef(0);
   const votesRequestedRef = useRef('');
@@ -720,9 +734,18 @@ export function HomePage() {
   const importKind = detectImportInput(importText).kind;
   const isMacroImport = importKind === 'macro-share' || importKind === 'macro-text';
   const isPlannerImport = importKind === 'planner';
+  const isExportImport = importKind === 'siralim-export';
   const plannerPreview = useMemo(
     () => (importDetection.kind === 'planner' ? importFromSiralimPlanner(deferredImportText, data) : null),
     [importDetection.kind, deferredImportText, data],
+  );
+  const exportDraft = useMemo(
+    () => (importDetection.kind === 'siralim-export' ? parseSiralimExport(deferredImportText, data) : null),
+    [importDetection.kind, deferredImportText, data],
+  );
+  const exportBuild = useMemo(
+    () => (exportDraft ? draftToBuild(exportDraft, data, index) : null),
+    [exportDraft, data, index],
   );
   const macroPreview = useMemo(
     () => (importDetection.kind === 'macro-share' || importDetection.kind === 'macro-text'
@@ -759,6 +782,34 @@ export function HomePage() {
     }, { replace: true });
   };
 
+  const resetSharedPages = () => {
+    setLibPage(1);
+    setPendingPage(1);
+    setAllPage(1);
+  };
+
+  const changeSharedQuery = (value: string) => {
+    setQuery(value);
+    resetSharedPages();
+  };
+  const changeSharedSpec = (value: string) => {
+    setLibSpec(value);
+    resetSharedPages();
+  };
+  const changeSharedStage = (value: string) => {
+    setLibStage(value);
+    resetSharedPages();
+  };
+  const changeSharedClass = (value: string) => {
+    setLibClass(value);
+    resetSharedPages();
+  };
+  const changeSharedSort = (next: SharedSort) => {
+    setSharedSort(next);
+    resetSharedPages();
+  };
+  const changeSavedSort = (next: SavedSort) => setSavedSort(next);
+
   const selectTab = (next: HomeTab) => {
     if (next === activeTab) return;
     setTab(next);
@@ -767,6 +818,8 @@ export function HomePage() {
     setSavedLegality('all');
     setLibSpec('all');
     setLibStage('all');
+    setLibClass('all');
+    resetSharedPages();
     setMenuOpenId(null);
     setFiltersOpen(false);
     setTabParam(next);
@@ -775,6 +828,7 @@ export function HomePage() {
   const selectSharedSegment = (next: SharedSegment) => {
     if (next === activeSegment) return;
     setSharedSegment(next);
+    resetSharedPages();
     setMenuOpenId(null);
     setFiltersOpen(false);
     setSearchParams((prev) => {
@@ -810,16 +864,65 @@ export function HomePage() {
     if (isSharedSegment(statusParam)) setSharedSegment(statusParam);
   }, [statusParam]);
 
+  // Shared library view state <-> URL params (q/spec/stage/class/sort/page). Replaced in place
+  // so filtering never grows browser history; non-Shared tabs keep their URL clean.
+  const viewQuery = query;
+  const viewSpec = libSpec;
+  const viewStage = libStage;
+  const viewClass = libClass;
+  const viewSort = sharedSort;
+  const viewPage = libPage;
+  const activeTabForUrl = activeTab;
+  const sharedView = useMemo<SharedViewState>(
+    () => ({ query: viewQuery, spec: viewSpec, stage: viewStage, klass: viewClass, sort: viewSort, page: viewPage }),
+    [viewQuery, viewSpec, viewStage, viewClass, viewSort, viewPage],
+  );
+  const sharedViewSig = useMemo(() => JSON.stringify(sharedView), [sharedView]);
+  const urlView = useMemo(() => readSharedViewParams(searchParams), [searchParams]);
+  const urlViewSig = useMemo(() => JSON.stringify(urlView), [urlView]);
+  const sharedSyncRef = useRef<{ stateSig: string; urlSig: string } | null>(null);
+  if (sharedSyncRef.current === null) sharedSyncRef.current = { stateSig: sharedViewSig, urlSig: urlViewSig };
+  useEffect(() => {
+    const prev = sharedSyncRef.current!;
+    const urlTargetsShared = activeTabForUrl === 'shared' || homeTabFromParam(searchParams.get('tab')) === 'shared';
+    if (urlViewSig !== prev.urlSig) {
+      // External URL change (deep link, back/forward, edited address): apply it to state.
+      sharedSyncRef.current = { stateSig: sharedViewSig, urlSig: urlViewSig };
+      if (urlTargetsShared) {
+        if (urlView.query !== viewQuery) setQuery(urlView.query);
+        if (urlView.spec !== viewSpec) setLibSpec(urlView.spec);
+        if (urlView.stage !== viewStage) setLibStage(urlView.stage);
+        if (urlView.klass !== viewClass) setLibClass(urlView.klass);
+        if (urlView.sort !== viewSort) setSharedSort(urlView.sort);
+        if (urlView.page !== viewPage) setLibPage(urlView.page);
+      }
+      return;
+    }
+    if (sharedViewSig !== prev.stateSig) {
+      // State change: mirror into the URL (replaced in place; non-Shared tabs stay clean).
+      const next = applySharedViewToParams(searchParams, sharedView, activeTabForUrl === 'shared');
+      const nextView = readSharedViewParams(next);
+      sharedSyncRef.current = { stateSig: sharedViewSig, urlSig: JSON.stringify(nextView) };
+      if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+    }
+  }, [
+    sharedViewSig, urlViewSig, activeTabForUrl, searchParams, setSearchParams, sharedView, urlView,
+    viewQuery, viewSpec, viewStage, viewClass, viewSort, viewPage,
+  ]);
+
   const clearSharedFilters = () => {
     setQuery('');
     setLibSpec('all');
     setLibStage('all');
+    setLibClass('all');
+    resetSharedPages();
   };
 
   const clearSavedFilters = () => {
     setQuery('');
     setSavedSpec('all');
     setSavedLegality('all');
+    setLibPage(1);
   };
 
   const tryImport = (raw: string) => {
@@ -833,8 +936,21 @@ export function HomePage() {
       navigate(`/build/${created.id}`);
       return;
     }
+    if (detection.kind === 'siralim-export') {
+      const draft = parseSiralimExport(raw, data);
+      if (draft.slots.length === 0 && !draft.characterName && !draft.specId) {
+        setImportError('No creatures or character could be read from that in-game export text.');
+        return;
+      }
+      const built = draftToBuild(draft, data, index);
+      const created = importBuild(built);
+      resetImportState();
+      setImportText('');
+      navigate(`/build/${created.id}`);
+      return;
+    }
     if (detection.kind === 'in-game-text') {
-      setImportError('That looks like pasted game text, not a build or Copy-Macro. Paste a build share code/link, a Siralim Planner link, or Copy-Macro text (macro name line, then lines starting with “If ”).');
+      setImportError('That looks like pasted game text, not a build, Copy-Macro or Siralim in-game export. Paste a build share code/link, a Siralim Planner link, Copy-Macro text (name line then “If ” lines), or a Siralim in-game export (CHARACTER / CREATURES sections).');
       return;
     }
     if (detection.kind === 'macro-share' || detection.kind === 'macro-text') {
@@ -964,12 +1080,6 @@ export function HomePage() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  useEffect(() => {
-    setLibVisible(LIB_PAGE);
-    setPendingVisible(LIB_PAGE);
-    setAllVisible(LIB_PAGE);
-  }, [query, libSpec, libStage, sharedSort, savedSort, activeTab, sharedSegment]);
-
   // Read api-config.json once; empty/unreachable = static snapshot-only mode.
   useEffect(() => {
     aliveRef.current = true;
@@ -983,13 +1093,27 @@ export function HomePage() {
   // Load live published builds from the Worker approved feed and merge them ahead of the
   // bundled static shard (declined/needs-changes rows stay in the pending buckets only).
   useEffect(() => {
-    if (!apiBase) return undefined;
+    if (!apiBase) {
+      setLiveSharedStatus('idle');
+      return undefined;
+    }
     let cancelled = false;
+    setLiveSharedStatus('loading');
     fetchLiveSharedBuilds({ apiBaseUrl: apiBase, index })
-      .then((records) => { if (!cancelled && records) setLiveShared(records); })
-      .catch(() => {});
+      .then((records) => {
+        if (cancelled) return;
+        if (records) {
+          setLiveShared(records);
+          setLiveSharedStatus('ready');
+        } else {
+          setLiveSharedStatus('error');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveSharedStatus('error');
+      });
     return () => { cancelled = true; };
-  }, [apiBase, index, activeTab]);
+  }, [apiBase, index, activeTab, liveSharedReload]);
 
   // Reset pending request state when the API base resolves/changes.
   useEffect(() => {
@@ -1162,6 +1286,9 @@ export function HomePage() {
   const allSharedCount = approvedCount + pendingAllCount;
   const sharedBadgeCount = allSharedCount;
 
+  // Precomputed search text + party classes once per record, so typing stays cheap at scale.
+  const sharedEntries = useMemo(() => buildSharedLibraryEntries(shared, index), [shared, index]);
+
   // Spec + stage filter options include approved builds and every pending status bucket.
   const specOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1199,23 +1326,20 @@ export function HomePage() {
       });
   }, [shared, pendingPartition]);
 
+  const classOptions = useMemo(
+    () => sharedClassOptions(sharedEntries, pendingPartition.all, index),
+    [sharedEntries, pendingPartition, index],
+  );
+
   const filteredShared = useMemo(() => {
-    return shared.filter((rec) => {
-      if (libSpec !== 'all' && sharedSpecLabel(rec) !== libSpec) return false;
-      if (libStage !== 'all' && rec.stage !== libStage) return false;
-      if (!q) return true;
-      const names = rec.build.party
-        .flatMap((s) => [s.creatureId, s.fusionId].map((id) => (id ? index.creatureById.get(id)?.name ?? '' : '')))
-        .join(' ');
-      const haystack = [
-        rec.name, rec.buildName, rec.author, rec.credit, sharedSpecLabel(rec), rec.stageLabel,
-        rec.description, rec.whenToUse, rec.mandatory, rec.gate, rec.weakness, rec.setup,
-        rec.turnOrder, rec.macros, rec.statPriorities, rec.matchups, rec.changelog,
-        rec.anointNotes, rec.relicNotes, rec.tags.join(' '), (rec.contentWarnings ?? []).join(' '), names,
-      ].filter(Boolean).join(' ').toLowerCase();
-      return haystack.includes(q);
+    const entries = filterSharedLibraryEntries(sharedEntries, {
+      query,
+      spec: libSpec,
+      stage: libStage,
+      klass: libClass,
     });
-  }, [shared, libSpec, libStage, q, index]);
+    return entries.map((entry) => entry.rec);
+  }, [sharedEntries, query, libSpec, libStage, libClass]);
 
   const sortedShared = useMemo(
     () => sortSharedRecords(filteredShared, sharedSort, liveVotes),
@@ -1236,6 +1360,7 @@ export function HomePage() {
         const st = pendingStage(item);
         if (!st || st.id !== libStage) return false;
       }
+      if (libClass !== 'all' && !pendingPreviewClasses(item, index).includes(libClass)) return false;
       if (!q) return true;
       return pendingSearchText(item, index).includes(q);
     };
@@ -1245,7 +1370,7 @@ export function HomePage() {
       declined: pendingPartition.declined.filter(keep),
       all: pendingPartition.all.filter(keep),
     };
-  }, [apiEnabled, pendingPartition, libSpec, libStage, q, index]);
+  }, [apiEnabled, pendingPartition, libSpec, libStage, libClass, q, index]);
 
   const sortedPendingByBucket = useMemo(() => {
     if (!apiEnabled) {
@@ -1286,6 +1411,39 @@ export function HomePage() {
     }
     return rows;
   }, [filteredShared, filteredPendingByBucket.all, sharedSort, liveVotes, index]);
+
+  // Bounded page slices: only one page of rows renders, so large libraries stay fast.
+  const libPageInfo = useMemo(() => sharedPageSlice(sortedShared, libPage, SHARED_PAGE_SIZE), [sortedShared, libPage]);
+  const allPageInfo = useMemo(() => sharedPageSlice(allSharedRows, allPage, SHARED_PAGE_SIZE), [allSharedRows, allPage]);
+  const activePendingFiltered = useMemo(
+    () => (activeSegment === 'approved' || activeSegment === 'all' ? [] : sortedPendingByBucket[activeSegment]),
+    [activeSegment, sortedPendingByBucket],
+  );
+  const pendingPageInfo = useMemo(
+    () => sharedPageSlice(activePendingFiltered, pendingPage, SHARED_PAGE_SIZE),
+    [activePendingFiltered, pendingPage],
+  );
+  useEffect(() => {
+    if (libPage !== libPageInfo.page) setLibPage(libPageInfo.page);
+  }, [libPage, libPageInfo.page]);
+  useEffect(() => {
+    if (allPage !== allPageInfo.page) setAllPage(allPageInfo.page);
+  }, [allPage, allPageInfo.page]);
+  useEffect(() => {
+    if (pendingPage !== pendingPageInfo.page) setPendingPage(pendingPageInfo.page);
+  }, [pendingPage, pendingPageInfo.page]);
+
+  const goToSharedPage = (setter: (page: number) => void) => (page: number) => {
+    setter(page);
+    const el = sharedPanelRef.current;
+    if (el && typeof el.scrollIntoView === 'function') {
+      try {
+        el.scrollIntoView({ block: 'start' });
+      } catch {
+        // Scrolling is a convenience; page changes still apply.
+      }
+    }
+  };
 
   const savedValidation = useMemo(() => {
     const byId = new Map<string, ReturnType<typeof summarizeIssues>>();
@@ -1529,7 +1687,7 @@ export function HomePage() {
   };
 
   const savedFilterCount = (savedSpec !== 'all' ? 1 : 0) + (savedLegality !== 'all' ? 1 : 0);
-  const sharedFilterCount = (libSpec !== 'all' ? 1 : 0) + (libStage !== 'all' ? 1 : 0);
+  const sharedFilterCount = (libSpec !== 'all' ? 1 : 0) + (libStage !== 'all' ? 1 : 0) + (libClass !== 'all' ? 1 : 0);
   const filterCount = activeTab === 'shared' ? sharedFilterCount : savedFilterCount;
   const filtersPopoverId = 'home-filters-pop';
   const searchPlaceholder = activeTab === 'shared'
@@ -1566,19 +1724,12 @@ export function HomePage() {
   const activePendingRawCount = activeSegment === 'approved' || activeSegment === 'all'
     ? 0
     : pendingPartition[activeSegment].length;
-  const activePendingFiltered = activeSegment === 'approved' || activeSegment === 'all'
-    ? []
-    : sortedPendingByBucket[activeSegment];
-  const activeShowing = activeSegment === 'approved'
-    ? Math.min(libVisible, filteredShared.length)
+  const activePageInfo = activeSegment === 'approved'
+    ? libPageInfo
     : activeSegment === 'all'
-      ? Math.min(allVisible, allSharedRows.length)
-      : Math.min(pendingVisible, activePendingFiltered.length);
-  const activeTotal = activeSegment === 'approved'
-    ? filteredShared.length
-    : activeSegment === 'all'
-      ? allSharedRows.length
-      : activePendingFiltered.length;
+      ? allPageInfo
+      : pendingPageInfo;
+  const activeTotal = activePageInfo.total;
   const pendingLoading = pending === null && pendingStatus === 'loading';
 
   const renderSavedEmpty = (): ReactNode => (
@@ -1655,6 +1806,31 @@ export function HomePage() {
         line="Try another filter or search."
       />
       <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
+    </div>
+  );
+
+  const renderLiveSharedLoading = (): ReactNode => (
+    <div className="home-empty">
+      <CompactEmpty
+        icon={<RefreshCw size={16} className="spin" />}
+        title="Loading shared builds"
+        line="Fetching approved community builds."
+      />
+    </div>
+  );
+
+  const renderLiveSharedError = (): ReactNode => (
+    <div className="home-empty">
+      <CompactEmpty
+        icon={<AlertTriangle size={16} />}
+        title="Shared builds unavailable"
+        line="Could not load approved community builds. Showing the bundled snapshot if available."
+      />
+      <div className="home-empty-action">
+        <button type="button" className="btn btn-sm btn-gold" onClick={() => setLiveSharedReload((n) => n + 1)}>
+          <RefreshCw size={12} aria-hidden="true" /> Retry
+        </button>
+      </div>
     </div>
   );
 
@@ -1793,7 +1969,7 @@ export function HomePage() {
                   type="search"
                   placeholder={searchPlaceholder}
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => changeSharedQuery(e.target.value)}
                   aria-label={searchLabel}
                 />
               </div>
@@ -1803,7 +1979,7 @@ export function HomePage() {
                     <select
                       className="obs-field obs-field-sm home-sort"
                       value={savedSort}
-                      onChange={(e) => setSavedSort(e.target.value as SavedSort)}
+                      onChange={(e) => changeSavedSort(e.target.value as SavedSort)}
                       aria-label="Sort saved builds (ascending or descending)"
                     >
                       {SAVED_SORT_OPTIONS.map((option) => (
@@ -1815,7 +1991,7 @@ export function HomePage() {
                     <select
                       className="obs-field obs-field-sm home-sort home-shared-sort"
                       value={sharedSort}
-                      onChange={(e) => setSharedSort(e.target.value as SharedSort)}
+                      onChange={(e) => changeSharedSort(e.target.value as SharedSort)}
                       aria-label="Sort shared builds (ascending or descending)"
                     >
                       {SHARED_SORT_OPTIONS.map((option) => (
@@ -1845,7 +2021,7 @@ export function HomePage() {
                               <select
                                 className="obs-field obs-field-sm"
                                 value={libSpec}
-                                onChange={(e) => setLibSpec(e.target.value)}
+                                onChange={(e) => changeSharedSpec(e.target.value)}
                                 aria-label="Filter shared builds by specialization"
                               >
                                 <option value="all">All specializations ({formatNumber(allSharedCount)})</option>
@@ -1859,7 +2035,7 @@ export function HomePage() {
                               <select
                                 className="obs-field obs-field-sm"
                                 value={libStage}
-                                onChange={(e) => setLibStage(e.target.value)}
+                                onChange={(e) => changeSharedStage(e.target.value)}
                                 aria-label="Filter shared builds by stage"
                               >
                                 <option value="all">All stages ({formatNumber(allSharedCount)})</option>
@@ -1868,9 +2044,23 @@ export function HomePage() {
                                 ))}
                               </select>
                             </label>
+                            <label className="lib-filter-field">
+                              <span>Class (party)</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={libClass}
+                                onChange={(e) => changeSharedClass(e.target.value)}
+                                aria-label="Filter shared builds by class"
+                              >
+                                <option value="all">All classes ({formatNumber(allSharedCount)})</option>
+                                {classOptions.map((option) => (
+                                  <option key={option.name} value={option.name}>{option.name} ({formatNumber(option.count)})</option>
+                                ))}
+                              </select>
+                            </label>
                             <div className="home-filters-foot">
                               <span className="lib-count">
-                                Showing <strong>{formatNumber(activeShowing)}</strong> of <strong>{formatNumber(activeTotal)}</strong>
+                                Showing <strong>{activeTotal === 0 ? '0' : `${formatNumber(activePageInfo.from)}–${formatNumber(activePageInfo.to)}`}</strong> of <strong>{formatNumber(activeTotal)}</strong>
                               </span>
                               {sharedFilterCount > 0 && (
                                 <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
@@ -1922,6 +2112,15 @@ export function HomePage() {
                       Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
                     </span>
                   )}
+                  {activeTab === 'shared' && (
+                    <span className="home-res-count home-shared-count" aria-live="polite">
+                      Showing{' '}
+                      <strong>
+                        {activeTotal === 0 ? '0' : `${formatNumber(activePageInfo.from)}–${formatNumber(activePageInfo.to)}`}
+                      </strong>{' '}
+                      of <strong>{formatNumber(activeTotal)}</strong>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -1948,15 +2147,21 @@ export function HomePage() {
             )}
           </main>
         ) : activeTab === 'shared' ? (
-          <main className="lib-panel shared-panel" role="tabpanel" aria-label="Shared">
+          <main ref={sharedPanelRef} className="lib-panel shared-panel" role="tabpanel" aria-label="Shared">
             {renderSharedToolbarSegments()}
             {activeSegment === 'approved' ? (
-              approvedCount === 0 ? renderSharedEmpty('approved') : filteredShared.length === 0 ? renderSharedNoMatches('approved') : (
+              approvedCount === 0 ? (
+                apiEnabled && liveSharedStatus === 'loading'
+                  ? renderLiveSharedLoading()
+                  : apiEnabled && liveSharedStatus === 'error'
+                    ? renderLiveSharedError()
+                    : renderSharedEmpty('approved')
+              ) : filteredShared.length === 0 ? renderSharedNoMatches('approved') : (
                 <>
                   <div className="hl-table hl-shared-table" role="table" aria-label="Approved shared builds">
-                    <SharedTableHead sort={sharedSort} onSort={setSharedSort} />
+                    <SharedTableHead sort={sharedSort} onSort={changeSharedSort} />
                     <div className="hl-tbody" role="rowgroup">
-                      {sortedShared.slice(0, libVisible).map((rec, i) => (
+                      {libPageInfo.items.map((rec, i) => (
                         <SharedBuildRow
                           key={rec.id}
                           rec={rec}
@@ -1968,14 +2173,16 @@ export function HomePage() {
                       ))}
                     </div>
                   </div>
-                  {sortedShared.length > libVisible && (
-                    <div className="lib-more">
-                      <button type="button" className="btn" onClick={() => setLibVisible((v) => v + LIB_PAGE)}>
-                        Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
-                      </button>
-                      <span>Showing {formatNumber(Math.min(libVisible, sortedShared.length))} of {formatNumber(sortedShared.length)} shared builds</span>
-                    </div>
-                  )}
+                  <SharedPagination
+                    page={libPageInfo.page}
+                    pageCount={libPageInfo.pageCount}
+                    total={libPageInfo.total}
+                    from={libPageInfo.from}
+                    to={libPageInfo.to}
+                    noun="shared builds"
+                    label="Approved shared builds pagination"
+                    onPage={goToSharedPage(setLibPage)}
+                  />
                 </>
               )
             ) : activeSegment === 'all' ? (
@@ -1988,14 +2195,18 @@ export function HomePage() {
                     : pendingError && approvedCount === 0 && pendingAllCount === 0
                       ? renderPendingUnavailable('in_review')
                       : allSharedCount === 0
-                        ? renderSharedEmpty('all')
+                        ? (approvedCount === 0 && apiEnabled && liveSharedStatus === 'loading'
+                          ? renderLiveSharedLoading()
+                          : approvedCount === 0 && apiEnabled && liveSharedStatus === 'error'
+                            ? renderLiveSharedError()
+                            : renderSharedEmpty('all'))
                         : renderSharedNoMatches('all')
                 ) : (
                   <>
                     <div className="hl-table hl-shared-table hl-all-table" role="table" aria-label="All shared builds and submissions">
-                      <SharedTableHead sort={sharedSort} onSort={setSharedSort} />
+                      <SharedTableHead sort={sharedSort} onSort={changeSharedSort} />
                       <div className="hl-tbody" role="rowgroup">
-                        {allSharedRows.slice(0, allVisible).map((row, i) => (
+                        {allPageInfo.items.map((row, i) => (
                           row.kind === 'approved' ? (
                             <SharedBuildRow
                               key={row.key}
@@ -2017,14 +2228,16 @@ export function HomePage() {
                         ))}
                       </div>
                     </div>
-                    {allSharedRows.length > allVisible && (
-                      <div className="lib-more">
-                        <button type="button" className="btn" onClick={() => setAllVisible((v) => v + LIB_PAGE)}>
-                          Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
-                        </button>
-                        <span>Showing {formatNumber(Math.min(allVisible, allSharedRows.length))} of {formatNumber(allSharedRows.length)} shared builds and submissions</span>
-                      </div>
-                    )}
+                    <SharedPagination
+                      page={allPageInfo.page}
+                      pageCount={allPageInfo.pageCount}
+                      total={allPageInfo.total}
+                      from={allPageInfo.from}
+                      to={allPageInfo.to}
+                      noun="shared builds and submissions"
+                      label="All shared builds pagination"
+                      onPage={goToSharedPage(setAllPage)}
+                    />
                   </>
                 )}
               </>
@@ -2049,11 +2262,11 @@ export function HomePage() {
                           ? 'Submissions needing changes'
                           : 'Declined submissions'}
                     >
-                      <PendingTableHead sort={sharedSort} onSort={setSharedSort} />
+                      <PendingTableHead sort={sharedSort} onSort={changeSharedSort} />
                       <div className="hl-tbody" role="rowgroup">
-                        {activePendingFiltered.slice(0, pendingVisible).map((item, i) => (
+                        {pendingPageInfo.items.map((item, i) => (
                           <PendingRow
-                            key={item.id ?? item.submissionId ?? item.issueNumber ?? i}
+                            key={item.id ?? item.submissionId ?? item.issueNumber ?? (pendingKey(item) || `${pendingPageInfo.start + i}`)}
                             item={item}
                             index={index}
                             position={i}
@@ -2062,14 +2275,16 @@ export function HomePage() {
                         ))}
                       </div>
                     </div>
-                    {activePendingFiltered.length > pendingVisible && (
-                      <div className="lib-more">
-                        <button type="button" className="btn" onClick={() => setPendingVisible((v) => v + LIB_PAGE)}>
-                          Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
-                        </button>
-                        <span>Showing {formatNumber(Math.min(pendingVisible, activePendingFiltered.length))} of {formatNumber(activePendingFiltered.length)} {segmentMatchNoun[activeSegment]}</span>
-                      </div>
-                    )}
+                    <SharedPagination
+                      page={pendingPageInfo.page}
+                      pageCount={pendingPageInfo.pageCount}
+                      total={pendingPageInfo.total}
+                      from={pendingPageInfo.from}
+                      to={pendingPageInfo.to}
+                      noun={segmentMatchNoun[activeSegment]}
+                      label={`${segmentLabel(activeSegment)} pagination`}
+                      onPage={goToSharedPage(setPendingPage)}
+                    />
                   </>
                 )}
               </>
@@ -2153,7 +2368,7 @@ export function HomePage() {
         open={importOpen}
         onClose={closeImport}
         title="Import"
-        subtitle="Build code/link, .atlas.json, Siralim Planner link, or macro text/SAM1 code."
+        subtitle="Build code/link, .atlas.json, Siralim Planner link, macro text/SAM1 code, or Siralim in-game export text."
         size="md"
       >
         <div className="stack">
@@ -2200,7 +2415,7 @@ export function HomePage() {
           <textarea
             className="input import-textarea obs-field"
             rows={6}
-            placeholder="Paste SA1… build code/link, Siralim Planner link, SAM1… macro code/link, Copy-Macro text, or JSON…"
+            placeholder="Paste SA1… build code/link, Siralim Planner link, SAM1… macro code/link, Copy-Macro text, Siralim in-game export text, or JSON…"
             value={importText}
             onChange={(e) => {
               setImportText(e.target.value);
@@ -2210,11 +2425,14 @@ export function HomePage() {
               setMacroImportError(null);
             }}
             spellCheck={false}
-            aria-label="Build code, share link, Siralim Planner link, macro text or SAM1 code, or JSON"
+            aria-label="Build code, share link, Siralim Planner link, macro text or SAM1 code, Siralim in-game export text, or JSON"
           />
           {importError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {importError}</div>}
           {isPlannerImport && plannerPreview ? (
             <PlannerImportPreviewPanel result={plannerPreview} />
+          ) : null}
+          {isExportImport && exportDraft && exportBuild ? (
+            <SiralimExportPreviewPanel draft={exportDraft} build={exportBuild} />
           ) : null}
           {isMacroImport ? (
             <div className="import-macro-preview" data-home-macro-import>
@@ -2256,7 +2474,7 @@ export function HomePage() {
               New local build: <strong>{plannerImportBuildName(plannerPreview.preview)}</strong> · artifact details, gems, cards, guilds and personality stay empty.
             </p>
           ) : null}
-          {!isMacroImport && !isPlannerImport ? (
+          {!isMacroImport && !isPlannerImport && !isExportImport ? (
             <>
               <label className="import-reset-option">
                 <input
@@ -2289,7 +2507,7 @@ export function HomePage() {
               </>
             ) : (
               <button type="button" className="btn btn-primary" onClick={() => tryImport(importText)} disabled={!importText.trim()}>
-                <Upload size={13} aria-hidden="true" /> {isPlannerImport ? 'Import as new build' : 'Import build'}
+                <Upload size={13} aria-hidden="true" /> {isPlannerImport || isExportImport ? 'Import as new build' : 'Import build'}
               </button>
             )}
           </div>
