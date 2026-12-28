@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, Shield, Sparkles, Sword, Wand2,
+  ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, Plus, ScrollText, Shield, Sparkles, Sword, Wand2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
@@ -15,6 +15,8 @@ import {
 } from '../../lib/itemNotes';
 import { GameIcon } from '../../components/GameIcon';
 import { NoteField } from '../../components/NoteField';
+import { MACRO_LABELS } from '../../data/macroReference';
+import { MACRO_MAX_LINES, addMacro, newMacroId, renderMacroLine } from '../../lib/macros';
 import { specMeta } from './specChooserHelpers';
 import { SlotMenu } from './SlotMore';
 import type { SlotTools } from './SlotMore';
@@ -666,6 +668,67 @@ function GuildsBox({ build, data, selected, onFocus, onNote }: {
   );
 }
 
+function MacrosBox({ build, data, index, selected, onFocus, onAdd }: {
+  build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void; onAdd: () => void;
+}) {
+  const macros = build.macros ?? [];
+  const preview = macros.slice(0, 3).map((macro) => {
+    const first = macro.lines[0] ? renderMacroLine(macro.lines[0], { data, index }) : null;
+    return {
+      id: macro.id,
+      name: macro.name.trim() || MACRO_LABELS.title.text,
+      lineCount: macro.lines.length,
+      preview: first ? first.text : MACRO_LABELS.emptyMacro.text,
+    };
+  });
+  return (
+    <BoxShell
+      box="macros"
+      title={MACRO_LABELS.title.text}
+      icon={<ScrollText size={14} aria-hidden="true" />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`${macros.length} saved`}
+      anchor="macros"
+      summary={macros.length > 0 ? (
+        <>
+          <span className="wb-box-lead">{macros.length} macro{macros.length === 1 ? '' : 's'} saved</span>
+          <span className="wb-box-list">
+            {preview.map((row) => (
+              <span className="wb-box-row wb-box-macro-row" key={row.id}>
+                <span className="wb-box-row-main">
+                  <span className="wb-box-row-name">{row.name}</span>
+                  <span className="wb-box-row-sub">{row.lineCount} / {MACRO_MAX_LINES} lines · {row.preview}</span>
+                </span>
+              </span>
+            ))}
+            {macros.length > preview.length ? (
+              <span className="wb-box-row wb-box-row-more">+{macros.length - preview.length} more</span>
+            ) : null}
+          </span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>No macros saved</strong>
+          <span>Plan verbatim macro lines for the in-game Macro Editor — planning reference only.</span>
+        </span>
+      )}
+      footer={(
+        <span className="wb-box-inline-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onAdd}
+            aria-label="Add macro — start a new macro in the Inspector"
+          >
+            <Plus size={12} aria-hidden="true" /> Add macro
+          </button>
+        </span>
+      )}
+    />
+  );
+}
+
 function BuildNotesBox({ build, selected, onFocus, onNote }: {
   build: Build; selected: boolean; onFocus?: () => void; onNote: (value: string) => void;
 }) {
@@ -723,6 +786,11 @@ export function TeamWorkspace({
     else onUpdate((b) => ({ ...b, notes: value }));
   };
   const openBox = (box: BoxKind, itemId?: string | null) => onFocusBox?.(box, itemId ?? null);
+  const handleAddMacro = () => {
+    const id = newMacroId();
+    onUpdate((b) => addMacro(b, { id }).build);
+    openBox('macros', id);
+  };
   const noteCount = itemNoteCount(build);
 
   return (
@@ -821,8 +889,8 @@ export function TeamWorkspace({
         <section className="teamw-group" aria-labelledby="teamw-group-build">
           <header className="teamw-group-head">
             <h3 id="teamw-group-build">Build-wide</h3>
-            <span className="teamw-group-count">4 boxes</span>
-            <span className="teamw-group-hint">Relics · Cards · Guilds · Build notes{noteCount > 0 ? ` · ${noteCount} note${noteCount === 1 ? '' : 's'}` : ''}</span>
+            <span className="teamw-group-count">5 boxes</span>
+            <span className="teamw-group-hint">Relics · Cards · Guilds · Macros · Build notes{noteCount > 0 ? ` · ${noteCount} note${noteCount === 1 ? '' : 's'}` : ''}</span>
           </header>
           <div className="teamw-boxes teamw-boxes--build">
             <RelicsBox
@@ -848,6 +916,14 @@ export function TeamWorkspace({
               selected={isSelected('guilds')}
               onFocus={() => openBox('guilds')}
               onNote={writeNote}
+            />
+            <MacrosBox
+              build={build}
+              data={data}
+              index={index}
+              selected={isSelected('macros')}
+              onFocus={() => openBox('macros')}
+              onAdd={handleAddMacro}
             />
             <BuildNotesBox
               build={build}

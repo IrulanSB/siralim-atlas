@@ -10,7 +10,7 @@ describe('teamTabMemory (remembered Sheet box)', () => {
     expect(normalizeTeamTab('')).toBe('spec');
     expect(normalizeTeamTab('nonsense')).toBe('spec');
     for (const id of TEAM_TAB_IDS) expect(normalizeTeamTab(id)).toBe(id);
-    expect(TEAM_TAB_IDS).toEqual(['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes']);
+    expect(TEAM_TAB_IDS).toEqual(['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes']);
     expect(TEAM_TAB_IDS).not.toContain('acquisition');
     expect(TEAM_TAB_IDS).not.toContain('slotNotes');
   });

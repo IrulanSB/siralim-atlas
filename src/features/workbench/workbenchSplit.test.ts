@@ -116,9 +116,10 @@ describe('Sheet grouped visual boxes', () => {
     expect(html).not.toContain('teamw-tabs');
     expect(html).not.toContain('teamw-panel');
     expect(html).not.toContain('<details');
-    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes']) {
+    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes']) {
       expect(html).toContain(`data-box="${box}"`);
     }
+    expect(html).toContain('Macros');
     expect(html).toContain('data-selected-box="relics"');
     expect(html).toMatch(/wb-box is-relics is-selected/);
     expect(html).toContain('Spec &amp; Perks');

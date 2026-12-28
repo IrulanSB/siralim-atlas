@@ -468,9 +468,10 @@ describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
     expect(html).not.toContain('teamw-tabs');
     expect(html).not.toContain('teamw-panel');
     expect(html).not.toContain('<details');
-    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes']) {
+    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes']) {
       expect(html).toContain(`data-box="${box}"`);
     }
+    expect(html).toContain('Macros');
     expect(html).toContain('Spec &amp; Perks');
     expect(html).toContain('Slot note');
     expect(html).toContain('Artifact');

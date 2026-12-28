@@ -16,6 +16,7 @@ import type { SetupDraft } from './setupHelpers';
 import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
 import { NetherstoneBuilder } from './NetherstoneBuilder';
+import { MacrosDetail } from './MacroBuilder';
 import type { SlotTools } from './SlotMore';
 import { GlossaryText } from './glossary';
 import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
@@ -38,7 +39,7 @@ export interface BoxInspectorProps {
   openSources: OpenSources;
   onOpenChecks: () => void;
   tools: SlotTools;
-  onUpdate: (updater: (b: Build) => Build, message?: string) => void;
+  onUpdate: (updater: (b: Build) => Build, message?: string, coalesceKey?: string) => void;
   onItemNoteChange: (key: string, value: string) => void;
   onBuildNotesChange: (value: string) => void;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
@@ -731,6 +732,16 @@ export function BoxInspector(props: BoxInspectorProps) {
           onItemNoteChange={onItemNoteChange}
         />
       );
+    case 'macros':
+      return (
+        <MacrosDetail
+          build={build}
+          data={data}
+          index={index}
+          boxFocus={boxFocus}
+          onUpdate={onUpdate}
+        />
+      );
     case 'notes':
       return <BuildNotesDetail build={build} onBuildNotes={onBuildNotesChange} onFocusBox={onFocusBox} />;
     default:
@@ -753,9 +764,11 @@ export function boxFocusHeader(boxFocus: BoxFocus, build: Build, index: DataInde
     relics: 'Relics',
     cards: 'Cards',
     guilds: 'Guilds',
+    macros: 'Macros',
     notes: 'Build notes',
   };
-  const buildWide = boxFocus.box === 'relics' || boxFocus.box === 'cards' || boxFocus.box === 'guilds' || boxFocus.box === 'notes' || boxFocus.box === 'spec';
+  const buildWide = boxFocus.box === 'relics' || boxFocus.box === 'cards' || boxFocus.box === 'guilds'
+    || boxFocus.box === 'macros' || boxFocus.box === 'notes' || boxFocus.box === 'spec';
   return {
     kicker: buildWide ? `Inspector · ${titles[boxFocus.box]}` : `${slotLabel} · ${titles[boxFocus.box]}`,
     title: titles[boxFocus.box],

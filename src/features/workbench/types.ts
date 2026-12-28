@@ -12,7 +12,7 @@ export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
 /**
  * Visual gear-box ids in the Sheet's grouped bottom panel (no tab strip):
  * Creature & Spec (Spec & Perks, Slot note) · Loadout (Artifact, Netherstone, Spell Gems) ·
- * Build-wide (Relics, Cards, Guilds, Build notes). Clicking a box opens its detail in Inspector.
+ * Build-wide (Relics, Cards, Guilds, Macros, Build notes). Clicking a box opens its detail in Inspector.
  */
 export type BoxKind =
   | 'spec'
@@ -23,6 +23,7 @@ export type BoxKind =
   | 'relics'
   | 'cards'
   | 'guilds'
+  | 'macros'
   | 'notes';
 
 /** Inspector item-focus state: which box is open for which slot (and optional item id). */
@@ -34,7 +35,7 @@ export interface BoxFocus {
 }
 
 /** Build-wide boxes are not tied to a single slot, but keep the active slot for context. */
-export const BUILD_WIDE_BOXES: readonly BoxKind[] = ['relics', 'cards', 'guilds', 'notes'];
+export const BUILD_WIDE_BOXES: readonly BoxKind[] = ['relics', 'cards', 'guilds', 'macros', 'notes'];
 
 export function isBuildWideBox(box: BoxKind): boolean {
   return BUILD_WIDE_BOXES.includes(box);

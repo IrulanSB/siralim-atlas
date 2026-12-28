@@ -5,6 +5,7 @@ import {
   canonicalItemNoteKey, canonicalItemNotesForPublish, collectBuildNoteTexts, ITEM_NOTES_MAX_ENTRIES,
   ITEM_NOTE_MAX, sanitizeItemNotes, slotNoteKey,
 } from './itemNotes';
+import { collectMacroTexts, macroShapeErrors, sanitizeMacros } from './macros';
 import type {
   AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, SharedBuildEvidence, SharedBuildReactions,
   SharedBuildRevision, ValidationIssue,
@@ -790,6 +791,10 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
     party: out.party,
   });
   if (Object.keys(itemNotes).length > 0) out.itemNotes = itemNotes;
+  // Additive per-build macro plans: sanitized copy only; omitted when empty so older builds
+  // (and their fingerprints) stay unchanged.
+  const macros = sanitizeMacros(buildIn.macros);
+  if (macros) out.macros = macros;
   return out;
 }
 
@@ -908,7 +913,7 @@ function checkTextField(
 }
 
 function validateBuildNotes(build: Build, addBlocker: (field: SubmissionFieldKey, message: string, id?: string) => void): void {
-  const texts = collectBuildNoteTexts(build);
+  const texts = [...collectBuildNoteTexts(build), ...collectMacroTexts(build)];
   for (const { label, text } of texts) {
     const problem = publicTextProblem(text);
     if (problem) addBlocker('build', `${label} ${problem}.`);
@@ -982,6 +987,13 @@ export function validateSubmissionDraft(
             addBlocker('build', `Item note “${key}” must be at most ${ITEM_NOTE_MAX} characters (currently ${len}).`, 'item-note-long');
           }
         }
+      }
+    }
+    // Validate raw macro plans before canonicalization drops/normalizes invalid entries.
+    const rawMacros = (draft.build as Build).macros;
+    if (rawMacros != null) {
+      for (const msg of macroShapeErrors(rawMacros)) {
+        addBlocker('build', `Macros: ${msg}`, 'macros-invalid');
       }
     }
     const buildForValidation = overlay ? applySlotNotesOverlay(draft.build, overlay) : draft.build;

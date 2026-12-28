@@ -62,6 +62,7 @@ const TEAM_SECTION_TABS: Record<string, BoxKind> = {
   relics: 'relics',
   cards: 'cards',
   guilds: 'guilds',
+  macros: 'macros',
   notes: 'notes',
   perks: 'spec',
   anointments: 'spec',
@@ -131,6 +132,7 @@ function clearSpecSkipMarker(buildId: string): void {
 
 function isBlankBuild(b: Build): boolean {
   if (b.specializationId != null) return false;
+  if ((b.macros ?? []).length > 0) return false;
   if ((b.notes ?? '').trim() !== '') return false;
   if (Object.values(b.perkRanks ?? {}).some((v) => (v ?? 0) > 0)) return false;
   if ((b.anointments ?? []).length > 0) return false;
@@ -1448,10 +1450,10 @@ export function WorkbenchPage() {
   }, [dockModal, pickerActive, closePicker]);
 
   // --- Slot/gear operations (Undo/Redo covers all of them) ---
-  const runToolUpdate = (updater: (b: Build) => Build, message?: string) => {
+  const runToolUpdate = (updater: (b: Build) => Build, message?: string, coalesceKey?: string) => {
     if (!buildId) return;
     toolSeqRef.current += 1;
-    updateBuild(buildId, updater, { coalesceKey: `wb-tool-${toolSeqRef.current}` });
+    updateBuild(buildId, updater, { coalesceKey: coalesceKey ?? `wb-tool-${toolSeqRef.current}` });
     if (message) showNotice(message, { undo: true });
   };
 
@@ -2411,7 +2413,7 @@ export function WorkbenchPage() {
       openSources={openSources}
       onOpenChecks={openChecks}
       tools={tools}
-      onUpdate={(updater, message) => runToolUpdate(updater, message)}
+      onUpdate={(updater, message, coalesceKey) => runToolUpdate(updater, message, coalesceKey)}
       onItemNoteChange={handleItemNoteChange}
       onBuildNotesChange={handleBuildNotesChange}
       onRunMax={(actionId, slotIndex) => runMaxAction(actionId, slotIndex)}

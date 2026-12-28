@@ -116,6 +116,23 @@ function richBuild(): Build {
     [cardNoteKey(CARD.id)]: 'Card note text',
     [guildNoteKey(GUILD.id)]: 'Guild note text',
   };
+  b.macros = [
+    {
+      id: 'macro_triage',
+      name: 'Healing Triage',
+      lines: [
+        { testGroupId: 'any-ally', conditionId: 'health-lt', conditionParam: '20', actionId: 'cast-on', actionParam: HEALING.id, actionTargetParam: 'that-creature' },
+        { testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy' },
+      ],
+    },
+    {
+      id: 'macro_watch',
+      name: 'Trait Watch',
+      lines: [
+        { testGroupId: 'any-enemy', conditionId: 'has-trait', conditionParam: TRAIT_1.id, actionId: 'defend' },
+      ],
+    },
+  ];
   return b;
 }
 
@@ -208,13 +225,14 @@ describe('Grouped box grid summaries + inline notes', () => {
     expect(html).toContain('aria-label="Spell Gems — open in Inspector"');
     expect(html).toContain('aria-label="Cards — open in Inspector"');
     expect(html).toContain('aria-label="Guilds — open in Inspector"');
+    expect(html).toContain('aria-label="Macros — open in Inspector"');
     expect(html).toContain('aria-label="Build notes — open in Inspector"');
     expect(html).toContain('aria-label="Spec &amp; Perks — open in Inspector"');
   });
 
   it('highlights the selected box and never renders the old flat category tab strip', () => {
     const build = richBuild();
-    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes'] as BoxKind[]) {
+    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes'] as BoxKind[]) {
       const html = renderToStaticMarkup(createElement(MemoryRouter, null,
         createElement(TeamWorkspace, teamProps(build, { selectedBox: { box, slotIndex: 0 } }))));
       expect(html).toContain(`data-selected-box="${box}"`);
@@ -237,6 +255,18 @@ describe('Box → Inspector item-focus mapping', () => {
       { box: 'relics', text: ['Relics', 'Add Relic', 'Max relic ranks', `${RELIC.name}`, 'Bearer', 'Relic note text'] },
       { box: 'cards', text: ['Cards', 'Add Card', 'Max to Tier III', CARD.family, 'Card note text'] },
       { box: 'guilds', text: ['Guilds', 'Max to 50', GUILD.name, 'Guild note text', 'Target 12'] },
+      {
+        box: 'macros',
+        text: [
+          'data-macros-detail', 'Planning reference — recreate these lines in the in-game Macro Editor', 'Atlas does not run macros',
+          'In-game guide (5 pages, verbatim)', 'data-guide-page="introduction"', 'A macro is a set of instructions',
+          'data-guide-page="using-a-macro"', 'Assign Macro',
+          'Saved macros', '2 / 24 saved', 'Add macro', 'Healing Triage', 'Trait Watch',
+          'data-macro-editor="macro_triage"', 'Edit Macro', '2 / 20 lines', 'Add Line', 'Copy Macro',
+          'If any ally has &lt; 20% Health', `cast ${HEALING.name} on that creature`, 'attack a random enemy',
+          'Not captured from the game (Unknown)',
+        ],
+      },
       { box: 'notes', text: ['Build notes', 'Build notes strategy', 'Item notes'] },
     ];
     for (const { box, text } of cases) {
@@ -317,11 +347,79 @@ describe('Box → Inspector item-focus mapping', () => {
   });
 
   it('boxFocusHeader labels each box with slot context and a back-to-creature action', () => {
-    for (const box of ['slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes', 'spec'] as BoxKind[]) {
+    for (const box of ['slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes', 'spec'] as BoxKind[]) {
       const header = boxFocusHeader({ box, slotIndex: 0 }, build, index);
       expect(header.kicker.toLowerCase()).toContain(box === 'nether' ? 'netherstone' : box === 'slot' ? 'slot note' : box === 'notes' ? 'build notes' : box);
       expect(header.backLabel).toBe('Back to Slot 01 · Aegis Angel creature');
     }
+  });
+});
+
+describe('Macros box + builder surface', () => {
+  it('shows saved macro names, line counts and first-line previews in the grid box', () => {
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null,
+      createElement(TeamWorkspace, teamProps(richBuild(), { selectedBox: { box: 'macros', slotIndex: 0 } }))));
+    expect(html).toContain('data-box="macros"');
+    expect(html).toContain('wb-box is-macros is-selected');
+    expect(html).toContain('2 saved');
+    expect(html).toContain('2 macros saved');
+    expect(html).toContain('Healing Triage');
+    expect(html).toContain('Trait Watch');
+    expect(html).toContain(`2 / 20 lines · If any ally has &lt; 20% Health, cast ${HEALING.name} on that creature`);
+    expect(html).toContain(`1 / 20 lines · If any enemy trait: ${TRAIT_1.name}, defend`);
+    expect(html).toContain('aria-label="Add macro — start a new macro in the Inspector"');
+    const watchHtml = renderToStaticMarkup(createElement(MemoryRouter, null,
+      createElement(TeamWorkspace, teamProps(richBuild(), { selectedBox: { box: 'macros', slotIndex: 0 } }))));
+    expect(watchHtml).toContain('Trait Watch');
+    expect(html).toContain('Build-wide');
+    expect(html).toContain('5 boxes');
+    expect(html).toContain('Relics · Cards · Guilds · Macros · Build notes');
+    // Planning reference only: compact summary, no editor fields inside the grid box.
+    expect(html).not.toContain('data-macros-detail');
+    expect(html).not.toContain('In-game guide (5 pages');
+  });
+
+  it('shows the empty Macros box state when a build has no macros', () => {
+    const build = richBuild();
+    delete build.macros;
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null,
+      createElement(TeamWorkspace, teamProps(build, { selectedBox: { box: 'macros', slotIndex: 0 } }))));
+    expect(html).toContain('No macros saved');
+    expect(html).toContain('0 saved');
+    expect(html).toContain('Add macro');
+  });
+
+  it('renders the builder with 20-line cap hints, incomplete-line guidance and no native title tooltips', () => {
+    const build = richBuild();
+    build.macros = [
+      {
+        id: 'macro_full',
+        name: 'Full Macro',
+        lines: Array.from({ length: 20 }, () => ({
+          testGroupId: 'this-creature', conditionId: 'health-gt', conditionParam: '20', actionId: 'attack', actionParam: 'random-enemy',
+        })),
+      },
+      {
+        id: 'macro_draft',
+        name: 'Draft Macro',
+        lines: [{ testGroupId: 'ally', conditionId: 'has-buff', actionId: 'cast-on' }],
+      },
+    ];
+    const fullHtml = renderInspectorWithBox(build, { box: 'macros', slotIndex: 0, itemId: 'macro_full' });
+    expect(fullHtml).toContain('20 / 20 lines');
+    expect(fullHtml).toContain('data-macro-line="19"');
+    // Add Line is disabled at 20 lines and the captured game message is shown.
+    expect(fullHtml).toContain('This macro already has the maximum number of lines.');
+    expect(fullHtml).toMatch(/aria-label="Add Line to this macro"[^>]*disabled|disabled[^>]*aria-label="Add Line to this macro"/);
+
+    const draftHtml = renderInspectorWithBox(build, { box: 'macros', slotIndex: 0, itemId: 'macro_draft' });
+    expect(draftHtml).toContain('data-macro-editor="macro_draft"');
+    expect(draftHtml).toContain('1 / 20 lines');
+    expect(draftHtml).toContain('If ally ({1}) has {1}, cast {1} on {2}');
+    expect(draftHtml).toContain('Needs {1}, {2} to match the in-game wording.');
+    expect(draftHtml).toContain('wbm-guide-page');
+    expect((draftHtml.match(/data-guide-page=/g) ?? []).length).toBe(5);
+    expect(draftHtml).not.toMatch(/\stitle="/);
   });
 });
 

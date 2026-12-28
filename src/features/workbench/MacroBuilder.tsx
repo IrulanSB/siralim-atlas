@@ -1,0 +1,622 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown, ArrowUp, ChevronDown, Copy, Plus, ScrollText, Trash2,
+} from 'lucide-react';
+import type { AppData, Build, DataIndexes, MacroDef, MacroLineDef } from '../../lib/types';
+import type { BoxFocus } from './types';
+import {
+  MACRO_ACTIONS, MACRO_CLASS_NAMES, MACRO_CONDITION_GROUPS, MACRO_CONDITIONS, MACRO_GUIDE,
+  MACRO_LABELS, MACRO_MAX_LINES, MACRO_PARAM_KINDS, MACRO_TARGET_GROUPS, MACRO_TEST_GROUPS,
+  MACRO_UNKNOWNS, macroAction, macroActionOptionLabel, macroCondition, macroGuideParagraphs,
+  macroTestGroup, type MacroParamKindId,
+} from '../../data/macroReference';
+import {
+  MACRO_MAX_COUNT, MACRO_NAME_MAX, addMacro, addMacroLine, macroToText, moveMacroLine,
+  newMacroId, normalizeMacroParam, patchMacroLine, removeMacro, removeMacroLine, renameMacro,
+  renderMacroLine, replaceMacroLine,
+} from '../../lib/macros';
+import { copyTextToClipboard } from '../../lib/submissions';
+import './macroBuilder.css';
+
+const NUMERIC_KINDS = new Set<MacroParamKindId>(['percent', 'count', 'turn', 'rank']);
+
+function paramFieldLabel(kind: MacroParamKindId): string {
+  switch (kind) {
+    case 'percent': return 'Health %';
+    case 'class': return 'Class';
+    case 'trait': return 'Trait';
+    case 'buff': return 'Buff';
+    case 'debuff': return 'Debuff';
+    case 'minion': return 'Minion';
+    case 'spell': return 'Spell';
+    case 'target': return 'Target';
+    case 'slot': return 'Numbered slot';
+    case 'turn': return 'Turn number';
+    case 'rank': return 'Knowledge Rank';
+    default: return 'Value';
+  }
+}
+
+/** Numeric input with a local draft so out-of-range typing never commits a bad value. */
+function NumericParamControl({ kind, value, onChange, ariaLabel }: {
+  kind: 'percent' | 'count' | 'turn' | 'rank';
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+  ariaLabel: string;
+}) {
+  const def = MACRO_PARAM_KINDS[kind];
+  const [draft, setDraft] = useState(value ?? '');
+  useEffect(() => {
+    setDraft(value ?? '');
+  }, [value, kind]);
+  const invalid = draft.trim() !== '' && normalizeMacroParam(kind, draft) === undefined;
+  const hint = invalid
+    ? `Enter a whole number ${def.min ?? 0}–${def.max ?? 999}.`
+    : (def.hint ?? '');
+  return (
+    <div className="wbm-pick">
+      <input
+        className={`input wbm-num${invalid ? ' is-invalid' : ''}`}
+        type="number"
+        inputMode="numeric"
+        min={def.min}
+        max={def.max}
+        step={1}
+        value={draft}
+        aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        placeholder="—"
+        onChange={(e) => {
+          const raw = e.target.value;
+          setDraft(raw);
+          if (raw.trim() === '') onChange(undefined);
+          else {
+            const normalized = normalizeMacroParam(kind, raw);
+            if (normalized !== undefined) onChange(normalized);
+          }
+        }}
+        onBlur={() => { if (invalid) setDraft(value ?? ''); }}
+      />
+      {hint ? <span className={`wbm-param-hint${invalid ? ' is-warn' : ''}`}>{hint}</span> : null}
+    </div>
+  );
+}
+
+interface OptionRow { value: string; label: string }
+
+/** Select control for small captured vocabularies (slot numbers, classes, statuses, minions, targets). */
+function SimpleSelectControl({ kind, value, onChange, ariaLabel, data }: {
+  kind: 'slot' | 'class' | 'buff' | 'debuff' | 'minion' | 'target';
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+  ariaLabel: string;
+  data: AppData;
+}) {
+  const options = useMemo<OptionRow[]>(() => {
+    switch (kind) {
+      case 'slot': {
+        const min = MACRO_PARAM_KINDS.slot.min ?? 1;
+        const max = MACRO_PARAM_KINDS.slot.max ?? 6;
+        return Array.from({ length: max - min + 1 }, (_, i) => ({ value: String(min + i), label: String(min + i) }));
+      }
+      case 'class':
+        return MACRO_CLASS_NAMES.map((name) => ({ value: name, label: name }));
+      case 'buff':
+      case 'debuff':
+        return data.reference.statuses
+          .filter((s) => s.kind === kind)
+          .slice()
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((s) => ({ value: s.id, label: s.name }));
+      case 'minion':
+        return data.reference.minions
+          .slice()
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((m) => ({ value: m.id, label: m.name }));
+      case 'target':
+        return MACRO_TARGET_GROUPS.map((g) => ({ value: g.id, label: g.template }));
+      default:
+        return [];
+    }
+  }, [kind, data]);
+  const haveValue = value != null && options.some((o) => o.value === value);
+  return (
+    <div className="wbm-pick">
+      <select
+        className="select select-sm"
+        value={haveValue ? value : ''}
+        aria-label={ariaLabel}
+        onChange={(e) => onChange(e.target.value || undefined)}
+      >
+        <option value="">{`Choose ${paramFieldLabel(kind).toLowerCase()}…`}</option>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** Searchable select for the large captured vocabularies (traits, spells). */
+function SearchSelectControl({ kind, value, onChange, ariaLabel, data }: {
+  kind: 'trait' | 'spell';
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+  ariaLabel: string;
+  data: AppData;
+}) {
+  const [query, setQuery] = useState('');
+  const all = useMemo(() => {
+    const rows = kind === 'trait'
+      ? data.traits.map((t) => ({ id: t.id, name: t.name }))
+      : data.spells.map((s) => ({ id: s.id, name: s.name }));
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  }, [kind, data]);
+  const q = query.trim().toLowerCase();
+  const matched = q ? all.filter((o) => o.name.toLowerCase().includes(q)) : all;
+  const cap = 80;
+  const shown = matched.slice(0, cap);
+  if (value && !shown.some((o) => o.id === value)) {
+    const picked = all.find((o) => o.id === value);
+    shown.unshift(picked ?? { id: value, name: `${value} (not in this snapshot)` });
+  }
+  const noun = kind === 'trait' ? 'traits' : 'spells';
+  const countText = matched.length === 0
+    ? 'No matches.'
+    : matched.length > cap
+      ? `${shown.length} of ${matched.length} shown — type to narrow.`
+      : `${matched.length} shown.`;
+  return (
+    <div className="wbm-pick">
+      <input
+        className="input wbm-search"
+        type="search"
+        value={query}
+        placeholder={`Search ${all.length} ${noun}…`}
+        aria-label={`Search ${noun}`}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <select
+        className="select select-sm"
+        value={value ?? ''}
+        aria-label={ariaLabel}
+        onChange={(e) => onChange(e.target.value || undefined)}
+      >
+        <option value="">{kind === 'trait' ? 'Choose trait…' : 'Choose spell…'}</option>
+        {shown.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>
+      <span className="wbm-param-hint">{countText}</span>
+    </div>
+  );
+}
+
+function MacroParamControl({ kind, value, onChange, ariaLabel, data }: {
+  kind: MacroParamKindId;
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+  ariaLabel: string;
+  data: AppData;
+}) {
+  if (kind === 'trait' || kind === 'spell') {
+    return <SearchSelectControl kind={kind} value={value} onChange={onChange} ariaLabel={ariaLabel} data={data} />;
+  }
+  if (NUMERIC_KINDS.has(kind)) {
+    return <NumericParamControl kind={kind as 'percent' | 'count' | 'turn' | 'rank'} value={value} onChange={onChange} ariaLabel={ariaLabel} />;
+  }
+  return (
+    <SimpleSelectControl
+      kind={kind as 'slot' | 'class' | 'buff' | 'debuff' | 'minion' | 'target'}
+      value={value}
+      onChange={onChange}
+      ariaLabel={ariaLabel}
+      data={data}
+    />
+  );
+}
+
+function MacroLineEditor({ macro, line, lineIndex, lineCount, data, index, onPatch, onMove, onRemove }: {
+  macro: MacroDef;
+  line: MacroLineDef;
+  lineIndex: number;
+  lineCount: number;
+  data: AppData;
+  index: DataIndexes;
+  onPatch: (patch: Partial<MacroLineDef>) => void;
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+}) {
+  const group = macroTestGroup(line.testGroupId);
+  const condition = macroCondition(line.conditionId);
+  const action = macroAction(line.actionId);
+  const rendered = renderMacroLine(line, { data, index });
+  const n = lineIndex + 1;
+  const conditionsByGroup = useMemo(() => {
+    const map = new Map<string, typeof MACRO_CONDITIONS>();
+    for (const g of MACRO_CONDITION_GROUPS) map.set(g.id, []);
+    for (const c of MACRO_CONDITIONS) {
+      const list = map.get(c.group);
+      if (list) list.push(c);
+    }
+    return map;
+  }, []);
+  return (
+    <article className={`wbm-line${rendered.complete ? '' : ' is-incomplete'}`} data-macro-line={lineIndex} data-macro-id={macro.id}>
+      <div className="wbm-line-head">
+        <div className="wbm-line-preview">
+          <span className="wbm-line-no" aria-hidden="true">{n}</span>
+          <p className="wbm-line-text">{rendered.text}</p>
+        </div>
+        <div className="wbm-line-moves">
+          <button
+            type="button"
+            className="icon-btn wbm-move-btn"
+            onClick={() => onMove(-1)}
+            disabled={lineIndex === 0}
+            aria-label={`${MACRO_LABELS.moveUp.text} — line ${n}`}
+          >
+            <ArrowUp size={12} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn wbm-move-btn"
+            onClick={() => onMove(1)}
+            disabled={lineIndex >= lineCount - 1}
+            aria-label={`${MACRO_LABELS.moveDown.text} — line ${n}`}
+          >
+            <ArrowDown size={12} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-btn wbm-move-btn"
+            onClick={onRemove}
+            aria-label={`${MACRO_LABELS.removeLine.text} — line ${n}`}
+          >
+            <Trash2 size={12} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {!rendered.complete ? (
+        <p className="wbm-line-missing">Needs {rendered.missing.join(', ')} to match the in-game wording.</p>
+      ) : null}
+      <div className="wbm-line-fields">
+        <div className="wbm-field">
+          <label className="wbm-field-label" htmlFor={`wbm-${macro.id}-${lineIndex}-group`}>Creatures</label>
+          <select
+            id={`wbm-${macro.id}-${lineIndex}-group`}
+            className="select select-sm"
+            value={line.testGroupId}
+            aria-label={`Line ${n} creatures`}
+            onChange={(e) => onPatch({ testGroupId: e.target.value, testGroupParam: undefined })}
+          >
+            {MACRO_TEST_GROUPS.map((g) => <option key={g.id} value={g.id}>{g.template}</option>)}
+          </select>
+        </div>
+        {group?.param ? (
+          <div className="wbm-field">
+            <span className="wbm-field-label">{paramFieldLabel(group.param)}</span>
+            <MacroParamControl
+              kind={group.param}
+              value={line.testGroupParam}
+              onChange={(value) => onPatch({ testGroupParam: value })}
+              ariaLabel={`Line ${n} numbered slot`}
+              data={data}
+            />
+          </div>
+        ) : null}
+        <div className="wbm-field">
+          <label className="wbm-field-label" htmlFor={`wbm-${macro.id}-${lineIndex}-cond`}>Condition</label>
+          <select
+            id={`wbm-${macro.id}-${lineIndex}-cond`}
+            className="select select-sm"
+            value={line.conditionId}
+            aria-label={`Line ${n} condition`}
+            onChange={(e) => onPatch({ conditionId: e.target.value, conditionParam: undefined })}
+          >
+            {MACRO_CONDITION_GROUPS.map((g) => (
+              <optgroup key={g.id} label={g.label}>
+                {(conditionsByGroup.get(g.id) ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.template}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+        {condition?.param ? (
+          <div className="wbm-field">
+            <span className="wbm-field-label">{paramFieldLabel(condition.param)}</span>
+            <MacroParamControl
+              kind={condition.param}
+              value={line.conditionParam}
+              onChange={(value) => onPatch({ conditionParam: value })}
+              ariaLabel={`Line ${n} ${paramFieldLabel(condition.param)}`}
+              data={data}
+            />
+          </div>
+        ) : null}
+        <div className="wbm-field">
+          <label className="wbm-field-label" htmlFor={`wbm-${macro.id}-${lineIndex}-action`}>Action</label>
+          <select
+            id={`wbm-${macro.id}-${lineIndex}-action`}
+            className="select select-sm"
+            value={line.actionId}
+            aria-label={`Line ${n} action`}
+            onChange={(e) => onPatch({ actionId: e.target.value, actionParam: undefined, actionTargetParam: undefined })}
+          >
+            {MACRO_ACTIONS.map((a) => (
+              <option key={a.id} value={a.id}>{macroActionOptionLabel(a)}</option>
+            ))}
+          </select>
+        </div>
+        {(action?.params ?? []).map((param) => (
+          <div className="wbm-field" key={param.field}>
+            <span className="wbm-field-label">{paramFieldLabel(param.kind)}</span>
+            <MacroParamControl
+              kind={param.kind}
+              value={line[param.field]}
+              onChange={(value) => onPatch({ [param.field]: value })}
+              ariaLabel={`Line ${n} ${paramFieldLabel(param.kind)}`}
+              data={data}
+            />
+          </div>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+export interface MacrosDetailProps {
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+  boxFocus: BoxFocus;
+  onUpdate: (updater: (b: Build) => Build, message?: string, coalesceKey?: string) => void;
+}
+
+/**
+ * Inspector item-focus surface for the Macros box: verbatim in-game guide, saved macro list
+ * and the up-to-20-line macro builder (planning reference only — no execution).
+ */
+export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosDetailProps) {
+  const macros = build.macros ?? [];
+  const focusId = boxFocus.itemId ?? null;
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (focusId && macros.some((m) => m.id === focusId)) return focusId;
+    return macros[0]?.id ?? null;
+  });
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+
+  // Follow explicit item focus (e.g. "Add macro" in the box created a new macro id).
+  useEffect(() => {
+    if (focusId && macros.some((m) => m.id === focusId)) {
+      setSelectedId(focusId);
+      setCopied('idle');
+      setConfirmId(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId]);
+
+  // Keep the selection valid when the selected macro is removed or the list changes.
+  const selected = macros.find((m) => m.id === selectedId) ?? macros[0] ?? null;
+  useEffect(() => {
+    if (selectedId && !macros.some((m) => m.id === selectedId)) setSelectedId(macros[0]?.id ?? null);
+  }, [macros, selectedId]);
+
+  const handleAddMacro = () => {
+    if (macros.length >= MACRO_MAX_COUNT) return;
+    const id = newMacroId();
+    onUpdate((b) => addMacro(b, { id }).build);
+    setSelectedId(id);
+    setConfirmId(null);
+    setCopied('idle');
+  };
+
+  const handleRemove = (macroId: string) => {
+    onUpdate((b) => removeMacro(b, macroId), 'Removed macro.');
+    setConfirmId(null);
+    setCopied('idle');
+  };
+
+  const selectedMacro = selected;
+  const ctx = { data, index };
+  const plainText = selectedMacro ? macroToText(selectedMacro, ctx) : '';
+
+  return (
+    <div className="wbxd-stack wbm" data-macros-detail>
+      <p className="wbm-banner" role="note">
+        <ScrollText size={13} aria-hidden="true" />
+        <span>Planning reference — recreate these lines in the in-game Macro Editor. Atlas does not run macros.</span>
+      </p>
+
+      <details className="teamw-details teamw-rules wbm-guide">
+        <summary><ChevronDown size={12} aria-hidden="true" /> In-game guide ({MACRO_GUIDE.length} pages, verbatim)</summary>
+        <div className="wbm-guide-pages">
+          {MACRO_GUIDE.map((page) => (
+            <article key={page.id} className="wbm-guide-page" data-guide-page={page.id}>
+              <h5>{page.title}</h5>
+              {macroGuideParagraphs(page).map((para, i) => <p key={i}>{para}</p>)}
+            </article>
+          ))}
+        </div>
+      </details>
+
+      <div className="wbm-list-block">
+        <div className="wbxd-toolbar">
+          <div className="wbxd-toolbar-meta">
+            <span className="wbxd-kicker">Saved macros</span>
+            <span className="wbxd-toolbar-sub">
+              {macros.length} / {MACRO_MAX_COUNT} saved · up to {MACRO_MAX_LINES} lines each
+            </span>
+          </div>
+          <div className="wbxd-toolbar-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleAddMacro}
+              disabled={macros.length >= MACRO_MAX_COUNT}
+              aria-label="Add macro to this build"
+            >
+              <Plus size={13} aria-hidden="true" /> Add macro
+            </button>
+          </div>
+        </div>
+        {macros.length === 0 ? (
+          <p className="wbxd-empty">No macros saved yet. Use Add macro, then Add Line to plan the first line.</p>
+        ) : (
+          <div className="wbm-macro-list" role="group" aria-label="Saved macros">
+            {macros.map((macro) => {
+              const active = selectedMacro?.id === macro.id;
+              return (
+                <button
+                  key={macro.id}
+                  type="button"
+                  className={`wbm-macro-row${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => { setSelectedId(macro.id); setConfirmId(null); setCopied('idle'); }}
+                >
+                  <span className="wbm-macro-row-name">{macro.name.trim() || 'Macro'}</span>
+                  <span className="wbm-macro-row-meta">{macro.lines.length} / {MACRO_MAX_LINES} lines</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {selectedMacro ? (
+        <div className="wbm-editor" data-macro-editor={selectedMacro.id}>
+          <div className="wbm-editor-head">
+            <span className="wbxd-kicker">{MACRO_LABELS.editMacro.text}</span>
+            <span className="wbm-count" aria-label={`${selectedMacro.lines.length} of ${MACRO_MAX_LINES} lines`}>
+              {selectedMacro.lines.length} / {MACRO_MAX_LINES} lines
+            </span>
+          </div>
+
+          <div className="wbm-field">
+            <label className="wbm-field-label" htmlFor={`wbm-name-${selectedMacro.id}`}>Macro name</label>
+            <input
+              id={`wbm-name-${selectedMacro.id}`}
+              className="input wbm-name"
+              type="text"
+              value={selectedMacro.name}
+              maxLength={MACRO_NAME_MAX}
+              placeholder={MACRO_LABELS.renamePrompt.text}
+              aria-label="Macro name"
+              spellCheck={false}
+              onChange={(e) => {
+                const id = selectedMacro.id;
+                const next = e.target.value;
+                onUpdate((b) => renameMacro(b, id, next), undefined, `wb-macro-name-${id}`);
+              }}
+            />
+          </div>
+
+          <div className="wbm-lines-head">
+            <span className="wbm-lines-title">Lines</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                const id = selectedMacro.id;
+                onUpdate((b) => addMacroLine(b, id));
+              }}
+              disabled={selectedMacro.lines.length >= MACRO_MAX_LINES}
+              aria-label="Add Line to this macro"
+            >
+              <Plus size={13} aria-hidden="true" /> {MACRO_LABELS.addLine.text}
+            </button>
+          </div>
+          {selectedMacro.lines.length >= MACRO_MAX_LINES ? (
+            <p className="wbm-max-lines">{MACRO_LABELS.maxLinesMessage.text}</p>
+          ) : null}
+
+          {selectedMacro.lines.length === 0 ? (
+            <p className="wbxd-empty">{MACRO_LABELS.noLines.text}</p>
+          ) : (
+            <div className="wbm-lines">
+              {selectedMacro.lines.map((line, lineIndex) => (
+                <MacroLineEditor
+                  key={`${selectedMacro.id}:${lineIndex}`}
+                  macro={selectedMacro}
+                  line={line}
+                  lineIndex={lineIndex}
+                  lineCount={selectedMacro.lines.length}
+                  data={data}
+                  index={index}
+                  onPatch={(patch) => {
+                    const id = selectedMacro.id;
+                    const fields = Object.keys(patch).sort().join(',');
+                    onUpdate(
+                      (b) => {
+                        const current = b.macros?.find((m) => m.id === id);
+                        const currentLine = current?.lines[lineIndex];
+                        if (!current || !currentLine) return b;
+                        return replaceMacroLine(b, id, lineIndex, patchMacroLine(currentLine, patch));
+                      },
+                      undefined,
+                      `wb-macro-line-${id}-${lineIndex}-${fields}`,
+                    );
+                  }}
+                  onMove={(delta) => {
+                    const id = selectedMacro.id;
+                    onUpdate((b) => moveMacroLine(b, id, lineIndex, delta));
+                  }}
+                  onRemove={() => {
+                    const id = selectedMacro.id;
+                    onUpdate((b) => removeMacroLine(b, id, lineIndex));
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="wbm-editor-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={async () => {
+                const ok = await copyTextToClipboard(plainText);
+                setCopied(ok ? 'ok' : 'fail');
+              }}
+              aria-label={`${MACRO_LABELS.copyMacro.text} as plain text`}
+            >
+              <Copy size={12} aria-hidden="true" /> {MACRO_LABELS.copyMacro.text}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm wbm-danger"
+              onClick={() => setConfirmId(selectedMacro.id)}
+              aria-label="Delete this macro"
+            >
+              <Trash2 size={12} aria-hidden="true" /> Delete macro
+            </button>
+          </div>
+          {copied === 'ok' ? <p className="wbm-status" role="status">Copied macro text (name + complete lines).</p> : null}
+          {copied === 'fail' ? <p className="wbm-status is-warn" role="status">Clipboard blocked — open Plain text and copy it manually.</p> : null}
+
+          {confirmId === selectedMacro.id ? (
+            <div className="wbm-confirm" role="alertdialog" aria-label="Confirm delete macro">
+              <p>Delete “{selectedMacro.name.trim() || 'Macro'}” from this build?</p>
+              <div className="wbm-editor-actions">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmId(null)}>Cancel</button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => handleRemove(selectedMacro.id)}>Delete macro</button>
+              </div>
+            </div>
+          ) : null}
+
+          <details className="teamw-details teamw-rules wbm-copy-details">
+            <summary><ChevronDown size={12} aria-hidden="true" /> Plain text</summary>
+            <pre className="wbm-copy-preview" data-macro-copy-text>{plainText}</pre>
+          </details>
+        </div>
+      ) : null}
+
+      <details className="teamw-details teamw-rules wbm-unknowns">
+        <summary><ChevronDown size={12} aria-hidden="true" /> Not captured from the game (Unknown)</summary>
+        <ul>
+          {MACRO_UNKNOWNS.map((note) => <li key={note}>{note}</li>)}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+export default MacrosDetail;

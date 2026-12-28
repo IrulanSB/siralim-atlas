@@ -4,7 +4,7 @@ import type { BoxKind, TeamTab } from './types';
 export const TEAM_TAB_STORAGE_KEY = 'siralim.atlas.wb.teamTab';
 
 export const TEAM_TAB_IDS: readonly TeamTab[] = [
-  'spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes',
+  'spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes',
 ];
 
 export const DEFAULT_TEAM_TAB: TeamTab = 'spec';

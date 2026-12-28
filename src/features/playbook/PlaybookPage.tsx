@@ -40,7 +40,7 @@ import { PLAYBOOK_EXPORT_OPTIONS, type PlaybookExportOptionId } from './playbook
 import { buildStandalonePlaybookHtml } from './playbookHtml';
 import {
   CompactSlotCard, CompactSourceItem, CompactTeamSummary, FullSourceClaim, InlineNotesEditor, PartySlotCard,
-  TeamAnointmentsPanel, TeamCardsPanel, TeamGuildsPanel, TeamPerksPanel, TeamRelicsPanel, TeamSpecPanel,
+  TeamAnointmentsPanel, TeamCardsPanel, TeamGuildsPanel, TeamMacrosPanel, TeamPerksPanel, TeamRelicsPanel, TeamSpecPanel,
   buildCitationMap, claimCitationKey,
 } from './PlaybookSheets';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
@@ -692,7 +692,8 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
     if (config.preset === 'compact' || config.detail.slots === 'compact') {
       const rowsPresent = 1 + (spec ? 1 : 0) + (Object.values(build.perkRanks || {}).some((r) => r > 0) ? 1 : 0)
         + (build.anointments.length ? 1 : 0) + (build.relics.some((r) => r.relicId) ? 1 : 0)
-        + (Object.values(build.cardTargets || {}).some((t) => t > 0) ? 1 : 0) + (Object.values(build.guildTargets || {}).some((r) => r > 0) ? 1 : 0);
+        + (Object.values(build.cardTargets || {}).some((t) => t > 0) ? 1 : 0) + (Object.values(build.guildTargets || {}).some((r) => r > 0) ? 1 : 0)
+        + ((build.macros?.length ?? 0) > 0 ? 1 : 0);
       addBlock(teamSection, { kind: 'atomic', id: 'team-compact', units: 3.2 + rowsPresent * 1.7 }, () => (
         <div className="pb-team-compact-wrap">
           <div className="plan-kicker">Section · Team rules</div>
@@ -724,6 +725,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         { id: 'team-relics', units: 6 + relicRankRows * 1.25 + build.relics.length * 1.8, render: () => <TeamRelicsPanel build={build} data={data} index={index} /> },
         { id: 'team-cards', units: 6 + cardTierRows * 1.35 + Object.values(build.cardTargets).filter((t) => t > 0).length * 1.2, render: () => <TeamCardsPanel build={build} index={index} /> },
         { id: 'team-guilds', units: 6 + Object.values(build.guildTargets).filter((r) => r > 0).length * 2.3, render: () => <TeamGuildsPanel build={build} data={data} /> },
+        { id: 'team-macros', units: 6 + (build.macros ?? []).reduce((sum, m) => sum + 2.4 + m.lines.length * 1.15, 0), render: () => <TeamMacrosPanel build={build} data={data} index={index} /> },
       ];
       const firstHalf = teamBlocks.slice(0, 3);
       const secondHalf = teamBlocks.slice(3);

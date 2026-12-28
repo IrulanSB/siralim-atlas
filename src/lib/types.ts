@@ -825,6 +825,32 @@ export interface RelicPlan {
   rank: number;
 }
 
+/**
+ * One line of a per-build macro plan (planning reference only; not executed by the app).
+ * Ids reference the curated macro reference (`data/curated/macroReference.json`); parameter
+ * fields hold ids for data-backed vocabularies (spell/trait/status/minion ids), class names,
+ * test-group ids, or whole-number strings.
+ */
+export interface MacroLineDef {
+  testGroupId: string;
+  /** Numbered slot (1–6) for `ally ({1})` / `enemy ({1})`. */
+  testGroupParam?: string;
+  conditionId: string;
+  conditionParam?: string;
+  actionId: string;
+  /** First action parameter (`attack {1}`, `cast {1}`, …). */
+  actionParam?: string;
+  /** Second action parameter for `cast {1} on {2}`. */
+  actionTargetParam?: string;
+}
+
+/** A saved per-build macro (up to 20 lines) — carries the in-game wording reference. */
+export interface MacroDef {
+  id: string;
+  name: string;
+  lines: MacroLineDef[];
+}
+
 export interface Build {
   id: string;
   name: string;
@@ -858,6 +884,11 @@ export interface Build {
    * nether.note stay compatible and are mirrored for slot/nether notes.
    */
   itemNotes?: Record<string, string>;
+  /**
+   * Additive per-build macro plans (Workstream J). Omitted/empty for builds without macros
+   * so older builds, share codes, backups and approved records remain valid.
+   */
+  macros?: MacroDef[];
 }
 
 export type IssueSeverity = 'error' | 'warning' | 'info';

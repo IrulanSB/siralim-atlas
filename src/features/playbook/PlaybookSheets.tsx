@@ -24,6 +24,8 @@ import { personalityEffectText, personalityRuleOf, personalityStatShort } from '
 import { EVIDENCE_KINDS, formatNumber, titleCase } from '../../lib/format';
 import { formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel } from '../../lib/sourceLabels';
 import { cardNoteKey, getItemNote, guildNoteKey, relicNoteKey, slotNoteKey } from '../../lib/itemNotes';
+import { MACRO_MAX_LINES, renderMacroLine } from '../../lib/macros';
+import { MACRO_LABELS } from '../../data/macroReference';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
 import {
   GUILD_WIKI_LABEL,
@@ -972,6 +974,53 @@ export function TeamGuildsPanel({ build, data }: { build: Build; data: AppData }
   );
 }
 
+/**
+ * Per-build macro plans: verbatim game-wording lines for the in-game Macro Editor.
+ * Planning reference only — the app never executes macros.
+ */
+export function TeamMacrosPanel({ build, data, index }: { build: Build; data: AppData; index: DataIndexes }) {
+  const macros = build.macros ?? [];
+  const ctx = { data, index };
+  return (
+    <div className="plan-panel" data-plan-macros>
+      <div className="plan-panel-head">
+        <h3>Macros</h3>
+        <span className="plan-count-pill">{macros.length} macro{macros.length === 1 ? '' : 's'}</span>
+      </div>
+      <p className="plan-rule-note">Planning reference — recreate these lines in the in-game Macro Editor. Atlas does not run macros.</p>
+      {macros.length === 0 ? (
+        <p className="plan-none">No macros planned for this build.</p>
+      ) : (
+        <div className="plan-macro-list">
+          {macros.map((macro) => (
+            <div className="plan-macro" key={macro.id}>
+              <div className="plan-macro-head">
+                <strong>{macro.name.trim() || MACRO_LABELS.title.text}</strong>
+                <span className="mini-tag">{macro.lines.length} / {MACRO_MAX_LINES} lines</span>
+              </div>
+              {macro.lines.length === 0 ? (
+                <p className="plan-none">{MACRO_LABELS.emptyMacro.text}</p>
+              ) : (
+                <ol className="plan-macro-lines">
+                  {macro.lines.map((line, i) => {
+                    const rendered = renderMacroLine(line, ctx);
+                    return (
+                      <li key={i} className={rendered.complete ? undefined : 'is-incomplete'}>
+                        {rendered.text}
+                        {!rendered.complete ? <span className="plan-macro-missing"> (needs {rendered.missing.join(', ')})</span> : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Full team reference section (kept for compatibility; composed from the panels above). */
 export function TeamRulesSection({ build, data, index, part = 'all' }: { build: Build; data: AppData; index: DataIndexes; part?: 'all' | 'first' | 'second' }) {
   const heading = part === 'second'
@@ -1002,6 +1051,7 @@ export function TeamRulesSection({ build, data, index, part = 'all' }: { build: 
         <TeamRelicsPanel build={build} data={data} index={index} />
         <TeamCardsPanel build={build} index={index} />
         <TeamGuildsPanel build={build} data={data} />
+        <TeamMacrosPanel build={build} data={data} index={index} />
       </>)}
     </section>
   );
@@ -1060,6 +1110,8 @@ export function CompactTeamSummary({ build, data, index }: { build: Build; data:
   }
   if (cards.length) rows.push({ key: 'cards', label: 'Card targets', text: cards.join(' · ') });
   if (guilds.length) rows.push({ key: 'guilds', label: 'Guild targets', text: guilds.join(' · ') });
+  const macroNames = (build.macros ?? []).map((m) => `${m.name.trim() || 'Macro'} (${m.lines.length} / ${MACRO_MAX_LINES} lines)`);
+  if (macroNames.length) rows.push({ key: 'macros', label: 'Macros', text: macroNames.join(' · ') });
 
   return (
     <div className="pb-team-compact">

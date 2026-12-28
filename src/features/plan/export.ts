@@ -33,6 +33,8 @@ import {
 } from '../../lib/playbookStore';
 import { buildAcquisitionGuide, type BuildGuide } from '../../lib/guide';
 import { cardNoteKey, getItemNote, guildNoteKey, relicNoteKey, slotNoteKey } from '../../lib/itemNotes';
+import { MACRO_MAX_LINES, renderMacroLine } from '../../lib/macros';
+import { MACRO_LABELS } from '../../data/macroReference';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { resolveInstabilityMetadata } from '../../lib/sim/instability';
@@ -816,6 +818,26 @@ export function buildToMarkdown(
     lines.push('');
   };
 
+  const writeMacrosMarkdown = () => {
+    const macros = build.macros ?? [];
+    if (macros.length === 0) return;
+    lines.push('### Macros', '');
+    lines.push('_Planning reference — recreate these lines in the in-game Macro Editor. Atlas does not run macros._', '');
+    for (const macro of macros) {
+      lines.push(`#### ${oneLine(macro.name) || MACRO_LABELS.title.text} (${macro.lines.length} / ${MACRO_MAX_LINES} lines)`, '');
+      if (macro.lines.length === 0) {
+        lines.push(`- ${oneLine(MACRO_LABELS.emptyMacro.text)}`, '');
+        continue;
+      }
+      macro.lines.forEach((line, idx) => {
+        const rendered = renderMacroLine(line, { data, index });
+        const missing = rendered.complete ? '' : ` _(needs ${rendered.missing.join(', ')})_`;
+        lines.push(`${idx + 1}. ${rendered.text}${missing}`);
+      });
+      lines.push('');
+    }
+  };
+
   const writeOverview = () => {
     lines.push('## Party & team at a glance', '');
     const filled = build.party.map((slot, i) => ({ slot, i })).filter(({ slot }) => !slotIsEmpty(slot));
@@ -953,6 +975,7 @@ export function buildToMarkdown(
           }
           lines.push('');
         }
+        writeMacrosMarkdown();
       } else {
         lines.push('### Specialization', '');
         if (spec) {
@@ -1104,6 +1127,7 @@ export function buildToMarkdown(
           lines.push(`Guild reference: ${GUILD_WIKI_LABEL} — ${GUILD_WIKI_URL}`, '');
         }
       }
+      writeMacrosMarkdown();
     }
 
     if (sid === 'route') {

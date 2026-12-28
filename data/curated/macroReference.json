@@ -1,0 +1,916 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "snapshot": "2026-12-19",
+    "uiTable": "data/snapshots/2026-12-19/game/ui.json",
+    "codexTable": "data/snapshots/2026-12-19/game/codex.json",
+    "note": "Every template, label and guide page below is copied verbatim from the captured 2.0 game tables (L_MACRO_* in ui.json; L_COD_MACROS / L_CODT_MACROS_* / L_CODD_MACROS_* in codex.json)."
+  },
+  "maxLines": 20,
+  "maxLinesSourceTag": "L_CODD_MACROS_PARTS_OF_A_MACRO",
+  "labels": {
+    "title": {
+      "text": "Macros",
+      "sourceTag": "L_COD_MACROS"
+    },
+    "if": {
+      "text": "If",
+      "sourceTag": "L_MACRO_IF"
+    },
+    "addLine": {
+      "text": "Add Line",
+      "sourceTag": "L_MACRO_ADDLINE"
+    },
+    "removeLine": {
+      "text": "Remove Line",
+      "sourceTag": "L_MACRO_REMOVELINE"
+    },
+    "moveUp": {
+      "text": "Move Up",
+      "sourceTag": "L_MACRO_MOVEUP"
+    },
+    "moveDown": {
+      "text": "Move Down",
+      "sourceTag": "L_MACRO_MOVEDOWN"
+    },
+    "copyMacro": {
+      "text": "Copy Macro",
+      "sourceTag": "L_MACRO_COPYMACRO"
+    },
+    "editMacro": {
+      "text": "Edit Macro",
+      "sourceTag": "L_MACRO_EDITMACRO"
+    },
+    "renameMacro": {
+      "text": "Rename Macro",
+      "sourceTag": "L_MACRO_RENAMEMACRO"
+    },
+    "renamePrompt": {
+      "text": "What would you like to name this macro?",
+      "sourceTag": "L_MACRO_RENAME_PROMPT"
+    },
+    "defaultName": {
+      "text": "Macro {1}",
+      "sourceTag": "L_MACRO_DEFAULT_NAME"
+    },
+    "maxLinesMessage": {
+      "text": "This macro already has the maximum number of lines.",
+      "sourceTag": "L_MACRO_MAX_LINES"
+    },
+    "noLines": {
+      "text": "This macro doesn't have any lines. Add one to get started!",
+      "sourceTag": "L_MACRO_NO_LINES"
+    },
+    "emptyMacro": {
+      "text": "This macro doesn't have any lines, so it won't do anything.",
+      "sourceTag": "L_MENU_CRIT_MACROEMPTY"
+    },
+    "assignMacro": {
+      "text": "Assign Macro",
+      "sourceTag": "L_MENU_CRIT_ASSIGNMACRO"
+    }
+  },
+  "paramKinds": {
+    "percent": {
+      "input": "number",
+      "min": 0,
+      "max": 100,
+      "hint": "Percent value 0–100 (in-game numeric bounds are not captured)."
+    },
+    "count": {
+      "input": "number",
+      "min": 0,
+      "max": 999,
+      "hint": "Whole number (in-game numeric bounds are not captured)."
+    },
+    "turn": {
+      "input": "number",
+      "min": 1,
+      "max": 999,
+      "hint": "Turn number (in-game numeric bounds are not captured)."
+    },
+    "rank": {
+      "input": "number",
+      "min": 0,
+      "max": 999,
+      "hint": "Knowledge Rank number (in-game numeric bounds are not captured)."
+    },
+    "slot": {
+      "input": "select",
+      "min": 1,
+      "max": 6,
+      "hint": "Numbered slot 1–6."
+    },
+    "class": {
+      "input": "class"
+    },
+    "trait": {
+      "input": "trait"
+    },
+    "buff": {
+      "input": "status",
+      "statusKind": "buff"
+    },
+    "debuff": {
+      "input": "status",
+      "statusKind": "debuff"
+    },
+    "minion": {
+      "input": "minion"
+    },
+    "spell": {
+      "input": "spell"
+    },
+    "target": {
+      "input": "testGroup"
+    }
+  },
+  "conditionGroups": [
+    {
+      "id": "health",
+      "label": "Health"
+    },
+    {
+      "id": "stats",
+      "label": "Highest / lowest stat"
+    },
+    {
+      "id": "timeline",
+      "label": "Timeline"
+    },
+    {
+      "id": "class-trait",
+      "label": "Class & trait"
+    },
+    {
+      "id": "buffs",
+      "label": "Buffs"
+    },
+    {
+      "id": "debuffs",
+      "label": "Debuffs"
+    },
+    {
+      "id": "minions",
+      "label": "Minions"
+    },
+    {
+      "id": "defenses",
+      "label": "Defend & provoke"
+    },
+    {
+      "id": "battle",
+      "label": "Battle state"
+    },
+    {
+      "id": "counts",
+      "label": "Ally & enemy counts"
+    }
+  ],
+  "testGroups": [
+    {
+      "id": "this-creature",
+      "template": "this creature",
+      "sourceTag": "L_MACRO_THIS_CREATURE",
+      "param": null
+    },
+    {
+      "id": "any-ally",
+      "template": "any ally",
+      "sourceTag": "L_MACRO_ANY_ALLY",
+      "param": null
+    },
+    {
+      "id": "ally",
+      "template": "ally ({1})",
+      "sourceTag": "L_MACRO_ALLY_PARAM",
+      "param": "slot",
+      "sourceNote": "1 = ally number slot"
+    },
+    {
+      "id": "ally-all",
+      "template": "ally (all)",
+      "sourceTag": "L_MACRO_ALLY_ALL",
+      "param": null
+    },
+    {
+      "id": "any-enemy",
+      "template": "any enemy",
+      "sourceTag": "L_MACRO_ANY_ENEMY",
+      "param": null
+    },
+    {
+      "id": "enemy",
+      "template": "enemy ({1})",
+      "sourceTag": "L_MACRO_ENEMY_PARAM",
+      "param": "slot",
+      "sourceNote": "1 = enemy number slot"
+    },
+    {
+      "id": "enemy-all",
+      "template": "enemy (all)",
+      "sourceTag": "L_MACRO_ENEMY_ALL",
+      "param": null
+    },
+    {
+      "id": "that-creature",
+      "template": "that creature",
+      "sourceTag": "L_MACRO_THAT_CREATURE",
+      "param": null
+    },
+    {
+      "id": "random-ally",
+      "template": "a random ally",
+      "sourceTag": "L_MACRO_RANDOM_ALLY",
+      "param": null
+    },
+    {
+      "id": "random-enemy",
+      "template": "a random enemy",
+      "sourceTag": "L_MACRO_RANDOM_ENEMY",
+      "param": null
+    }
+  ],
+  "conditions": [
+    {
+      "id": "health-gt",
+      "template": "has > {1}% Health",
+      "sourceTag": "L_MACRO_HEALTH_GTE",
+      "group": "health",
+      "param": "percent",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "health-lt",
+      "template": "has < {1}% Health",
+      "sourceTag": "L_MACRO_HEALTH_LT",
+      "group": "health",
+      "param": "percent",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "highest-attack",
+      "template": "has highest Attack",
+      "sourceTag": "L_MACRO_HIGHEST_ATTACK",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "lowest-attack",
+      "template": "has lowest Attack",
+      "sourceTag": "L_MACRO_LOWEST_ATTACK",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "highest-defense",
+      "template": "has highest Defense",
+      "sourceTag": "L_MACRO_HIGHEST_DEFENSE",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "lowest-defense",
+      "template": "has lowest Defense",
+      "sourceTag": "L_MACRO_LOWEST_DEFENSE",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "highest-health",
+      "template": "has highest Health",
+      "sourceTag": "L_MACRO_HIGHEST_HEALTH",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "lowest-health",
+      "template": "has lowest Health",
+      "sourceTag": "L_MACRO_LOWEST_HEALTH",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "highest-intelligence",
+      "template": "has highest Intelligence",
+      "sourceTag": "L_MACRO_HIGHEST_INTELLIGENCE",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "lowest-intelligence",
+      "template": "has lowest Intelligence",
+      "sourceTag": "L_MACRO_LOWEST_INTELLIGENCE",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "highest-max-health",
+      "template": "has highest Max Health",
+      "sourceTag": "L_MACRO_HIGHEST_MAX_HEALTH",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "lowest-max-health",
+      "template": "has lowest Max Health",
+      "sourceTag": "L_MACRO_LOWEST_MAX_HEALTH",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "highest-speed",
+      "template": "has highest Speed",
+      "sourceTag": "L_MACRO_HIGHEST_SPEED",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "lowest-speed",
+      "template": "has lowest Speed",
+      "sourceTag": "L_MACRO_LOWEST_SPEED",
+      "group": "stats",
+      "param": null
+    },
+    {
+      "id": "highest-timeline",
+      "template": "is highest on Timeline",
+      "sourceTag": "L_MACRO_HIGHEST_TIMELINE",
+      "group": "timeline",
+      "param": null
+    },
+    {
+      "id": "lowest-timeline",
+      "template": "is lowest on Timeline",
+      "sourceTag": "L_MACRO_LOWEST_TIMELINE",
+      "group": "timeline",
+      "param": null
+    },
+    {
+      "id": "not-highest-timeline",
+      "template": "is not highest on Timeline",
+      "sourceTag": "L_MACRO_NOT_HIGHEST_TIMELINE",
+      "group": "timeline",
+      "param": null
+    },
+    {
+      "id": "not-lowest-timeline",
+      "template": "is not lowest on Timeline",
+      "sourceTag": "L_MACRO_NOT_LOWEST_TIMELINE",
+      "group": "timeline",
+      "param": null
+    },
+    {
+      "id": "is-class",
+      "template": "is {1} class",
+      "sourceTag": "L_MACRO_IS_CLASS",
+      "group": "class-trait",
+      "param": "class",
+      "sourceNote": "1 = class name"
+    },
+    {
+      "id": "is-not-class",
+      "template": "is not {1} class",
+      "sourceTag": "L_MACRO_NOT_CLASS",
+      "group": "class-trait",
+      "param": "class"
+    },
+    {
+      "id": "has-trait",
+      "template": "trait: {1}",
+      "sourceTag": "L_MACRO_HAS_TRAIT",
+      "group": "class-trait",
+      "param": "trait",
+      "sourceNote": "1 = trait name"
+    },
+    {
+      "id": "not-has-trait",
+      "template": "!trait: {1}",
+      "sourceTag": "L_MACRO_NOT_TRAIT",
+      "group": "class-trait",
+      "param": "trait",
+      "sourceNote": "1 = trait name"
+    },
+    {
+      "id": "has-buff",
+      "template": "has {1}",
+      "sourceTag": "L_MACRO_HAS_BUFF",
+      "group": "buffs",
+      "param": "buff",
+      "sourceNote": "1 = buff name"
+    },
+    {
+      "id": "not-has-buff",
+      "template": "doesn't have {1}",
+      "sourceTag": "L_MACRO_NOT_BUFF",
+      "group": "buffs",
+      "param": "buff",
+      "sourceNote": "1 = buff name"
+    },
+    {
+      "id": "buffs-gt",
+      "template": "has > {1} buffs",
+      "sourceTag": "L_MACRO_BUFFS_GTE",
+      "group": "buffs",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "buffs-lt",
+      "template": "has < {1} buffs",
+      "sourceTag": "L_MACRO_BUFFS_LT",
+      "group": "buffs",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "most-buffs",
+      "template": "has most buffs",
+      "sourceTag": "L_MACRO_MOST_BUFFS",
+      "group": "buffs",
+      "param": null
+    },
+    {
+      "id": "least-buffs",
+      "template": "has least buffs",
+      "sourceTag": "L_MACRO_LEAST_BUFFS",
+      "group": "buffs",
+      "param": null
+    },
+    {
+      "id": "has-debuff",
+      "template": "has {1}",
+      "sourceTag": "L_MACRO_HAS_DEBUFF",
+      "group": "debuffs",
+      "param": "debuff",
+      "sourceNote": "1 = debuff name"
+    },
+    {
+      "id": "not-has-debuff",
+      "template": "doesn't have {1}",
+      "sourceTag": "L_MACRO_NOT_DEBUFF",
+      "group": "debuffs",
+      "param": "debuff",
+      "sourceNote": "1 = debuff name"
+    },
+    {
+      "id": "debuffs-gt",
+      "template": "has > {1} debuffs",
+      "sourceTag": "L_MACRO_DEBUFFS_GTE",
+      "group": "debuffs",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "debuffs-lt",
+      "template": "has < {1} debuffs",
+      "sourceTag": "L_MACRO_DEBUFFS_LT",
+      "group": "debuffs",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "most-debuffs",
+      "template": "has most debuffs",
+      "sourceTag": "L_MACRO_MOST_DEBUFFS",
+      "group": "debuffs",
+      "param": null
+    },
+    {
+      "id": "least-debuffs",
+      "template": "has least debuffs",
+      "sourceTag": "L_MACRO_LEAST_DEBUFFS",
+      "group": "debuffs",
+      "param": null
+    },
+    {
+      "id": "has-minion",
+      "template": "has {1}",
+      "sourceTag": "L_MACRO_HAS_MINION",
+      "group": "minions",
+      "param": "minion",
+      "sourceNote": "1 = minion name"
+    },
+    {
+      "id": "not-has-minion",
+      "template": "doesn't have {1}",
+      "sourceTag": "L_MACRO_NOT_MINION",
+      "group": "minions",
+      "param": "minion",
+      "sourceNote": "1 = minion name"
+    },
+    {
+      "id": "minions-gt",
+      "template": "has > {1} minions",
+      "sourceTag": "L_MACRO_MINIONS_GTE",
+      "group": "minions",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "minions-lt",
+      "template": "has < {1} minions",
+      "sourceTag": "L_MACRO_MINIONS_LT",
+      "group": "minions",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "can-defend",
+      "template": "can defend",
+      "sourceTag": "L_MACRO_CAN_DEFEND",
+      "group": "defenses",
+      "param": null
+    },
+    {
+      "id": "is-defending",
+      "template": "is defending",
+      "sourceTag": "L_MACRO_IS_DEFENDING",
+      "group": "defenses",
+      "param": null
+    },
+    {
+      "id": "not-defending",
+      "template": "is not defending",
+      "sourceTag": "L_MACRO_NOT_DEFENDING",
+      "group": "defenses",
+      "param": null
+    },
+    {
+      "id": "can-provoke",
+      "template": "can provoke",
+      "sourceTag": "L_MACRO_CAN_PROVOKE",
+      "group": "defenses",
+      "param": null
+    },
+    {
+      "id": "is-provoking",
+      "template": "is provoking",
+      "sourceTag": "L_MACRO_IS_PROVOKING",
+      "group": "defenses",
+      "param": null
+    },
+    {
+      "id": "not-provoking",
+      "template": "is not provoking",
+      "sourceTag": "L_MACRO_NOT_PROVOKING",
+      "group": "defenses",
+      "param": null
+    },
+    {
+      "id": "is-dead",
+      "template": "is dead",
+      "sourceTag": "L_MACRO_IS_DEAD",
+      "group": "battle",
+      "param": null
+    },
+    {
+      "id": "deaths-gt",
+      "template": "died > {1} times",
+      "sourceTag": "L_MACRO_DEATHS_GTE",
+      "group": "battle",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "deaths-lt",
+      "template": "died < {1} times",
+      "sourceTag": "L_MACRO_DEATHS_LT",
+      "group": "battle",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "resurrects-gt",
+      "template": "resurrected > {1} times",
+      "sourceTag": "L_MACRO_RESURRECTS_GTE",
+      "group": "battle",
+      "param": "count",
+      "sourceNote": "1 = number of times resurrected"
+    },
+    {
+      "id": "resurrects-lt",
+      "template": "resurrected < {1} times",
+      "sourceTag": "L_MACRO_RESURRECTS_LT",
+      "group": "battle",
+      "param": "count",
+      "sourceNote": "1 = number of times resurrected"
+    },
+    {
+      "id": "on-turn",
+      "template": "is on turn {1}",
+      "sourceTag": "L_MACRO_ON_TURN",
+      "group": "battle",
+      "param": "turn",
+      "sourceNote": "1 = turn number"
+    },
+    {
+      "id": "not-on-turn",
+      "template": "is not on turn {1}",
+      "sourceTag": "L_MACRO_NOT_ON_TURN",
+      "group": "battle",
+      "param": "turn",
+      "sourceNote": "1 = turn number"
+    },
+    {
+      "id": "turns-gt",
+      "template": "has taken > {1} turns",
+      "sourceTag": "L_MACRO_TURNS_GT",
+      "group": "battle",
+      "param": "count",
+      "sourceNote": "1 = turn amount"
+    },
+    {
+      "id": "turns-lt",
+      "template": "has taken < {1} turns",
+      "sourceTag": "L_MACRO_TURNS_LT",
+      "group": "battle",
+      "param": "count",
+      "sourceNote": "1 = turn amount"
+    },
+    {
+      "id": "knowledge-rank-gt",
+      "template": "is > Knowledge Rank {1}",
+      "sourceTag": "L_MACRO_KNOWLEDGE_RANK_GTE",
+      "group": "battle",
+      "param": "rank",
+      "sourceNote": "1 = rank number"
+    },
+    {
+      "id": "knowledge-rank-lt",
+      "template": "is < Knowledge Rank {1}",
+      "sourceTag": "L_MACRO_KNOWLEDGE_RANK_LT",
+      "group": "battle",
+      "param": "rank",
+      "sourceNote": "1 = rank number"
+    },
+    {
+      "id": "allies-gt",
+      "template": "has > {1} allies",
+      "sourceTag": "L_MACRO_ALLIES_GTE",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = creature count"
+    },
+    {
+      "id": "allies-lt",
+      "template": "has < {1} allies",
+      "sourceTag": "L_MACRO_ALLIES_LT",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = creature count"
+    },
+    {
+      "id": "enemies-gt",
+      "template": "has > {1} enemies",
+      "sourceTag": "L_MACRO_ENEMIES_GTE",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = creature count"
+    },
+    {
+      "id": "enemies-lt",
+      "template": "has < {1} enemies",
+      "sourceTag": "L_MACRO_ENEMIES_LT",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = creature count"
+    },
+    {
+      "id": "living-allies-gt",
+      "template": "has > {1} living allies",
+      "sourceTag": "L_MACRO_LIVING_ALLIES_GTE",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "living-allies-lt",
+      "template": "has < {1} living allies",
+      "sourceTag": "L_MACRO_LIVING_ALLIES_LT",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "living-enemies-gt",
+      "template": "has > {1} living enemies",
+      "sourceTag": "L_MACRO_LIVING_ENEMIES_GTE",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "living-enemies-lt",
+      "template": "has < {1} living enemies",
+      "sourceTag": "L_MACRO_LIVING_ENEMIES_LT",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "dead-allies-gt",
+      "template": "has > {1} dead allies",
+      "sourceTag": "L_MACRO_DEAD_ALLIES_GTE",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "dead-allies-lt",
+      "template": "has < {1} dead allies",
+      "sourceTag": "L_MACRO_DEAD_ALLIES_LT",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "dead-enemies-gt",
+      "template": "has > {1} dead enemies",
+      "sourceTag": "L_MACRO_DEAD_ENEMIES_GTE",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    },
+    {
+      "id": "dead-enemies-lt",
+      "template": "has < {1} dead enemies",
+      "sourceTag": "L_MACRO_DEAD_ENEMIES_LT",
+      "group": "counts",
+      "param": "count",
+      "sourceNote": "1 = amount"
+    }
+  ],
+  "actions": [
+    {
+      "id": "attack",
+      "template": "attack {1}",
+      "sourceTag": "L_MACRO_ATTACK",
+      "params": [
+        {
+          "field": "actionParam",
+          "kind": "target",
+          "placeholder": "{1}"
+        }
+      ],
+      "sourceNote": "1 = target name",
+      "optionLabel": {
+        "text": "attack...",
+        "sourceTag": "L_MACRO_ACTION_ATTACK"
+      }
+    },
+    {
+      "id": "cast",
+      "template": "cast {1}",
+      "sourceTag": "L_MACRO_CAST",
+      "params": [
+        {
+          "field": "actionParam",
+          "kind": "spell",
+          "placeholder": "{1}"
+        }
+      ],
+      "sourceNote": "1 = spell name",
+      "optionLabel": {
+        "text": "cast {1}",
+        "sourceTag": "L_MACRO_ACTION_CAST_SPELL"
+      }
+    },
+    {
+      "id": "cast-on",
+      "template": "cast {1} on {2}",
+      "sourceTag": "L_MACRO_CAST_ON",
+      "params": [
+        {
+          "field": "actionParam",
+          "kind": "spell",
+          "placeholder": "{1}"
+        },
+        {
+          "field": "actionTargetParam",
+          "kind": "target",
+          "placeholder": "{2}"
+        }
+      ],
+      "sourceNote": "1 = spell name, 2 = target name",
+      "optionLabel": {
+        "text": "cast {1} on...",
+        "sourceTag": "L_MACRO_ACTION_CAST_SPELL_ON"
+      }
+    },
+    {
+      "id": "cast-random",
+      "template": "cast random spell",
+      "sourceTag": "L_MACRO_CAST_RANDOM",
+      "params": [],
+      "optionLabel": {
+        "text": "cast random spell",
+        "sourceTag": "L_MACRO_CAST_RANDOM"
+      }
+    },
+    {
+      "id": "cast-random-ethereal",
+      "template": "cast random ethereal spell",
+      "sourceTag": "L_MACRO_CAST_RANDOM_ETH",
+      "params": [],
+      "optionLabel": {
+        "text": "cast random ethereal spell",
+        "sourceTag": "L_MACRO_CAST_RANDOM_ETH"
+      }
+    },
+    {
+      "id": "cast-random-permanent",
+      "template": "cast random permanent spell",
+      "sourceTag": "L_MACRO_CAST_RANDOM_NONETH",
+      "params": [],
+      "optionLabel": {
+        "text": "cast random permanent spell",
+        "sourceTag": "L_MACRO_CAST_RANDOM_NONETH"
+      }
+    },
+    {
+      "id": "defend",
+      "template": "defend",
+      "sourceTag": "L_MACRO_DEFEND",
+      "params": [],
+      "optionLabel": {
+        "text": "defend",
+        "sourceTag": "L_MACRO_DEFEND"
+      }
+    },
+    {
+      "id": "provoke",
+      "template": "provoke",
+      "sourceTag": "L_MACRO_PROVOKE",
+      "params": [],
+      "optionLabel": {
+        "text": "provoke",
+        "sourceTag": "L_MACRO_PROVOKE"
+      }
+    },
+    {
+      "id": "skip-turn",
+      "template": "skip turn",
+      "sourceTag": "L_MACRO_SKIP_TURN",
+      "params": [],
+      "optionLabel": {
+        "text": "skip turn",
+        "sourceTag": "L_MACRO_SKIP_TURN"
+      }
+    },
+    {
+      "id": "test-next-line",
+      "template": "test next line",
+      "sourceTag": "L_MACRO_TEST_NEXT_LINE",
+      "params": [],
+      "optionLabel": {
+        "text": "test next line",
+        "sourceTag": "L_MACRO_TEST_NEXT_LINE"
+      }
+    }
+  ],
+  "guide": [
+    {
+      "id": "introduction",
+      "title": "Introduction",
+      "titleSourceTag": "L_CODT_MACROS_INTRODUCTION",
+      "body": "A macro is a set of instructions (or \"lines\") that can be used to tell your creatures what to do in battle without you explicitly giving them a command.\\n\\nThe first step is to create a macro. Next, you must create a set of \"lines\" for that macro which contain instructions. Then, you can assign that macro to a creature. When that creature uses the \"Macro\" command in battle, it will test all the lines in its assigned macro to try to figure out what actions to make.\\n\\nMacros are an advanced topic and are somewhat time-consuming to make. They are not at all necessary in order to play the game to its fullest potential, so if you don't want to spend time on them, you certainly don't have to! They are simply intended to serve as shortcuts for players in battle.",
+      "bodySourceTag": "L_CODD_MACROS_INTRODUCTION"
+    },
+    {
+      "id": "parts-of-a-macro",
+      "title": "Parts of a Macro",
+      "titleSourceTag": "L_CODT_MACROS_PARTS_OF_A_MACRO",
+      "body": "Macros contain up to 20 lines. These lines consist of a set of instructions and conditions that tell your creatures how to act in battle.\\n\\nFor example, one line might read \"If this creature has > 20% Health, attack a random enemy\". When you use the \"Macro\" command in battle, the lines will be evaluated from top to bottom.\\n\\nIf any one line returns a positive result, the creature will perform the action specified in the line and its turn will end.",
+      "bodySourceTag": "L_CODD_MACROS_PARTS_OF_A_MACRO"
+    },
+    {
+      "id": "creating-a-macro",
+      "title": "Creating a Macro",
+      "titleSourceTag": "L_CODT_MACROS_CREATING_A_MACRO",
+      "body": "To create a macro, open the main menu and select \"Macros\". You'll see a list of options on the left side of the interface, and a list of your macros on the right side. To start, all your macros will be empty - they contain no lines.\\n\\nStart by choosing \"Edit Macro\" and choose a macro. Then, choose \"Add Line\" to open an editor to create a line.",
+      "bodySourceTag": "L_CODD_MACROS_CREATING_A_MACRO"
+    },
+    {
+      "id": "parts-of-a-line",
+      "title": "Parts of a Line",
+      "titleSourceTag": "L_CODT_MACROS_PARTS_OF_A_LINE",
+      "body": "Lines contain three main parts: a group of creatures to evaluate, a condition to test those creatures with, and an action to make.\\n\\nFirst, you'll choose one or more creatures to evaluate. This sets up an \"if\" condition. For example, \"If any ally...\" will treat your creatures as the subject to be evaluated.\\n\\nNext, you'll choose a condition to test these creatures with. You might choose \"has < 20% Health,\" so this line now equates to \"If any ally has < 20% Health\".\\n\\nLastly, we need to choose an action to make if the above statement is true. If any of our allies has less than 20% Health, we might want to \"cast Healing on that creature\".",
+      "bodySourceTag": "L_CODD_MACROS_PARTS_OF_A_LINE"
+    },
+    {
+      "id": "using-a-macro",
+      "title": "Using a Macro",
+      "titleSourceTag": "L_CODT_MACROS_USING_A_MACRO",
+      "body": "Now that you've created a macro, you must assign it to a creature to use it in battle. Open the main menu, then choose \"Creatures\", followed by the creature you want to assign a macro to. Then, choose \"Assign Macro\" and select the macro you want to assign to the creature.\\n\\nNow, when that creature chooses the \"Macro\" command in battle, it will evaluate all the lines we created for that macro and try to figure out what to do.\\n\\nImagine our macro that we mentioned in the last page is assigned to one of your creatures. If any of its allies falls below 20% Health and then you use the \"Macro\" command, it will cast the \"Healing\" spell on that ally as long as it has the spell equipped.",
+      "bodySourceTag": "L_CODD_MACROS_USING_A_MACRO"
+    }
+  ],
+  "unknowns": [
+    "In-game editor menu ordering is not in the captured snapshot; options here are grouped for planning convenience.",
+    "Numeric bounds for percentage, count, turn, rank and slot values are not in the captured snapshot; the Atlas input ranges are planning limits.",
+    "The full in-game target picker list and any per-action target restrictions are not captured; target choices reuse the captured creature-group strings without parameters (numbered ally/enemy targets are not offered).",
+    "The total number of macro slots per build/save is not captured; Atlas stores up to 24 macros per build, each with at most 20 lines (20 lines is the captured game limit).",
+    "The in-game Copy Macro text format and any import/export format are not captured; Copy Macro in Atlas copies plain planning text only."
+  ]
+}

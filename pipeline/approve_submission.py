@@ -65,6 +65,7 @@ from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
     canonical_item_notes,
+    canonical_macros,
     gem_class_permission,
     clean_evidence,
     clean_reactions,
@@ -75,6 +76,7 @@ from shared_fields import (
     validate_evidence,
     validate_issue_number,
     validate_item_notes,
+    validate_macros,
     validate_reactions,
     validate_revision_history,
     validate_supersedes,
@@ -173,7 +175,7 @@ BUILD_REQUIRED = {"party", "specializationId"}
 BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
-    "itemNotes",
+    "itemNotes", "macros",
 }
 SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -678,6 +680,9 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
     if "itemNotes" in raw:
         for msg in validate_item_notes(raw.get("itemNotes")):
             err(f"itemNotes {msg}")
+    if "macros" in raw:
+        for msg in validate_macros(raw.get("macros")):
+            err(f"macros {msg}")
 
     # --- specialization ---
     spec_id = raw.get("specializationId")
@@ -1476,6 +1481,11 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
             for key, value in item_notes_for_text.items():
                 if isinstance(value, str):
                     published_texts.append((f"build.itemNotes[{key}]", value))
+        macros_for_text = raw_build_for_text.get("macros")
+        if isinstance(macros_for_text, list):
+            for idx, macro in enumerate(macros_for_text[:24]):
+                if isinstance(macro, dict) and isinstance(macro.get("name"), str):
+                    published_texts.append((f"build.macros[{idx + 1}].name", macro["name"]))
         raw_party_for_text = raw_build_for_text.get("party")
         if isinstance(raw_party_for_text, list):
             for idx, slot in enumerate(raw_party_for_text[:6]):
@@ -1588,6 +1598,9 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
     item_notes = canonical_item_notes(raw_build.get("itemNotes"), {"party": party_out})
     if item_notes:
         record_build["itemNotes"] = item_notes
+    macros = canonical_macros(raw_build.get("macros"))
+    if macros:
+        record_build["macros"] = macros
     return record_build
 
 
@@ -1782,6 +1795,9 @@ def validate_approved_record_shape(record: dict, slug: str) -> list[str]:
         if "itemNotes" in build:
             for msg in validate_item_notes(build.get("itemNotes")):
                 errors.append(f"generated build itemNotes {msg}")
+        if "macros" in build:
+            for msg in validate_macros(build.get("macros")):
+                errors.append(f"generated build macros {msg}")
     blob = json.dumps(record, ensure_ascii=False)
     if "\ufffd" in blob:
         errors.append("generated record contains a replacement character (mojibake).")

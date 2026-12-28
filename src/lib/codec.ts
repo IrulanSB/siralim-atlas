@@ -4,6 +4,7 @@ import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, nor
 import { normalizeManualGemSlotBonus } from './gems';
 import { normalizePersonalityId } from './personality';
 import { sanitizeBuildItemNotes, sanitizeItemNotes } from './itemNotes';
+import { sanitizeBuildMacros, sanitizeMacros } from './macros';
 import type { AppData, DataIndexes } from './types';
 import {
   migrateLegacyBuild,
@@ -131,6 +132,7 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
   const originSharedId = normalizeOriginSharedId(obj.originSharedId);
   const perkOrder = sanitizePerkOrderInput(obj.perkOrder);
   const itemNotes = sanitizeItemNotes(obj.itemNotes);
+  const macros = sanitizeMacros(obj.macros);
   const build: Build = {
     ...base,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : 'Imported build',
@@ -155,10 +157,11 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     cardTargets: isObject(obj.cardTargets) ? Object.fromEntries(Object.entries(obj.cardTargets).filter(([, v]) => typeof v === 'number')) as Record<string, number> : {},
     guildTargets: isObject(obj.guildTargets) ? Object.fromEntries(Object.entries(obj.guildTargets).filter(([, v]) => typeof v === 'number')) as Record<string, number> : {},
     ...(Object.keys(itemNotes).length > 0 ? { itemNotes } : {}),
+    ...(macros ? { macros } : {}),
   };
   // drop sample flag on imported copies
   delete build.isSample;
-  const normalized = sanitizeBuildItemNotes(build);
+  const normalized = sanitizeBuildMacros(sanitizeBuildItemNotes(build));
   return { build: data && index ? normalizeBuildGems(normalized, data, index) : normalized };
 }
 

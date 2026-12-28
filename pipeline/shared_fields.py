@@ -719,6 +719,342 @@ def canonical_item_notes(raw, build: Any = None) -> dict[str, str]:
     return notes
 
 
+# ---------------------------------------------------------------------------
+# Additive per-build macro plans (`build.macros`, Workstream J)
+# ---------------------------------------------------------------------------
+# Mirrors src/lib/macros.ts + data/curated/macroReference.json.
+# Optional field: approved records / shared builds written before it remain valid.
+MACRO_MAX_COUNT = 24
+MACRO_MAX_LINES = 20
+MACRO_NAME_MAX = 60
+MACRO_ID_MAX = 80
+MACRO_PARAM_MAX = 120
+MACRO_NUMERIC_MAX = 999
+MACRO_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
+MACRO_DEFAULT_NAME_TEMPLATE = "Macro {1}"
+MACRO_CLASS_NAMES = ("Chaos", "Death", "Life", "Nature", "Sorcery")
+MACRO_KEYS = {"id", "name", "lines"}
+MACRO_LINE_KEYS = {
+    "testGroupId", "testGroupParam", "conditionId", "conditionParam",
+    "actionId", "actionParam", "actionTargetParam",
+}
+
+# testGroupId -> parameter kind (None when the captured template has no {1})
+MACRO_TEST_GROUPS = {
+    "this-creature": None,
+    "any-ally": None,
+    "ally": "slot",
+    "ally-all": None,
+    "any-enemy": None,
+    "enemy": "slot",
+    "enemy-all": None,
+    "that-creature": None,
+    "random-ally": None,
+    "random-enemy": None,
+}
+# Action targets reuse captured creature-group strings without a numbered slot.
+MACRO_TARGET_GROUP_IDS = {gid for gid, param in MACRO_TEST_GROUPS.items() if param is None}
+
+# conditionId -> parameter kind (None when the captured template has no {1})
+MACRO_CONDITIONS = {
+    "health-gt": "percent", "health-lt": "percent",
+    "highest-attack": None, "lowest-attack": None,
+    "highest-defense": None, "lowest-defense": None,
+    "highest-health": None, "lowest-health": None,
+    "highest-intelligence": None, "lowest-intelligence": None,
+    "highest-max-health": None, "lowest-max-health": None,
+    "highest-speed": None, "lowest-speed": None,
+    "highest-timeline": None, "lowest-timeline": None,
+    "not-highest-timeline": None, "not-lowest-timeline": None,
+    "is-class": "class", "is-not-class": "class",
+    "has-trait": "trait", "not-has-trait": "trait",
+    "has-buff": "buff", "not-has-buff": "buff",
+    "buffs-gt": "count", "buffs-lt": "count",
+    "most-buffs": None, "least-buffs": None,
+    "has-debuff": "debuff", "not-has-debuff": "debuff",
+    "debuffs-gt": "count", "debuffs-lt": "count",
+    "most-debuffs": None, "least-debuffs": None,
+    "has-minion": "minion", "not-has-minion": "minion",
+    "minions-gt": "count", "minions-lt": "count",
+    "can-defend": None, "is-defending": None, "not-defending": None,
+    "can-provoke": None, "is-provoking": None, "not-provoking": None,
+    "is-dead": None,
+    "deaths-gt": "count", "deaths-lt": "count",
+    "resurrects-gt": "count", "resurrects-lt": "count",
+    "on-turn": "turn", "not-on-turn": "turn",
+    "turns-gt": "count", "turns-lt": "count",
+    "knowledge-rank-gt": "rank", "knowledge-rank-lt": "rank",
+    "allies-gt": "count", "allies-lt": "count",
+    "enemies-gt": "count", "enemies-lt": "count",
+    "living-allies-gt": "count", "living-allies-lt": "count",
+    "living-enemies-gt": "count", "living-enemies-lt": "count",
+    "dead-allies-gt": "count", "dead-allies-lt": "count",
+    "dead-enemies-gt": "count", "dead-enemies-lt": "count",
+}
+
+# actionId -> {param field -> parameter kind}
+MACRO_ACTIONS = {
+    "attack": {"actionParam": "target"},
+    "cast": {"actionParam": "spell"},
+    "cast-on": {"actionParam": "spell", "actionTargetParam": "target"},
+    "cast-random": {},
+    "cast-random-ethereal": {},
+    "cast-random-permanent": {},
+    "defend": {},
+    "provoke": {},
+    "skip-turn": {},
+    "test-next-line": {},
+}
+MACRO_PARAM_RANGES = {
+    "percent": (0, 100),
+    "count": (0, MACRO_NUMERIC_MAX),
+    "turn": (1, MACRO_NUMERIC_MAX),
+    "rank": (0, MACRO_NUMERIC_MAX),
+    "slot": (1, 6),
+}
+MACRO_PARAM_KINDS = {
+    "percent", "count", "turn", "rank", "slot", "class", "trait",
+    "buff", "debuff", "minion", "spell", "target",
+}
+
+
+def macro_default_name(number: int) -> str:
+    return MACRO_DEFAULT_NAME_TEMPLATE.replace("{1}", str(max(1, int(number))))
+
+
+def normalize_macro_id(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    trimmed = value.strip()
+    if not trimmed or not MACRO_ID_RE.match(trimmed):
+        return None
+    return trimmed
+
+
+def normalize_macro_name(value: Any) -> str:
+    """Single-line macro name cleaned for storage (mirrors src/lib/macros.ts)."""
+    if not isinstance(value, str):
+        return ""
+    cleaned = re.sub(r"[\r\n\t]+", " ", value)
+    cleaned = CONTROL_RE.sub("", cleaned)
+    cleaned = re.sub(r" {2,}", " ", cleaned).strip()
+    return cleaned[:MACRO_NAME_MAX]
+
+
+def normalize_macro_param(kind: str, raw: Any) -> str | None:
+    """Canonical parameter string for a reference param kind, or None when invalid."""
+    if kind not in MACRO_PARAM_KINDS:
+        return None
+    if kind in MACRO_PARAM_RANGES:
+        if isinstance(raw, bool):
+            return None
+        if isinstance(raw, int):
+            n = raw
+        elif isinstance(raw, str) and re.fullmatch(r"\s*\d{1,4}\s*", raw):
+            n = int(raw.strip())
+        else:
+            return None
+        lo, hi = MACRO_PARAM_RANGES[kind]
+        if n < lo or n > hi:
+            return None
+        return str(n)
+    if kind == "class":
+        if not isinstance(raw, str):
+            return None
+        trimmed = raw.strip()
+        if not trimmed or len(trimmed) > 40:
+            return None
+        for name in MACRO_CLASS_NAMES:
+            if name.casefold() == trimmed.casefold():
+                return name
+        return None
+    if not isinstance(raw, str):
+        return None
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > MACRO_PARAM_MAX or CONTROL_RE.search(trimmed):
+        return None
+    if kind == "target":
+        return trimmed if trimmed in MACRO_TARGET_GROUP_IDS else None
+    return trimmed
+
+
+_MACRO_HTML_RE = re.compile(r"<\s*/?\s*[a-zA-Z!?][^>]*>")
+_MACRO_SCRIPT_RE = re.compile(r"\b(?:javascript|vbscript)\s*:", re.I)
+_MACRO_EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
+
+
+def _macro_public_text_problem(text: str) -> str | None:
+    if CONTROL_RE.search(text):
+        return "contains unsupported control characters"
+    if _MACRO_HTML_RE.search(text) or _MACRO_SCRIPT_RE.search(text):
+        return "contains HTML or script markup; plain text only"
+    if _MACRO_EMAIL_RE.search(text):
+        return "contains an email address; remove personal contact details"
+    return None
+
+
+def _macro_param_error(label: str, field: str, value: Any, kind: str | None) -> str | None:
+    if kind is None:
+        return f"{label}.{field} is not supported by this selection."
+    if not isinstance(value, str) or normalize_macro_param(kind, value) != value.strip():
+        return f"{label}.{field} is not a valid {kind} value."
+    return None
+
+
+def validate_macros(raw) -> list[str]:
+    """Validate optional build.macros. Returns error messages (empty when valid).
+
+    Mirrors src/lib/macros.ts macroShapeErrors. Incomplete planning lines (missing optional
+    parameters) remain valid; unknown keys, uncaptured ids and malformed params are rejected.
+    """
+    errors: list[str] = []
+    if not isinstance(raw, list):
+        return ["must be a list of macro objects."]
+    if len(raw) > MACRO_MAX_COUNT:
+        errors.append(f"has too many macros (max {MACRO_MAX_COUNT}).")
+    for mi, macro in enumerate(raw[:MACRO_MAX_COUNT]):
+        label = f"macros[{mi + 1}]"
+        if not isinstance(macro, dict):
+            errors.append(f"{label} must be an object.")
+            continue
+        unknown = sorted(set(macro.keys()) - MACRO_KEYS)
+        if unknown:
+            errors.append(f"{label} has unknown keys: {', '.join(unknown)}.")
+        if not normalize_macro_id(macro.get("id")):
+            errors.append(f"{label}.id must be a non-empty safe id (letters, digits, _ . : -, max {MACRO_ID_MAX}).")
+        name = macro.get("name")
+        if not isinstance(name, str) or not name.strip():
+            errors.append(f"{label}.name must be a non-empty name.")
+        else:
+            trimmed_name = name.strip()
+            if len(trimmed_name) > MACRO_NAME_MAX:
+                errors.append(f"{label}.name must be at most {MACRO_NAME_MAX} characters.")
+            if "\n" in name or "\r" in name or CONTROL_RE.search(name):
+                errors.append(f"{label}.name must be a single line of safe text.")
+            else:
+                problem = _macro_public_text_problem(trimmed_name)
+                if problem:
+                    errors.append(f"{label}.name {problem}.")
+        lines = macro.get("lines")
+        if not isinstance(lines, list):
+            errors.append(f"{label}.lines must be a list.")
+            continue
+        if len(lines) > MACRO_MAX_LINES:
+            errors.append(f"{label} has too many lines (max {MACRO_MAX_LINES}).")
+        for li, line in enumerate(lines[:MACRO_MAX_LINES]):
+            ll = f"{label}.lines[{li + 1}]"
+            if not isinstance(line, dict):
+                errors.append(f"{ll} must be an object.")
+                continue
+            extra = sorted(set(line.keys()) - MACRO_LINE_KEYS)
+            if extra:
+                errors.append(f"{ll} has unknown keys: {', '.join(extra)}.")
+            group_id = line.get("testGroupId")
+            condition_id = line.get("conditionId")
+            action_id = line.get("actionId")
+            group_ok = isinstance(group_id, str) and group_id in MACRO_TEST_GROUPS
+            condition_ok = isinstance(condition_id, str) and condition_id in MACRO_CONDITIONS
+            action_ok = isinstance(action_id, str) and action_id in MACRO_ACTIONS
+            if not group_ok:
+                errors.append(f"{ll}.testGroupId must be a captured test group id.")
+            if not condition_ok:
+                errors.append(f"{ll}.conditionId must be a captured condition id.")
+            if not action_ok:
+                errors.append(f"{ll}.actionId must be a captured action id.")
+            if group_ok and "testGroupParam" in line:
+                err = _macro_param_error(ll, "testGroupParam", line.get("testGroupParam"), MACRO_TEST_GROUPS[group_id])
+                if err:
+                    errors.append(err)
+            if condition_ok and "conditionParam" in line:
+                err = _macro_param_error(ll, "conditionParam", line.get("conditionParam"), MACRO_CONDITIONS[condition_id])
+                if err:
+                    errors.append(err)
+            if action_ok:
+                action_params = MACRO_ACTIONS[action_id]
+                for field in ("actionParam", "actionTargetParam"):
+                    if field in line:
+                        err = _macro_param_error(ll, field, line.get(field), action_params.get(field))
+                        if err:
+                            errors.append(err)
+    return errors
+
+
+def _clean_macro_line(raw: Any) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    test_group_id = raw.get("testGroupId")
+    condition_id = raw.get("conditionId")
+    action_id = raw.get("actionId")
+    if not isinstance(test_group_id, str) or test_group_id.strip() not in MACRO_TEST_GROUPS:
+        return None
+    if not isinstance(condition_id, str) or condition_id.strip() not in MACRO_CONDITIONS:
+        return None
+    if not isinstance(action_id, str) or action_id.strip() not in MACRO_ACTIONS:
+        return None
+    test_group_id = test_group_id.strip()
+    condition_id = condition_id.strip()
+    action_id = action_id.strip()
+    line: dict[str, Any] = {
+        "testGroupId": test_group_id,
+        "conditionId": condition_id,
+        "actionId": action_id,
+    }
+    group_param = MACRO_TEST_GROUPS[test_group_id]
+    if group_param is not None:
+        value = normalize_macro_param(group_param, raw.get("testGroupParam"))
+        if value is not None:
+            line["testGroupParam"] = value
+    condition_param = MACRO_CONDITIONS[condition_id]
+    if condition_param is not None:
+        value = normalize_macro_param(condition_param, raw.get("conditionParam"))
+        if value is not None:
+            line["conditionParam"] = value
+    for field, kind in MACRO_ACTIONS[action_id].items():
+        value = normalize_macro_param(kind, raw.get(field))
+        if value is not None:
+            line[field] = value
+    return line
+
+
+def clean_macros(raw) -> list[dict]:
+    """Sanitized copy of raw build.macros (max 24 macros, 20 lines each; invalid lines dropped)."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    seen_ids: set[str] = set()
+    for item in raw:
+        if len(out) >= MACRO_MAX_COUNT:
+            break
+        if not isinstance(item, dict):
+            continue
+        # Objects with none of the macro keys are junk, not an empty macro.
+        if not any(key in item for key in ("id", "name", "lines")):
+            continue
+        base_id = normalize_macro_id(item.get("id")) or f"macro_{len(out) + 1}"
+        macro_id = base_id
+        suffix = 2
+        while macro_id in seen_ids:
+            macro_id = f"{base_id}_{suffix}"
+            suffix += 1
+        seen_ids.add(macro_id)
+        name = normalize_macro_name(item.get("name")) or macro_default_name(len(out) + 1)
+        raw_lines = item.get("lines") if isinstance(item.get("lines"), list) else []
+        lines: list[dict] = []
+        for raw_line in raw_lines:
+            if len(lines) >= MACRO_MAX_LINES:
+                break
+            line = _clean_macro_line(raw_line)
+            if line is not None:
+                lines.append(line)
+        out.append({"id": macro_id, "name": name, "lines": lines})
+    return out
+
+
+def canonical_macros(raw) -> list[dict]:
+    """Canonical macros for approved records / shared library output (empty list when none)."""
+    return clean_macros(raw)
+
+
 def allowed_gem_slots(
     build: dict[str, Any],
     slot: Any,

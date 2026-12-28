@@ -45,6 +45,7 @@ from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
     canonical_item_notes,
+    canonical_macros,
     clean_evidence,
     clean_reactions,
     clean_revision_history,
@@ -53,6 +54,7 @@ from shared_fields import (
     validate_evidence,
     validate_issue_number,
     validate_item_notes,
+    validate_macros,
     validate_reactions,
     validate_revision_history,
     validate_supersedes,
@@ -169,7 +171,7 @@ INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
 BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "isSample", "originSharedId", "notes",
     "specializationId", "party", "perkRanks", "anointments", "ascensionAllSpecs", "relics",
-    "cardTargets", "guildTargets", "itemNotes",
+    "cardTargets", "guildTargets", "itemNotes", "macros",
 }
 SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -881,6 +883,11 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         for msg in validate_item_notes(raw_item_notes):
             fail(f"build.itemNotes {msg}")
             return None
+    raw_macros = raw.get("macros")
+    if raw_macros is not None:
+        for msg in validate_macros(raw_macros):
+            fail(f"build.macros {msg}")
+            return None
 
     spec_id = raw.get("specializationId")
     spec_name = None
@@ -1063,6 +1070,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         return None
 
     item_notes = canonical_item_notes(raw.get("itemNotes"), {"party": party})
+    macros = canonical_macros(raw.get("macros"))
     build = {
         "id": f"shared-{slug}",
         "name": "",  # filled by caller with buildName
@@ -1079,6 +1087,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         "cardTargets": dict(sorted(card_targets.items())),
         "guildTargets": dict(sorted(guild_targets.items())),
         **({"itemNotes": item_notes} if item_notes else {}),
+        **({"macros": macros} if macros else {}),
     }
     return spec_id, spec_name, build, extras
 
