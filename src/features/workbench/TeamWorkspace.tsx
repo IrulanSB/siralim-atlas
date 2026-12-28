@@ -22,7 +22,6 @@ import type {
   GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot, TeamTab,
 } from './types';
 import { DEFAULT_TEAM_TAB, normalizeTeamTab } from './teamTabMemory';
-import { AcquisitionPanel } from '../acquisition';
 import './teamWorkspace.css';
 
 export interface TeamWorkspaceProps {
@@ -58,7 +57,6 @@ const TEAM_TABS: { id: TeamTab; label: string }[] = [
   { id: 'cards', label: 'Cards' },
   { id: 'guilds', label: 'Guilds' },
   { id: 'notes', label: 'Build Notes' },
-  { id: 'acquisition', label: 'Acquisition' },
 ];
 
 const GEAR_PANE_BY_TAB: Partial<Record<TeamTab, GearTab>> = {
@@ -720,18 +718,6 @@ export function TeamWorkspace({
             placeholder="Turn order, swap reminders, why a pick bends a rule…"
             spellCheck
           />
-        </section>
-      ) : null}
-
-      {tab === 'acquisition' ? (
-        <section
-          className="teamw-panel teamw-acq"
-          id="team-panel-acquisition"
-          role="tabpanel"
-          aria-labelledby="team-tab-acquisition"
-          data-team-panel="acquisition"
-        >
-          <AcquisitionPanel build={build} data={data} index={index} fill />
         </section>
       ) : null}
     </div>

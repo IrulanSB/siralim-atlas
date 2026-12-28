@@ -40,6 +40,10 @@ const STALE_PATTERNS: Array<{ label: string; re: RegExp }> = [
   { label: 'verified claim', re: /\bverified\b/i },
   { label: 'Legacy preset', re: /Legacy preset/i },
   { label: 'onboarding tour/checklist', re: /\bonboarding\b/i },
+  { label: 'no accounts claim', re: /\bno accounts\b/i },
+  { label: 'no tracking claim', re: /\bno tracking\b/i },
+  { label: 'builds stay on device claim', re: /(?:saved\s+)?builds stay on this device/i },
+  { label: 'saved on this device claim', re: /Saved on this device/i },
 ];
 
 function findViolations(sources: Array<{ file: string; text: string }>, re: RegExp): string[] {
@@ -72,6 +76,27 @@ describe('UI copy + brand guards (chrome/templates/feature copy only)', () => {
     expect(app).toContain('<span className="brand-name">Siralim Atlas</span>');
     expect(app).toContain('<span className="footer-tag">Siralim Ultimate Build Planner</span>');
     expect(app).not.toMatch(/\bSourcebook\b/i);
+  });
+
+  it('keeps footer links lean (no Data/Settings duplicates) while preserving legal + attribution copy', () => {
+    const app = read('src/App.tsx');
+    const footerStart = app.indexOf('function ShellFooter()');
+    const footerEnd = app.indexOf('function RoutedApp()');
+    expect(footerStart).toBeGreaterThan(0);
+    expect(footerEnd).toBeGreaterThan(footerStart);
+    const footer = app.slice(footerStart, footerEnd);
+    expect(footer).toContain('GitHub');
+    expect(footer).toContain('Changelog');
+    expect(footer).toContain('Owner');
+    expect(footer).toContain('Siralim Wiki');
+    expect(footer).not.toContain('to="/codex?tab=data">Data</Link>');
+    expect(footer).not.toContain('to="/settings">Settings</Link>');
+    expect(footer).not.toContain('No accounts');
+    expect(footer).not.toContain('No tracking');
+    expect(footer).not.toContain('stay on this device');
+    expect(footer).toContain('An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios.');
+    expect(footer).toContain('Snapshot');
+    expect(footer).not.toContain('to="/tutorial"');
   });
 
   it('keeps the Submit UI free of the dead GitHub-issue handoff', () => {

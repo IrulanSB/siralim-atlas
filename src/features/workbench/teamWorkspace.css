@@ -1,22 +1,9 @@
-/* Sheet categories panel: flat Spec & Perks | Artifact | Nether | Spell Gems | Slot Notes | Relics | Cards | Guilds | Build Notes | Acquisition. */
+/* Sheet categories panel: flat Spec & Perks | Artifact | Nether | Spell Gems | Slot Notes | Relics | Cards | Guilds | Build Notes. */
 .teamw { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
 .wb-team-panel .teamw > .teamw-tabs-shell { border-bottom: 1px solid var(--obs-line, #2b3026); }
 .wb-team-panel .teamw > .teamw-panel { border: 0; background: transparent; padding: 8px 9px 10px; }
 .wb-team-panel .teamw > .teamw-summary { margin: 8px 9px 0; }
 .wb-team-panel .teamw-gear .wb-gear-panel { height: auto; }
-/* Build-level Acquisition category: filled panel body, no extra summary bar. */
-.teamw-panel.teamw-acq {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  min-height: 0;
-  overflow: hidden;
-}
-.wb-team-panel .teamw > .teamw-panel.teamw-acq { padding: 0; border: 0; background: transparent; overflow: hidden; }
-.teamw-acq .acq-panel { flex: 1 1 auto; min-height: 0; height: 100%; }
 .teamw-summary {
   display: flex;
   flex-wrap: wrap;
@@ -387,13 +374,6 @@
 .teamw-gear .wb-gear-panel { height: clamp(360px, 60vh, 640px); }
 .teamw-gear .wb-gear-body { padding: 8px 9px 10px; }
 .teamw-spec { padding: 0; border: 0; background: transparent; }
-
-@media (max-width: 1023px) {
-  .teamw-panel.teamw-acq {
-    height: min(68vh, 600px);
-    min-height: 340px;
-  }
-}
 
 @media (max-width: 900px) {
   .teamw-slot-sub { display: none; }

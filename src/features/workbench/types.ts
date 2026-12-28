@@ -11,7 +11,8 @@ export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
 
 /**
  * Top-level categories in the Sheet's bottom panel, for the selected creature / build:
- * Spec & Perks · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes · Acquisition.
+ * Spec & Perks · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes.
+ * (Acquisition lives on the top workspace rail at /build/:id/acquisition.)
  */
 export type TeamTab =
   | 'spec'
@@ -22,8 +23,7 @@ export type TeamTab =
   | 'relics'
   | 'cards'
   | 'guilds'
-  | 'notes'
-  | 'acquisition';
+  | 'notes';
 
 /** Trait slot kinds shown side-by-side on every roster row. */
 export type TraitSlotKind = 'innate' | 'fused' | 'artifact';

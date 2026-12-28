@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { AppData, Build, PartySlot, ValidationIssue } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
-import { createEmptyBuild, createEmptySlot } from '../../lib/build';
+import { createEmptyBuild, createEmptySlot, validateBuild } from '../../lib/build';
 import { Roster } from './Roster';
 import { SlotMore } from './SlotMore';
 import type { SlotTools } from './SlotMore';
@@ -139,10 +139,7 @@ function inspectorProps(overrides: Partial<InspectorPanelProps> = {}): Inspector
     hoverTrait: null,
     tab: 'inspector',
     onTabChange: () => {},
-    onSelectTrait: () => {},
     onOpenPicker: () => {},
-    onSwapTrait: () => {},
-    onOpenGear: () => {},
     issues: [],
     slotIssues: [],
     onGoToIssue: () => {},
@@ -206,7 +203,8 @@ describe('Roster (SSR markup)', () => {
     // Drag handle + state markers.
     expect(html).toContain('draggable="true"');
     expect(html).toContain('wb-row-grip');
-    expect(html).toContain('wb-legaldot');
+    expect(html).not.toContain('wb-legaldot');
+    expect(html).not.toContain('wb-marker is-gems');
     expect(html).not.toContain('wb-row-more-btn');
     expect(html).not.toContain('wb-row-more');
     expect(html).not.toContain('Plan fusions');
@@ -243,10 +241,45 @@ describe('Roster (SSR markup)', () => {
       onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
       onReorderSlot: () => {}, hasSpec: true,
     })));
+    expect(html).not.toContain('wb-legaldot');
     expect(html).toContain('wb-marker is-nether');
     expect(html).not.toContain('wb-marker is-gems');
     expect(html).not.toContain('Spell Gem slots. Open');
     expect(html).toContain('wb-marker is-notes');
+    // No colored legality squares anywhere on roster rows; Nether/Notes markers stay.
+    expect(html).not.toContain('wb-row-markers is-');
+  });
+
+  it('uses inspect clicks for creature names + square tiles and labelled Innate/Fused/Artifact change buttons', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Click semantics');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    const html = renderToStaticMarkup(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate',
+      flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
+      onReorderSlot: () => {}, hasSpec: true,
+    })));
+    // Leftmost creature name click inspects — never says Replace/choose.
+    expect(html).toContain('class="wb-row-creature"');
+    expect(html).toContain('aria-label="Inspect Slot 01 creature Aegis Angel fused with Smoke Devil"');
+    expect(html).not.toContain('Replace creature');
+    expect(html).not.toContain('click to pick');
+    // Square tiles are inspect buttons; the labelled kicker buttons open the pickers.
+    expect(html).toContain('class="wb-tslot-main"');
+    expect(html).toContain('aria-label="Inspect Innate trait:');
+    expect(html).toContain('aria-label="Inspect Fused trait:');
+    expect(html).toContain('aria-label="Inspect Artifact trait:');
+    expect((html.match(/class="wb-tslot-change"/g) ?? []).length).toBe(18);
+    expect(html).toContain(`aria-label="Change innate trait — ${AEGIS_TRAIT.name}"`);
+    expect(html).toContain('aria-label="Change fused trait — ');
+    expect(html).toContain('aria-label="Change artifact trait — ');
+    expect(html).toContain('<span class="wb-tslot-kicker">Innate</span>');
+    expect(html).toContain('<span class="wb-tslot-kicker">Fused</span>');
+    expect(html).toContain('<span class="wb-tslot-kicker">Artifact</span>');
+    // Touch parity controls for reorder + trait swap exist (CSS shows them on touch/narrow only).
+    expect(html).toContain('class="wb-tslot-move"');
+    expect(html).toContain('class="wb-row-reorder"');
+    expect(html).toContain('aria-label="Move Slot 01 down"');
   });
 });
 
@@ -446,8 +479,9 @@ describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
     expect(html).toContain('Cards');
     expect(html).toContain('Guilds');
     expect(html).toContain('Build Notes');
-    expect(html).toContain('Acquisition');
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(10);
+    expect(html).not.toContain('data-team-tab="acquisition"');
+    expect(html).not.toMatch(/>Acquisition</);
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(9);
     expect(html).toContain('Add Relic');
     expect(html).toContain('Max relic ranks');
     expect(html).toContain('data-team-panel="relics"');
@@ -487,8 +521,11 @@ describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
 });
 
 describe('InspectorPanel (SSR markup)', () => {
-  it('renders dock tabs (Inspector · Advisor · Checks · Sources), stats, fusion pair and full active trait text', () => {
-    const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'fused' }))));
+  it('renders dock tabs, stats, stacked Innate/Fused/Artifact traits (all readable at once) and fusion pair', () => {
+    const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      activeTrait: 'fused',
+      onCollapse: () => {},
+    }))));
     expect(html).toContain('wb-dock-tabs');
     expect(html).toContain('wb-tab-inspector');
     expect(html).toContain('wb-tab-advisor');
@@ -499,10 +536,20 @@ describe('InspectorPanel (SSR markup)', () => {
     expect(html).toContain('Advisor');
     expect(html).toContain('Checks');
     expect(html).toContain('Sources');
+    expect(html).toContain('wb-dock-collapse');
+    expect(html).toContain('aria-label="Hide inspector panel"');
     expect(html).toContain(AEGIS.name);
     expect(html).toContain('Angel');
     expect(html).toContain('RD 25');
     expect(html).toContain('wb-insp-stats');
+    // All three trait blocks are stacked vertically at once (no one-at-a-time trait tabs).
+    expect(html).not.toContain('wb-insp-trait-tabs');
+    expect(html).not.toMatch(/wb-insp-trait-tab[" ]/);
+    expect(html).toContain('data-insp-trait-block="innate"');
+    expect(html).toContain('data-insp-trait-block="fused"');
+    expect(html).toContain('data-insp-trait-block="artifact"');
+    expect(html).toContain(AEGIS_TRAIT.name);
+    expect(html).toContain(AEGIS_TRAIT.text.split(' ').slice(3, 8).join(' '));
     expect(html).toContain(SMOKE_TRAIT.name);
     // Full fused trait text renders inline (never clamped).
     expect(html).toContain(SMOKE_TRAIT.text.split(' ').slice(0, 8).join(' '));
@@ -512,18 +559,27 @@ describe('InspectorPanel (SSR markup)', () => {
     expect(html).toContain('Smoke Devil');
     expect(html).toContain('Change partner');
     expect(html).toContain('averaged with Smoke Devil');
-    expect(html).toContain('No issues flagged in Slot 01');
     expect(html).not.toContain('clamp-2');
-    // Touch/keyboard alternative to trait drag & drop: swap the active trait with another slot.
-    expect(html).toContain('wb-insp-swap');
-    expect(html).toContain('Swap with');
+    // Warnings/legality live only in Checks; duplicate nav/edit buttons and Swap-with are gone.
+    expect(html).not.toContain('Warnings &amp; legality');
+    expect(html).not.toContain('Open Checks');
+    expect(html).not.toContain('No issues flagged');
+    expect(html).not.toContain('wb-insp-swap');
+    expect(html).not.toContain('Swap with');
+    expect(html).not.toContain('Artifact &amp; gear');
+    expect(html).not.toContain('wb-insp-actions');
+    expect(html).not.toContain('Edit artifact');
+    expect(html).not.toContain('Edit fusion');
+    expect(html).not.toContain('wb-insp-pair-actions');
   });
 
-  it('shows the innate trait when activeTrait is innate, and previews hovered traits from another slot', () => {
+  it('shows all three trait sections for the slot and previews hovered traits from another slot', () => {
     const innate = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'innate' }))));
     expect(innate).toContain(AEGIS_TRAIT.name);
     expect(innate).toContain('Innate trait');
     expect(innate).toContain(AEGIS_TRAIT.text.split(' ').slice(3, 8).join(' '));
+    expect(innate).toContain(SMOKE_TRAIT.name);
+    expect(innate).toContain('＋ Choose artifact trait');
 
     const build = createEmptyBuild(data.meta.snapshot, 'Hover Preview');
     build.party[0] = slotWith(AEGIS.id, null);
@@ -535,11 +591,14 @@ describe('InspectorPanel (SSR markup)', () => {
       activeTrait: 'innate',
     }))));
     expect(hovered).toContain('previewing Slot 03 innate');
+    expect(hovered).toContain('data-insp-preview="innate"');
     expect(hovered).toContain(SMOKE_TRAIT.name);
     expect(hovered).toContain(SMOKE_TRAIT.text.split(' ').slice(0, 8).join(' '));
+    // The slot's own stacked traits still render alongside the transient preview.
+    expect(hovered).toContain(AEGIS_TRAIT.name);
   });
 
-  it('renders the empty-slot inspector CTA and the artifact prompt', () => {
+  it('renders the empty-slot inspector CTA and the artifact prompt without duplicate navigation buttons', () => {
     const emptyBuild = createEmptyBuild(data.meta.snapshot, 'Empty Inspector');
     const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
       build: emptyBuild, activeSlot: 0, hasSpec: false,
@@ -551,30 +610,61 @@ describe('InspectorPanel (SSR markup)', () => {
     const artifact = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'artifact' }))));
     expect(artifact).toContain('Artifact trait not set');
     expect(artifact).toContain('＋ Choose artifact trait');
-    expect(artifact).toContain('Artifact &amp; gear');
-    expect(artifact).toContain('Edit artifact →');
+    expect(artifact).not.toContain('Artifact &amp; gear');
+    expect(artifact).not.toContain('Edit artifact');
   });
 
-  it('shows a Remove extra quick action on the Inspector gems-overflow warning', () => {
+  it('keeps warnings, counts and quick actions only in the Checks tab (grouped Errors/Warnings/Info)', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Inspector Overflow');
     build.party[0] = slotWith(AEGIS.id, null);
     const issue: ValidationIssue = {
       id: 'slot-1-gems-overflow', severity: 'error', scope: 'slot', slotIndex: 0, field: 'gems',
       message: 'Slot 1: 4 Spell Gems listed, but only 3 slots are available.',
     };
-    const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+    const warn: ValidationIssue = {
+      id: 'slot-1-warning', severity: 'warning', scope: 'slot', slotIndex: 0, field: 'gems',
+      message: 'Off-class Spell Gem warning.',
+    };
+    const info: ValidationIssue = {
+      id: 'slot-1-info', severity: 'info', scope: 'slot', slotIndex: 0, field: 'gems',
+      message: 'Info note about gems.',
+    };
+    const layoutHtml = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
       build,
       activeTrait: 'innate',
-      issues: [issue],
-      slotIssues: [issue],
+      issues: [issue, warn, info],
+      slotIssues: [issue, warn, info],
       issueQuickActions: () => [{ id: 'gems-trim', label: 'Trim to 3 gems', primary: true }],
       onIssueQuickAction: () => {},
     }))));
-    expect(html).toContain('wb-insp-issue-act');
-    expect(html).toContain('Remove extra');
-    expect(html).toContain('Remove extra Spell Gems — Trim to 3 gems');
-    expect(html).toContain('Edit artifact →');
-    expect(html).not.toContain('Edit gear');
+    // Inspector tab renders zero warning surfaces or quick actions.
+    expect(layoutHtml).not.toContain('Warnings &amp; legality');
+    expect(layoutHtml).not.toContain('wb-insp-issue');
+    expect(layoutHtml).not.toContain('Remove extra');
+    expect(layoutHtml).not.toContain('Trim to 3 gems');
+    expect(layoutHtml).not.toContain('No issues flagged');
+    // Checks tab badge keeps its own count.
+    expect(layoutHtml).toMatch(/wb-tab-count is-warn">3</);
+
+    const checksHtml = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      build,
+      tab: 'checks',
+      issues: [issue, warn, info],
+      slotIssues: [issue, warn, info],
+      issueQuickActions: () => [{ id: 'gems-trim', label: 'Trim to 3 gems', primary: true }],
+      onIssueQuickAction: () => {},
+      issueGoLabel: () => 'Go to Spell Gems',
+    }))));
+    expect(checksHtml).toContain('wb-issue-groups');
+    expect(checksHtml).toContain('wb-issue-group is-error');
+    expect(checksHtml).toContain('wb-issue-group is-warning');
+    expect(checksHtml).toContain('wb-issue-group is-info');
+    expect(checksHtml).toContain('Errors');
+    expect(checksHtml).toContain('Warnings');
+    expect(checksHtml).toContain('Info');
+    expect(checksHtml).toContain('wb-issue-group-count');
+    expect(checksHtml).toContain('Trim to 3 gems');
+    expect(checksHtml).toContain('Slot 1: 4 Spell Gems listed, but only 3 slots are available.');
   });
 
   it('renders advisor tab content when selected', () => {
@@ -699,19 +789,32 @@ describe('DockPicker (select-to-preview, explicit Use, no pre-roll FX)', () => {
 });
 
 describe('Inspector trait notes (Q2-B)', () => {
-  it('shows the no-stack peer note in the Inspector for duplicate non-stacking traits', () => {
+  it('keeps duplicate no-stack warnings in Checks only — Inspector shows trait text without warning surfaces', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'No-stack peer');
     build.party[0] = slotWith(SMOKE.id, null);
     build.party[1] = slotWith(SMOKE.id, null);
+    const issues = validateBuild(build, data, index);
     const html = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
       build,
       activeSlot: 0,
       activeTrait: 'innate',
       tab: 'inspector',
+      issues,
+      slotIssues: issues.filter((i) => i.scope === 'slot' && i.slotIndex === 0),
     }))));
-    expect(html).toContain('wb-insp-nostack-note');
+    expect(html).not.toContain('wb-insp-nostack-note');
+    expect(html).not.toContain('Does not stack — also on');
+    expect(html).not.toContain('Warnings &amp; legality');
+    // Trait metadata ("Does not stack" in the trait kicker) stays.
     expect(html).toContain('Does not stack');
-    expect(html).toContain('Slot 02 (Innate)');
+    const checks = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({
+      build,
+      activeSlot: 0,
+      tab: 'checks',
+      issues,
+    }))));
+    expect(checks).toContain('wb-issue-groups');
+    expect(checks).toContain('Warnings');
   });
 });
 

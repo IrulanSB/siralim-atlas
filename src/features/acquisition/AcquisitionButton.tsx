@@ -508,7 +508,7 @@ export function AcquisitionPanel({
       )}
 
       <p className="acq-footnote">
-        Saved on this device · separate from the printed Playbook. Totals: {checklist.totals.creatures} creature{checklist.totals.creatures === 1 ? '' : 's'}
+        Per-build checklist · separate from the printed Playbook. Totals: {checklist.totals.creatures} creature{checklist.totals.creatures === 1 ? '' : 's'}
         {checklist.totals.fusions > 0 ? ` · ${checklist.totals.fusions} fusion${checklist.totals.fusions === 1 ? '' : 's'}` : ''}
         {checklist.totals.relics > 0 ? ` · ${checklist.totals.relics} relic${checklist.totals.relics === 1 ? '' : 's'}` : ''}
         {checklist.totals.anointments > 0 ? ` · ${checklist.totals.anointments} anointment${checklist.totals.anointments === 1 ? '' : 's'}` : ''}

@@ -74,6 +74,14 @@ export function ChecksBody({
     [scopedIssues],
   );
   const shown = filter === 'all' ? sorted : sorted.filter((issue) => issue.severity === filter);
+  const groups: { severity: IssueSeverity; label: string; items: ValidationIssue[] }[] = (
+    [
+      { severity: 'error' as IssueSeverity, label: 'Errors' },
+      { severity: 'warning' as IssueSeverity, label: 'Warnings' },
+      { severity: 'info' as IssueSeverity, label: 'Info' },
+    ]
+  ).map((g) => ({ ...g, items: shown.filter((issue) => issue.severity === g.severity) }))
+    .filter((g) => g.items.length > 0);
 
   useEffect(() => {
     if (slotIndex == null) setScope((prev) => (prev === 'this-slot' ? 'all' : prev));
@@ -144,53 +152,66 @@ export function ChecksBody({
           <button type="button" className="link-btn" onClick={resetCheckFilters}>Show all {issues.length} issues</button>
         </div>
       ) : (
-        <ul className="wb-issue-list">
-          {shown.map((issue) => {
-            const si = issue.slotIndex;
-            const quick = issueQuickActions?.(issue) ?? [];
-            const goLabel = issueGoLabel
-              ? issueGoLabel(issue)
-              : issue.scope === 'slot' && si != null
-                ? `Go to Slot ${String(si + 1).padStart(2, '0')}`
-                : 'Go to build';
-            return (
-              <li key={issue.id} data-issue-id={issue.id} className={`wb-issuecard is-${issue.severity}`}>
-                <span className="wb-issuecard-icon" aria-hidden="true">
-                  {issue.severity === 'error' ? <XCircle size={13} /> : issue.severity === 'warning' ? <AlertTriangle size={13} /> : <Info size={13} />}
+        <div className="wb-issue-groups">
+          {groups.map((group) => (
+            <section key={group.severity} className={`wb-issue-group is-${group.severity}`} aria-label={`${group.label} (${group.items.length})`}>
+              <div className="wb-issue-group-head">
+                <span className="wb-issue-group-title">
+                  {group.severity === 'error' ? <XCircle size={12} aria-hidden="true" /> : group.severity === 'warning' ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
+                  {group.label}
                 </span>
-                <div className="wb-issuecard-body">
-                  <div className="wb-issuecard-top">
-                    <span className="wb-issuecard-tag">{issueTag(issue)}</span>
-                    <span className="wb-issuecard-sev">{issue.severity}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="wb-issuecard-msg wb-issuecard-jump"
-                    onClick={() => onGoToIssue(issue)}
-                    aria-label={`Jump to this field: ${issue.message}`}
-                  >
-                    {issue.message}
-                  </button>
-                  <div className="wb-issuecard-actions">
-                    <button type="button" className="btn btn-ghost btn-sm wb-issuecard-go" onClick={() => onGoToIssue(issue)}>
-                      {goLabel} <ArrowRight size={12} aria-hidden="true" />
-                    </button>
-                    {quick.map((action) => (
-                      <button
-                        key={action.id}
-                        type="button"
-                        className={`btn btn-sm wb-quickfix${action.primary ? ' btn-secondary' : ' btn-ghost'}`}
-                        onClick={() => onIssueQuickAction?.(issue, action.id)}
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                <span className="wb-issue-group-count">{group.items.length}</span>
+              </div>
+              <ul className="wb-issue-list">
+                {group.items.map((issue) => {
+                  const si = issue.slotIndex;
+                  const quick = issueQuickActions?.(issue) ?? [];
+                  const goLabel = issueGoLabel
+                    ? issueGoLabel(issue)
+                    : issue.scope === 'slot' && si != null
+                      ? `Go to Slot ${String(si + 1).padStart(2, '0')}`
+                      : 'Go to build';
+                  return (
+                    <li key={issue.id} data-issue-id={issue.id} className={`wb-issuecard is-${issue.severity}`}>
+                      <span className="wb-issuecard-icon" aria-hidden="true">
+                        {issue.severity === 'error' ? <XCircle size={13} /> : issue.severity === 'warning' ? <AlertTriangle size={13} /> : <Info size={13} />}
+                      </span>
+                      <div className="wb-issuecard-body">
+                        <div className="wb-issuecard-top">
+                          <span className="wb-issuecard-tag">{issueTag(issue)}</span>
+                          <span className="wb-issuecard-sev">{issue.severity}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="wb-issuecard-msg wb-issuecard-jump"
+                          onClick={() => onGoToIssue(issue)}
+                          aria-label={`Jump to this field: ${issue.message}`}
+                        >
+                          {issue.message}
+                        </button>
+                        <div className="wb-issuecard-actions">
+                          <button type="button" className="btn btn-ghost btn-sm wb-issuecard-go" onClick={() => onGoToIssue(issue)}>
+                            {goLabel} <ArrowRight size={12} aria-hidden="true" />
+                          </button>
+                          {quick.map((action) => (
+                            <button
+                              key={action.id}
+                              type="button"
+                              className={`btn btn-sm wb-quickfix${action.primary ? ' btn-secondary' : ' btn-ghost'}`}
+                              onClick={() => onIssueQuickAction?.(issue, action.id)}
+                            >
+                              {action.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
 
       <div className="wb-checks-note">

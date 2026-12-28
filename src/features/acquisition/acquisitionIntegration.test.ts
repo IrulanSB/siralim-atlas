@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppData, Build } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import { createEmptyBuild } from '../../lib/build';
-import { AcquisitionButton, AcquisitionPanel, buildAcquisitionChecklist } from './index';
+import { AcquisitionButton, AcquisitionPanel, AcquisitionWorkspace, buildAcquisitionChecklist } from './index';
 import { TeamWorkspace } from '../workbench/TeamWorkspace';
 import type { TeamWorkspaceProps } from '../workbench/TeamWorkspace';
 import type { SlotTools } from '../workbench/SlotMore';
@@ -83,7 +83,7 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
     patchSlot: () => {},
     tools: emptyTools(),
     activeSlot: 0,
-    activeTab: 'acquisition',
+    activeTab: 'artifact',
     onSetupConfirm: () => {},
     onSetupSaveExit: () => {},
     onSetupSkip: () => {},
@@ -91,8 +91,8 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
   };
 }
 
-describe('Acquisition Sheet integration (SSR markup)', () => {
-  it('header trigger is a compact Acquisition button with live done/total count', () => {
+describe('Acquisition lives on the top workspace rail (v4.2.4 workstream A)', () => {
+  it('AcquisitionButton component remains a compact dialog trigger (not mounted in the header)', () => {
     const build = richBuild();
     const checklist = buildAcquisitionChecklist(build, data, index);
     const total = checklist.stepKeys.length + checklist.shopKeys.length;
@@ -107,19 +107,37 @@ describe('Acquisition Sheet integration (SSR markup)', () => {
     expect(html).toContain('Open Acquisition checklist for Acquisition Sheet Test');
     expect(html).toContain('<span class="acq-btn-label">Acquisition</span>');
     expect(html).toContain(`<span class="acq-btn-count" aria-hidden="true">0/${total}</span>`);
-    // Closed modal renders no dialog.
     expect(html).not.toContain('role="dialog"');
+
+    const pageSource = fs.readFileSync(new URL('../workbench/WorkbenchPage.tsx', import.meta.url), 'utf8');
+    expect(pageSource).not.toContain('AcquisitionButton');
+    expect(pageSource).not.toContain('wb-acq-btn');
   });
 
-  it('embedded category renders the filled AcquisitionPanel without extra summary/team bars', () => {
+  it('Sheet bottom categories no longer include Acquisition and never render the checklist', () => {
     const build = richBuild();
     const html = renderToStaticMarkup(createElement(MemoryRouter, null,
-      createElement(TeamWorkspace, teamProps(build, { activeTab: 'acquisition' }))));
-    expect(html).toContain('data-team-tab="acquisition"');
-    expect(html).toContain('data-team-panel="acquisition"');
-    expect(html).toContain('id="team-panel-acquisition"');
-    expect(html).toContain('role="tabpanel"');
-    expect(html).toContain('class="acq-panel acq-panel-fill"');
+      createElement(TeamWorkspace, teamProps(build, { activeTab: 'notes' }))));
+    expect(html).not.toContain('data-team-tab="acquisition"');
+    expect(html).not.toContain('data-team-panel="acquisition"');
+    expect(html).not.toContain('team-panel-acquisition');
+    expect(html).not.toContain('acquisition');
+    const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]!.trim());
+    expect(tabs).toEqual(['Spec &amp; Perks', 'Artifact', 'Nether', 'Spell Gems', 'Slot Notes', 'Relics', 'Cards', 'Guilds', 'Build Notes']);
+    expect(tabs).not.toContain('Acquisition');
+  });
+
+  it('AcquisitionWorkspace hosts the checklist on the workspace rail at /build/:id/acquisition', () => {
+    const build = richBuild();
+    const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/build/${build.id}/acquisition`] },
+      createElement(AcquisitionWorkspace, { build, data, index })));
+    expect(html).toContain('class="acq-page"');
+    expect(html).toContain('class="build-nav"');
+    expect(html).toContain(`href="/build/${build.id}/acquisition"`);
+    expect(html).toMatch(/class="build-nav-tab is-active"[^>]*>[\s\S]*?<span>Acquisition<\/span>/);
+    expect(html).toMatch(/class="build-nav-mobile-item is-active"[^>]*>[\s\S]*?<span>Acquisition<\/span>/);
+    expect(html).toContain('Workspace tabs — Acquisition');
+    expect(html).toContain('class="acq-panel"');
     expect(html).toContain('aria-label="Acquisition checklist"');
     expect(html).toContain('role="tablist" aria-label="Acquisition checklist views"');
     expect(html).toContain('Route');
@@ -128,15 +146,6 @@ describe('Acquisition Sheet integration (SSR markup)', () => {
     expect(html).toContain('Reset');
     expect(html).toContain('0/');
     expect(html).toContain(' done');
-    expect(html).not.toContain('teamw-summary');
-    expect(html).not.toMatch(/>\s*Team\s*</);
-
-    // Same filled panel markup at any selected roster slot: checklist is build-level.
-    const slotChanged = renderToStaticMarkup(createElement(MemoryRouter, null,
-      createElement(TeamWorkspace, teamProps(build, { activeTab: 'acquisition', activeSlot: 4 }))));
-    expect(slotChanged).toContain('data-team-panel="acquisition"');
-    expect(slotChanged).toContain('class="acq-panel acq-panel-fill"');
-    expect(slotChanged).not.toContain('teamw-summary');
   });
 
   it('AcquisitionPanel fill prop keeps progress/tabs and reports an empty build honestly', () => {
@@ -146,10 +155,10 @@ describe('Acquisition Sheet integration (SSR markup)', () => {
     expect(filled).toContain('role="progressbar"');
     expect(filled).toContain('acq-progress-fill');
     // Persistence + printed-Playbook distinction is stated once, in the footnote.
-    expect(filled).toContain('Saved on this device · separate from the printed Playbook.');
+    expect(filled).toContain('Per-build checklist · separate from the printed Playbook.');
     expect(filled.match(/printed Playbook/g) ?? []).toHaveLength(1);
-    expect(filled.match(/Saved on this device/g) ?? []).toHaveLength(1);
-    expect(filled).not.toContain('Ticks are saved on this device');
+    expect(filled.match(/Per-build checklist/g) ?? []).toHaveLength(1);
+    expect(filled).not.toContain('Saved on this device');
     expect(filled).toContain('Totals:');
     const inline = renderToStaticMarkup(createElement(AcquisitionPanel, { build, data, index }));
     expect(inline).toContain('class="acq-panel"');

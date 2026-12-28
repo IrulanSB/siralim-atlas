@@ -26,6 +26,7 @@ const SubmitPage = lazy(() => import('./features/submit/SubmitPage').then((m) =>
 const UpgradePage = lazy(() => import('./features/upgrade/UpgradePage').then((m) => ({ default: m.UpgradePage })));
 const TutorialPage = lazy(() => import('./features/tutorial/TutorialPage').then((m) => ({ default: m.TutorialPage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const AcquisitionPage = lazy(() => import('./features/acquisition/AcquisitionPage').then((m) => ({ default: m.AcquisitionPage })));
 const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').then((m) => ({ default: m.SharedBuildPage })));
 const ReplayPage = lazy(() => import('./features/sim/replay').then((m) => ({ default: m.ReplayPage })));
 const OwnerPage = lazy(() => import('./features/owner/OwnerPage').then((m) => ({ default: m.OwnerPage })));
@@ -283,14 +284,11 @@ function ShellFooter() {
             <a className="footer-link" href={EXTERNAL_LINKS.changelog.href} target="_blank" rel="noreferrer noopener">Changelog</a>
             <Link className="footer-link" to="/owner">Owner</Link>
             <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
-            <Link className="footer-link" to="/codex?tab=data">Data</Link>
-            <Link className="footer-link" to="/settings">Settings</Link>
           </nav>
         </div>
         <p className="footer-note">An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios. Siralim Ultimate and its content belong to Thylacine Studios.</p>
         <div className="footer-meta">
           <span>Snapshot <strong>{data.meta.snapshot}</strong> · build <strong>{data.meta.steamBuildId || 'unknown'}</strong></span>
-          <span>No accounts. No tracking. Saved builds stay on this device.</span>
         </div>
       </div>
     </footer>
@@ -368,6 +366,7 @@ function RoutedApp() {
               <Route path="/build/:id/optimize" element={<OptimizePage />} />
               <Route path="/build/:id/upgrade" element={<UpgradePage />} />
               <Route path="/build/:id/playbook" element={<PlaybookPage />} />
+              <Route path="/build/:id/acquisition" element={<AcquisitionPage />} />
               <Route path="/build/:id/compare" element={<CompareRoute />} />
               <Route path="/build/:id/replay" element={<ReplayPage />} />
               <Route path="/build/:id/plan" element={<PlaybookRedirect />} />

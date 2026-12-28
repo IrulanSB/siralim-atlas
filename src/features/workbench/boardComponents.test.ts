@@ -219,11 +219,11 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     createElement(BuildWorkspaceNav, { build }),
   ));
 
-  it('renders 5 tabs (Sheet, Numbers, Optimize, Upgrade and Playbook; no Team tab; Submit lives in the workbench menu) with a mobile dropdown', () => {
+  it('renders 6 tabs (Sheet, Numbers, Optimize, Upgrade, Playbook and Acquisition; no Team tab; Submit lives in the workbench menu) with a mobile dropdown', () => {
     const build = richBuild();
     const html = renderNav(build, `/build/${build.id}`);
-    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
-    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
     expect(html).toContain('Sheet');
     expect(html).not.toContain('>Team<');
     expect(html).not.toContain('mode=team');
@@ -231,6 +231,7 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect(html).toContain('Optimize');
     expect(html).toContain('Upgrade');
     expect(html).toContain('Playbook');
+    expect(html).toContain('Acquisition');
     expect(html).not.toContain('>Edit<');
     expect(html).not.toContain('Submit');
     expect(html).not.toContain(`/build/${build.id}/submit`);
@@ -242,6 +243,7 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect(html).toContain(`href="/build/${build.id}/optimize"`);
     expect(html).toContain(`href="/build/${build.id}/upgrade"`);
     expect(html).toContain(`href="/build/${build.id}/playbook"`);
+    expect(html).toContain(`href="/build/${build.id}/acquisition"`);
     expect(html).toContain('build-nav-mobile');
     expect(html).toContain('build-nav-mobile-menu');
     expect(html).not.toContain('Integrated picker');
@@ -266,18 +268,26 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
     expect((teamHtml.match(/aria-current="page"/g) ?? []).length).toBe(2); // desktop rail + mobile menu row
   });
 
-  it('highlights subroute tabs, leaves no workspace tab active on Compare/Submit, and keeps 5 tabs on every route', () => {
+  it('highlights subroute tabs (including Acquisition), leaves no workspace tab active on Compare/Submit, and keeps 6 tabs on every route', () => {
     const build = richBuild();
     const numbersHtml = renderNav(build, `/build/${build.id}/numbers`);
-    expect((numbersHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((numbersHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
     expect(activeTabLabels(numbersHtml)).toEqual(['Numbers']);
     expect(activeMobileLabels(numbersHtml)).toEqual(['Numbers']);
     expect(numbersHtml).toContain('Workspace tabs — Numbers');
 
+    const acqHtml = renderNav(build, `/build/${build.id}/acquisition`);
+    expect((acqHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((acqHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect(activeTabLabels(acqHtml)).toEqual(['Acquisition']);
+    expect(activeMobileLabels(acqHtml)).toEqual(['Acquisition']);
+    expect(acqHtml).toContain('Workspace tabs — Acquisition');
+    expect(acqHtml).toContain('aria-current="page"');
+
     const compareHtml = renderNav(build, `/build/${build.id}/compare`);
-    expect((compareHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((compareHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
     expect((compareHtml.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
-    expect((compareHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((compareHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
     expect((compareHtml.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
     expect(compareHtml).toContain('Workspace tabs — Tabs');
 

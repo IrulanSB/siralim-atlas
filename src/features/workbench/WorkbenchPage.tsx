@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Download, FileQuestion,
-  MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Share2, Send, Sparkles, Trash2, Undo2, X, XCircle,
+  MoreHorizontal, Pencil, Share2, Send, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
@@ -25,7 +25,6 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { EmptyState, Modal } from '../../components/ui';
 import { InkSaveSigil } from '../../components/Motion';
 import { GameIcon } from '../../components/GameIcon';
-import { AcquisitionButton } from '../acquisition';
 import { downloadBuildJson } from '../plan/export';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
 import { describePicker } from './pickerConfig';
@@ -639,7 +638,6 @@ export function WorkbenchPage() {
   const blankBuild = useMemo(() => (build ? isBlankBuild(build) : false), [build]);
 
   const issues = useMemo(() => (build ? validateBuild(build, data, index) : []), [build, data, index]);
-  const sum = useMemo(() => summarizeIssues(issues), [issues]);
   const pickerView = useMemo(
     () => (picker && build ? describePicker(picker, build, data, index, pickerSets) : null),
     [picker, build, data, index, pickerSets],
@@ -750,8 +748,6 @@ export function WorkbenchPage() {
         // Never fall through from the dock (inspector/picker) to roster/team panels.
         return null;
       }
-      const rosterScroller = root.querySelector<HTMLElement>('.wb-sheet > .wb-roster-col > .wb-roster');
-      if (rosterScroller && isScrollableY(rosterScroller) && canScroll(rosterScroller, dy)) return rosterScroller;
       const panelCandidates = root.querySelectorAll<HTMLElement>(
         '.wb-team-panel .teamw > .teamw-panel, .wb-team-panel .teamw .setup-perk-list, .wb-team-panel .teamw .setup-detail, .wb-team-panel .teamw .setup-list',
       );
@@ -838,6 +834,17 @@ export function WorkbenchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slotParam, build?.id]);
 
+  // Legacy Acquisition category deep links canonicalize to the top-rail route.
+  useEffect(() => {
+    if (!id) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') !== 'acquisition' && params.get('category') !== 'acquisition') return;
+    params.delete('tab');
+    params.delete('category');
+    const qs = params.toString();
+    navigate(`/build/${id}/acquisition${qs ? `?${qs}` : ''}${location.hash}`, { replace: true, state: location.state ?? null });
+  }, [id, location.search, location.pathname, location.hash, location.state, navigate]);
+
   // Clean up any pending highlight/timer on unmount.
   useEffect(() => () => {
     if (fieldFlashRef.current) window.clearTimeout(fieldFlashRef.current.timer);
@@ -869,6 +876,7 @@ export function WorkbenchPage() {
     setActiveTrait(kind);
     setHoverTrait(null);
   }, []);
+  void selectTrait;
 
   const handleOpenPicker = useCallback((req: PickerRequest) => {
     lastSlotRef.current = req.slotIndex;
@@ -928,15 +936,42 @@ export function WorkbenchPage() {
   const openAdvisor = useCallback(() => {
     setPicker(null);
     setAsideTab('advisor');
+    setDockCollapsed(false);
     if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
+  /** Open the Inspector panel (desktop: re-expand a collapsed dock; mobile: open the sheet). */
   const openInspector = useCallback(() => {
     setPicker(null);
     setAsideTab('inspector');
     setDockCollapsed(false);
-    setMobileDockOpen(true);
+    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
+
+  /**
+   * Roster click semantics: creature names and square trait tiles focus the matching Inspector
+   * content (never open the replace picker); explicit named buttons own picker changes.
+   */
+  const revealInspector = (slotIndex: number, kind?: TraitSlotKind) => {
+    lastSlotRef.current = slotIndex;
+    setActiveSlot(slotIndex);
+    setHoverTrait(null);
+    if (kind) setActiveTrait(kind);
+    setPicker(null);
+    setSourceFocus(null);
+    setAsideTab('inspector');
+    setDockCollapsed(false);
+    if (isNarrowDock()) setMobileDockOpen(true);
+    if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
+    jumpTimerRef.current = window.setTimeout(() => {
+      jumpTimerRef.current = null;
+      const root = rootRef.current;
+      if (!root) return;
+      const selector = kind ? `[data-insp-trait-block="${kind}"]` : '.wb-dock .wb-insp-head';
+      const target = root.querySelector<HTMLElement>(selector);
+      if (target) flashAndScroll(target, null);
+    }, 120);
+  };
 
   const openSources = useCallback((focus: SourceFocus) => {
     setPicker(null);
@@ -1378,27 +1413,6 @@ export function WorkbenchPage() {
   const canSwapTraits = (from: TraitSlotRef, to: TraitSlotRef): boolean => (
     !!build && swapTraitSlots(build, from, to, traitSwapLookup).changed
   );
-
-  /** Valid Inspector swap destinations for a trait slot (same-kind swaps first, then cross-kind). */
-  const traitSwapDestinations = (from: TraitSlotRef): TraitSlotRef[] => {
-    if (!build) return [];
-    const out: TraitSlotRef[] = [];
-    const kinds: TraitSlotKind[] = ['innate', 'fused', 'artifact'];
-    build.party.forEach((_, i) => {
-      if (i === from.slotIndex) return;
-      const to = { slotIndex: i, kind: from.kind };
-      if (swapTraitSlots(build, from, to, traitSwapLookup).changed) out.push(to);
-    });
-    build.party.forEach((_, i) => {
-      for (const kind of kinds) {
-        if (kind === from.kind) continue;
-        if (i === from.slotIndex && kind === from.kind) continue;
-        const to = { slotIndex: i, kind };
-        if (swapTraitSlots(build, from, to, traitSwapLookup).changed) out.push(to);
-      }
-    });
-    return out;
-  };
 
   const applyMaxResolved = (resolved: MaxResolved) => {
     if (!buildId) return;
@@ -2249,7 +2263,6 @@ export function WorkbenchPage() {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const safeSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
   const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex);
-  const hasChecksIssues = sum.error > 0 || sum.warning > 0;
   const savedLabel = saveStatus.state === 'saving'
     ? 'Saving…'
     : saveStatus.state === 'error'
@@ -2258,10 +2271,10 @@ export function WorkbenchPage() {
         ? `Saved ${formatSavedTime(saveStatus.at)}`
         : 'Saved';
   const saveStatusTitle = saveStatus.state === 'error'
-    ? `Changes could not be saved to this device${saveStatus.error ? `: ${saveStatus.error}` : ''}. Export the build as JSON to preserve it.`
+    ? `Changes could not be saved${saveStatus.error ? `: ${saveStatus.error}` : ''}. Export the build as JSON to preserve it.`
     : saveStatus.state === 'saving'
-      ? 'Saving changes to this device…'
-      : 'Changes save automatically on this device.';
+      ? 'Saving changes…'
+      : 'Changes save automatically.';
   const submitHref = `/build/${encodeURIComponent(build.id)}/submit`;
 
   const handleExport = () => {
@@ -2368,13 +2381,6 @@ export function WorkbenchPage() {
 
             {tabs}
 
-            <AcquisitionButton
-              build={build}
-              data={data}
-              index={index}
-              className="wb-acq-btn"
-            />
-
             <div
               className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
               data-save-pulse={savedPulsing ? 'on' : 'off'}
@@ -2388,26 +2394,6 @@ export function WorkbenchPage() {
               <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
               <span className="sr-only">{saveStatusTitle}</span>
             </div>
-
-            {hasChecksIssues ? (
-              <button
-                type="button"
-                className={`wb-warn-pill${sum.error > 0 ? ' is-error' : ' is-warn'}`}
-                onClick={openChecks}
-                aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
-              >
-                {sum.error > 0 ? <XCircle size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
-                <span className="wb-warn-full">
-                  {sum.error > 0 ? <><strong>{sum.error}</strong> error{sum.error === 1 ? '' : 's'}</> : null}
-                  {sum.error > 0 && sum.warning > 0 ? ' · ' : ''}
-                  {sum.warning > 0 ? <><strong>{sum.warning}</strong> warning{sum.warning === 1 ? '' : 's'}</> : null}
-                </span>
-                <span className="wb-warn-compact" aria-hidden="true">
-                  {sum.error > 0 ? `${sum.error}E` : ''}{sum.error > 0 && sum.warning > 0 ? ' · ' : ''}{sum.warning > 0 ? `${sum.warning}W` : ''}
-                </span>
-                <span className="wb-warn-count" aria-hidden="true">{sum.error + sum.warning}</span>
-              </button>
-            ) : null}
 
             <div className="wb-head-more" ref={actionsRef}>
               <button
@@ -2464,7 +2450,7 @@ export function WorkbenchPage() {
         <div className="wb-save-banner" role="alert">
           <AlertTriangle size={14} aria-hidden="true" />
           <span>
-            <strong>Save failed.</strong> Changes aren&apos;t saved on this device{saveStatus.error ? ` (${saveStatus.error})` : ''}.
+            <strong>Save failed.</strong> Changes aren&apos;t saved{saveStatus.error ? ` (${saveStatus.error})` : ''}.
           </span>
           <button
             type="button"
@@ -2489,6 +2475,8 @@ export function WorkbenchPage() {
               flash={flash}
               hoverTrait={hoverTrait}
               onSelectSlot={selectSlot}
+              onInspectCreature={(slotIndex) => revealInspector(slotIndex)}
+              onInspectTrait={(slotIndex, kind) => revealInspector(slotIndex, kind)}
               onHoverTrait={(slotIndex, kind) => setHoverTrait(kind ? { slotIndex, kind } : null)}
               onOpenPicker={handleOpenPicker}
               onReorderSlot={reorderSlot}
@@ -2497,6 +2485,7 @@ export function WorkbenchPage() {
               onChooseSpec={openTeamSpec}
               hasSpec={!!spec}
               onOpenInspector={openInspector}
+              inspectorCollapsed={dockCollapsed}
             />
             <div className="wb-team-panel" aria-label="Selected creature categories">
               <TeamWorkspace
@@ -2541,23 +2530,6 @@ export function WorkbenchPage() {
             aria-modal={dockModal ? true : undefined}
             tabIndex={dockModal ? -1 : undefined}
           >
-            {!(picker && pickerView) ? (
-              <button
-                type="button"
-                className="wb-dock-handle"
-                onClick={() => {
-                  if (isNarrowDock()) setMobileDockOpen(true);
-                  else setDockCollapsed((v) => !v);
-                }}
-                aria-label={dockCollapsed ? 'Show inspector panel' : 'Hide inspector panel'}
-                aria-expanded={!dockCollapsed}
-                data-tooltip={dockCollapsed ? 'Show inspector' : 'Hide inspector'}
-              >
-                {dockCollapsed
-                  ? <PanelRightOpen size={14} aria-hidden="true" />
-                  : <PanelRightClose size={14} aria-hidden="true" />}
-              </button>
-            ) : null}
             <div className="wb-dock-mobile-bar">
               <span>{picker && pickerView ? 'Picker' : 'Inspector'}</span>
               <button
@@ -2593,11 +2565,7 @@ export function WorkbenchPage() {
                 hoverTrait={picker ? null : hoverTrait}
                 tab={asideTab}
                 onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
-                onSelectTrait={selectTrait}
                 onOpenPicker={handleOpenPicker}
-                onSwapTrait={swapTraits}
-                swapDestinations={traitSwapDestinations}
-                onOpenGear={(slotIndex) => openGearAt(slotIndex, 'artifact')}
                 issues={issues}
                 slotIssues={slotIssues}
                 onGoToIssue={jumpToIssue}
@@ -2619,6 +2587,7 @@ export function WorkbenchPage() {
                 onUndo={() => undoBuild(build.id)}
                 onChooseSpec={openTeamSpec}
                 hasSpec={!!spec}
+                onCollapse={() => setDockCollapsed(true)}
               />
             )}
           </aside>
@@ -2670,7 +2639,7 @@ export function WorkbenchPage() {
       >
         <div className="wb-confirm-body">
           <p className="wb-confirm-summary">
-            “{build.name || 'Untitled build'}” will be removed from Saved builds on this device. This cannot be undone.
+            “{build.name || 'Untitled build'}” will be removed from Saved builds. This cannot be undone.
           </p>
           <p className="wb-confirm-note">Export JSON first if you want to keep a copy.</p>
         </div>

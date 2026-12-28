@@ -99,21 +99,22 @@ function render(node: ReturnType<typeof createElement>): string {
 }
 
 describe('Sheet categories panel (flat categories)', () => {
-  it('categories are Spec & Perks (first) · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes · Acquisition with no Setup or Team label', () => {
+  it('categories are Spec & Perks (first) · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes with no Setup/Team/Acquisition label', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Tabs');
     build.specializationId = SPEC.id;
     const html = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' })));
     const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]!.trim());
-    expect(tabs).toEqual(['Spec &amp; Perks', 'Artifact', 'Nether', 'Spell Gems', 'Slot Notes', 'Relics', 'Cards', 'Guilds', 'Build Notes', 'Acquisition']);
+    expect(tabs).toEqual(['Spec &amp; Perks', 'Artifact', 'Nether', 'Spell Gems', 'Slot Notes', 'Relics', 'Cards', 'Guilds', 'Build Notes']);
     expect(html).not.toContain('>Setup<');
     expect(html).not.toContain('Edit → Setup');
     expect(html).toContain('Spec &amp; Perks');
     expect(html).toContain('data-team-panel="relics"');
     expect(html).not.toMatch(/>\s*Team\s*</);
+    expect(html).not.toContain('data-team-tab="acquisition"');
     // Horizontal tablist semantics: roving tabIndex + overflow scroll affordances.
     expect(html).toContain('aria-orientation="horizontal"');
     expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*tabindex="0"[^>]*id="team-tab-relics"/);
-    expect((html.match(/role="tab"[^>]*tabindex="-1"/g) ?? []).length).toBe(9);
+    expect((html.match(/role="tab"[^>]*tabindex="-1"/g) ?? []).length).toBe(8);
     expect(html).toContain('class="teamw-tabscroll is-left"');
     expect(html).toContain('class="teamw-tabscroll is-right"');
     expect(html).toContain('aria-label="Scroll categories left"');
@@ -199,25 +200,17 @@ describe('Sheet categories panel (flat categories)', () => {
     expect(html).not.toContain('>Setup<');
   });
 
-  it('Sheet roster keeps trait slots but has no inline gear panel or More expander', () => {
-    const build = createEmptyBuild(data.meta.snapshot, 'Sheet Only');
+  it('desktop roster rows render without colored legality dots or gem markers; traits are inspect + labelled change buttons', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Click semantics');
     build.party[0] = slotWith(AEGIS.id, SMOKE.id);
     const html = render(createElement(Roster, {
-      build,
-      data,
-      index,
-      issues: [],
-      activeSlot: 0,
-      activeTrait: 'artifact',
-      flash: null,
-      hoverTrait: null,
-      onSelectSlot: () => {},
-      onHoverTrait: () => {},
-      onOpenPicker: () => {},
-      onReorderSlot: () => {},
-      hasSpec: true,
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'artifact',
+      flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
+      onReorderSlot: () => {}, hasSpec: true,
     }));
     expect((html.match(/data-trait-slot="artifact"/g) ?? []).length).toBe(6);
+    expect(html).not.toContain('wb-legaldot');
     expect(html).not.toContain('wb-row-more-btn');
     expect(html).not.toContain('wb-row-more');
     expect(html).not.toContain('wb-gear-panel');
@@ -293,14 +286,34 @@ describe('Sheet categories panel (flat categories)', () => {
     expect(css).toMatch(/\.wb-acc-wrap\s+\.obs-acc-head\s+\.obs-acc-meta\s*\{[^}]*flex:\s*1 1 0;/);
   });
 
-  it('Roster hover peek stays interactive/bridged and the collapsed dock handle stays above it', () => {
+  it('Roster hover peek stays interactive/bridged and the dock collapse control is in-flow (no reserved gutter)', () => {
     const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8');
     expect(css).toMatch(/\.info-tip-pop\.is-rich\.wb-peek\s*\{[^}]*pointer-events:\s*auto/);
-    expect(css).toMatch(/\.wb-dock-handle\s*\{[^}]*z-index:\s*200/);
+    expect(css).not.toContain('.wb-dock-handle');
+    expect(css).not.toMatch(/\.wb-dock\s*\{[^}]*margin-left:\s*24px/);
+    expect(css).toMatch(/\.wb-sheet\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+360px/);
+    expect(css).toMatch(/\.wb-sheet\.is-dock-collapsed\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     const roster = fs.readFileSync(new URL('./Roster.tsx', import.meta.url), 'utf8');
     expect(roster).toMatch(/document\.addEventListener\('pointerdown', onPointerDown, true\)/);
     expect(roster).toMatch(/isPointNearTipCluster/);
     expect(roster).toMatch(/onPointerEnter=\{handlePeekPointerEnter\}/);
+  });
+
+  it('desktop roster is fully displayed (flex none, no inner scroll) and the categories panel owns its scroll', () => {
+    const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8');
+    const rosterRule = /\.wb-sheet > \.wb-roster-col > \.wb-roster\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rosterRule).toMatch(/flex:\s*none/);
+    expect(rosterRule).not.toMatch(/overflow-y:\s*auto/);
+    expect(rosterRule).not.toMatch(/max-height/);
+    expect(css).not.toMatch(/max-height:\s*46%/);
+    const teamRule = /\.wb-sheet > \.wb-roster-col > \.wb-team-panel\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(teamRule).toMatch(/flex:\s*1 1 0/);
+    expect(teamRule).toMatch(/min-height:\s*220px/);
+    expect(teamRule).toMatch(/overflow:\s*hidden/);
+    expect(css).toMatch(/\.wb-team-panel \.teamw > \.teamw-panel\s*\{[^}]*overflow-y:\s*auto/);
+    // Short viewports: the sheet scrolls the left column while the dock stays sticky/usable.
+    expect(css).toMatch(/\.wb-sheet\s*\{[^}]*overflow-y:\s*auto/);
+    expect(css).toMatch(/\.wb-dock\s*\{[^}]*position:\s*sticky/);
   });
 });
 

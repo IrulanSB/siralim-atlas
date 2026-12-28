@@ -3755,7 +3755,7 @@ export function ComparePage() {
                           <span className="compare-picker-meta">{savedMetaForBuild(build, index, data)}</span>
                           <span className="compare-picker-facts">
                             <span className="compare-picker-origin">
-                              Origin: {origin ? `Based on shared build · ${origin.name}` : 'Saved on this device'}
+                              Origin: {origin ? `Based on shared build · ${origin.name}` : 'Local build'}
                             </span>
                             <span className="compare-picker-coverage">Coverage: {pickerCoverageText(info)}</span>
                             <span className="compare-picker-missing">

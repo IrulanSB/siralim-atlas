@@ -1374,7 +1374,7 @@ export function HomePage() {
       <CompactEmpty
         icon={<Bookmark size={16} />}
         title="No builds yet"
-        line="Start blank or import a build. Saved builds stay on this device."
+        line="Start blank or import a build."
       />
     </div>
   );
@@ -1987,7 +1987,7 @@ export function HomePage() {
         title="Delete this build?"
         size="sm"
       >
-        <p className="muted">“{deleteTarget?.name}” will be removed from Builds on this device. Submission receipts stay. Export a build copy first to keep it.</p>
+        <p className="muted">“{deleteTarget?.name}” will be removed from Builds. Submission receipts stay. Export a build copy first to keep it.</p>
         <div className="row-wrap" style={{ justifyContent: 'flex-end', marginTop: 12, gap: 5 }}>
           <button type="button" className="btn btn-ghost" onClick={() => setDeleteTarget(null)}>Cancel</button>
           <button

@@ -169,7 +169,7 @@ export function SubmissionsPanel({
     <div className="submissions-panel">
       <div className="submissions-panel-head">
         <p className="submissions-panel-note">
-          Stored on this device even if the saved build is deleted.
+          Stored even if the saved build is deleted.
         </p>
       </div>
       {receipts.length === 0 ? (

@@ -412,3 +412,24 @@
   .acq-check::before,
   .acq-progress-fill { transition: none; }
 }
+
+/* Build-scoped Acquisition page (top workspace rail). */
+.acq-page { display: flex; flex-direction: column; min-height: 100%; min-width: 0; }
+.acq-page-wrap { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; padding-bottom: 24px; min-width: 0; }
+.acq-page-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.acq-page-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.acq-page-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--obs-gold-line, #4a442e);
+  background: #101410;
+  color: var(--gold-bright, #e0c88f);
+}
+.acq-page-title { margin: 0; font-family: var(--font-display, inherit); font-size: 16px; font-weight: 800; color: var(--ink, #e6e4d8); line-height: 1.2; }
+.acq-page-sub { margin: 1px 0 0; color: var(--muted, #9aa08e); font-size: 11px; line-height: 1.35; }
+.acq-page-wrap > .acq-panel { border: 1px solid var(--obs-gold-line, #4a442e); background: var(--panel, #111511); }
+.acq-page-missing { padding-top: 24px; }

@@ -70,7 +70,7 @@ export function ShareBuildModal({ build, open, onClose, onNotice }: ShareBuildMo
       open={show}
       onClose={onClose}
       title="Share this build"
-      subtitle="Saved builds stay on this device. A link, code, or exported file moves a build to another device."
+      subtitle="Share a link, code, or exported file to move a build to another device."
       size="md"
     >
       {build && (

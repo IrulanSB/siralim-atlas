@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, PencilRuler,
+  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, ListChecks, PencilRuler,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -27,7 +27,7 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Sheet · Numbers · Optimize · Upgrade · Playbook.
+ * Shared build workspace bar: build name, Sheet · Numbers · Optimize · Upgrade · Playbook · Acquisition.
  * Sheet (`/build/:id`) is the Workbench (roster + categories panel + Inspector); subroutes
  * (Numbers/…) highlight their own tab. Compare lives in the primary top bar (build-scoped on
  * build routes), not here. Submit build lives in the build dot menu (and the /build/:id/submit
@@ -50,6 +50,7 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
     { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" />, active: onSubroute(`${base}/optimize`) },
     { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" />, active: onSubroute(`${base}/upgrade`) },
     { to: `${base}/playbook`, label: 'Playbook', icon: <FileText size={13} aria-hidden="true" />, active: onSubroute(`${base}/playbook`) },
+    { to: `${base}/acquisition`, label: 'Acquisition', icon: <ListChecks size={13} aria-hidden="true" />, active: onSubroute(`${base}/acquisition`) },
   ];
   const tabKey = tabs.map((tab) => `${tab.to}|${tab.label}`).join('|');
   // Routes outside the tab set (build Compare, Replay, Submit) highlight no workspace tab; Compare

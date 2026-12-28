@@ -1,28 +1,27 @@
 import React from 'react';
 import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Dna, Gem, Info, Search, Sparkles, X, XCircle,
+  AlertTriangle, BookOpen, Dna, Gem, Info, PanelRightClose, Search, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
-import { gemSlotLimit } from '../../lib/gems';
 import type { AdvicePickerTarget } from '../../lib/advisor';
-import { effectiveBaseStats, effectiveCreatureClass, traitRefsForSlot } from '../../lib/build';
+import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
 import { CreatureSprite } from '../../components/ui';
 import { Chip, TraitBlock } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
-import { InfoTip } from '../../components/InfoTip';
 import { GlossaryText } from './glossary';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { AdvisorPanelView } from './AdvisorPanel';
 import { ChecksBody, SourcesBody } from './SourcesAside';
 import type { IssueQuickAction } from './SourcesAside';
 import { buildSlotSourceEntries, traitFocus } from './sources';
-import type { TraitSlotRef } from './workbenchHelpers';
 import type { AsideTab, PickerRequest, SourceFocus, TraitSlotKind } from './types';
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
+
+const TRAIT_KINDS: readonly TraitSlotKind[] = ['innate', 'fused', 'artifact'];
 
 export interface InspectorPanelProps {
   build: Build;
@@ -33,14 +32,7 @@ export interface InspectorPanelProps {
   hoverTrait: { slotIndex: number; kind: TraitSlotKind } | null;
   tab: AsideTab;
   onTabChange: (tab: AsideTab) => void;
-  onSelectTrait: (kind: TraitSlotKind) => void;
   onOpenPicker: (req: PickerRequest) => void;
-  /** Touch/keyboard-accessible alternative to trait drag & drop: swap the active trait slot with another slot's same trait slot. */
-  onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
-  /** Valid destination slots/kinds for the active trait (from the shared validation-driven helper). */
-  swapDestinations?: (from: TraitSlotRef) => TraitSlotRef[];
-  /** Navigate to Team → Gear with this slot selected. */
-  onOpenGear: (slotIndex: number) => void;
   issues: ValidationIssue[];
   slotIssues: ValidationIssue[];
   onGoToIssue: (issue: ValidationIssue) => void;
@@ -62,9 +54,11 @@ export interface InspectorPanelProps {
   onUndo: () => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
+  /** In-flow collapse control inside the dock tab strip (desktop only). */
+  onCollapse?: () => void;
 }
 
-interface ActiveTraitInfo {
+interface TraitInfo {
   kind: TraitSlotKind;
   slotIndex: number;
   hasTrait: boolean;
@@ -85,8 +79,7 @@ interface ActiveTraitInfo {
 
 function resolveTraitInfo(
   slot: PartySlot, slotIndex: number, kind: TraitSlotKind, index: DataIndexes,
-): ActiveTraitInfo {
-  const at = `Slot ${pad2(slotIndex + 1)}`;
+): TraitInfo {
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
   const hasFusion = !!creature && !!fusion && fusion.id !== creature.id;
@@ -109,7 +102,7 @@ function resolveTraitInfo(
       promptTitle: 'No creature in this slot',
       promptLine: 'Choose a primary creature to see its innate trait here.',
       pickerReq: { kind: 'creature', slotIndex },
-      pickerCta: 'Choose creature',
+      pickerCta: creature ? 'Change creature' : 'Choose creature',
       focus: traitFocus('Innate trait', trait, {
         name, materialName: material, creature: creature?.name, claims: creature?.acquisition,
       }),
@@ -197,12 +190,63 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
   );
 }
 
-const InspectorBody = React.memo(function InspectorBody({
-  build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, issues, slotIssues,
-  onSelectTrait, onOpenPicker, onOpenGear, onOpenSources, onTabChange, onChooseSpec, hasSpec,
-  onSwapTrait, party, swapTargets, issueQuickActions, onIssueQuickAction,
+function TraitInfoBlock({
+  info, active, timedTarget, creatureKlass, onOpenPicker, onOpenSources,
 }: {
-  build: Build;
+  info: TraitInfo;
+  active: boolean;
+  timedTarget?: boolean;
+  creatureKlass?: string;
+  onOpenPicker: (req: PickerRequest) => void;
+  onOpenSources: (focus: SourceFocus) => void;
+}) {
+  const blockClass = `wb-insp-trait-block is-${info.kind}${active ? ' is-active' : ''}`;
+  const blockProps = timedTarget ? { 'data-insp-trait-block': info.kind } : { 'data-insp-preview': info.kind };
+  if (info.hasTrait && info.trait) {
+    return (
+      <div className={blockClass} {...blockProps}>
+        <TraitBlock
+          className="wb-insp-trait"
+          kicker={`${info.kicker}${info.subline ? ` · ${info.subline}` : ''}${info.doesNotStack ? ' · Does not stack' : ''}`}
+          name={info.name}
+          text={<GlossaryText text={info.trait.text || info.missingText} iconSize={13} />}
+          meta={(
+            <span className="wb-insp-trait-meta">
+              <span><span className="wb-mat-label">Material</span> <b>{info.material || 'not documented'}</b></span>
+              <button type="button" className="wb-src-link" onClick={() => onOpenSources(info.focus)}>
+                <BookOpen size={11} aria-hidden="true" /> Sources
+              </button>
+              <button type="button" className="link-btn wb-insp-trait-change" onClick={() => onOpenPicker(info.pickerReq)}>
+                {info.pickerCta}
+              </button>
+            </span>
+          )}
+          klass={info.kind === 'innate' ? creatureKlass : undefined}
+          tone={info.kind === 'fused' ? 'gold' : info.kind === 'artifact' ? 'violet' : undefined}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className={blockClass} {...blockProps}>
+      <div className={`wb-insp-prompt is-${info.kind}`}>
+        <span className="wb-insp-prompt-kicker">{info.kicker}</span>
+        <strong>{info.promptTitle}</strong>
+        <p>{info.promptLine}</p>
+        {info.kind === 'fused' || info.kind === 'artifact' ? (
+          <button type="button" className="btn btn-gold btn-sm" onClick={() => onOpenPicker(info.pickerReq)}>
+            {info.pickerCta}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+const InspectorBody = React.memo(function InspectorBody({
+  slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index,
+  onOpenPicker, onOpenSources, onChooseSpec, hasSpec,
+}: {
   slot: PartySlot;
   slotIndex: number;
   activeTrait: TraitSlotKind;
@@ -210,20 +254,10 @@ const InspectorBody = React.memo(function InspectorBody({
   hoverSlot: PartySlot | null;
   data: AppData;
   index: DataIndexes;
-  issues: ValidationIssue[];
-  slotIssues: ValidationIssue[];
-  onSelectTrait: (kind: TraitSlotKind) => void;
   onOpenPicker: (req: PickerRequest) => void;
-  onOpenGear: (slotIndex: number) => void;
   onOpenSources: (focus: SourceFocus) => void;
-  onTabChange: (tab: AsideTab) => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
-  onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
-  party: PartySlot[];
-  swapTargets: TraitSlotRef[];
-  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
-  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
 }) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -233,32 +267,10 @@ const InspectorBody = React.memo(function InspectorBody({
   const effectiveStats = effectiveBaseStats(slot, index);
   const creatureStats = creature && creature.hasStats ? creature.baseStats : null;
 
-  const hoverValid = !!hoverTrait && !!hoverSlot && buildSlotIndexValid(hoverTrait.slotIndex);
-  const targetSlot = hoverValid && hoverSlot ? hoverSlot : slot;
+  const hoverValid = !!hoverTrait && !!hoverSlot;
   const targetSlotIndex = hoverValid && hoverTrait ? hoverTrait.slotIndex : slotIndex;
-  const traitKind: TraitSlotKind = hoverValid && hoverTrait ? hoverTrait.kind : activeTrait;
-  const traitInfo = resolveTraitInfo(targetSlot, targetSlotIndex, traitKind, index);
-  const isPreview = hoverValid && hoverTrait && (targetSlotIndex !== slotIndex || hoverTrait.kind !== activeTrait);
-
-  const errors = slotIssues.filter((i) => i.severity === 'error').length;
-  const warnings = slotIssues.filter((i) => i.severity === 'warning').length;
-  const infos = slotIssues.length - errors - warnings;
-  const canSwapActiveTrait = !!onSwapTrait && party.length > 1 && (
-    activeTrait === 'innate' ? !!slot.creatureId && !!creature
-      : activeTrait === 'fused' ? hasFusion
-        : !!slot.artifactTraitId
-  );
-  const swapTraitLabel = activeTrait === 'innate' ? 'class (innate)' : activeTrait;
-  const kindText = (k: TraitSlotKind) => (k === 'innate' ? 'innate' : k === 'fused' ? 'fused' : 'artifact');
-  // Real-rule no-stack context (Checks/Advisor own the full warning; Inspector shows the local peer note).
-  const noStackPeers = traitInfo?.trait && traitInfo.doesNotStack
-    ? party
-      .map((peerSlot, i) => ({
-        slotIndex: i,
-        sources: traitRefsForSlot(peerSlot, index).filter((r) => r.traitId === traitInfo.trait!.id).map((r) => r.source),
-      }))
-      .filter(({ slotIndex: i, sources }) => sources.length > 0 && i !== targetSlotIndex)
-    : [];
+  const previewing = !!(hoverValid && hoverTrait && targetSlotIndex !== slotIndex);
+  const previewKind = previewing && hoverTrait ? hoverTrait.kind : null;
 
   if (!creature) {
     return (
@@ -287,26 +299,26 @@ const InspectorBody = React.memo(function InspectorBody({
           <div><span className="wb-tslot-kicker">Fused</span><span>Partner’s innate trait · sets class</span></div>
           <div><span className="wb-tslot-kicker">Artifact</span><span>Artifact Trait Slot trait</span></div>
         </div>
-        {slotIssues.length > 0 ? (
-          <SlotIssueList
-            issues={slotIssues}
-            onTabChange={onTabChange}
-            issueQuickActions={issueQuickActions}
-            onIssueQuickAction={onIssueQuickAction}
-          />
-        ) : null}
       </div>
     );
   }
 
   const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
   const rd = typeof creature.realmDepth === 'number' && Number.isFinite(creature.realmDepth) ? creature.realmDepth : null;
+  const traitInfos = TRAIT_KINDS.map((kind) => resolveTraitInfo(slot, slotIndex, kind, index));
+  const previewInfo = previewing && hoverTrait && hoverSlot
+    ? resolveTraitInfo(hoverSlot, targetSlotIndex, hoverTrait.kind, index)
+    : null;
+  const previewCreature = previewing && hoverSlot?.creatureId
+    ? index.creatureById.get(hoverSlot.creatureId) ?? null
+    : null;
+  const previewTraitKind = previewKind ?? activeTrait;
 
   return (
     <div className="wb-insp" data-slot-index={slotIndex}>
       <header className="wb-insp-head">
         <span className="wb-insp-kicker">
-          Slot {number} · Inspector{isPreview ? ` · previewing Slot ${pad2(targetSlotIndex + 1)} ${traitKind}` : ''}
+          Slot {number} · Inspector{previewing ? ` · previewing Slot ${pad2(targetSlotIndex + 1)} ${previewTraitKind}` : ''}
         </span>
         <div className="wb-insp-id">
           <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="lg" />
@@ -321,14 +333,6 @@ const InspectorBody = React.memo(function InspectorBody({
                 {creature.family}{creature.race !== creature.family ? ` · ${creature.race}` : ''}{rd != null ? ` · RD ${rd}` : ''}
               </span>
             </div>
-            <div className="wb-insp-actions">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenPicker({ kind: 'creature', slotIndex })}>
-                <Search size={12} aria-hidden="true" /> Change creature
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenGear(slotIndex)}>
-                Artifact &amp; gear
-              </button>
-            </div>
           </div>
         </div>
       </header>
@@ -336,12 +340,7 @@ const InspectorBody = React.memo(function InspectorBody({
       <section className="wb-insp-sec" aria-label="Stats">
         <div className="wb-insp-sec-head">
           <span className="wb-insp-sec-title">Base stats</span>
-          <InfoTip
-            placement="top"
-            label="About base stats"
-            content="Health is hit points; Attack powers basic attacks; Intellect powers spells; Defense reduces incoming damage; Speed affects turn order; Total sums the five. Fusion averages each stat with the partner, rounded down."
-          />
-          {hasFusion && fusion ? <span className="wb-insp-sec-meta">averaged with {fusion.name}</span> : <span className="wb-insp-sec-meta">unfused</span>}
+          <span className="wb-insp-sec-meta">{hasFusion && fusion ? `averaged with ${fusion.name}` : 'unfused'}</span>
         </div>
         {effectiveStats ? (
           <StatGrid stats={effectiveStats} fused={hasFusion} primaryTotal={creatureStats?.total ?? null} />
@@ -350,88 +349,38 @@ const InspectorBody = React.memo(function InspectorBody({
         )}
       </section>
 
-      <section className="wb-insp-sec" aria-label="Active trait">
-        <div className="wb-insp-trait-tabs" role="group" aria-label="Trait slot to inspect">
-          {(['innate', 'fused', 'artifact'] as TraitSlotKind[]).map((k) => {
-            const info = resolveTraitInfo(slot, slotIndex, k, index);
-            return (
-              <button
-                key={k}
-                type="button"
-                className={`wb-insp-trait-tab${activeTrait === k ? ' is-active' : ''}${info.hasTrait ? ' has-trait' : ''}`}
-                aria-pressed={activeTrait === k}
-                onClick={() => onSelectTrait(k)}
-              >
-                <span>{k === 'innate' ? 'Innate' : k === 'fused' ? 'Fused' : 'Artifact'}</span>
-              </button>
-            );
-          })}
+      <section className="wb-insp-sec" aria-label="Traits">
+        <div className="wb-insp-sec-head">
+          <span className="wb-insp-sec-title">Traits</span>
+          <span className="wb-insp-sec-meta">Innate · Fused · Artifact</span>
         </div>
-        {traitInfo ? (
-          traitInfo.hasTrait && traitInfo.trait ? (
-            <TraitBlock
-              className="wb-insp-trait"
-              kicker={`${traitInfo.kicker}${traitInfo.subline ? ` · ${traitInfo.subline}` : ''}${traitInfo.doesNotStack ? ' · Does not stack' : ''}`}
-              name={traitInfo.name}
-              text={<GlossaryText text={traitInfo.trait.text || traitInfo.missingText} iconSize={13} />}
-              meta={(
-                <span className="wb-insp-trait-meta">
-                  <span><span className="wb-mat-label">Material</span> <b>{traitInfo.material || 'not documented'}</b></span>
-                  <button type="button" className="wb-src-link" onClick={() => onOpenSources(traitInfo.focus)}>
-                    <BookOpen size={11} aria-hidden="true" /> Sources
-                  </button>
-                  <button type="button" className="link-btn wb-insp-trait-change" onClick={() => onOpenPicker(traitInfo.pickerReq)}>
-                    {traitInfo.pickerCta}
-                  </button>
-                </span>
-              )}
-              klass={traitInfo.kind === 'innate' ? creature.klass : undefined}
-              tone={traitInfo.kind === 'fused' ? 'gold' : traitInfo.kind === 'artifact' ? 'violet' : undefined}
-            />
-          ) : (
-            <div className={`wb-insp-prompt is-${traitInfo.kind}`}>
-              <strong>{traitInfo.promptTitle}</strong>
-              <p>{traitInfo.promptLine}</p>
-              {traitInfo.kind === 'fused' || traitInfo.kind === 'artifact' ? (
-                <button type="button" className="btn btn-gold btn-sm" onClick={() => onOpenPicker(traitInfo.pickerReq)}>
-                  {traitInfo.pickerCta}
-                </button>
-              ) : null}
-            </div>
-          )
-        ) : null}
-        {noStackPeers.length > 0 ? (
-          <p className="wb-insp-nostack-note">
-            <AlertTriangle size={12} aria-hidden="true" />
-            <span>
-              Does not stack — also on {noStackPeers.map(({ slotIndex: i, sources }) => `Slot ${pad2(i + 1)} (${sources.join(', ')})`).join(' · ')}.
+        {previewInfo ? (
+          <div className="wb-insp-preview-wrap">
+            <span className="wb-insp-preview-label">
+              Previewing Slot {pad2(targetSlotIndex + 1)} · {previewTraitKind}
             </span>
-          </p>
-        ) : null}
-        {canSwapActiveTrait && swapTargets.length > 0 ? (
-          <div className="wb-insp-swap" role="group" aria-label={`Swap ${swapTraitLabel} trait with another trait slot`}>
-            <span className="wb-insp-swap-label">Swap with</span>
-            {swapTargets.map((target) => {
-              const sameKind = target.kind === activeTrait;
-              const sameSlot = target.slotIndex === slotIndex;
-              const aria = sameSlot
-                ? `Swap ${swapTraitLabel} trait with this slot’s ${kindText(target.kind)} trait`
-                : `Swap ${swapTraitLabel} trait with Slot ${pad2(target.slotIndex + 1)}${sameKind ? '' : ` ${kindText(target.kind)}`} trait`;
-              return (
-                <button
-                  key={`${target.slotIndex}:${target.kind}`}
-                  type="button"
-                  className="chip dp-chip-sm wb-insp-swap-chip"
-                  aria-label={aria}
-                  onClick={() => onSwapTrait?.({ slotIndex, kind: activeTrait }, target)}
-                >
-                  {sameSlot ? 'Here' : pad2(target.slotIndex + 1)}
-                  {!sameKind ? <span className="wb-insp-swap-kind">{kindText(target.kind)}</span> : null}
-                </button>
-              );
-            })}
+            <TraitInfoBlock
+              info={{ ...previewInfo, kicker: `${previewInfo.kicker} · previewing Slot ${pad2(targetSlotIndex + 1)}` }}
+              active={false}
+              creatureKlass={previewCreature?.klass}
+              onOpenPicker={onOpenPicker}
+              onOpenSources={onOpenSources}
+            />
           </div>
         ) : null}
+        <div className="wb-insp-traits-stack">
+          {traitInfos.map((info) => (
+            <TraitInfoBlock
+              key={info.kind}
+              info={info}
+              active={info.kind === activeTrait}
+              timedTarget
+              creatureKlass={creature.klass}
+              onOpenPicker={onOpenPicker}
+              onOpenSources={onOpenSources}
+            />
+          ))}
+        </div>
       </section>
 
       <section className="wb-insp-sec" aria-label="Fusion pair">
@@ -458,126 +407,30 @@ const InspectorBody = React.memo(function InspectorBody({
               )}
             </span>
           </div>
-          <div className="wb-insp-pair-actions">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenPicker({ kind: 'fusion', slotIndex })}>
-              {hasFusion ? 'Change partner' : '＋ Choose partner'}
-            </button>
-            {slot.fusionId ? (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenPicker({ kind: 'fusion', slotIndex })}>
-                Edit fusion
-              </button>
-            ) : null}
-          </div>
         </div>
         <div className="wb-insp-gear-line">
-          <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length}/{gemSlotLimit(build, slotIndex, data, index)} gems socketed</span>
+          <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length} gems socketed</span>
           {slot.nether.enabled ? <span><Sparkles size={12} aria-hidden="true" /> Nether blueprint on</span> : null}
           <span><BookOpen size={12} aria-hidden="true" /> {buildSlotSourceEntries(slot, data, index).length} sources</span>
-          <button type="button" className="link-btn wb-insp-gear-edit" onClick={() => onOpenGear(slotIndex)}>Edit artifact →</button>
         </div>
-      </section>
-
-      <section className="wb-insp-sec" aria-label="Slot checks">
-        <div className="wb-insp-sec-head">
-          <span className="wb-insp-sec-title">Warnings &amp; legality</span>
-          {slotIssues.length > 0 ? (
-            <button type="button" className="link-btn" onClick={() => onTabChange('checks')}>
-              Open Checks ({issues.length})
-            </button>
-          ) : null}
-        </div>
-        {slotIssues.length === 0 ? (
-          <p className="wb-insp-ok"><CheckCircle2 size={13} aria-hidden="true" /> No issues flagged in Slot {number}.</p>
-        ) : (
-          <>
-            <p className="wb-insp-sev-line">
-              {errors > 0 ? <span className="is-error"><XCircle size={12} aria-hidden="true" /> {errors} error{errors === 1 ? '' : 's'}</span> : null}
-              {warnings > 0 ? <span className="is-warn"><AlertTriangle size={12} aria-hidden="true" /> {warnings} warning{warnings === 1 ? '' : 's'}</span> : null}
-              {infos > 0 ? <span className="is-info"><Info size={12} aria-hidden="true" /> {infos} info</span> : null}
-            </p>
-            <SlotIssueList
-              issues={slotIssues}
-              onTabChange={onTabChange}
-              limit={4}
-              issueQuickActions={issueQuickActions}
-              onIssueQuickAction={onIssueQuickAction}
-            />
-          </>
-        )}
       </section>
     </div>
   );
 });
 
-function buildSlotIndexValid(idx: number): boolean {
-  return Number.isInteger(idx) && idx >= 0 && idx < 6;
-}
-
-function SlotIssueList({
-  issues, onTabChange, limit, issueQuickActions, onIssueQuickAction,
-}: {
-  issues: ValidationIssue[];
-  onTabChange: (tab: AsideTab) => void;
-  limit?: number;
-  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
-  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
-}) {
-  const shown = limit != null ? issues.slice(0, limit) : issues;
-  return (
-    <>
-      <ul className="wb-insp-issues">
-        {shown.map((issue) => {
-          const trim = onIssueQuickAction
-            ? (issueQuickActions?.(issue) ?? []).find((action) => action.id === 'gems-trim')
-            : undefined;
-          return (
-            <li key={issue.id} className={`wb-insp-issue is-${issue.severity}`}>
-              {issue.severity === 'error' ? <XCircle size={12} aria-hidden="true" /> : issue.severity === 'warning' ? <AlertTriangle size={12} aria-hidden="true" /> : <Info size={12} aria-hidden="true" />}
-              <span className="wb-insp-issue-text">{issue.message}</span>
-              {trim ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm wb-insp-issue-act"
-                  onClick={() => onIssueQuickAction?.(issue, trim.id)}
-                  aria-label={`Remove extra Spell Gems — ${trim.label}`}
-                >
-                  Remove extra
-                </button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      {limit != null && issues.length > limit ? (
-        <button type="button" className="link-btn wb-insp-more-issues" onClick={() => onTabChange('checks')}>
-          +{issues.length - limit} more in Checks <ArrowRight size={11} aria-hidden="true" />
-        </button>
-      ) : null}
-    </>
-  );
-}
-
 export function InspectorPanel({
-  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onSwapTrait, swapDestinations, onOpenGear,
+  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onOpenPicker,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
-  onChooseSpec, hasSpec,
+  onChooseSpec, hasSpec, onCollapse,
 }: InspectorPanelProps) {
+  void slotIssues;
   const safeSlotIndex = Math.max(0, Math.min(build.party.length - 1, activeSlot));
   const slot = build.party[safeSlotIndex];
   const sourceCount = sourceFocus ? 1 : slot ? buildSlotSourceEntries(slot, data, index).length : 0;
   const activeTab: AsideTab = tab;
   const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
-  const swapTargets = React.useMemo<TraitSlotRef[]>(() => {
-    if (!slot) return [];
-    const from: TraitSlotRef = { slotIndex: safeSlotIndex, kind: activeTrait };
-    if (swapDestinations) return swapDestinations(from);
-    return build.party
-      .map((_, i) => i)
-      .filter((i) => i !== safeSlotIndex)
-      .map((i) => ({ slotIndex: i, kind: activeTrait }));
-  }, [build.party, slot, safeSlotIndex, activeTrait, swapDestinations]);
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
     const order: AsideTab[] = ['inspector', 'advisor', 'checks', 'sources'];
@@ -607,29 +460,41 @@ export function InspectorPanel({
 
   return (
     <div className="wb-dock-panel wb-inspector-panel" role="region" aria-label="Inspector panel">
-      <div className="wb-dock-tabs" role="tablist" aria-label="Inspector, advisor, checks and sources">
-        {tabs.map((t) => (
+      <div className="wb-dock-tabbar">
+        <div className="wb-dock-tabs" role="tablist" aria-label="Inspector, advisor, checks and sources">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              ref={(el) => { tabRefs.current[t.id] = el; }}
+              type="button"
+              role="tab"
+              id={`wb-tab-${t.id}`}
+              aria-selected={activeTab === t.id}
+              aria-controls="wb-tabpanel"
+              tabIndex={activeTab === t.id ? 0 : -1}
+              className={`wb-dock-tab${activeTab === t.id ? ' is-active' : ''}`}
+              onClick={() => onTabChange(t.id)}
+              onKeyDown={(e) => onTabKeyDown(e, t.id)}
+            >
+              {t.icon}<span>{t.label}</span>{t.count}
+            </button>
+          ))}
+        </div>
+        {onCollapse ? (
           <button
-            key={t.id}
-            ref={(el) => { tabRefs.current[t.id] = el; }}
             type="button"
-            role="tab"
-            id={`wb-tab-${t.id}`}
-            aria-selected={activeTab === t.id}
-            aria-controls="wb-tabpanel"
-            tabIndex={activeTab === t.id ? 0 : -1}
-            className={`wb-dock-tab${activeTab === t.id ? ' is-active' : ''}`}
-            onClick={() => onTabChange(t.id)}
-            onKeyDown={(e) => onTabKeyDown(e, t.id)}
+            className="wb-dock-collapse"
+            onClick={onCollapse}
+            aria-label="Hide inspector panel"
+            aria-expanded="true"
           >
-            {t.icon}<span>{t.label}</span>{t.count}
+            <PanelRightClose size={14} aria-hidden="true" />
           </button>
-        ))}
+        ) : null}
       </div>
       <div className="wb-dock-body" id="wb-tabpanel" role="tabpanel" aria-labelledby={`wb-tab-${activeTab}`}>
         {activeTab === 'inspector' && slot ? (
           <InspectorBody
-            build={build}
             slot={slot}
             slotIndex={safeSlotIndex}
             activeTrait={activeTrait}
@@ -637,20 +502,10 @@ export function InspectorPanel({
             hoverSlot={hoverTrait ? build.party[hoverTrait.slotIndex] ?? null : null}
             data={data}
             index={index}
-            issues={issues}
-            slotIssues={slotIssues}
-            onSelectTrait={onSelectTrait}
             onOpenPicker={onOpenPicker}
-            onOpenGear={onOpenGear}
             onOpenSources={onOpenSources}
-            onTabChange={onTabChange}
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}
-            onSwapTrait={onSwapTrait}
-            party={build.party}
-            swapTargets={swapTargets}
-            issueQuickActions={issueQuickActions}
-            onIssueQuickAction={onIssueQuickAction}
           />
         ) : null}
         {activeTab === 'advisor' ? (

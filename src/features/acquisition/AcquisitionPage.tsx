@@ -1,0 +1,67 @@
+/**
+ * Build-scoped Acquisition page (top workspace rail: /build/:id/acquisition).
+ * Hosts the existing interactive checklist outside the Sheet categories.
+ */
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, ListChecks } from 'lucide-react';
+import type { AppData, Build, DataIndexes } from '../../lib/types';
+import { useAppData } from '../../lib/data';
+import { useBuild } from '../../lib/store';
+import { EmptyState } from '../../components/ui';
+import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
+import { AcquisitionPanel } from './AcquisitionButton';
+import './acquisition.css';
+
+export interface AcquisitionWorkspaceProps {
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+}
+
+export function AcquisitionWorkspace({ build, data, index }: AcquisitionWorkspaceProps) {
+  return (
+    <div className="acq-page">
+      <BuildWorkspaceNav build={build} />
+      <div className="page-wrap acq-page-wrap">
+        <header className="acq-page-head">
+          <div className="acq-page-title-wrap">
+            <span className="acq-page-icon" aria-hidden="true"><ListChecks size={16} /></span>
+            <div>
+              <h1 className="acq-page-title">Acquisition</h1>
+              <p className="acq-page-sub">
+                {build.name || 'Untitled build'} · in-game route and shopping checklist
+              </p>
+            </div>
+          </div>
+        </header>
+        <AcquisitionPanel build={build} data={data} index={index} />
+      </div>
+    </div>
+  );
+}
+
+export function AcquisitionPage() {
+  const { id } = useParams<{ id: string }>();
+  const { data, index } = useAppData();
+  const build = useBuild(id);
+  if (!build) {
+    return (
+      <div className="acq-page">
+        <div className="page-wrap acq-page-missing">
+          <EmptyState
+            icon={<ListChecks size={20} aria-hidden="true" />}
+            title="Build not found"
+            action={(
+              <Link to="/" className="btn btn-primary">
+                <ArrowLeft size={15} aria-hidden="true" /> Back to builds
+              </Link>
+            )}
+          >
+            This build isn’t in Saved builds. It may have been removed, or saved on another device.
+          </EmptyState>
+        </div>
+      </div>
+    );
+  }
+  return <AcquisitionWorkspace key={build.id} build={build} data={data} index={index} />;
+}

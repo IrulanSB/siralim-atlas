@@ -1,4 +1,6 @@
 export { AcquisitionButton, AcquisitionPanel, default } from './AcquisitionButton';
+export { AcquisitionPage, AcquisitionWorkspace } from './AcquisitionPage';
+export type { AcquisitionWorkspaceProps } from './AcquisitionPage';
 export type {
   AcquisitionButtonProps,
   AcquisitionPanelProps,

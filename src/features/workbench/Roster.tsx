@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  FileText, GripVertical, PanelRightOpen, Plus, Sparkles,
+  ChevronDown, ChevronUp, FileText, GripVertical, PanelRightOpen, Pencil, Plus, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import { effectiveCreatureClass } from '../../lib/build';
@@ -43,8 +43,14 @@ export interface RosterProps {
   canSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => boolean;
   onChooseSpec?: () => void;
   hasSpec: boolean;
-  /** Narrow viewports: open the Inspector bottom sheet (desktop uses the dock handle). */
+  /** Narrow viewports: open the Inspector bottom sheet; desktop: re-open a collapsed dock. */
   onOpenInspector?: () => void;
+  /** Desktop collapse state: show the in-flow re-open button in the roster header when collapsed. */
+  inspectorCollapsed?: boolean;
+  /** Select the slot and show it in Inspector (never opens the creature replace picker). */
+  onInspectCreature?: (slotIndex: number) => void;
+  /** Select the slot, open Inspector and target this trait block (never opens a picker). */
+  onInspectTrait?: (slotIndex: number, kind: TraitSlotKind) => void;
 }
 
 function pad2(n: number): string {
@@ -338,7 +344,11 @@ interface TraitSlotProps {
   dragging?: boolean;
   /** Active trait drag hovering this tile: 'ok' same kind, 'bad' cross-kind. */
   dropState?: 'ok' | 'bad' | null;
-  onActivate: () => void;
+  onActivate?: () => void;
+  /** Explicit change affordance (the labelled Innate / Fused / Artifact button) opens the picker. */
+  onChange: () => void;
+  /** Square tile click: focus this trait in Inspector (never opens the picker). */
+  onInspect: () => void;
   onHover: () => void;
   onPeek: (el: HTMLElement | null) => void;
   onTraitDragStart?: (e: ReactDragEvent<HTMLButtonElement>) => void;
@@ -353,8 +363,9 @@ interface TraitSlotProps {
 function TraitSlot({
   kind, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, disabled = false,
   canDrag = false, dragging = false, dropState = null,
-  onActivate, onHover, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
+  onActivate, onChange, onInspect, onHover, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
 }: TraitSlotProps) {
+  void onActivate;
   const kicker = kind === 'innate' ? 'Innate' : kind === 'fused' ? 'Fused' : 'Artifact';
   const draggable = canDrag && !!onTraitDragStart;
   const enterTimerRef = useRef<number | null>(null);
@@ -388,39 +399,72 @@ function TraitSlot({
     onPeek(null);
   };
   return (
-    <button
-      type="button"
+    <div
       className={`wb-tslot is-${kind}${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}${missing ? ' is-missing' : ''}${cue ? ' is-cue' : ''}${dragging ? ' is-dragging' : ''}${dropState ? ` is-drop-${dropState}` : ''}`}
       data-trait-slot={kind}
-      aria-pressed={active}
-      aria-label={`${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto any valid trait slot, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
-      disabled={disabled}
-      draggable={draggable}
-      onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onActivate(); }}
-      onMouseEnter={(e) => { scheduleHoverOpen(e.currentTarget); }}
-      onMouseLeave={closeHover}
-      onFocus={(e) => { openHover(e.currentTarget); }}
-      onBlur={closeHover}
-      onDragStart={draggable ? (e) => { cancelHoverOpen(); onTraitDragStart(e); } : undefined}
-      onDragOver={onTraitDragOver}
-      onDrop={onTraitDrop}
-      onDragEnd={onTraitDragEnd}
-      onDragLeave={onTraitDragLeave}
-      onKeyDown={(e) => {
-        if (!e.altKey || !onSwapKey) return;
-        if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
-        else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
-      }}
     >
       <span className="wb-tslot-head">
-        <span className="wb-tslot-kicker">{kicker}</span>
+        <button
+          type="button"
+          className="wb-tslot-change"
+          onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onChange(); }}
+          aria-label={`Change ${kicker.toLowerCase()} trait — ${name}`}
+          draggable={false}
+        >
+          <span className="wb-tslot-kicker">{kicker}</span>
+          <Pencil size={9} aria-hidden="true" />
+        </button>
         {tag ? <span className={`wb-tslot-tag${tag === 'FUSE' ? ' is-fuse' : ''}${tag === 'NEXT' ? ' is-next' : ''}`}>{tag}</span> : null}
         {noStack ? <span className="wb-tslot-tag is-warn">NS</span> : null}
         {draggable ? <span className="wb-tslot-grip" aria-hidden="true"><GripVertical size={10} /></span> : null}
       </span>
-      <span className="wb-tslot-name">{name}</span>
-      <span className="wb-tslot-sub">{subline}</span>
-    </button>
+      <button
+        type="button"
+        className="wb-tslot-main"
+        aria-pressed={active}
+        aria-label={`Inspect ${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto any valid trait slot, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
+        disabled={disabled}
+        draggable={draggable}
+        onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onInspect(); }}
+        onMouseEnter={(e) => { scheduleHoverOpen(e.currentTarget); }}
+        onMouseLeave={closeHover}
+        onFocus={(e) => { openHover(e.currentTarget); }}
+        onBlur={closeHover}
+        onDragStart={draggable ? (e) => { cancelHoverOpen(); onTraitDragStart(e); } : undefined}
+        onDragOver={onTraitDragOver}
+        onDrop={onTraitDrop}
+        onDragEnd={onTraitDragEnd}
+        onDragLeave={onTraitDragLeave}
+        onKeyDown={(e) => {
+          if (!e.altKey || !onSwapKey) return;
+          if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
+        }}
+      >
+        <span className="wb-tslot-name">{name}</span>
+        <span className="wb-tslot-sub">{subline}</span>
+      </button>
+      {active && canDrag && onSwapKey ? (
+        <span className="wb-tslot-move" role="group" aria-label={`Swap ${kicker.toLowerCase()} trait with adjacent slot`}>
+          <button
+            type="button"
+            className="wb-tslot-move-btn"
+            aria-label={`Move ${kicker.toLowerCase()} trait to previous slot`}
+            onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onSwapKey(-1); }}
+          >
+            <ChevronUp size={11} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="wb-tslot-move-btn"
+            aria-label={`Move ${kicker.toLowerCase()} trait to next slot`}
+            onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onSwapKey(1); }}
+          >
+            <ChevronDown size={11} aria-hidden="true" />
+          </button>
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -442,6 +486,8 @@ interface RosterRowProps {
   isLast: boolean;
   equipKey: number | null;
   onSelectSlot: (slotIndex: number, kind?: TraitSlotKind) => void;
+  onInspectCreature?: (slotIndex: number) => void;
+  onInspectTrait?: (slotIndex: number, kind: TraitSlotKind) => void;
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
   onReorderSlot: (from: number, to: number) => void;
@@ -463,10 +509,12 @@ interface RosterRowProps {
 
 const RosterRow = React.memo(function RosterRow({
   slot, slotIndex, data, index, selected, activeTrait, hoverTrait, counts, flashKind, flashKey, cue,
-  isDragging, isDropTarget, onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onPeek, onClosePeek,
+  isDragging, isDropTarget, isFirst, isLast, onSelectSlot, onInspectCreature, onInspectTrait, onHoverTrait,
+  onOpenPicker, onReorderSlot, onPeek, onClosePeek,
   onDragStart, onDragOver, onDrop, onDragEnd, equipKey,
   traitDrag, traitOver, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragLeave, onTraitDragEnd, onSwapTraitKey,
 }: RosterRowProps) {
+  void counts;
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
@@ -485,17 +533,16 @@ const RosterRow = React.memo(function RosterRow({
   const netherOn = slot.nether.enabled;
   const netherEntries = slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || (slot.nether.extraGemSlots || 0) > 0;
   const hasNotes = slot.notes.trim().length > 0;
-  const tone = counts.errors > 0 ? 'error' : counts.warnings > 0 ? 'warn' : creature ? 'ok' : 'idle';
-  const legalTitle = counts.errors > 0
-    ? `${counts.errors} error${counts.errors === 1 ? '' : 's'}${counts.warnings ? `, ${counts.warnings} warning${counts.warnings === 1 ? '' : 's'}` : ''} in Slot ${number}`
-    : counts.warnings > 0
-      ? `${counts.warnings} warning${counts.warnings === 1 ? '' : 's'} in Slot ${number}`
-      : creature ? `Slot ${number}: no issues flagged` : `Slot ${number}: empty`;
 
   const hover = (kind: TraitSlotKind) => () => onHoverTrait(slotIndex, kind);
   const peek = (kind: TraitSlotKind) => (el: HTMLElement | null) => onPeek(slotIndex, kind, el);
 
   const openCreature = () => { onClosePeek(); onOpenPicker({ kind: 'creature', slotIndex }); };
+  const inspectCreature = () => {
+    onClosePeek();
+    if (onInspectCreature) onInspectCreature(slotIndex);
+    else onSelectSlot(slotIndex);
+  };
   const openFusion = () => {
     onClosePeek();
     if (!creature) {
@@ -505,6 +552,11 @@ const RosterRow = React.memo(function RosterRow({
     onOpenPicker({ kind: 'fusion', slotIndex });
   };
   const openArtifactTrait = () => { onClosePeek(); onOpenPicker({ kind: 'artifactTrait', slotIndex }); };
+  const inspectTrait = (kind: TraitSlotKind) => {
+    onClosePeek();
+    if (onInspectTrait) onInspectTrait(slotIndex, kind);
+    else onSelectSlot(slotIndex, kind);
+  };
 
   // --- Trait slot content ---
   const innateName = creature
@@ -582,7 +634,7 @@ const RosterRow = React.memo(function RosterRow({
           onKeyDown={(e) => {
             if (!e.altKey) return;
             if (e.key === 'ArrowUp' && slotIndex > 0) { e.preventDefault(); onReorderSlot(slotIndex, slotIndex - 1); }
-            else if (e.key === 'ArrowDown' && slotIndex < 5) { e.preventDefault(); onReorderSlot(slotIndex, slotIndex + 1); }
+            else if (e.key === 'ArrowDown' && !isLast) { e.preventDefault(); onReorderSlot(slotIndex, slotIndex + 1); }
           }}
         >
           <GripVertical size={13} aria-hidden="true" />
@@ -592,14 +644,14 @@ const RosterRow = React.memo(function RosterRow({
         <button
           type="button"
           className="wb-row-creature"
-          onClick={(e) => { e.stopPropagation(); openCreature(); }}
+          onClick={(e) => { e.stopPropagation(); inspectCreature(); }}
           onMouseEnter={(e) => onPeek(slotIndex, null, e.currentTarget)}
           onMouseLeave={() => onPeek(slotIndex, null, null)}
           onFocus={(e) => onPeek(slotIndex, null, e.currentTarget)}
           onBlur={() => onPeek(slotIndex, null, null)}
           aria-label={creature
-            ? `Slot ${number} creature ${creature.name}${hasFusion && fusion ? ` fused with ${fusion.name}` : ''}. Replace creature`
-            : `Slot ${number}: choose a creature`}
+            ? `Inspect Slot ${number} creature ${creature.name}${hasFusion && fusion ? ` fused with ${fusion.name}` : ''}`
+            : `Inspect Slot ${number} — empty slot`}
         >
           <span className={`wb-row-sprite-wrap${creature ? '' : ' is-empty'}`}>
             {creature ? (
@@ -630,9 +682,9 @@ const RosterRow = React.memo(function RosterRow({
             ) : (
               <>
                 <span className="wb-row-name is-empty">
-                  {slot.creatureId ? 'Replace unknown creature' : cue === 'creature' ? 'Start here · Choose a creature' : 'Choose a creature'}
+                  {slot.creatureId ? 'Unknown creature' : cue === 'creature' ? 'Start here · Choose a creature' : 'Choose a creature'}
                 </span>
-                <span className="wb-row-meta"><span className="wb-row-meta-text">{slot.creatureId ? 'Not in this snapshot' : 'Empty slot'} · click to pick</span></span>
+                <span className="wb-row-meta"><span className="wb-row-meta-text">{slot.creatureId ? 'Not in this snapshot · opens Inspector' : 'Empty slot · opens Inspector'}</span></span>
               </>
             )}
           </span>
@@ -647,7 +699,8 @@ const RosterRow = React.memo(function RosterRow({
             missing={!!slot.creatureId && !creature}
             noStack={!!innateTrait?.doesNotStack}
             active={selected && activeTrait === 'innate'}
-            onActivate={() => { onSelectSlot(slotIndex, 'innate'); openCreature(); }}
+            onInspect={() => inspectTrait('innate')}
+            onChange={openCreature}
             onHover={hover('innate')}
             onPeek={peek('innate')}
             {...traitWiring('innate', !!slot.creatureId && !!creature)}
@@ -662,7 +715,8 @@ const RosterRow = React.memo(function RosterRow({
             missing={fusedMissing}
             noStack={!!fusedTrait?.doesNotStack}
             active={selected && activeTrait === 'fused'}
-            onActivate={() => { onSelectSlot(slotIndex, 'fused'); openFusion(); }}
+            onInspect={() => inspectTrait('fused')}
+            onChange={openFusion}
             onHover={hover('fused')}
             onPeek={peek('fused')}
             {...traitWiring('fused', hasFusion)}
@@ -675,7 +729,8 @@ const RosterRow = React.memo(function RosterRow({
             missing={!!slot.artifactTraitId && !artTrait}
             noStack={!!artTrait?.doesNotStack}
             active={selected && activeTrait === 'artifact'}
-            onActivate={() => { onSelectSlot(slotIndex, 'artifact'); openArtifactTrait(); }}
+            onInspect={() => inspectTrait('artifact')}
+            onChange={openArtifactTrait}
             onHover={hover('artifact')}
             onPeek={peek('artifact')}
             {...traitWiring('artifact', !!slot.artifactTraitId)}
@@ -709,7 +764,26 @@ const RosterRow = React.memo(function RosterRow({
               <FileText size={12} aria-hidden="true" />
             </InfoTip>
           ) : null}
-          <span className={`wb-legaldot is-${tone}`} role="img" aria-label={legalTitle} />
+          <span className="wb-row-reorder" role="group" aria-label={`Reorder Slot ${number}`}>
+            <button
+              type="button"
+              className="wb-row-reorder-btn"
+              disabled={isFirst}
+              aria-label={`Move Slot ${number} up`}
+              onClick={(e) => { e.stopPropagation(); if (!isFirst) onReorderSlot(slotIndex, slotIndex - 1); }}
+            >
+              <ChevronUp size={12} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="wb-row-reorder-btn"
+              disabled={isLast}
+              aria-label={`Move Slot ${number} down`}
+              onClick={(e) => { e.stopPropagation(); if (!isLast) onReorderSlot(slotIndex, slotIndex + 1); }}
+            >
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+          </span>
         </span>
 
         {flashKind ? <span key={flashKey ?? `${flashKind}`} className={`wb-row-flash is-${flashKind}`} aria-hidden="true" /> : null}
@@ -721,7 +795,7 @@ const RosterRow = React.memo(function RosterRow({
 export function Roster({
   build, data, index, issues, activeSlot, activeTrait, flash, hoverTrait,
   onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, canSwapTrait, onChooseSpec, hasSpec,
-  onOpenInspector,
+  onOpenInspector, inspectorCollapsed = false, onInspectCreature, onInspectTrait,
 }: RosterProps) {
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -1148,7 +1222,7 @@ export function Roster({
         {onOpenInspector ? (
           <button
             type="button"
-            className="wb-insp-open"
+            className={`wb-insp-open${inspectorCollapsed ? ' is-collapsed' : ''}`}
             onClick={onOpenInspector}
             aria-label="Open Inspector panel"
           >
@@ -1188,6 +1262,8 @@ export function Roster({
                 isLast={idx === build.party.length - 1}
                 equipKey={equipFlashes[slot.id] ?? null}
                 onSelectSlot={onSelectSlot}
+                onInspectCreature={onInspectCreature}
+                onInspectTrait={onInspectTrait}
                 onHoverTrait={onHoverTrait}
                 onOpenPicker={onOpenPicker}
                 onReorderSlot={onReorderSlot}

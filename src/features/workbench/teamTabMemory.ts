@@ -4,7 +4,7 @@ import type { TeamTab } from './types';
 export const TEAM_TAB_STORAGE_KEY = 'siralim.atlas.wb.teamTab';
 
 export const TEAM_TAB_IDS: readonly TeamTab[] = [
-  'spec', 'artifact', 'nether', 'gems', 'slotNotes', 'relics', 'cards', 'guilds', 'notes', 'acquisition',
+  'spec', 'artifact', 'nether', 'gems', 'slotNotes', 'relics', 'cards', 'guilds', 'notes',
 ];
 
 export const DEFAULT_TEAM_TAB: TeamTab = 'spec';
@@ -14,6 +14,8 @@ const LEGACY_TAB_MAP: Record<string, TeamTab> = {
   gear: 'artifact',
   slotnotes: 'slotNotes',
   staff: 'artifact',
+  // Acquisition moved out of the Sheet categories onto the top workspace rail.
+  acquisition: 'spec',
 };
 
 /**

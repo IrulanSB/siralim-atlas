@@ -764,8 +764,10 @@ function CreaturePickerBody({
     () => loadCreaturePickerMemory(build.id, kind),
     [build.id, kind],
   );
-  const [query, setQuery] = useState(initialMemory.query);
-  const [filters, setFilters] = useState<CreatureFilterState>(() => ({ ...DEFAULT_CREATURE_FILTERS, ...initialMemory.filters, query: initialMemory.query }));
+  // Stale per-build queries/filters are never restored on open: an explicit change affordance
+  // always starts from the full list with the current item selected (sort + recents are kept).
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<CreatureFilterState>(() => ({ ...DEFAULT_CREATURE_FILTERS, query: '' }));
   const [sortId, setSortId] = useState<CreatureSortId>(() => normalizeCreatureSortId(initialMemory.sortId));
   const [recentQueries, setRecentQueries] = useState<string[]>(initialMemory.recentQueries);
   const [recentOnly, setRecentOnly] = useState(false);
@@ -793,10 +795,15 @@ function CreaturePickerBody({
   const filtersWithQuery = useMemo<CreatureFilterState>(() => ({ ...filters, query: deferredQuery }), [filters, deferredQuery]);
   const usage = useMemo(() => buildCreatureUsageContext(build, slotIndex), [build, slotIndex]);
   const recentSet = useMemo(() => new Set(recents), [recents]);
-  const results = useMemo(
-    () => queryCreatureEntries(creatureIndex, filtersWithQuery, usage, sortId, recentOnly ? recentSet : undefined),
-    [creatureIndex, filtersWithQuery, usage, sortId, recentOnly, recentSet],
-  );
+  const results = useMemo(() => {
+    const raw = queryCreatureEntries(creatureIndex, filtersWithQuery, usage, sortId, recentOnly ? recentSet : undefined);
+    // Pin the current creature first when a filter/query does not match it so the cursor can
+    // never land on an unrelated row and an explicit Use never replaces with the wrong creature.
+    if (!view.selectedId) return raw;
+    if (raw.some((e) => e.id === view.selectedId)) return raw;
+    const current = creatureIndex.entries.find((e) => e.id === view.selectedId);
+    return current ? [current, ...raw] : raw;
+  }, [creatureIndex, filtersWithQuery, usage, sortId, recentOnly, recentSet, view.selectedId]);
   // The Filters count excludes the search query: a prefilled query with its × clear is the only query indicator.
   const activeFilterCount = Math.max(0, countActiveCreatureFilters(filtersWithQuery, recentOnly) - (filtersWithQuery.query.trim() ? 1 : 0));
 
@@ -812,7 +819,11 @@ function CreaturePickerBody({
     saveCreaturePickerMemory(build.id, kind, memoryRef.current);
   }, [build.id, kind]);
 
+  const prevResultsRef = useRef<CreatureSearchEntry[] | null>(null);
   useEffect(() => {
+    // StrictMode re-runs effects with the same results array; never reset the initial cursor twice.
+    if (prevResultsRef.current === results) return;
+    prevResultsRef.current = results;
     let next = 0;
     if (!didInitRef.current) {
       didInitRef.current = true;
@@ -821,10 +832,23 @@ function CreaturePickerBody({
     }
     setCursor(next);
     clearHover();
-    setLimit(QUERY_PAGE);
+    setLimit(next + 6 > QUERY_PAGE ? Math.min(results.length, next + 6) : QUERY_PAGE);
     // Only reset when the result set changes (filters/search/sort), not on preview selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results]);
+
+  // Use & next / slot edits change the current creature: move the cursor to it when it is visible.
+  const prevSelectedRef = useRef(view.selectedId);
+  useEffect(() => {
+    if (prevSelectedRef.current === view.selectedId) return;
+    prevSelectedRef.current = view.selectedId;
+    if (!view.selectedId) return;
+    const idx = results.findIndex((e) => e.id === view.selectedId);
+    if (idx >= 0) {
+      setCursor(idx);
+      setLimit((l) => Math.max(l, idx + 6 > l ? Math.min(results.length, idx + Math.ceil(QUERY_PAGE / 2)) : l));
+    }
+  }, [view.selectedId, results]);
 
   useEffect(() => {
     clearHover();
@@ -1323,13 +1347,12 @@ function GenericPickerBody({
   const listId = `${baseId}-list`;
   const rowDomId = (idx: number) => `${baseId}-opt-${idx}`;
   const memoryKey = `siralim.atlas.picker.generic.v1.${buildId}.${requestKind}`;
-  const [query, setQuery] = useState(() => {
-    try { return typeof window !== 'undefined' ? window.localStorage.getItem(memoryKey) ?? '' : ''; } catch { return ''; }
-  });
+  // Explicit change affordances open from a clean search; stale per-build queries from an
+  // earlier edit (e.g. "gift") must never hide the current item or steer Use to another row.
+  const [query, setQuery] = useState('');
   useEffect(() => {
-    const timer = window.setTimeout(() => { try { if (typeof window !== 'undefined') window.localStorage.setItem(memoryKey, query); } catch { /* ignore */ } }, 120);
-    return () => window.clearTimeout(timer);
-  }, [memoryKey, query]);
+    void memoryKey;
+  }, [memoryKey]);
   const deferredQuery = useDeferredValue(query);
   const [quickIds, setQuickIds] = useState<string[]>(() => {
     const raw = typeof view.initialQuick === 'string' ? [view.initialQuick] : [...(view.initialQuick ?? [])];
@@ -1465,28 +1488,43 @@ function GenericPickerBody({
   const recentView = quickIds.includes(PICKER_RECENT);
   const recommendedView = quickIds.includes(PICKER_RECOMMENDED);
 
+  const currentPin = useMemo(() => {
+    if (!view.selectedId) return null;
+    const selected = prepared.find((p) => p.it.id === view.selectedId)?.it ?? null;
+    if (!selected) return null;
+    return quickFiltered.some((p) => p.it.id === selected.id) ? null : selected;
+  }, [prepared, quickFiltered, view.selectedId]);
+
   const pinnedRows = useMemo(() => {
     if (recommendedItems.length === 0 || recommendedView || recentView) return [] as PickerItem[];
     const maxPinned = Math.max(3, Math.min(5, view.recommended?.max ?? 4));
     const allowed = new Set(quickFiltered.map((p) => p.it.id));
-    const pinned = recommendedItems.filter((it) => allowed.has(it.id)).slice(0, maxPinned);
+    const pinned = recommendedItems.filter((it) => allowed.has(it.id) && it.id !== currentPin?.id).slice(0, maxPinned);
     return pinned;
-  }, [recommendedItems, recommendedView, recentView, quickFiltered, view.recommended?.max]);
-  const pinnedIds = useMemo(() => new Set(pinnedRows.map((it) => it.id)), [pinnedRows]);
+  }, [recommendedItems, recommendedView, recentView, quickFiltered, view.recommended?.max, currentPin]);
+  const topRows = useMemo(
+    () => (currentPin ? [currentPin, ...pinnedRows] : pinnedRows),
+    [currentPin, pinnedRows],
+  );
+  const pinnedIds = useMemo(() => new Set(topRows.map((it) => it.id)), [topRows]);
 
   const mainSorted = useMemo(() => {
-    const rows = pinnedRows.length > 0 ? quickFiltered.filter((p) => !pinnedIds.has(p.it.id)) : quickFiltered;
+    const rows = topRows.length > 0 ? quickFiltered.filter((p) => !pinnedIds.has(p.it.id)) : quickFiltered;
     if (searching) {
       return sortPickerItems(rows.map((p) => p.it), sortId, view.sortOptions, { query: deferredQuery });
     }
     const list = rows.map((p) => p.it);
     if (sortId === '__relevance__') return sortPickerItems(list, 'name-asc', view.sortOptions);
     return sortPickerItems(list, sortId, view.sortOptions);
-  }, [quickFiltered, pinnedRows, pinnedIds, searching, deferredQuery, sortId, view.sortOptions]);
+  }, [quickFiltered, topRows, pinnedIds, searching, deferredQuery, sortId, view.sortOptions]);
 
-  const navigable = useMemo(() => (pinnedRows.length > 0 ? [...pinnedRows, ...mainSorted] : mainSorted), [pinnedRows, mainSorted]);
+  const navigable = useMemo(() => (topRows.length > 0 ? [...topRows, ...mainSorted] : mainSorted), [topRows, mainSorted]);
 
+  const prevNavigableRef = useRef<PickerItem[] | null>(null);
   useEffect(() => {
+    // StrictMode re-runs effects with the same navigable array; never reset the initial cursor twice.
+    if (prevNavigableRef.current === navigable) return;
+    prevNavigableRef.current = navigable;
     let next = 0;
     if (!didInitRef.current) {
       didInitRef.current = true;
@@ -1499,6 +1537,19 @@ function GenericPickerBody({
     // Only reset when the visible result set changes (filters/search/sort).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigable]);
+
+  // The edited field's value changes (e.g. Use & next): keep the cursor on the current item.
+  const prevSelectedGenericRef = useRef(view.selectedId);
+  useEffect(() => {
+    if (prevSelectedGenericRef.current === view.selectedId) return;
+    prevSelectedGenericRef.current = view.selectedId;
+    if (!view.selectedId) return;
+    const idx = navigable.findIndex((it) => it.id === view.selectedId);
+    if (idx >= 0) {
+      setCursor(idx);
+      setLimit((l) => Math.max(l, Math.min(navigable.length, idx - topRows.length + Math.ceil(QUERY_PAGE / 2))));
+    }
+  }, [view.selectedId, navigable, topRows.length]);
 
   useEffect(() => {
     clearHover();
@@ -1638,7 +1689,7 @@ function GenericPickerBody({
     ? view.sortOptions
     : [{ id: 'name-asc', label: 'Name A–Z' }];
   const effectiveSort = sortChoices.some((o) => o.id === sortId) ? sortId : sortChoices[0].id;
-  const pinnedCount = pinnedRows.length;
+  const pinnedCount = topRows.length;
   const visibleMainCount = Math.max(limit, activeIndex >= pinnedCount ? activeIndex - pinnedCount + 1 : 0);
   const visibleMain = mainSorted.slice(0, visibleMainCount);
   const totalResults = navigable.length;
@@ -1820,6 +1871,26 @@ function GenericPickerBody({
           </FilterPanel>
         ) : (
           <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label={view.title || 'Choices'} aria-activedescendant={activeItem ? rowDomId(activeIndex) : undefined} onPointerLeave={() => scheduleClose()}>
+            {currentPin ? (
+              <div className="dp-pinned dp-pinned-current">
+                <div className="dp-pinned-head">
+                  <span className="dp-pinned-title"><Check size={11} aria-hidden="true" /> Current selection</span>
+                </div>
+                <GenericRow
+                  key={`current-${currentPin.id}`}
+                  item={currentPin}
+                  query={deferredQuery}
+                  current
+                  active={activeIndex === 0}
+                  hovered={hover ? hover.index === 0 : false}
+                  why={pickerItemExtra(currentPin).why}
+                  onSelect={selectRow}
+                  onHover={onHover}
+                  rowIndex={0}
+                  domId={rowDomId(0)}
+                />
+              </div>
+            ) : null}
             {pinnedRows.length > 0 ? (
               <div className="dp-pinned">
                 <div className="dp-pinned-head">
@@ -1827,22 +1898,25 @@ function GenericPickerBody({
                   {view.recommended?.heuristic ? <span className="mini-tag mini-violet">Heuristic</span> : null}
                   <span className="dp-pinned-count">{pinnedRows.length} pinned</span>
                 </div>
-                {pinnedRows.map((it, i) => (
-                  <GenericRow
-                    key={`pin-${it.id}`}
-                    item={it}
-                    query={deferredQuery}
-                    current={view.selectedId === it.id}
-                    active={i === activeIndex}
-                    hovered={hover ? i === hover.index : false}
-                    why={recommendedReasons?.[it.id] ?? pickerItemExtra(it).why}
-                    recommended
-                    onSelect={selectRow}
-                    onHover={onHover}
-                    rowIndex={i}
-                    domId={rowDomId(i)}
-                  />
-                ))}
+                {pinnedRows.map((it, i) => {
+                  const rowIndex = (currentPin ? 1 : 0) + i;
+                  return (
+                    <GenericRow
+                      key={`pin-${it.id}`}
+                      item={it}
+                      query={deferredQuery}
+                      current={view.selectedId === it.id}
+                      active={rowIndex === activeIndex}
+                      hovered={hover ? rowIndex === hover.index : false}
+                      why={recommendedReasons?.[it.id] ?? pickerItemExtra(it).why}
+                      recommended
+                      onSelect={selectRow}
+                      onHover={onHover}
+                      rowIndex={rowIndex}
+                      domId={rowDomId(rowIndex)}
+                    />
+                  );
+                })}
               </div>
             ) : null}
 
