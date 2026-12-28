@@ -197,6 +197,7 @@ export function votesFixture() {
 export async function installEmptyBackend(page) {
   const json = (body) => ({ status: 200, contentType: 'application/json; charset=utf-8', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
   await page.route('**/v1/atlas/pending*', (route) => route.fulfill(json({ ok: true, pending: [], generatedAt: '2026-12-22T00:00:00.000Z', cached: false, stale: false, repo: 'IrulanSB/siralim-atlas' })));
+  await page.route('**/v1/atlas/submissions*', (route) => route.fulfill(json({ ok: true, submissions: [] })));
   await page.route('**/v1/atlas/votes?*', (route) => route.fulfill(json({ ok: true, votes: {} })));
   await page.route('**/v1/atlas/votes', (route) => route.fulfill(json({ ok: true, votes: {} })));
 }
@@ -205,6 +206,7 @@ export async function installEmptyBackend(page) {
 export async function removeSharedFixtures(page) {
   await page.unroute('**/data/sharedBuilds.json').catch(() => {});
   await page.unroute('**/v1/atlas/pending*').catch(() => {});
+  await page.unroute('**/v1/atlas/submissions*').catch(() => {});
   await page.unroute('**/v1/atlas/votes?ids=*').catch(() => {});
   await page.unroute('**/v1/atlas/votes?*').catch(() => {});
   await page.unroute('**/v1/atlas/votes').catch(() => {});
@@ -216,6 +218,9 @@ export async function installSharedFixtures(page, { shard = true, pending = true
   if (shard) {
     await page.route('**/data/sharedBuilds.json', (route) => route.fulfill(json(approvedSharedShard())));
   }
+  // Keep fixture contexts fully offline/deterministic: the live approved-list endpoint would
+  // otherwise add real community rows on top of the two fixture records.
+  await page.route('**/v1/atlas/submissions*', (route) => route.fulfill(json({ ok: true, submissions: [] })));
   if (pending) {
     await page.route('**/v1/atlas/pending*', (route) => route.fulfill(json(pendingFeedFixture())));
     await page.route('**/v1/atlas/votes?ids=*', (route) => route.fulfill(json(votesFixture())));

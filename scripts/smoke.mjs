@@ -1,9 +1,9 @@
 // End-to-end smoke checks and screenshots for Siralim Atlas v4.2.3:
-// Home (lean saved menu, Shared Approved/In review segments, /shared/:slug pages + API voting + Turnstile),
-// Workbench (5-tab workspace, Sheet roster + bottom categories + remembered category, Acquisition checklist,
-// gem capacity/quick remove, perk-aware advice, Artifact order, Inspector rail), Numbers (4 hero tiles + Run overrides), Replay route,
+// Home/Builds (Builds/Shared/Compare tabs, lean saved menu, Shared All/Approved/In review/Needs changes/Declined, /shared/:slug pages + API voting + Turnstile),
+// Workbench (6-tab workspace incl top-rail Acquisition, Sheet roster + grouped box grid + remembered box + Inspector item-focus editors,
+// gem capacity/quick remove, perk-aware advice, Artifact order, picker flow, context-menu swap), Numbers (4 hero tiles + Run overrides), Replay route,
 // Optimize (config/All jobs/stage), Playbook (Compact default + Export sheet), Submit (3 steps + direct backend),
-// Compare arena/Details drawer, Codex (categories/sub-tabs/pinned Data), Upgrade (Paste + Non-destructive),
+// Compare arena/Details drawer (legacy /compare → Builds Compare tab), Codex (5 categories incl Formulas + Data), Upgrade (Paste + Non-destructive),
 // Tutorial, full-page Settings hub + Storage table, responsive layouts, PWA offline and 11px/copy guards.
 //
 // Start the production preview first:
@@ -947,8 +947,14 @@ try {
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
     assert(PACKAGE.version === '4.2.3' && META.version === '4.2.3', `package.json + meta.json report version 4.2.3: package=${PACKAGE.version} meta=${META.version}`);
 
-    const topnav = (await page.locator('.topnav-link').allInnerTexts()).map((t) => norm(t).toUpperCase());
-    assert(topnav.join('|') === 'BUILDS|COMPARE|CODEX', `top nav has 3 links Builds/Compare/Codex: ${topnav.join(', ')}`);
+    const topnavInfo = await page.locator('.topnav-link').evaluateAll((els) => els.map((a) => ({
+      text: (a.textContent || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+      href: a.getAttribute('href'),
+      active: a.classList.contains('is-active'),
+    })));
+    const topnav = topnavInfo.map((l) => l.text);
+    assert(topnav.join('|') === 'HOME|BUILDS|CODEX', `top nav has 3 links Home/Builds/Codex: ${topnav.join(', ')}`);
+    assert(topnavInfo[0].href === '#/' && topnavInfo[1].href === '#/builds' && topnavInfo[0].active && !topnavInfo[1].active, `top nav links point Home/Builds/Codex with Home active: ${JSON.stringify(topnavInfo)}`);
     assert((await page.locator('.topbar, .topnav-link').count()) === 4, 'no extra topnav links');
     const topbarH = Math.round((await page.locator('.topbar').boundingBox()).height);
     assert(topbarH === 36, `topbar is 36px tall (${topbarH}px)`);
@@ -958,11 +964,11 @@ try {
     assert((await paletteBtn.locator('.kbd').allInnerTexts()).map(norm).join(' ') === 'Ctrl K', 'palette button shows Ctrl K hint');
     assert((await page.locator('.topbar-settings').getAttribute('aria-label')) === 'Settings', 'topbar exposes Settings gear');
 
-    // Fresh Home: concise toolbar, Builds + Shared always shown, compact empty panel.
-    assert((await page.locator('.home-tab').count()) === 2, 'fresh Home shows Builds + Shared tabs');
+    // Fresh Builds page: concise toolbar, Builds / Shared / Compare tabs, compact empty panel.
+    assert((await page.locator('.home-tab').count()) === 3, 'fresh Builds page shows Builds + Shared + Compare tabs');
     const tabTexts = (await page.locator('.home-tab').allInnerTexts()).map((t) => norm(t));
-    assert(tabTexts[0] === 'Builds 0' && tabTexts[1] === 'Shared 0', `fresh tab labels: ${tabTexts.join(' | ')}`);
-    assert((await page.locator('.home-tab.is-active').innerText()).includes('Builds'), 'fresh Home defaults to Builds');
+    assert(tabTexts[0] === 'Builds 0' && tabTexts[1] === 'Shared 0' && tabTexts[2] === 'Compare', `fresh tab labels: ${tabTexts.join(' | ')}`);
+    assert((await page.locator('.home-tab.is-active').innerText()).includes('Builds'), 'fresh Builds page defaults to Builds');
     const headActions = norm(await page.locator('.home-head-actions').innerText());
     assert(/Tutorial/.test(headActions) && /Import/.test(headActions) && /New build/.test(headActions), `toolbar has Tutorial/Import/New build: ${headActions}`);
     assert((await page.locator('.home-head-actions a.home-tutorial-link').getAttribute('href')) === '#/tutorial', 'toolbar Tutorial links to /tutorial');
@@ -970,7 +976,7 @@ try {
 
     const emptyText = norm(await page.locator('.home-empty').innerText());
     assert(emptyText.includes('No builds yet'), 'fresh empty state title');
-    assert(emptyText.includes('Start blank or import a build.') && emptyText.includes('Saved builds stay on this device'), `empty state device copy: ${emptyText}`);
+    assert(emptyText.includes('Start blank or import a build.') && !/Saved builds stay on this device/.test(emptyText), `empty state copy: ${emptyText}`);
     assert((await page.locator('.home-empty .home-empty-panel').count()) === 1, 'empty state uses compact panel');
     assert((await page.locator('.home-empty-actions, .home-tutorial-card, .home-steps, .atlas-row').count()) === 0, 'no legacy tutorial card / Atlas rows on fresh Home');
     assert((await page.locator('.lib-table, .hl-shared-table, .home-search').count()) === 0, 'no search/table chrome on completely fresh Home');
@@ -996,14 +1002,14 @@ try {
     const footerText = norm(await page.locator('.site-footer').innerText());
     assert(/unofficial fan-made planner/i.test(footerText) && /Not affiliated with or endorsed by Thylacine Studios/i.test(footerText), 'fan disclaimer present');
     assert(/Snapshot/.test(footerText) && /20548371|build/i.test(footerText), 'footer shows snapshot/build');
-    assert(/No accounts\. No tracking\. Saved builds stay on this device\./.test(footerText), 'footer device note present');
+    assert(!/No accounts/.test(footerText), 'footer no longer claims there are no accounts (optional profiles exist)');
     const footerLinks = (await page.locator('.footer-link').allInnerTexts()).map(norm);
-    assert(footerLinks.join('|') === 'GitHub|Changelog|Owner|Siralim Wiki|Data|Settings', `footer links GitHub/Changelog/Owner/Siralim Wiki/Data/Settings (no Tutorial): ${footerLinks.join(', ')}`);
+    assert(footerLinks.join('|') === 'GitHub|Changelog|Owner|Siralim Wiki', `footer links GitHub/Changelog/Owner/Siralim Wiki (no Data/Settings/Tutorial): ${footerLinks.join(', ')}`);
     const footerHrefs = await page.locator('.footer-link').evaluateAll((els) => els.map((a) => a.getAttribute('href')));
     const changelogHref = footerHrefs[1];
     assert(changelogHref === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md', `footer Changelog links to CHANGELOG.md: ${changelogHref}`);
     assert((await page.locator('a[href*="/releases"]').count()) === 0, 'no app link points to GitHub Releases');
-    assert(footerHrefs[2] === '#/owner' && footerHrefs[4] === '#/codex?tab=data' && footerHrefs[5] === '#/settings', `footer in-app links target Owner/Data/Settings: ${footerHrefs.join(', ')}`);
+    assert(footerHrefs[2] === '#/owner' && footerHrefs[3] === 'https://siralimultimate.wiki.gg/', `footer links target Owner + Siralim Wiki: ${footerHrefs.join(', ')}`);
     assert((await page.locator('.footer-link[href="#/tutorial"]').count()) === 0, 'footer no longer links Tutorial (kept in Home toolbar/About/Settings)');
     const footerPinned = await page.evaluate(() => {
       const shell = document.querySelector('.app-shell');
@@ -1027,7 +1033,7 @@ try {
     await assertNoNativeTitles(page, 'Home');
     assertNoBannedVisible(await page.locator('body').innerText(), 'Home');
     await shot(page, '01b-home-fresh', false);
-    ok('fresh Home: canonical title/brand, api-config live wiring, 36px topbar 3 links + Search/Settings, Builds|Shared with All/Approved/In review/Needs changes/Declined segments + status URL, compact empty panel, footer 6 links (Owner, no Tutorial) + pinned shell, 11px floor, no stale/onboarding copy');
+    ok('fresh Home: canonical title/brand, api-config live wiring, 36px topbar Home/Builds/Codex + Search/Settings, Builds|Shared|Compare tabs with All/Approved/In review/Needs changes/Declined segments + status URL, compact empty panel, footer 4 links GitHub/Changelog/Owner/Siralim Wiki (no Tutorial) + pinned shell, 11px floor, no stale/onboarding copy');
     await context.close();
 
     // Static fallback when apiBaseUrl is empty: no network calls, no In review segment.
@@ -1097,7 +1103,7 @@ try {
     await menu.locator('.card-menu-item', { hasText: /^Share/ }).click();
     await page.waitForSelector('.modal-card .share-modal');
     const shareText = norm(await page.locator('.modal-card').innerText());
-    assert(shareText.includes('Share this build') && shareText.includes('Saved builds stay on this device'), 'Share modal neutral copy');
+    assert(shareText.includes('Share this build') && shareText.includes('Share a link, code, or exported file to move a build to another device.') && shareText.includes('Share link') && shareText.includes('Share code'), 'Share modal copy (share link/code/export file)');
     const shareVals = await page.locator('.modal-card textarea').evaluateAll((els) => els.map((e) => e.value));
     assert(shareVals.some((v) => v.includes('#/import/SA1')), 'Share modal has share link');
     sharedCode = shareVals.find((v) => v.startsWith('SA1')) || sharedCode;
@@ -1190,7 +1196,7 @@ try {
     await page.waitForSelector('.modal-card', { state: 'detached' });
     await assertNoStaleCopy(page, 'Home saved');
     await assertFontFloor(page, 'Home saved');
-    ok('Saved Home: Builds/Shared tabs, dense rows + 6 sprites/spec/status/origin/date, Approved + In review chips, lean 5-item More menu (Share/Export/Duplicate/Submit/Delete), search/filters/sort/rename, share code, duplicate/delete cancel+confirm persistence, receipts panel');
+    ok('Saved Home: Builds/Shared/Compare tabs, dense rows + 6 sprites/spec/status/origin/date, Approved + In review chips, lean 5-item More menu (Share/Export/Duplicate/Submit/Delete), share modal copy/link/code, search/filters/sort/rename, duplicate/delete cancel+confirm persistence, receipts panel');
     await context.close();
   }
 
@@ -1203,7 +1209,7 @@ try {
     await shot(page, '03-codex-desktop');
     assert((await page.locator('.codex-page.is-compact').count()) === 1, 'Codex renders compact layout');
     const cats = (await page.locator('.codex-cats .codex-cat').allInnerTexts()).map(norm);
-    assert(cats.join('|') === 'Creatures|Equipment|World|Data 7,612', `Codex categories Creatures/Equipment/World/Data 7,612: ${cats.join(' | ')}`);
+    assert(cats.join('|') === 'Creatures|Equipment|World|Formulas|Data 7,612', `Codex categories Creatures/Equipment/World/Formulas/Data 7,612: ${cats.join(' | ')}`);
     assert((await page.locator('.codex-cats .codex-cat.is-active').innerText()).trim() === 'Creatures', 'Creatures category active by default');
     const tabTexts = (await page.locator('.codex-tabs .codex-tab').allInnerTexts()).map((t) => norm(t));
     for (const expected of [/^Creatures 1,362$/, /^Traits 1,780$/, /^Spells 747$/, /^Relics 31$/, /^Specializations 43$/, /^Perks 661$/]) {
@@ -1410,7 +1416,7 @@ try {
     await assertNoNativeTitles(page, 'Codex');
     await assertFontFloor(page, 'Codex');
     await shot(page, '03b-codex-data-overview', false);
-    ok('Codex v4.2.4 Workstream F: 3 content categories + Data 7,612 folded at end, master list + persistent right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail), visual creature stat grid (30/page), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, folded Data section list + explorer/record rail + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
+    ok('Codex v4.2.4 Workstream F: 4 content categories (Creatures/Equipment/World/Formulas) + Data 7,612 folded at end, master list + persistent right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail), visual creature stat grid (30/page), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, folded Data section list + explorer/record rail + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
     await context.close();
   }
 
@@ -1627,7 +1633,7 @@ try {
     await context.close();
   }
 
-  // ---------------------------------------------------------------- Workbench v4.2.2 (5-tab rail, Sheet + categories, remembered tab, Acquisition, gems/advice, Artifact order, Inspector rail)
+  // ---------------------------------------------------------------- Workbench (6-tab rail, grouped box grid + Inspector item-focus editors, top-rail Acquisition, gems/advice, Artifact order)
   if (want('workbench')) {
     const WARN_BUILD = makeBuild({
       id: 'build_smoke_warn', name: 'Smoke Stack Watch', specId: 'spec:evoker',
@@ -1641,17 +1647,14 @@ try {
     const buildId = page.url().split('/build/')[1].split('/')[0];
     assert(buildId === MAIN_BUILD.id, 'opened main saved build');
     const navTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => norm(t));
-    assert(navTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook', `workspace rail 5 tabs Sheet/Numbers/Optimize/Upgrade/Playbook (no Team/Submit/Compare): ${navTabs.join(' | ')}`);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-mobile-item').count()) === 5 && (await page.locator('.build-nav-tab', { hasText: /Team|Submit|Compare/ }).count()) === 0, 'workspace rail + mobile dropdown have 5 tabs without Team/Submit/Compare');
+    assert(navTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition', `workspace rail 6 tabs Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition (no Team/Submit/Compare): ${navTabs.join(' | ')}`);
+    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.build-nav-mobile-item').count()) === 6 && (await page.locator('.build-nav-tab', { hasText: /Team|Submit|Compare/ }).count()) === 0, 'workspace rail + mobile dropdown have 6 tabs without Team/Submit/Compare');
     assert((await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}"]`).getAttribute('aria-current')) === 'page' && (await page.locator(`.build-nav-tab[href*="mode=team"]`).count()) === 0, 'Sheet is the active rail tab on /build/:id with no Team mode link');
-    const editTopCompare = await page.evaluate(() => {
+    const editTopNav = await page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('.topnav-link'));
-      const find = (text) => links.find((a) => (a.textContent || '').trim() === text);
-      const compare = find('Compare');
-      const builds = find('Builds');
-      return { href: compare?.getAttribute('href'), active: !!compare?.classList.contains('is-active'), buildsActive: !!builds?.classList.contains('is-active') };
+      return links.map((a) => ({ text: (a.textContent || '').trim(), href: a.getAttribute('href'), active: a.classList.contains('is-active') }));
     });
-    assert(editTopCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !editTopCompare.active && editTopCompare.buildsActive, `topbar Compare is build-scoped on Sheet, inactive, while Builds is active: ${JSON.stringify(editTopCompare)}`);
+    assert(editTopNav.map((l) => l.text).join('|') === 'Home|Builds|Codex' && editTopNav[0].href === '#/' && editTopNav[1].href === '#/builds' && editTopNav[2].href === '#/codex' && !editTopNav[0].active && editTopNav[1].active && !editTopNav[2].active, `top nav is Home/Builds/Codex with Builds active on build routes (no Compare link in top bar): ${JSON.stringify(editTopNav)}`);
     assert((await page.locator('.wb-name-input').inputValue()) === MAIN_BUILD.name, 'saved build name loaded');
     assert((await page.locator('.wb-spec-chip-label').innerText()) === 'Evoker' && /Evoker .* open Spec & Perks/.test(await page.locator('.wb-spec-chip').getAttribute('aria-label') || ''), 'header spec chip shows Evoker + opens Spec & Perks');
     assert(/^Saved/.test(norm(await page.locator('.wb-saved').innerText())), 'saved status visible');
@@ -1686,16 +1689,19 @@ try {
     });
     assert(teamChrome.labels.length === 0 && teamChrome.aria.length === 0, `no Team visible/aria labels in Workbench chrome: ${JSON.stringify(teamChrome)}`);
     const rosterFoot = norm(await page.locator('.wb-roster-foot').innerText());
-    assert(/click a creature for details below/i.test(rosterFoot) && /drag traits to swap/i.test(rosterFoot) && /Alt\+/.test(rosterFoot) && /grip reorders/i.test(rosterFoot) && !/Team/.test(rosterFoot), `roster footer explains categories + cross-slot trait swap: ${rosterFoot}`);
-    const teamTabLabels = await page.locator('.teamw-tab').evaluateAll((els) => els.map((el) => (el.innerText || '').split('\n')[0].trim()));
-    assert(teamTabLabels.join('|') === 'Spec & Perks|Artifact|Nether|Spell Gems|Slot Notes|Relics|Cards|Guilds|Build Notes|Acquisition' && teamTabLabels.length === 10, `Sheet categories order: ${teamTabLabels.join(' | ')}`);
-    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Spec & Perks'), 'Sheet defaults to Spec & Perks first');
-    assert((await page.locator('.setup').count()) === 1 && (await page.locator('.setup-row').count()) >= 10, 'Spec & Perks renders setup workspace + specialization list');
-    const setupText = norm(await page.locator('.setup').innerText());
-    assert(/Max normal/.test(setupText) && /Include Ascension/.test(setupText) && /Anointment/i.test(setupText), 'Spec & Perks editor shows Max normal / Include Ascension / Anointments');
-    assert(!/Recommended picks/i.test(setupText) && (await page.locator('.setup').getByText(/Recommended picks/i).count()) === 0, 'Setup perks no longer show Recommended picks');
-    assert(!teamTabLabels.includes('Setup') && !teamTabLabels.includes('Gear'), 'Sheet has no Setup or Gear sub-tab');
-    assert((await page.locator('.wb-sheet .wb-gear-panel, .wb-sheet .wb-gear-tabs, .wb-sheet .wb-gear-bar').count()) === 0, 'Spec & Perks panel renders no inline gear panel/tabs');
+    assert(/click a creature for details below/i.test(rosterFoot) && /↵↓|↑↓|selects a slot/i.test(rosterFoot) && /drag traits to swap/i.test(rosterFoot) && /Alt\+/.test(rosterFoot) && /grip reorders/i.test(rosterFoot) && !/Team/.test(rosterFoot), `roster footer explains categories + cross-slot trait swap: ${rosterFoot}`);
+    // Grouped visual boxes replace the old flat category tabs; editing happens in Inspector item-focus surfaces.
+    const groupHeads = await page.locator('.teamw-group-head').evaluateAll((els) => els.map((el) => ({
+      title: (el.querySelector('h3')?.textContent || '').trim(),
+      count: (el.querySelector('.teamw-group-count')?.textContent || '').trim(),
+    })));
+    assert(groupHeads.map((g) => `${g.title}:${g.count}`).join('|') === 'Creature & Spec:2 boxes|Loadout:3 boxes|Build-wide:5 boxes', `three grouped box groups with 2/3/5 counts: ${JSON.stringify(groupHeads)}`);
+    const boxOrder = await page.locator('.wb-box').evaluateAll((els) => els.map((el) => el.getAttribute('data-box')));
+    assert(boxOrder.join('|') === 'spec|slot|artifact|nether|gems|relics|cards|guilds|macros|notes', `ten grouped boxes in order: ${boxOrder.join(' | ')}`);
+    assert((await page.locator('.wb-box .wb-box-main').count()) === 10 && (await page.locator('.wb-box .wb-box-open').count()) === 10, 'every box exposes an Open in Inspector button');
+    assert((await page.locator('.teamw-tab, [data-team-tab], [data-team-panel], .teamw .wb-gear-panel').count()) === 0 && (await page.locator('.teamw [role="tab"]').count()) === 0, 'Sheet box grid has no legacy category tabs/panels or inner tablist');
+    assert((await page.locator('.wb-box.is-selected').count()) === 0 && (await page.locator('.wb-insp-focus').count()) === 0, 'fresh Sheet opens on the creature Inspector view, not a box editor');
+    assert((await page.locator('.wb-box[data-box="spec"]').innerText()).includes('Evoker') && (await page.locator('.wb-box[data-box="spec"] .wb-box-acq').count()) === 1, 'Spec box summarizes the Evoker spec + acquisition mirror');
 
     // Dock: Inspector tabs, reserved handle rail with zero overlap, collapse/expand.
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'docked side panel defaults to Inspector');
@@ -1703,84 +1709,58 @@ try {
     assert(/Aegis Angel/i.test(inspText) && /Hand of Light/i.test(inspText), 'Inspector shows selected creature + trait');
     const dockTabLabels = (await page.locator('.wb-dock-tab').allInnerTexts()).map(norm);
     assert(dockTabLabels.length === 4 && dockTabLabels[0].startsWith('Inspector') && dockTabLabels.some((t) => t.startsWith('Advisor')) && dockTabLabels.some((t) => t.startsWith('Checks')) && dockTabLabels.some((t) => t.startsWith('Sources')), `dock exposes Inspector/Advisor/Checks/Sources tabs: ${dockTabLabels.join(' | ')}`);
-    const handle = page.locator('.wb-dock-handle');
-    assert((await handle.count()) === 1 && (await handle.getAttribute('aria-label')) === 'Hide inspector panel' && (await handle.getAttribute('aria-expanded')) === 'true', 'rail exposes single collapse handle');
-    const railGeom = await page.evaluate(() => {
-      const rect = (el) => { const r = el?.getBoundingClientRect(); return r ? { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height } : null; };
-      const inter = (a, b) => (!a || !b ? 0 : Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)));
-      const handleEl = document.querySelector('.wb-dock-handle');
-      const dock = document.querySelector('.wb-dock');
-      const panel = document.querySelector('.wb-dock-panel');
-      const tabs = document.querySelector('.wb-dock-tabs');
-      const body = document.querySelector('.wb-dock-body');
-      const h = rect(handleEl), p = rect(panel), t = rect(tabs), b = rect(body);
-      return {
-        handle: h, panel: p,
-        gap: p && h ? Math.round((p.l - h.r) * 10) / 10 : null,
-        overlap: inter(h, p) + inter(h, t) + inter(h, b),
-        width: h ? Math.round(h.w) : 0,
-        margin: dock ? getComputedStyle(dock).marginLeft : '',
-      };
-    });
-    assert(railGeom.width === 24 && railGeom.gap != null && railGeom.gap >= 0.5 && railGeom.overlap === 0 && railGeom.margin === '24px', `Inspector handle sits in a reserved 24px rail with zero panel overlap: ${JSON.stringify(railGeom)}`);
+    const collapseBtn = page.locator('.wb-dock-collapse');
+    assert((await page.locator('.wb-dock-handle').count()) === 0 && (await collapseBtn.count()) === 1 && (await collapseBtn.getAttribute('aria-label')) === 'Hide inspector panel', 'dock uses the tab-bar Hide inspector panel control (legacy handle rail removed)');
     await page.mouse.move(720, 18);
     await page.waitForTimeout(350);
     assert((await page.locator('.wb-peek').count()) === 0, 'roster hover peek closes after pointer leaves');
     const rosterWOpen = await page.locator('.wb-roster').evaluate((el) => el.getBoundingClientRect().width);
-    await handle.click();
+    await collapseBtn.click();
     await page.waitForTimeout(250);
-    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 1 && (await handle.getAttribute('aria-label')) === 'Show inspector panel' && (await handle.getAttribute('aria-expanded')) === 'false', 'rail collapses to single handle');
-    assert(!(await page.locator('.wb-dock-tabs').isVisible().catch(() => false)) && await page.locator('.wb-team-panel').isVisible() && (await page.locator('.teamw-tab.is-active').innerText()).includes('Spec & Perks'), 'collapsed rail hides inspector tabs while roster + categories stay visible');
+    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 1 && !(await page.locator('.wb-dock-tabs').isVisible().catch(() => false)) && await page.locator('.wb-team-panel').isVisible() && (await page.locator('.teamw-group').count()) === 3, 'collapsing hides the Inspector dock while roster + box grid stay visible');
+    const reopenBtn = page.locator('.wb-insp-open');
+    assert(await reopenBtn.isVisible() && (await reopenBtn.getAttribute('aria-label')) === 'Open Inspector panel' && /Inspector/.test(norm(await reopenBtn.innerText())), 'roster header exposes Open Inspector panel button while collapsed');
     const rosterWClosed = await page.locator('.wb-roster').evaluate((el) => el.getBoundingClientRect().width);
-    assert(rosterWClosed > rosterWOpen + 150, `collapsed rail widens the roster: ${Math.round(rosterWOpen)} → ${Math.round(rosterWClosed)}`);
-    const collapsedGeom = await page.evaluate(() => {
-      const r = (el) => { const b = el?.getBoundingClientRect(); return b ? { l: b.left, r: b.right, w: b.width } : null; };
-      const h = r(document.querySelector('.wb-dock-handle'));
-      const col = r(document.querySelector('.wb-roster-col'));
-      return { h, col, overlap: h && col ? Math.max(0, Math.min(h.r, col.r) - Math.max(h.l, col.l)) : 0 };
-    });
-    assert(collapsedGeom.h && Math.round(collapsedGeom.h.w) === 24 && collapsedGeom.overlap === 0, `collapsed rail reserves 24px without overlapping roster/categories column: ${JSON.stringify(collapsedGeom)}`);
-    await page.mouse.move(720, 18);
-    await page.waitForTimeout(350);
-    await handle.click();
+    assert(rosterWClosed > rosterWOpen + 150, `collapsed dock widens the roster: ${Math.round(rosterWOpen)} → ${Math.round(rosterWClosed)}`);
+    await reopenBtn.click();
     await page.waitForTimeout(250);
-    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 0 && await page.locator('.wb-dock-tabs').isVisible(), 'rail expands back to Inspector');
+    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 0 && await page.locator('.wb-dock-tabs').isVisible(), 'Open Inspector panel expands the dock back to Inspector');
     await shot(page, '10-workbench-desktop', false);
 
-    // Remembered Sheet category + slot selection (reload, revisit, legacy gear → Artifact).
-    await page.locator('.teamw-tab', { hasText: /^Nether$/ }).click();
-    await page.waitForSelector('[data-team-panel="nether"]');
+    // Remembered visual box + slot selection (reload, revisit, legacy gear → Artifact).
+    await page.locator('.wb-box[data-box="nether"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="nether"]');
     await page.waitForTimeout(200);
-    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Nether') && (await page.evaluate(() => localStorage.getItem('siralim.atlas.wb.teamTab'))) === 'nether', 'category selection persists to localStorage');
+    assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'nether' && (await page.evaluate(() => localStorage.getItem('siralim.atlas.wb.teamTab'))) === 'nether', 'box selection persists to localStorage');
     const row1 = page.locator('.wb-row[data-slot-index="1"]');
     await row1.locator('.wb-row-idx').click();
     await page.waitForTimeout(250);
-    assert((await row1.getAttribute('class') || '').includes('is-selected') && /Slot 02/.test(norm(await page.locator('.wb-gear-ctx').innerText())) && /Diamond Paragon/.test(norm(await page.locator('.wb-gear-ctx').innerText())) && (await page.locator('[data-team-panel="nether"]').count()) === 1, `Selecting slot 02 updates categories panel context without changing category: ${norm(await page.locator('.wb-gear-ctx').innerText()).slice(0, 120)}`);
+    const boxHead02 = norm(await page.locator('.teamw-box-head-main').innerText());
+    assert((await row1.getAttribute('class') || '').includes('is-selected') && /Slot 02/i.test(boxHead02) && /Diamond Paragon/i.test(boxHead02) && (await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon/i.test(norm(await page.locator('.wb-insp-title').innerText())), `Selecting slot 02 updates box header context + creature Inspector: ${boxHead02}`);
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(350);
-    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Nether') && (await page.locator('[data-team-panel="nether"]').count()) === 1 && (await page.locator('.wb-gear-ctx').innerText()).includes('Slot 01'), 'remembered Nether category restores after reload with slot selection reset');
+    const boxHeadReload = norm(await page.locator('.teamw-box-head-main').innerText());
+    assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'nether' && (await page.locator('.wb-insp-focus[data-box-focus="nether"]').count()) === 1 && /Slot 01/i.test(boxHeadReload), `remembered Nether box restores after reload with slot selection reset: ${boxHeadReload}`);
     await page.evaluate(() => localStorage.setItem('siralim.atlas.wb.teamTab', 'gear'));
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(350);
-    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Artifact') && (await page.locator('[data-team-panel="artifact"]').count()) === 1, 'legacy stored gear category migrates to Artifact');
-    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
-    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'artifact' && (await page.locator('.wb-insp-focus[data-box-focus="artifact"]').count()) === 1, 'legacy stored gear category migrates to Artifact box');
 
     // Artifact order + flattened gear categories (no inner Artifact | Nether | Spell Gems | Notes tab bar).
     const artLabels = (await page.locator('.wb-artslot-label').allInnerTexts()).map(norm);
     assert(artLabels.join('|') === 'Stat Slot I|Stat Slot II|Stat Slot III|Trick Slot I|Trick Slot II|Trait Slot|Spell Slot|Nether Slot', `Artifact fields render stats → tricks → trait → spell → nether: ${artLabels.join(' | ')}`);
-    assert((await page.locator('.wb-gear-panel [role="tablist"], [data-gear-tab]').count()) === 0, 'flattened gear categories have no inner gear sub-tab bar');
-    const gearCtx = norm(await page.locator('.wb-gear-ctx').innerText());
-    assert(/Slot 01/.test(gearCtx) && /Aegis Angel/.test(gearCtx), `gear action row shows compact Slot/creature context: ${gearCtx.slice(0, 120)}`);
-    assert((await page.locator('.wb-gear-actions button', { hasText: 'Copy gear' }).count()) === 1 && (await page.locator('.wb-gear-actions button', { hasText: 'Paste gear' }).count()) === 1 && (await page.locator('.wb-gear-actions .wb-slot-menu-btn').count()) === 1, 'gear action row keeps Copy gear / Paste gear / Slot menu');
+    assert((await page.locator('.wb-insp-focus [role="tablist"], .wb-insp-focus [data-gear-tab]').count()) === 0, 'flattened Artifact inspector has no inner gear sub-tab bar');
+    const gearCtx = norm(await page.locator('.teamw-box-head-main').innerText());
+    assert(/Slot 01/i.test(gearCtx) && /Aegis Angel/i.test(gearCtx), `box head shows compact Slot/creature context: ${gearCtx.slice(0, 120)}`);
+    assert((await page.locator('.teamw-box-actions button', { hasText: 'Copy gear' }).count()) === 1 && (await page.locator('.teamw-box-actions button', { hasText: 'Paste gear' }).count()) === 1 && (await page.locator('.teamw-box-actions .wb-slot-menu-btn').count()) === 1, 'box actions keep Copy gear / Paste gear / Slot menu');
 
-    // Select slot 2, open primary creature picker on Sheet: click previews only, Use applies, Enter/Esc never add.
+    // Select slot 2, open primary creature picker: Enter applies highlighted row, click previews only, Use applies.
     await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
     await page.waitForTimeout(250);
     assert(/Diamond Paragon/i.test(norm(await page.locator('.wb-insp-title').innerText())), 'selecting slot 2 updates Inspector');
-    await row1.locator('.wb-tslot[data-trait-slot="innate"]').click();
+    await row1.locator('.wb-tslot[data-trait-slot="innate"] .wb-tslot-change').click();
     await page.waitForSelector('.dp.wb-dock-picker');
     await page.waitForTimeout(300);
     assert((await page.locator('.picker-modal').count()) === 0 && (await page.locator('.wb-dock').getAttribute('aria-label')) === 'Docked picker', 'picker opens docked in panel, not modal');
@@ -1789,16 +1769,26 @@ try {
     const dpSearch = page.locator('.dp-search input');
     await dpSearch.fill('Abomination Brute');
     await page.waitForTimeout(350);
-    assert((await page.locator('.dp-list .dp-row').count()) === 1, 'picker search narrows to one creature');
+    assert((await page.locator('.dp-list .dp-row').count()) === 2 && (await page.locator('.dp-list .dp-row.is-current').innerText()).includes('Diamond Paragon') && (await page.locator('.dp-list .dp-row.is-active').innerText()).includes('Abomination Brute'), 'picker search keeps current row pinned and highlights first matching row');
     await dpSearch.press('Enter');
-    await page.waitForTimeout(200);
-    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await readStoredBuild(page, buildId))?.party[1].creatureId === 'creature:diamond-paragon', 'Enter in picker search never applies or closes');
+    await waitStored(page, buildId, "b.party[1].creatureId === 'creature:abomination-brute'");
+    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+    await page.waitForTimeout(250);
+    assert(/Abomination Brute/.test(norm(await row1.innerText())), 'Enter applies the highlighted picker row and updates roster row');
+    await page.keyboard.press('Control+z');
+    await waitStored(page, buildId, "b.party[1].creatureId === 'creature:diamond-paragon'");
+    await page.waitForTimeout(250);
+    // Reopen: Esc clears search first; click pins preview only; hover peek; Use applies.
+    await row1.locator('.wb-tslot[data-trait-slot="innate"] .wb-tslot-change').click();
+    await page.waitForSelector('.dp.wb-dock-picker');
+    await dpSearch.fill('Abomination Brute');
+    await page.waitForTimeout(300);
     await dpSearch.press('Escape');
     await page.waitForTimeout(200);
     assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await dpSearch.inputValue()) === '', 'Esc clears picker search first and keeps picker open');
     await dpSearch.fill('Abomination Brute');
-    await page.waitForTimeout(350);
-    const abomRow = page.locator('.dp-list .dp-row').first();
+    await page.waitForTimeout(300);
+    const abomRow = page.locator('.dp-list .dp-row', { hasText: 'Abomination Brute' }).first();
     await abomRow.click();
     await page.waitForTimeout(250);
     assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await readStoredBuild(page, buildId))?.party[1].creatureId === 'creature:diamond-paragon', 'clicking a picker row only pins the preview (picker stays open, build unchanged)');
@@ -1812,25 +1802,25 @@ try {
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForTimeout(250);
     assert(/Abomination Brute/.test(norm(await row1.innerText())), 'Use applies picker and updates roster row');
-    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('[data-team-panel="artifact"]').count()) === 1, 'docked picker Use returns to the same Artifact category on Sheet');
+    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet', 'docked picker Use returns to the Sheet');
     await page.keyboard.press('Control+z');
     await waitStored(page, buildId, "b.party[1].creatureId === 'creature:diamond-paragon'");
     await page.waitForTimeout(250);
 
-    // Fusion picker: previews partner and Use & next applies + advances to next unfused slot.
-    await row0.locator('.wb-tslot[data-trait-slot="fused"]').click();
+    // Fusion picker: previews partner and Use & next applies + advances sideways (same slot artifact trait).
+    await row0.locator('.wb-tslot[data-trait-slot="fused"] .wb-tslot-change').click();
     await page.waitForSelector('.dp.wb-dock-picker');
     assert((await page.locator('.dp-title').innerText()).includes('Fusion partner for Aegis Angel'), `fusion picker opens for slot 01: ${await page.locator('.dp-title').innerText()}`);
     await page.locator('.dp-search input').fill('Abomination Brute');
     await page.waitForTimeout(350);
-    await page.locator('.dp-list .dp-row').first().click();
+    await page.locator('.dp-list .dp-row', { hasText: 'Abomination Brute' }).first().click();
     await page.waitForTimeout(200);
     assert((await page.locator('.dp-preview.is-fusion').count()) === 1 && /Abomination Brute/.test(norm(await page.locator('.dp-preview .dp-preview-name').innerText())), 'fusion picker pins partner preview');
     assert(norm(await page.locator('.dp-use').innerText()).includes('Use partner'), 'fusion picker labels apply action Use partner');
     await page.locator('.dp-use-next').click();
     await waitStored(page, buildId, "b.party[0].fusionId === 'creature:abomination-brute'");
     await page.waitForTimeout(350);
-    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await page.locator('.dp-title').innerText()).includes('Fusion partner for Diamond Paragon'), 'Use & next applies partner and advances to next unfused slot');
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await page.locator('.dp-title').innerText()).includes('Slot 01 · Artifact trait'), 'Use & next applies partner and advances to the same slot artifact trait');
     await page.locator('.dp-back').click();
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.keyboard.press('Control+z');
@@ -1838,7 +1828,7 @@ try {
     await page.waitForTimeout(200);
 
     // Sheet Artifact trait picker stays on Sheet: Esc closes filters first, click pins preview, Use adds, Undo reverts.
-    await row0.locator('.wb-tslot[data-trait-slot="artifact"]').click();
+    await row0.locator('.wb-tslot[data-trait-slot="artifact"] .wb-tslot-change').click();
     await page.waitForSelector('.dp.wb-dock-picker');
     await page.locator('.dp-filters-btn').click();
     await page.waitForSelector('.dp-filter-overlay');
@@ -1861,7 +1851,7 @@ try {
     await page.waitForTimeout(200);
 
     // Trait Alt+Arrow swap between same-kind slots with Undo.
-    await row0.locator('.wb-tslot[data-trait-slot="innate"]').focus();
+    await row0.locator('.wb-tslot[data-trait-slot="innate"] .wb-tslot-main').focus();
     await page.keyboard.press('Alt+ArrowDown');
     await waitStored(page, buildId, "b.party[0].creatureId === 'creature:diamond-paragon' && b.party[1].creatureId === 'creature:aegis-angel'");
     await page.waitForTimeout(250);
@@ -1871,32 +1861,56 @@ try {
     await waitStored(page, buildId, "b.party[0].creatureId === 'creature:aegis-angel' && b.party[1].creatureId === 'creature:diamond-paragon'");
     await page.waitForTimeout(250);
 
-    // Header spec chip -> Sheet · Spec & Perks category (no Team mode/navigation).
+    // Header spec chip -> Inspector item-focus Spec & Perks editor on the Sheet.
     await page.locator('.wb-spec-chip').click();
-    await page.waitForSelector('.setup');
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="spec"] .setup');
     await page.waitForTimeout(200);
-    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('.teamw-tab.is-active').innerText()).includes('Spec & Perks'), 'spec chip opens Sheet Spec & Perks category without leaving /build/:id');
+    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'spec' && (await page.evaluate(() => localStorage.getItem('siralim.atlas.wb.teamTab'))) === 'spec', 'spec chip opens Spec & Perks box in Inspector without leaving /build/:id');
+    assert((await page.locator('.setup-row').count()) >= 10, 'Spec & Perks editor renders specialization list');
+    const setupText = norm(await page.locator('.setup').innerText());
+    assert(/Max normal/.test(setupText) && /Include Ascension/.test(setupText) && /Anointment/i.test(setupText), 'Spec & Perks editor shows Max normal / Include Ascension / Anointments');
+    assert(!/Recommended picks/i.test(setupText) && (await page.locator('.setup').getByText(/Recommended picks/i).count()) === 0, 'Setup perks no longer show Recommended picks');
+    await page.locator('.wb-insp-back').click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon|Aegis Angel/.test(norm(await page.locator('.wb-insp-title').innerText())), 'Back returns from box editor to creature Inspector');
 
-    // Flattened top-level categories: Nether, Spell Gems (picker stays in category), Slot Notes, Relics, Cards, Guilds, Build Notes.
-    await page.locator('.teamw-tab', { hasText: /^Nether$/ }).click();
-    await page.waitForSelector('[data-team-panel="nether"]');
-    await page.waitForTimeout(200);
-    const netherPane = norm(await page.locator('[data-team-panel="nether"]').innerText());
-    assert(/Nether Stone/.test(netherPane) && /Plan a Nether Stone/.test(netherPane) && /extra Spell Gem slot/i.test(netherPane), `Nether top-level category renders Nether Stone editor: ${netherPane.slice(0, 180)}`);
+    // Grouped boxes open their editors in the right-rail Inspector item-focus surfaces.
+    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+    await page.waitForTimeout(250);
 
-    await page.locator('.teamw-tab', { hasText: /^Spell Gems$/ }).click();
-    await page.waitForSelector('[data-team-panel="gems"]');
+    await page.locator('.wb-box[data-box="nether"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="nether"]');
     await page.waitForTimeout(200);
-    const gemPaneText = norm(await page.locator('[data-team-panel="gems"]').innerText());
-    assert(/3 Spell Gem slots/.test(gemPaneText) && /3 base/.test(gemPaneText) && (await page.locator('[data-team-panel="gems"] .wb-gem').count()) === 3, `Spell Gems top-level category shows capacity + 3 gem cards: ${gemPaneText.slice(0, 160)}`);
+    const netherPane = norm(await page.locator('.wb-insp-focus').innerText());
+    assert(/Nether Stone/.test(netherPane) && /Plan a Nether Stone/.test(netherPane) && /extra Spell Gem slots/i.test(netherPane), `Netherstone box opens the Netherstone Builder in Inspector: ${netherPane.slice(0, 200)}`);
+    assert(/Back to Slot 01 · Aegis Angel creature/.test(await page.locator('.wb-insp-back').innerText()), 'Inspector item-focus exposes a Back to Slot 01 · Aegis Angel creature bar');
+    await page.locator('.wb-insp-back').click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-insp-focus').count()) === 0 && (await page.locator('.wb-box.is-selected').count()) === 0, 'Back exits item-focus and restores the creature Inspector');
+
+    await page.locator('.wb-box[data-box="slot"] .notefield-input').fill('Slot smoke note');
+    await waitStored(page, buildId, 'b.party[0].notes === "Slot smoke note"');
+    assert((await page.locator('.wb-box[data-box="slot"]').innerText()).includes('Slot smoke note'), 'Slot note inline NoteField writes the build slot note');
+    await page.locator('.wb-box[data-box="slot"] .notefield-input').fill('');
+    await waitStored(page, buildId, 'b.party[0].notes === ""');
+    await page.locator('.wb-box[data-box="slot"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="slot"]');
+    await page.waitForTimeout(150);
+    assert((await page.locator('.wb-insp-focus .notefield-input').count()) === 1 && /prints in the Playbook slot sheet/i.test(norm(await page.locator('.wb-insp-focus').innerText())), 'Slot note box opens its Inspector note editor');
+
+    await page.locator('.wb-box[data-box="gems"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="gems"]');
+    await page.waitForTimeout(200);
+    const gemPaneText = norm(await page.locator('.wb-insp-focus').innerText());
+    assert(/3 Spell Gem slots/.test(gemPaneText) && /3 base/.test(gemPaneText) && (await page.locator('.wb-insp-focus .wb-gem').count()) === 3, `Spell Gems box opens the gem editor with capacity + 3 gem cards: ${gemPaneText.slice(0, 160)}`);
     const gemSpellBefore = await page.evaluate((id) => {
       const list = JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]');
       return list.find((b) => b.id === id)?.party?.[0]?.gems?.[0]?.spellId ?? null;
     }, buildId);
-    await page.locator('[data-team-panel="gems"] .wb-gem').first().locator('button.wb-pickbtn, button.btn-secondary').first().click();
+    await page.locator('.wb-insp-focus .wb-gem').first().locator('button', { hasText: /^Change$/ }).click();
     await page.waitForSelector('.dp.wb-dock-picker');
-    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.teamw-tab.is-active').innerText()).includes('Spell Gems'), 'Spell Gem picker stays in the Spell Gems category on Sheet');
-    await page.locator('.dp-list .dp-row:not(.is-selected)').first().click();
+    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.dp-title').innerText()).includes('Gem 1 spell'), 'Spell Gem picker opens docked on the Sheet');
+    await page.locator('.dp-list .dp-row:not(.is-current)').first().click();
     await page.waitForTimeout(200);
     assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await page.evaluate((id) => {
       const list = JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]');
@@ -1905,7 +1919,7 @@ try {
     await page.locator('.dp-use').click();
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForTimeout(250);
-    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Spell Gems') && (await page.locator('[data-team-panel="gems"]').count()) === 1, 'Gear picker Use returns to the same Spell Gems category');
+    assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'gems' && (await page.locator('.wb-insp-focus[data-box-focus="gems"]').count()) === 1, 'Gear picker Use returns to the same Spell Gems box in Inspector');
     await waitStored(page, buildId, gemSpellBefore
       ? `b.party[0].gems[0].spellId !== ${JSON.stringify(gemSpellBefore)} && !!b.party[0].gems[0].spellId`
       : '!!b.party[0].gems[0].spellId');
@@ -1913,99 +1927,115 @@ try {
     await waitStored(page, buildId, `b.party[0].gems[0].spellId === ${JSON.stringify(gemSpellBefore)}`);
     await page.waitForTimeout(150);
 
-    await page.locator('.teamw-tab', { hasText: /^Slot Notes$/ }).click();
-    await page.waitForSelector('[data-team-panel="slotNotes"]');
+    await page.locator('.wb-box[data-box="relics"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
     await page.waitForTimeout(150);
-    assert((await page.locator('[data-team-panel="slotNotes"] .wb-notes').count()) === 1 && /slot notes print in the playbook/i.test(norm(await page.locator('[data-team-panel="slotNotes"]').innerText())), 'Slot Notes top-level category renders slot note editor');
+    assert((await page.locator('.wb-insp-focus .teamw-relic').count()) >= 1 && (await page.locator('.wb-insp-focus button', { hasText: 'Add Relic' }).count()) === 1, 'Relics box opens the relic editor in Inspector');
 
-    await page.locator('.teamw-tab', { hasText: 'Relics' }).click();
-    await page.waitForSelector('[data-team-panel="relics"]');
+    await page.locator('.wb-box[data-box="cards"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="cards"]');
     await page.waitForTimeout(150);
-    assert((await page.locator('[data-team-panel="relics"] .teamw-relic').count()) >= 1 && (await page.locator('.wb-team-panel .teamw-summary').count()) === 1 && (await page.locator('[data-team-panel="relics"] button', { hasText: 'Add Relic' }).count()) === 1, 'Relics category lists planned relics under Build summary');
+    assert((await page.locator('.wb-insp-focus .teamw-card-set').count()) >= 1 && (await page.locator('.wb-insp-focus button', { hasText: 'Add Card' }).count()) === 1, 'Cards box opens targeted card sets + Add Card in Inspector');
 
-    await page.locator('.teamw-tab', { hasText: 'Cards' }).click();
-    await page.waitForSelector('[data-team-panel="cards"]');
+    await page.locator('.wb-box[data-box="guilds"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="guilds"]');
     await page.waitForTimeout(150);
-    assert((await page.locator('.wb-team-panel .teamw-summary').count()) === 1 && (await page.locator('[data-team-panel="cards"] .teamw-card-set').count()) >= 1, 'Cards category shows targeted card sets under Build summary');
+    assert((await page.locator('.wb-insp-focus .teamw-guild').count()) === 5 && (await page.locator('.wb-insp-focus button', { hasText: 'Max to 50' }).count()) === 1, 'Guilds box opens all guilds + Max to 50 in Inspector');
 
-    await page.locator('.teamw-tab', { hasText: 'Guilds' }).click();
-    await page.waitForSelector('[data-team-panel="guilds"]');
+    const macrosBoxText = norm(await page.locator('.wb-box[data-box="macros"]').innerText());
+    assert(/No macros saved/.test(macrosBoxText) && /planning reference only/i.test(macrosBoxText) && (await page.locator('.wb-box[data-box="macros"] button', { hasText: 'Add macro' }).count()) === 1, `Macros box summarizes saved macros + Add macro: ${macrosBoxText.slice(0, 140)}`);
+    await page.locator('.wb-box[data-box="macros"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="macros"]');
     await page.waitForTimeout(150);
-    assert((await page.locator('[data-team-panel="guilds"] .teamw-guild').count()) === 5 && (await page.locator('[data-team-panel="guilds"] button', { hasText: 'Max to 50' }).count()) === 1, 'Guilds category lists all guilds + Max to 50');
+    const macroFocusText = norm(await page.locator('.wb-insp-focus').innerText());
+    assert(/Planning reference — recreate these lines in the in-game Macro Editor/.test(macroFocusText) && /In-game guide \(5 pages, verbatim\)/.test(macroFocusText) && /0 \/ 24 saved/.test(macroFocusText), `Macros box opens the planning-reference Macro builder in Inspector: ${macroFocusText.slice(0, 180)}`);
 
-    await page.locator('.teamw-tab', { hasText: 'Build Notes' }).click();
-    await page.waitForSelector('[data-team-panel="notes"]');
+    const notesBox = page.locator('.wb-box[data-box="notes"]');
+    assert((await notesBox.locator('.notefield-input').count()) === 1 && (await notesBox.locator('.notefield-input').inputValue()) === MAIN_BUILD.notes, 'Build notes box keeps the inline NoteField with strategy text');
+    await notesBox.locator('.wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="notes"]');
     await page.waitForTimeout(150);
-    assert((await page.locator('[data-team-panel="notes"] .teamw-notes').count()) === 1 && (await page.locator('[data-team-panel="notes"] .teamw-notes').inputValue()) === MAIN_BUILD.notes && (await page.locator('.wb-team-panel .teamw-summary').count()) === 1, 'Build Notes category keeps strategy textarea + Build summary');
+    assert((await page.locator('.wb-insp-focus .notefield-input').inputValue()) === MAIN_BUILD.notes && (await page.locator('.wb-insp-focus .wbxd-shortcut-row .chip').count()) === 7 && /Each box has its own inline NoteField; Submit pulls those same notes from the build/.test(norm(await page.locator('.wb-insp-focus').innerText())), 'Build notes box opens its Inspector editor + 7 item-note shortcuts');
+    await page.locator('.wb-insp-back').click();
+    await page.waitForTimeout(150);
 
-    // Acquisition checklist: header button modal + embedded category, persisted ticks, hide done, reset.
-    await page.locator('.teamw-tab', { hasText: 'Acquisition' }).click();
-    await page.waitForSelector('[data-team-panel="acquisition"]');
-    await page.waitForTimeout(200);
-    const acqStart = norm(await page.locator('.wb-acq-btn').innerText());
-    const acqTotalMatch = acqStart.match(/^Acquisition\s+0\/(\d+)$/);
-    assert(acqTotalMatch, `header Acquisition button shows 0/total count: ${acqStart}`);
+    // Acquisition checklist: top-rail page, unified searchable list, ticks saved on Build, hide done, reset.
+    await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}/acquisition"]`).click();
+    await page.waitForSelector('.acq-page .acq-panel');
+    await page.waitForTimeout(250);
+    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}/acquisition` && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Acquisition' && (await page.locator('.acq-page-title').innerText()) === 'Acquisition', 'Acquisition is a top workspace rail route with its own page');
+    const acqPanel = page.locator('.acq-panel');
+    const acqCountText = norm(await acqPanel.locator('.acq-progress-count').innerText());
+    const acqTotalMatch = acqCountText.match(/^0\s*\/\s*(\d+)\s+done$/);
+    assert(acqTotalMatch, `Acquisition progress starts at 0/total done: ${acqCountText}`);
     const acqTotal = Number(acqTotalMatch[1]);
-    assert(acqTotal >= 10 && (await page.locator('.wb-acq-btn').getAttribute('aria-haspopup')) === 'dialog' && (await page.locator('.wb-acq-btn').getAttribute('aria-expanded')) === 'false', `Acquisition header trigger exposes dialog + done/total: ${acqStart}`);
-    const embeddedAcq = page.locator('[data-team-panel="acquisition"] .acq-panel');
-    assert((await embeddedAcq.count()) === 1 && /0\/\d+ done/.test(norm(await embeddedAcq.locator('.acq-progress-count').innerText())) && (await embeddedAcq.locator('.acq-progress-count').innerText()).includes(`0/${acqTotal}`), 'embedded Acquisition category renders checklist progress');
-    await page.locator('.wb-acq-btn').click();
-    await page.waitForSelector('.acq-modal');
+    assert(acqTotal >= 10 && (await acqPanel.getAttribute('aria-label')) === 'Acquisition checklist' && /0%/.test(norm(await acqPanel.locator('.acq-progress-pct').innerText())) && (await acqPanel.locator('[role="progressbar"]').count()) === 1, `Acquisition page shows done/total ${acqTotal}, 0%, progressbar`);
+    assert((await acqPanel.locator('.acq-task').count()) === acqTotal && (await acqPanel.locator('.acq-filters .acq-chip').count()) >= 3 && (await acqPanel.locator('.acq-filters .acq-chip.is-active').innerText()).startsWith('All'), 'unified list renders every task + category filter chips (All active)');
+    assert((await acqPanel.locator('.acq-details').count()) === acqTotal && (await acqPanel.locator('.acq-source').count()) >= 1 && (await acqPanel.locator('.acq-route-summary').count()) === 1, 'tasks expose How to get & sources + source labels and generated route summary');
+    assert((await acqPanel.locator('input[aria-label="Search acquisition items"]').count()) === 1 && (await acqPanel.locator('.acq-toggle-done').innerText()).trim() === 'Hide done' && (await acqPanel.locator('.acq-reset').isDisabled()), 'Acquisition exposes search, Hide done and disabled Reset when nothing is ticked');
+    const firstTaskId = await acqPanel.locator('.acq-task').first().getAttribute('data-acq-id');
+    await acqPanel.locator('.acq-check').first().click();
+    await waitStored(page, buildId, `Array.isArray(b.acquisitionDone) && b.acquisitionDone.length === 1 && b.acquisitionDone[0] === ${JSON.stringify(firstTaskId)}`);
     await page.waitForTimeout(200);
-    assert(norm(await page.locator('.acq-modal .modal-title').innerText()) === 'Acquisition checklist', 'Acquisition header opens checklist modal');
-    const acqModal = page.locator('.acq-modal');
-    const acqTabs = (await acqModal.locator('.acq-tab').allInnerTexts()).map(norm);
-    assert(acqTabs.length === 2 && acqTabs[0].startsWith('Route') && acqTabs[1].startsWith('Shopping list'), `Acquisition modal has Route/Shopping list tabs: ${acqTabs.join(' | ')}`);
-    assert(/0\/\d+ done/.test(norm(await acqModal.locator('.acq-progress-count').innerText())) && /0%/.test(norm(await acqModal.locator('.acq-progress-pct').innerText())) && (await acqModal.locator('[role="progressbar"]').count()) === 1, 'Acquisition modal shows done/total, percent + progressbar');
-    assert((await acqModal.locator('.acq-source').count()) >= 1 && (await acqModal.locator('details.acq-details').count()) >= 1, 'Acquisition modal exposes source-claim disclosure');
-    await acqModal.locator('.acq-view .acq-check').first().click();
-    await page.waitForTimeout(250);
-    assert(norm(await acqModal.locator('.acq-progress-count').innerText()).includes(`1/${acqTotal}`) && (await acqModal.locator('.acq-row.is-done').count()) === 1 && norm(await page.locator('.wb-acq-btn').innerText()).includes(`1/${acqTotal}`), 'After printing ticks, Acquisition modal + header stay in sync');
-    await acqModal.locator('.acq-tab', { hasText: 'Shopping list' }).click();
+    assert(norm(await acqPanel.locator('.acq-progress-count').innerText()).includes(`1/${acqTotal}`) && (await acqPanel.locator('.acq-task.is-done').count()) === 1 && (await acqPanel.locator('.acq-task.is-done').getAttribute('data-acq-id')) === firstTaskId, 'ticking a task updates progress and saves the stable id on Build.acquisitionDone');
+    await acqPanel.locator('input[aria-label="Search acquisition items"]').fill('zzz-no-such-item');
     await page.waitForTimeout(200);
-    await acqModal.locator('.acq-view .acq-check').first().click();
-    await page.waitForTimeout(250);
-    assert(norm(await acqModal.locator('.acq-progress-count').innerText()).includes(`2/${acqTotal}`) && (await acqModal.locator('.acq-shop-group').count()) >= 1, 'Shopping list tab ticks items and updates total progress');
-    await acqModal.locator('.acq-tab', { hasText: /^Route/ }).click();
+    assert((await acqPanel.locator('.acq-task').count()) === 0 && /No acquisition items match these filters/.test(norm(await acqPanel.innerText())), 'search filters the unified checklist with a no-match state');
+    await acqPanel.locator('.acq-clear-filters').click();
     await page.waitForTimeout(200);
-    await acqModal.locator('.acq-toggle-done').click();
+    assert((await acqPanel.locator('.acq-task').count()) === acqTotal, 'Clear search & filters restores all tasks');
+    await acqPanel.locator('.acq-filters .acq-chip').nth(1).click();
     await page.waitForTimeout(200);
-    assert(norm(await acqModal.locator('.acq-toggle-done').innerText()) === 'Show done' && (await acqModal.locator('.acq-view .acq-row.is-done').count()) === 0, 'Hide done hides ticked rows and toggles to Show done');
-    await acqModal.locator('.acq-toggle-done').click();
+    const catTaskCount = await acqPanel.locator('.acq-task').count();
+    assert(catTaskCount > 0 && catTaskCount < acqTotal, `category chip narrows tasks (${catTaskCount}/${acqTotal})`);
+    await acqPanel.locator('.acq-filters .acq-chip').first().click();
     await page.waitForTimeout(200);
-    assert(norm(await acqModal.locator('.acq-toggle-done').innerText()) === 'Hide done' && (await acqModal.locator('.acq-view .acq-row.is-done').count()) === 1, 'Show done restores ticked rows');
-    await page.locator('.acq-modal button[aria-label="Close dialog"]').click();
-    await page.waitForSelector('.acq-modal', { state: 'detached' });
-    assert(norm(await page.locator('.wb-acq-btn').innerText()).includes(`2/${acqTotal}`), 'header Acquisition count updates after closing modal');
-    const acqKey = `atlas.acquisition.progress.${encodeURIComponent(MAIN_BUILD.id)}.v1`;
-    const acqStored1 = await readStorageJson(page, acqKey);
-    assert(acqStored1 && acqStored1.version === 1 && acqStored1.progress.steps.length === 1 && acqStored1.progress.shop.length === 1 && typeof acqStored1.contentHash === 'string', `Acquisition ticks persist with version/fingerprint: ${JSON.stringify(acqStored1).slice(0, 180)}`);
+    await acqPanel.locator('.acq-toggle-done').click();
+    await page.waitForTimeout(200);
+    assert((await acqPanel.locator('.acq-toggle-done').innerText()).trim() === 'Show done' && (await acqPanel.locator('.acq-task').count()) === acqTotal - 1 && (await acqPanel.locator('.acq-task.is-done').count()) === 0, 'Hide done hides ticked tasks and toggles to Show done');
+    await acqPanel.locator('.acq-toggle-done').click();
+    await page.waitForTimeout(200);
+    assert((await acqPanel.locator('.acq-toggle-done').innerText()).trim() === 'Hide done' && (await acqPanel.locator('.acq-task.is-done').count()) === 1, 'Show done restores ticked task');
     await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForSelector('.wb-row');
-    await page.waitForTimeout(400);
-    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Acquisition') && (await page.locator('[data-team-panel="acquisition"] .acq-progress-count').innerText()).includes(`2/${acqTotal}`) && norm(await page.locator('.wb-acq-btn').innerText()).includes(`2/${acqTotal}`), 'Acquisition embedded category + header counts restore after reload');
-    await page.locator('[data-team-panel="acquisition"] .acq-view .acq-check:not(.is-done)').first().click();
-    await page.waitForTimeout(250);
-    assert(norm(await page.locator('.wb-acq-btn').innerText()).includes(`3/${acqTotal}`) && (await page.locator('[data-team-panel="acquisition"] .acq-progress-count').innerText()).includes(`3/${acqTotal}`), 'Ticking embedded Acquisition category syncs header button count');
-    await page.locator('.wb-acq-btn').click();
-    await page.waitForSelector('.acq-modal');
+    await page.waitForSelector('.acq-page .acq-panel');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.acq-panel .acq-progress-count').innerText()).includes(`1/${acqTotal}`) && (await page.locator('.acq-task.is-done').count()) === 1, 'Acquisition ticks restore after reload');
+    await page.locator('.acq-task[data-acq-category="relic"] .acq-check').click();
+    await waitStored(page, buildId, 'Array.isArray(b.acquisitionDone) && b.acquisitionDone.length === 2');
     await page.waitForTimeout(200);
-    assert((await page.locator('.acq-modal .acq-progress-count').innerText()).includes(`3/${acqTotal}`), 'Header modal opens with ticks synced from embedded category');
-    await page.locator('.acq-modal button[aria-label="Close dialog"]').click();
-    await page.waitForSelector('.acq-modal', { state: 'detached' });
-    await page.locator('[data-team-panel="acquisition"] .acq-reset').click();
+    assert((await page.locator('.acq-panel .acq-progress-count').innerText()).includes(`2/${acqTotal}`) && (await page.locator('.acq-task.is-done').count()) === 2 && (await page.locator('.acq-task[data-acq-category="relic"].is-done').count()) === 1, 'second tick (Relics task) updates progress to 2/total');
+    // Box mirrors in the Workbench read the same ticks.
+    await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}"]`).click();
+    await page.waitForSelector('.wb-row');
     await page.waitForTimeout(300);
-    assert(norm(await page.locator('.wb-acq-btn').innerText()).includes(`0/${acqTotal}`) && (await page.locator('[data-team-panel="acquisition"] .acq-progress-count').innerText()).includes(`0/${acqTotal}`) && (await page.evaluate((k) => localStorage.getItem(k), acqKey)) === null, 'Reset clears Acquisition ticks and removes storage key');
+    const acqMirrors = await page.locator('.wb-box-acq').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''));
+    const relicsMirror = await page.locator('.wb-box[data-box="relics"] .wb-box-acq').getAttribute('aria-label');
+    assert(acqMirrors.length >= 4 && acqMirrors.every((label) => /^Acquisition checklist: \d+ of \d+ done$/.test(label)) && /^Acquisition checklist: 1 of 1 done$/.test(relicsMirror || ''), `Sheet boxes mirror scoped acquisition progress from Build.acquisitionDone: ${acqMirrors.join(' | ')}`);
+    await page.goto(`${BASE}#/build/${MAIN_BUILD.id}/acquisition`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.acq-page .acq-panel');
+    await page.waitForTimeout(250);
+    await page.locator('.acq-panel .acq-reset').click();
+    await page.waitForSelector('.acq-reset-confirm');
+    const confirmText = norm(await page.locator('.acq-reset-confirm').innerText());
+    assert(/Clear 2 ticks\?/.test(confirmText) && (await page.locator('.acq-reset-confirm .acq-reset-yes').count()) === 1, `Reset asks for confirmation before clearing ticks: ${confirmText}`);
+    await page.locator('.acq-reset-confirm .acq-reset-yes').click();
+    await page.waitForTimeout(300);
+    await waitStored(page, buildId, 'b.acquisitionDone === undefined || b.acquisitionDone.length === 0');
+    assert((await page.locator('.acq-panel .acq-progress-count').innerText()).includes(`0/${acqTotal}`) && (await page.locator('.acq-task.is-done').count()) === 0 && (await page.locator('.acq-panel .acq-reset').isDisabled()), 'Confirm reset clears all Acquisition ticks back to 0/total');
+    // Legacy Sheet acquisition query canonicalizes to the top-rail route.
+    await gotoRoute(page, `/build/${MAIN_BUILD.id}?tab=acquisition`);
+    await page.waitForSelector('.acq-page .acq-panel');
+    assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}/acquisition`, 'legacy Sheet ?tab=acquisition redirects to the top-rail Acquisition page');
 
     // Spell Gem capacity from real perks/traits (Animator + Animatus + Gray Matter rank 3 + Nether 1 = 7), overflow + quick remove + Undo, perk-aware advice.
     await gotoRoute(page, `/build/${GEM_BUILD.id}`);
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(400);
-    await page.locator('.teamw-tab', { hasText: /^Spell Gems$/ }).click();
-    await page.waitForSelector('[data-team-panel="gems"]');
+    await page.locator('.wb-box[data-box="gems"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="gems"] .wb-gems-explain');
     await page.waitForTimeout(200);
     const gemExplain = norm(await page.locator('.wb-gems-explain').innerText());
-    assert(/7 Spell Gem slots/.test(gemExplain) && /3 base/.test(gemExplain) && /\+1 Nether Stone/.test(gemExplain) && /\+3 Gray Matter \(Animator\)/.test(gemExplain) && (await page.locator('.wb-gem').count()) === 7 && (await page.locator('.wb-gem.is-over-capacity').count()) === 0, `Animatus capacity shows base + Nether + Gray Matter = 7 slots: ${gemExplain}`);
+    assert(/7 Spell Gem slots/.test(gemExplain) && /3 base/.test(gemExplain) && /\+1 Nether Stone/.test(gemExplain) && /\+3 Gray Matter \(Animator\)/.test(gemExplain) && (await page.locator('.wb-insp-focus .wb-gem').count()) === 7 && (await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').count()) === 0, `Animatus capacity shows base + Nether + Gray Matter = 7 slots: ${gemExplain}`);
     await page.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
     await page.waitForTimeout(300);
     const checksScopes = norm(await page.locator('.wb-check-filters').first().innerText());
@@ -2023,27 +2053,27 @@ try {
     const sourceRoles = (await page.locator('.wb-source-role').allInnerTexts()).map((t) => norm(t).toLowerCase());
     const srcOrder = ['creature', 'innate trait', 'stat slot i', 'trick slot i', 'artifact trait slot', 'artifact spell slot', 'nether stone · trait 1', 'nether stone · spell 1'];
     assert(srcOrder.every((role, i) => sourceRoles[i] === role) && sourceRoles.some((r) => r.startsWith('gem ')), `Sources follow Artifact order stats → tricks → trait → spell → nether → gems: ${sourceRoles.slice(0, 12).join(' | ')}`);
-    await page.locator('.teamw-tab', { hasText: /^Spell Gems$/ }).click();
-    await page.waitForSelector('[data-team-panel="gems"]');
+    await page.locator('.wb-box[data-box="gems"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="gems"] .wb-gem');
     await page.waitForTimeout(200);
-    await page.locator('.wb-gem .wb-gem-act').first().click();
+    await page.locator('.wb-insp-focus .wb-gem .wb-gem-act').first().click();
     await page.waitForTimeout(350);
-    assert((await page.locator('.wb-gem').count()) === 8 && (await page.locator('.wb-gem.is-over-capacity').count()) === 1 && /over capacity/i.test(norm(await page.locator('.wb-gem.is-over-capacity').innerText())) && /8 gems, but only 7 Spell Gem slots/i.test(norm(await page.locator('[data-team-panel="gems"] .wb-hint.is-warn').innerText())), 'Duplicating a gem creates an overflow gem past the 7-slot capacity with warning');
+    assert((await page.locator('.wb-insp-focus .wb-gem').count()) === 8 && (await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').count()) === 1 && /over capacity/i.test(norm(await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').innerText())) && /8 gems, but only 7 Spell Gem slots/i.test(norm(await page.locator('.wb-insp-focus .wb-hint.is-warn').first().innerText())), 'Duplicating a gem creates an overflow gem past the 7-slot capacity with warning');
     assert(/now lists 8 gems for 7 slots/.test(norm(await page.locator('.wb-toast').innerText())) && /Undo/.test(norm(await page.locator('.wb-toast').innerText())), `Quick duplicate toast reports overflow with Undo: ${norm(await page.locator('.wb-toast').innerText()).slice(0, 140)}`);
     await page.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
     await page.waitForTimeout(300);
     const overflowChecks = norm(await page.locator('.wb-dock-body').innerText());
     assert(/8 Spell Gems listed, but only 7 slots are available/.test(overflowChecks) && /base 3; Nether Stone .* \+1, Gray Matter \(Animator\).* \+3/.test(overflowChecks), `Checks flags gem overflow with real capacity breakdown: ${overflowChecks.slice(0, 260)}`);
-    await page.locator('.teamw-tab', { hasText: /^Spell Gems$/ }).click();
-    await page.waitForSelector('.wb-gem.is-over-capacity');
+    await page.locator('.wb-box[data-box="gems"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus .wb-gem.is-over-capacity');
     await page.waitForTimeout(150);
-    assert((await page.locator('.wb-gem.is-over-capacity .wb-gem-remove').count()) === 1, 'Overflow gem exposes quick remove button');
-    await page.locator('.wb-gem.is-over-capacity .wb-gem-remove').click();
+    assert((await page.locator('.wb-insp-focus .wb-gem.is-over-capacity .wb-gem-remove').count()) === 1, 'Overflow gem exposes quick remove button');
+    await page.locator('.wb-insp-focus .wb-gem.is-over-capacity .wb-gem-remove').first().click();
     await page.waitForTimeout(300);
-    assert((await page.locator('.wb-gem').count()) === 7 && (await page.locator('.wb-gem.is-over-capacity').count()) === 0 && /Removed Gem 8 from Slot 01/.test(norm(await page.locator('.wb-toast').innerText())), 'Quick remove deletes the overflow gem back to 7 slots');
+    assert((await page.locator('.wb-insp-focus .wb-gem').count()) === 7 && (await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').count()) === 0 && /Removed Gem 8 from Slot 01/.test(norm(await page.locator('.wb-toast').innerText())), 'Quick remove deletes the overflow gem back to 7 slots');
     await page.locator('.wb-toast-undo').click();
     await page.waitForTimeout(300);
-    assert((await page.locator('.wb-gem').count()) === 8 && (await page.locator('.wb-gem.is-over-capacity').count()) === 1, 'Undo restores the quick-removed gem');
+    assert((await page.locator('.wb-insp-focus .wb-gem').count()) === 8 && (await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').count()) === 1, 'Undo restores the quick-removed gem');
 
     // Perk-aware advice control: another creature with a real self-fusion error still gets fusion advice.
     await gotoRoute(page, `/build/${BAD_FUSION_BUILD.id}`);
@@ -2058,30 +2088,40 @@ try {
     const badAdvice = norm(await page.locator('.wb-dock-body').innerText());
     assert(/Fix fusion setup in Slot 2/.test(badAdvice) && /Choose fusion partner/.test(badAdvice), 'Advisor still offers a fusion fix for another creature real fusion error');
 
-    // Trait no-stack warnings live in Inspector/Checks (not Synergy); Inspector Swap with handles cross-kind swaps with Undo.
+    // Trait no-stack warnings live in Inspector/Checks (not Synergy); trait context menu swaps cross-slot with Undo.
     await gotoRoute(page, `/build/${WARN_BUILD.id}`);
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(300);
+    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+    await page.waitForTimeout(250);
     assert((await page.locator('.wb-synergy, .wb-syn-matrix').count()) === 0 && !/party synergy/i.test(norm(await page.locator('.wb-sheet').innerText())), 'Sheet has no Party synergy matrix on warning build');
-    const warnInsp = norm(await page.locator('.wb-insp-nostack-note').innerText());
-    assert(/does not stack/i.test(warnInsp) && /Slot 02/.test(warnInsp), `Inspector shows does-not-stack peer note for duplicate trait: ${warnInsp}`);
+    const warnInsp = norm(await page.locator('.wb-insp').innerText());
+    assert(/does not stack/i.test(warnInsp) && /Diamond Attunement/.test(warnInsp), `Inspector marks the duplicate non-stacking trait: ${warnInsp.slice(0, 220)}`);
     await page.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
     await page.waitForTimeout(250);
     const warnChecks = norm(await page.locator('.wb-dock-body').innerText());
     assert(/Diamond Attunement does not stack/i.test(warnChecks) && /2 slots \(Innate, Artifact Trait\)/.test(warnChecks), `Checks lists duplicate non-stacking trait warning: ${warnChecks.slice(0, 220)}`);
     await page.locator('.wb-dock-tab', { hasText: 'Inspector' }).click();
     await page.waitForTimeout(200);
-    await page.locator('.wb-insp-trait-tab', { hasText: 'Innate' }).click();
-    await page.waitForTimeout(200);
-    const crossChip = page.locator('.wb-insp-swap-chip').filter({ has: page.locator('.wb-insp-swap-kind') }).first();
-    assert((await crossChip.count()) === 1 && /fused|artifact/i.test(await crossChip.getAttribute('aria-label') || ''), 'Inspector Swap with exposes a valid cross-kind destination chip');
-    await crossChip.click();
-    await waitStored(page, WARN_BUILD.id, "b.party[0].creatureId === 'creature:abomination-brute' && b.party[0].fusionId === 'creature:diamond-paragon'");
+    const beforeSwap = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('siralim-atlas.builds.v1')).find((b) => b.id === 'build_smoke_warn').party.map((s) => [s.creatureId, s.fusionId, s.artifactTraitId])));
+    await page.locator('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-main').click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu');
+    const traitMenuText = norm(await page.locator('.ctx-menu').first().innerText());
+    assert(/Inspect/.test(traitMenuText) && /Change…/.test(traitMenuText) && /Clear/.test(traitMenuText) && /Swap with slot/.test(traitMenuText), `trait context menu offers Inspect/Change/Clear/Swap with slot: ${traitMenuText}`);
+    await page.locator('.ctx-menu .ctx-menu-item', { hasText: 'Swap with slot' }).first().hover();
+    await page.waitForSelector('.ctx-menu-sub');
+    const swapOptions = page.locator('.ctx-menu-sub .ctx-menu-item');
+    assert((await swapOptions.count()) === 5 && (await page.locator('.ctx-menu-sub .ctx-menu-item:not(.is-disabled)').count()) >= 1, 'Swap with slot submenu lists the other 5 slots with valid destinations enabled');
+    await page.locator('.ctx-menu-sub .ctx-menu-item:not(.is-disabled)').first().click();
+    await page.waitForFunction((before) => {
+      const b = JSON.parse(localStorage.getItem('siralim-atlas.builds.v1')).find((x) => x.id === 'build_smoke_warn');
+      return JSON.stringify(b.party.map((s) => [s.creatureId, s.fusionId, s.artifactTraitId])) !== before;
+    }, beforeSwap, { timeout: 5000 });
     await page.waitForTimeout(250);
     const swapToast = norm(await page.locator('.wb-toast').innerText());
-    assert(/Swapped/i.test(swapToast) && /Undo/i.test(swapToast), `cross-kind innate↔fused swap shows Undo toast: ${swapToast}`);
+    assert(/Swapped/i.test(swapToast) && /Undo/i.test(swapToast), `cross-slot trait swap shows Undo toast: ${swapToast}`);
     await page.keyboard.press('Control+z');
-    await waitStored(page, WARN_BUILD.id, "b.party[0].creatureId === 'creature:diamond-paragon' && b.party[0].fusionId === 'creature:abomination-brute'");
+    await waitStored(page, WARN_BUILD.id, `JSON.stringify(b.party.map((s) => [s.creatureId, s.fusionId, s.artifactTraitId])) === ${JSON.stringify(beforeSwap)}`);
     await page.waitForTimeout(200);
     await assertNoStaleCopy(page, 'Workbench');
     await assertNoNativeTitles(page, 'Workbench');
@@ -2124,7 +2164,7 @@ try {
       assert(/#\/codex\?.*entry=term%3Aartifact-tier/.test(tp.url()) && /Artifact Tier/i.test(norm(await tp.locator('.codex-drawer').innerText())), `Open in Codex link clicked from hover popup opens the Codex entry: ${tp.url().split('#')[1]}`);
       await tctx.close();
     }
-    ok('Workbench v4.2.2: 5-tab workspace rail Sheet/Numbers/Optimize/Upgrade/Playbook (no Team tab, ?mode=team canonicalizes to Sheet, Submit in Build actions menu), Sheet roster 6 rows + bottom categories (Spec & Perks/Artifact/Nether/Spell Gems/Slot Notes/Relics/Cards/Guilds/Build Notes/Acquisition), no Synergy matrix/Team labels, remembered category across reload + legacy gear→Artifact, Inspector handle reserved 24px rail zero overlap + collapse, compact gear actions/no inner tab strip, docked picker Back/Use/Use & next + previews + hover peek + alt-arrow swap, Artifact order stats→tricks→trait→spell→nether & Sources order, Acquisition modal/embedded Route+Shopping tabs + persistent ticks/hide done/reset, 7-slot Animatus capacity (base+Nether+Gray Matter) + duplicate overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, Inspector Swap with + Undo, no-stack warnings in Inspector/Checks, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles');
+    ok('Workbench: 6-tab workspace rail Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition (no Team/Submit/Compare, ?mode=team canonicalizes to Sheet, Submit in Build actions menu), Sheet roster 6 rows + grouped box grid (Creature & Spec 2 / Loadout 3 / Build-wide 5: Spec & Perks, Slot note, Artifact, Netherstone, Spell Gems, Relics, Cards, Guilds, Macros, Build notes), no legacy category tabs/Synergy matrix/Team labels, remembered box across reload + legacy gear→Artifact + ?tab=acquisition redirect, dock Hide inspector panel + roster Open Inspector collapse/expand, box action row Copy gear/Paste gear/Slot menu, item-focus Inspector editors (Spec & Perks, Slot note, Artifact order stats→tricks→trait→spell→nether, Netherstone Builder, Spell Gems, Relics, Cards, Guilds, Macros planning reference, Build notes + item-note shortcuts) with Back bar, docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, Build.acquisitionDone persistence + box mirrors), 7-slot Animatus capacity (base+Nether+Gray Matter) + duplicate overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings in Inspector/Checks, Sources order, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles');
   }
 
   // ---------------------------------------------------------------- Numbers v4 (4 hero tiles, scenario chip, sequence, tabs, Run overrides)
@@ -2274,7 +2314,7 @@ try {
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/replay?beat=2&rng=best`), `replay deep link keeps query params: ${page.url()}`);
     const headText = norm(await page.locator('.replay-page-head').innerText());
     assert(/Replay/i.test(headText) && headText.includes(MAIN_BUILD.name), `replay page heading shows Replay + build: ${headText.slice(0, 160)}`);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook', 'replay route keeps 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail');
+    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition', 'replay route keeps 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail');
     const panel = page.locator('.replay-page .replay-panel');
     assert((await panel.getAttribute('data-rng')) === 'best' && (await panel.locator('.replay-rng-btn.is-active').innerText()).trim() === 'Best', 'rng=best selects Best trace on direct load');
     assert(Number(await panel.getAttribute('data-beats')) > 0, 'direct replay route renders events');
@@ -2342,7 +2382,7 @@ try {
     await assertNoNativeTitles(page, 'Replay restored');
     await assertFontFloor(page, 'Replay');
     await shot(page, '11b-replay-page', true);
-    ok('Replay route deep-link: /build/:id/replay?beat=2&rng=best direct load, 5-tab workspace, Best trace/events, FX layer behind unit lanes (z 1 < 2/3), ReplayInsights HP/damage/top-actors charts, persistent mode-aware outcome banner (CLEARED/FAILED/WIPED + turns/deaths/enemy HP + objective + Expected/Best/Worst mode tag), truthful turn labels/no 1-turn clear, RNG/beat URL updates, Numbers link with run context, run= token + session run options (15 turns/Max gear) restored, 0 native titles');
+    ok('Replay route deep-link: /build/:id/replay?beat=2&rng=best direct load, 6-tab workspace, Best trace/events, FX layer behind unit lanes (z 1 < 2/3), ReplayInsights HP/damage/top-actors charts, persistent mode-aware outcome banner (CLEARED/FAILED/WIPED + turns/deaths/enemy HP + objective + Expected/Best/Worst mode tag), truthful turn labels/no 1-turn clear, RNG/beat URL updates, Numbers link with run context, run= token + session run options (15 turns/Max gear) restored, 0 native titles');
     await context.close();
   }
 
@@ -2534,7 +2574,7 @@ try {
     await page.waitForSelector('.submit-page');
     await page.waitForTimeout(450);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/submit`), `Submit opened at build-context route: ${page.url()}`);
-    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 5 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook', 'build-context Submit embeds 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail');
+    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 6 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition', 'build-context Submit embeds 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail');
     const stepBtns = page.locator('.submit-stepper .submit-step-btn');
     assert((await stepBtns.count()) === 3, 'Submit stepper shows 3 steps');
     const stepTexts = (await stepBtns.allInnerTexts()).map((t) => norm(t));
@@ -2652,7 +2692,7 @@ try {
     await assertFontFloor(page, 'Submit');
     await assertNoStaleCopy(page, 'Submit');
     await assertNoNativeTitles(page, 'Submit');
-    ok('Submit v4.2: home row Submit -> 3-step Describe/Preview/Submit with 5-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt buildId/buildHash persisted, Home In review chip + Submissions panel, 0 native titles');
+    ok('Submit v4.2: home row Submit -> 3-step Describe/Preview/Submit with 6-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt buildId/buildHash persisted, Home In review chip + Submissions panel, 0 native titles');
     await context.close();
   }
 
@@ -2869,15 +2909,16 @@ try {
       await ep.waitForSelector('.compare-missing-anchor .empty-state');
       await ep.waitForTimeout(250);
       const missingCmp = await ep.evaluate(() => {
-        const cmp = Array.from(document.querySelectorAll('.topnav-link')).find((a) => (a.textContent || '').trim() === 'Compare');
+        const links = Array.from(document.querySelectorAll('.topnav-link')).map((a) => ({
+          text: (a.textContent || '').trim(), href: a.getAttribute('href'), active: a.classList.contains('is-active'),
+        }));
         return {
-          href: cmp?.getAttribute('href'),
-          active: !!cmp?.classList.contains('is-active'),
+          links,
           actions: Array.from(document.querySelectorAll('.compare-missing-anchor .empty-state a')).map((a) => (a.textContent || '').replace(/\s+/g, ' ').trim()),
           pageCompareLinks: document.querySelectorAll('.compare-missing-anchor a[href="#/compare"], .compare-missing-anchor button').length,
         };
       });
-      assert(missingCmp.href === '#/compare' && !missingCmp.active && missingCmp.actions.length === 1 && missingCmp.actions[0] === 'Builds' && missingCmp.pageCompareLinks === 0, `missing build Compare: topbar Compare falls back to global /compare, missing state keeps only Builds: ${JSON.stringify(missingCmp)}`);
+      assert(missingCmp.links.map((l) => l.text).join('|') === 'Home|Builds|Codex' && missingCmp.links[1].href === '#/builds' && missingCmp.links[1].active && missingCmp.actions.length === 1 && missingCmp.actions[0] === 'Builds' && missingCmp.pageCompareLinks === 0, `missing build Compare: top nav stays Home/Builds/Codex with Builds active (Compare has no top-bar link) and missing state keeps only Builds: ${JSON.stringify(missingCmp)}`);
       await ectx.close();
     }
   }
@@ -2905,7 +2946,7 @@ try {
     // Default landing storage, normalized URL, rail groups.
     assert(/\/settings\?section=storage$/.test(page.url()), `Settings canonicalizes to ?section=storage default: ${page.url()}`);
     const railLabels = (await page.locator('.settings-rail-btn').allInnerTexts()).map(norm);
-    assert(railLabels.join('|') === 'Sim & replay|Optimize|Playbook|Advisor|Compare|Storage & backup|Shortcuts|About & updates', `Settings rail lists 8 sections: ${railLabels.join(' | ')}`);
+    assert(railLabels.join('|') === 'Sim & replay|Optimize|Playbook|Advisor|Compare|Storage & backup|Account & sync|Shortcuts|About & updates', `Settings rail lists 9 sections: ${railLabels.join(' | ')}`);
     const groupLabels = (await page.locator('.settings-rail-label').allInnerTexts()).map((t) => norm(t).toLowerCase());
     assert(groupLabels.join('|') === 'play|data|app', `Settings rail groups Play/Data/App: ${groupLabels.join(' | ')}`);
     assert((await page.locator('.settings-rail-btn.is-active').innerText()).trim() === 'Storage & backup', 'Storage & backup active by default');
@@ -3054,7 +3095,7 @@ try {
     await gotoRoute(page, '/settings?section=shortcuts');
     await page.waitForSelector('#settings-sec-shortcuts');
     const shortcutGroups = await page.locator('.settings-shortcut-group').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-shortcut-group'), rows: el.querySelectorAll('tbody tr').length })));
-    assert(shortcutGroups.map((g) => g.id).join(',') === 'global,builder,codex,replay' && shortcutGroups.every((g) => g.rows >= 4), `shortcut groups: ${JSON.stringify(shortcutGroups)}`);
+    assert(shortcutGroups.map((g) => g.id).join(',') === 'global,builder,picker,list,codex,replay' && shortcutGroups.every((g) => g.rows >= 4), `shortcut groups: ${JSON.stringify(shortcutGroups)}`);
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
@@ -3091,7 +3132,7 @@ try {
     await assertNoStaleCopy(page, 'Settings');
     await assertNoNativeTitles(page, 'Settings');
     await assertFontFloor(page, 'Settings');
-    ok('Settings v4.2.3 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.3 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 4 groups, About v4.2.3/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.2.3 full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.3 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v4.2.3/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -3108,8 +3149,8 @@ try {
       active: a.classList.contains('is-active'),
     })));
     const topnav = topnavInfo.map((l) => l.text);
-    assert(topnav.join('|') === 'BUILDS|COMPARE|CODEX', `desktop top nav has 3 links: ${topnav.join(' | ')}`);
-    assert(topnavInfo[0].href === '#/' && topnavInfo[1].href === '#/compare' && topnavInfo[2].href === '#/codex' && topnavInfo[0].active && !topnavInfo[1].active && !topnavInfo[2].active, `outside builds Compare points to global /compare and only Builds is active: ${JSON.stringify(topnavInfo)}`);
+    assert(topnav.join('|') === 'HOME|BUILDS|CODEX', `desktop top nav has 3 links: ${topnav.join(' | ')}`);
+    assert(topnavInfo[0].href === '#/' && topnavInfo[1].href === '#/builds' && topnavInfo[2].href === '#/codex' && topnavInfo[0].active && !topnavInfo[1].active && !topnavInfo[2].active, `top nav is Home/Builds/Codex with only Home active on Home (Compare lives on Builds tab): ${JSON.stringify(topnavInfo)}`);
     const topbarH = Math.round((await page.locator('.topbar').boundingBox()).height);
     assert(topbarH === 36 && await page.locator('.topbar').evaluate((el) => getComputedStyle(el).position) === 'sticky', `topbar is 36px sticky (${topbarH}px)`);
     const footerInfo = await page.locator('.footer-link').evaluateAll((els) => els.map((a) => ({
@@ -3117,8 +3158,8 @@ try {
       href: a.getAttribute('href'),
     })));
     const footerLinks = footerInfo.map((l) => l.text);
-    assert(footerLinks.join('|') === 'GitHub|Changelog|Owner|Siralim Wiki|Data|Settings', `footer has 6 links incl Changelog/Owner/Data/Settings (no Tutorial): ${footerLinks.join(' | ')}`);
-    assert(footerInfo[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerInfo[2].href === '#/owner' && footerInfo.every((l) => !/\/releases\b/.test(l.href || '')) && !footerInfo.some((l) => /#\/tutorial/.test(l.href || '')), `footer Changelog URL is CHANGELOG.md, Owner -> #/owner, no Releases/Tutorial link: ${JSON.stringify(footerInfo)}`);
+    assert(footerLinks.join('|') === 'GitHub|Changelog|Owner|Siralim Wiki', `footer has 4 links GitHub/Changelog/Owner/Siralim Wiki (no Data/Settings/Tutorial): ${footerLinks.join(' | ')}`);
+    assert(footerInfo[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerInfo[2].href === '#/owner' && footerInfo[3].href === 'https://siralimultimate.wiki.gg/' && footerInfo.every((l) => !/\/releases\b/.test(l.href || '')) && !footerInfo.some((l) => /#\/tutorial/.test(l.href || '')), `footer Changelog URL is CHANGELOG.md, Owner -> #/owner, Siralim Wiki external, no Releases/Tutorial link: ${JSON.stringify(footerInfo)}`);
     const paletteTool = page.locator('.topbar-tool.cmdk-trigger');
     assert((await paletteTool.getAttribute('aria-label')) === 'Search and jump (Ctrl+K)' && norm(await paletteTool.innerText()).includes('Search'), 'palette tool exposes Search label');
 
@@ -3174,14 +3215,15 @@ try {
     assert(hellGroups.includes('specs') && hellGroups.includes('perks') && !hellGroups.some((t) => /guide/i.test(t)), `hell knight results include Specs + Perks (no guides): ${hellGroups.join(' | ')}`);
     await page.keyboard.press('Enter');
     await page.waitForSelector('.codex-page', { timeout: 10000 });
-    await page.waitForSelector('.codex-drawer.codex-modal', { timeout: 10000 });
+    await page.waitForSelector('.codex-rail-pane .codex-drawer.codex-rail', { timeout: 10000 });
     await page.waitForTimeout(300);
     const hellUrl = page.url();
-    const hellDrawerText = norm(await page.locator('.codex-drawer').innerText().catch(() => ''));
-    assert(/#\/codex\?.*tab=specs/.test(hellUrl) && /entry=spec%3Ahell-knight/.test(hellUrl) && /Hell Knight/i.test(hellDrawerText), `Enter opens Hell Knight detail deep link: ${hellUrl.split('#')[1]} | ${hellDrawerText.slice(0, 120)}`);
+    const hellDrawerText = norm(await page.locator('.codex-rail-pane .codex-drawer').innerText().catch(() => ''));
+    assert(/#\/codex\?.*tab=specs/.test(hellUrl) && /entry=spec%3Ahell-knight/.test(hellUrl) && /Hell Knight/i.test(hellDrawerText), `Enter opens Hell Knight detail in the Codex rail: ${hellUrl.split('#')[1]} | ${hellDrawerText.slice(0, 120)}`);
     await page.waitForSelector('.cmdk-layer', { state: 'detached' });
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('.codex-drawer', { state: 'detached' });
+    await page.locator('.codex-rail-pane button[aria-label="Close entry"]').click();
+    await page.waitForSelector('.codex-rail-pane .codex-rail.is-empty');
+    assert(!/entry=/.test(page.url()), 'closing the Codex rail detail clears the entry deep link');
 
     // Owner route: trimmed token-once dialog, no local paths/env/public-site hints.
     await gotoRoute(page, '/owner');
@@ -3217,8 +3259,9 @@ try {
     }
     await gotoRoute(page, '/data');
     await page.waitForSelector('.codex-data', { timeout: 10000 });
-    assert(/#\/codex\?tab=data/.test(page.url()), `/data redirects to Codex Data tab: ${page.url()}`);
-    assert((await page.locator('.codex-tabs .codex-tab').count()) === 6 && (await page.locator('#codex-tab-data').count()) === 1, 'Codex keeps category sub-tabs + pinned Data after legacy /data redirect');
+    assert(/#\/codex\?tab=data/.test(page.url()), `/data redirects to Codex Data category: ${page.url()}`);
+    const dataCatLabels = (await page.locator('.codex-cats .codex-cat').allInnerTexts()).map(norm);
+    assert(dataCatLabels.join('|') === 'Creatures|Equipment|World|Formulas|Data 7,612' && /^Data/.test(norm(await page.locator('.codex-cats .codex-cat.is-active').innerText())) && (await page.locator('.codex-tabs').count()) === 0, `Codex keeps 5 categories with Data folded last + active after legacy /data redirect: ${dataCatLabels.join(' | ')}`);
     await gotoRoute(page, '/no-such-legacy-route');
     await page.waitForSelector('.home', { timeout: 10000 });
     assert(new URL(page.url()).hash === '#/' || new URL(page.url()).hash === '', 'unknown route redirects Home');
@@ -3233,7 +3276,7 @@ try {
     await page.waitForTimeout(350);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}`) && (await page.locator('.wb-row.is-selected').getAttribute('data-slot-index')) === '1', `legacy /fusion redirects to unified sheet slot 2: ${page.url()}`);
 
-    // Build workspace shell: static topbar, 34px sticky 5-tab bar, no footer/mobile nav.
+    // Build workspace shell: static topbar, 34px sticky 6-tab bar, no footer/mobile nav.
     await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
     await page.waitForSelector('.wb-head');
     await waitSaved(page);
@@ -3253,7 +3296,7 @@ try {
     assert(buildShell.topbarBuild && buildShell.topbarPos === 'static' && buildShell.navPos === 'sticky' && buildShell.navH === 34, `build route scrolls topbar away + pins 34px workspace bar: ${JSON.stringify(buildShell)}`);
     assert(buildShell.footerCount === 0 && buildShell.mobileNavCount === 0 && buildShell.mainBuildClass, 'build workspace omits footer + mobile nav');
     const shellBuildTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
-    assert(shellBuildTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook', `workspace rail 5 tabs Sheet/Numbers/Optimize/Upgrade/Playbook (no Team/Submit/Compare): ${shellBuildTabs.join(' | ')}`);
+    assert(shellBuildTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition', `workspace rail 6 tabs Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition (no Team/Submit/Compare): ${shellBuildTabs.join(' | ')}`);
     const shellJobs = page.locator('.topbar-jobs-trigger');
     assert((await shellJobs.count()) === 1 && /^Jobs/.test(norm(await shellJobs.innerText())) && /Background jobs/.test(await shellJobs.getAttribute('aria-label') || ''), 'global topbar Jobs chip renders on build routes');
     const readTopNav = () => page.evaluate(() => {
@@ -3264,16 +3307,16 @@ try {
       }));
       return {
         links,
-        compareHref: links.find((l) => l.text === 'Compare')?.href ?? null,
-        compareActive: !!links.find((l) => l.text === 'Compare')?.active,
         buildsActive: !!links.find((l) => l.text === 'Builds')?.active,
+        homeActive: !!links.find((l) => l.text === 'Home')?.active,
+        codexActive: !!links.find((l) => l.text === 'Codex')?.active,
         tabs: Array.from(document.querySelectorAll('.build-nav-tab')).map((a) => (a.textContent || '').trim()),
         mobileItems: Array.from(document.querySelectorAll('.build-nav-mobile-item')).map((a) => (a.textContent || '').trim()),
         footerCount: document.querySelectorAll('.site-footer').length,
       };
     });
     const editTopNav = await readTopNav();
-    assert(editTopNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && !editTopNav.compareActive && editTopNav.buildsActive && editTopNav.mobileItems.length === 5 && !editTopNav.mobileItems.includes('Compare'), `build Sheet: topbar Compare is build-scoped but inactive, Builds active, 5-tab workspace + dropdown without Compare: ${JSON.stringify(editTopNav)}`);
+    assert(editTopNav.links.map((l) => l.text).join('|') === 'Home|Builds|Codex' && editTopNav.buildsActive && !editTopNav.homeActive && !editTopNav.codexActive && editTopNav.mobileItems.length === 6 && editTopNav.mobileItems.includes('Acquisition') && !editTopNav.mobileItems.includes('Compare'), `build Sheet: top nav is Home/Builds/Codex with Builds active, 6-tab workspace dropdown without Compare: ${JSON.stringify(editTopNav)}`);
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/compare`);
     await page.waitForSelector('.compare-page .compare-header-title h1');
     await page.waitForSelector('.compare-contender-card', { timeout: 25000 });
@@ -3284,11 +3327,9 @@ try {
         href: a.getAttribute('href'),
         active: a.classList.contains('is-active'),
       }));
-      const compare = links.find((l) => l.text === 'Compare');
       const builds = links.find((l) => l.text === 'Builds');
       return {
-        compareHref: compare?.href ?? null,
-        compareActive: !!compare?.active,
+        links,
         buildsActive: !!builds?.active,
         tabs: Array.from(document.querySelectorAll('.build-nav-tab')).map((a) => (a.textContent || '').trim()),
         mobileItems: Array.from(document.querySelectorAll('.build-nav-mobile-item')).map((a) => (a.textContent || '').trim()),
@@ -3298,11 +3339,11 @@ try {
         mobileNavCount: document.querySelectorAll('.mobile-nav').length,
       };
     });
-    assert(buildCompareNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && buildCompareNav.compareActive && !buildCompareNav.buildsActive, `build Compare: topbar Compare stays build-scoped and is the only active topbar tab: ${JSON.stringify(buildCompareNav)}`);
-    assert(buildCompareNav.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.mobileItems.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
+    assert(buildCompareNav.links.map((l) => l.text).join('|') === 'Home|Builds|Codex' && buildCompareNav.buildsActive, `build Compare: top nav stays Home/Builds/Codex with Builds active (Compare has no top-bar link): ${JSON.stringify(buildCompareNav)}`);
+    assert(buildCompareNav.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && buildCompareNav.mobileItems.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
     assert(buildCompareNav.duplicateCompareNav === 0 && buildCompareNav.footerCount === 0 && buildCompareNav.mobileNavCount === 0, `build Compare page has no duplicate Compare/topbar/footer/mobile nav: ${JSON.stringify(buildCompareNav)}`);
     await assertNoStaleCopy(page, 'Shell');
-    ok('Shell v4.2.3: 36px sticky topbar/3 links/hidden footer on build, global topbar Jobs chip, 6-link footer incl Owner (no Tutorial), /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), topbar Compare build-scoped + active on /build/:id/compare, 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace rail without Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky workspace rail');
+    ok('Shell v4.2.3: 36px sticky topbar Home/Builds/Codex + hidden footer on build, global topbar Jobs chip, 4-link footer GitHub/Changelog/Owner/Siralim Wiki (no Tutorial), /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail without Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter rail detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky workspace rail');
     await context.close();
 
     // Lazy route fallback while holding Codex chunk.
@@ -3310,12 +3351,19 @@ try {
       const { context: fctx, page: fp } = await newPage({ width: 1440, height: 1000 });
       let releaseCodex;
       const gate = new Promise((resolve) => { releaseCodex = resolve; });
+      let markIntercepted;
+      const interceptedPromise = new Promise((resolve) => { markIntercepted = resolve; });
       let intercepted = false;
-      await fctx.route(/\/assets\/CodexPage-.*\.js$/, async (route) => { intercepted = true; await gate; await route.continue(); });
+      await fctx.route(/\/assets\/CodexPage-.*\.js$/, async (route) => { intercepted = true; markIntercepted(); await gate; await route.continue(); });
       await fp.goto(`${BASE}#/codex?tab=data`, { waitUntil: 'domcontentloaded' });
       await fp.waitForSelector('.route-fallback', { timeout: 8000 });
-      assert(intercepted && await fp.locator('.route-fallback').isVisible(), 'RouteFallback visible while Codex chunk loads');
-      assert((await fp.locator('.route-fallback').getAttribute('role')) === 'status' && /Loading view/i.test(await fp.locator('.route-fallback').getAttribute('aria-label') || ''), 'RouteFallback exposes role=status + Loading view');
+      await Promise.race([
+        interceptedPromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Codex route chunk was not requested')), 8000)),
+      ]);
+      const visibleFallback = fp.locator('.route-fallback:visible').first();
+      assert(intercepted && await visibleFallback.isVisible(), 'RouteFallback visible while Codex chunk loads');
+      assert((await visibleFallback.getAttribute('role')) === 'status' && /Loading view/i.test(await visibleFallback.getAttribute('aria-label') || ''), 'RouteFallback exposes role=status + Loading view');
       releaseCodex();
       await fp.waitForSelector('.codex-data', { timeout: 10000 });
       assert((await fp.locator('.route-fallback').count()) === 0, 'RouteFallback clears after chunk resolves');
@@ -3871,9 +3919,9 @@ try {
     await shot(page, '04-home-mobile');
     await assertNoOverflow(page, 'mobile home');
     const mobileNav = (await page.locator('.mobile-nav-link').allInnerTexts()).map(norm);
-    assert(mobileNav.join('|') === 'Builds|Compare|Codex', `mobile nav shows 3 links Builds/Compare/Codex: ${mobileNav.join(' | ')}`);
+    assert(mobileNav.join('|') === 'Home|Builds|Codex', `mobile nav shows 3 links Home/Builds/Codex: ${mobileNav.join(' | ')}`);
     assert(await page.locator('.mobile-nav').isVisible() && !(await page.locator('.topnav').isVisible()), 'mobile nav visible while desktop topnav hidden');
-    assert((await page.locator('.topbar-compare').count()) === 0, 'mobile outside builds: compact topbar Compare is not rendered (bottom nav owns Compare)');
+    assert((await page.locator('.topbar-compare').count()) === 0, 'mobile: no compact topbar Compare (Compare lives on the Builds page tab)');
     assert((await page.locator('.build-card').count()) === 3 && (await page.locator('.hl-saved-row').count()) === 3, 'mobile Home renders 3 dense saved rows');
     await page.locator('.home-tab', { hasText: 'Shared' }).click();
     await page.waitForSelector('.home-empty');
@@ -3892,33 +3940,22 @@ try {
 
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     await assertNoOverflow(page, 'mobile workbench');
-    assert((await page.locator('.build-nav-tab').count()) === 5, 'mobile workspace rail tabs count 5');
+    assert((await page.locator('.build-nav-tab').count()) === 6, 'mobile workspace rail tabs count 6');
     const mobileEditCompare = await page.evaluate(() => {
-      const cmp = Array.from(document.querySelectorAll('.topnav-link')).find((a) => (a.textContent || '').trim() === 'Compare');
-      const compact = document.querySelector('.topbar-compare');
-      const cr = compact?.getBoundingClientRect();
+      const links = Array.from(document.querySelectorAll('.topnav-link')).map((a) => (a.textContent || '').trim());
       const visibleNavCompare = Array.from(document.querySelectorAll('.topnav-link, .topbar-compare, .mobile-nav-link')).filter((a) => {
         const r = a.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && ((a.getAttribute('aria-label') || '').trim() === 'Compare' || (a.textContent || '').trim() === 'Compare');
       }).length;
       return {
-        href: cmp?.getAttribute('href'),
-        active: !!cmp?.classList.contains('is-active'),
+        links,
+        compactCount: document.querySelectorAll('.topbar-compare').length,
+        tabs: Array.from(document.querySelectorAll('.build-nav-tab')).map((a) => (a.textContent || '').trim()),
         items: Array.from(document.querySelectorAll('.build-nav-mobile-item')).map((a) => (a.textContent || '').trim()),
-        compact: compact ? {
-          visible: !!cr && cr.width > 0 && cr.height > 0,
-          href: compact.getAttribute('href'),
-          label: compact.getAttribute('aria-label'),
-          active: compact.classList.contains('is-active'),
-          ariaCurrent: compact.getAttribute('aria-current'),
-          w: cr ? Math.round(cr.width) : 0,
-          h: cr ? Math.round(cr.height) : 0,
-        } : null,
         visibleNavCompare,
       };
     });
-    assert(mobileEditCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !mobileEditCompare.active && mobileEditCompare.items.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook', `mobile Sheet: topbar Compare is build-scoped + workspace dropdown has 5 tabs (no Team/Submit/Compare): ${JSON.stringify(mobileEditCompare)}`);
-    assert(mobileEditCompare.compact && mobileEditCompare.compact.visible && mobileEditCompare.compact.href === `#/build/${MAIN_BUILD.id}/compare` && mobileEditCompare.compact.label === 'Compare' && !mobileEditCompare.compact.active && mobileEditCompare.compact.w >= 44 && mobileEditCompare.compact.h >= 44 && mobileEditCompare.visibleNavCompare === 1, `mobile Edit: exactly one visible Compare entry (44px compact topbar link -> build Compare): ${JSON.stringify(mobileEditCompare)}`);
+    assert(mobileEditCompare.links.join('|') === 'Home|Builds|Codex' && mobileEditCompare.compactCount === 0 && mobileEditCompare.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && mobileEditCompare.items.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && mobileEditCompare.visibleNavCompare === 0, `mobile Sheet: Home/Builds/Codex top nav, 6-tab workspace dropdown incl Acquisition, no Compare nav entry: ${JSON.stringify(mobileEditCompare)}`);
     assert((await page.locator('.wb-row').count()) === 6 && await page.locator('.wb-roster').isVisible(), 'mobile Workbench renders six roster rows');
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'mobile Workbench docks Inspector');
     const mobileInspBtn = page.locator('.wb-insp-open');
@@ -3935,10 +3972,10 @@ try {
       window.scrollTo(0, 0);
       return {
         row: q('.wb-row'), roster: q('.wb-roster'), teamPanel: q('.wb-team-panel'), teamw: q('.teamw'),
-        teamwPanel: q('.teamw-panel'), tslot: q('.wb-tslot'), scrollH: document.documentElement.scrollHeight, vh: window.innerHeight,
+        teamwScroll: q('.teamw-scroll'), tslot: q('.wb-tslot'), scrollH: document.documentElement.scrollHeight, vh: window.innerHeight,
       };
     });
-    assert(mobileScroll.row && mobileScroll.row.overscroll !== 'contain' && mobileScroll.roster && mobileScroll.roster.overscroll !== 'contain' && mobileScroll.teamwPanel && mobileScroll.teamwPanel.overscroll !== 'contain' && mobileScroll.tslot && mobileScroll.tslot.overscroll !== 'contain' && mobileScroll.scrollH > mobileScroll.vh, `mobile Workbench non-scrolling children are not overscroll traps + page scrolls naturally: ${JSON.stringify(mobileScroll)}`);
+    assert(mobileScroll.row && mobileScroll.row.overscroll !== 'contain' && mobileScroll.roster && mobileScroll.roster.overscroll !== 'contain' && mobileScroll.teamwScroll && !['auto', 'scroll'].includes(mobileScroll.teamwScroll.overflowY) && mobileScroll.tslot && mobileScroll.tslot.overscroll !== 'contain' && mobileScroll.scrollH > mobileScroll.vh, `mobile Workbench box grid flows with the page (no nested scroll trap) + page scrolls naturally: ${JSON.stringify(mobileScroll)}`);
     const touchCdp = await context.newCDPSession(page);
     await touchCdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 520 }] });
     for (let step = 1; step <= 6; step += 1) {
@@ -4038,42 +4075,31 @@ try {
     await assertNoOverflow(page, 'mobile compare');
     assert((await page.locator('.compare-contender-card').count()) === 3, 'mobile Compare renders 3 contender cards');
     const mobileCompareNav = await page.evaluate(() => {
-      const cmp = Array.from(document.querySelectorAll('.topnav-link')).find((a) => (a.textContent || '').trim() === 'Compare');
-      const compact = document.querySelector('.topbar-compare');
-      const cr = compact?.getBoundingClientRect();
+      const links = Array.from(document.querySelectorAll('.topnav-link')).map((a) => (a.textContent || '').trim());
       const visibleNavCompare = Array.from(document.querySelectorAll('.topnav-link, .topbar-compare, .mobile-nav-link')).filter((a) => {
         const r = a.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && ((a.getAttribute('aria-label') || '').trim() === 'Compare' || (a.textContent || '').trim() === 'Compare');
       }).length;
       return {
-        href: cmp?.getAttribute('href'),
-        active: !!cmp?.classList.contains('is-active'),
+        links,
+        compactCount: document.querySelectorAll('.topbar-compare').length,
         tabs: Array.from(document.querySelectorAll('.build-nav-tab')).map((a) => (a.textContent || '').trim()),
         items: Array.from(document.querySelectorAll('.build-nav-mobile-item')).map((a) => (a.textContent || '').trim()),
         summary: (document.querySelector('.build-nav-mobile-btn')?.textContent || '').trim(),
+        activeTabs: Array.from(document.querySelectorAll('.build-nav-tab.is-active')).map((a) => (a.textContent || '').trim()),
         duplicateCompareNav: document.querySelectorAll('.compare-page a[href="#/compare"], .compare-page .compare-topbar').length,
-        compact: compact ? {
-          visible: !!cr && cr.width > 0 && cr.height > 0,
-          href: compact.getAttribute('href'),
-          label: compact.getAttribute('aria-label'),
-          active: compact.classList.contains('is-active'),
-          ariaCurrent: compact.getAttribute('aria-current'),
-          w: cr ? Math.round(cr.width) : 0,
-          h: cr ? Math.round(cr.height) : 0,
-        } : null,
         visibleNavCompare,
       };
     });
-    assert(mobileCompareNav.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.active && mobileCompareNav.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.items.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.duplicateCompareNav === 0, `mobile build Compare: topbar Compare build-scoped + active, 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace/dropdown without Team/Submit/Compare, summary Tabs, no duplicate nav: ${JSON.stringify(mobileCompareNav)}`);
-    assert(mobileCompareNav.compact && mobileCompareNav.compact.visible && mobileCompareNav.compact.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.compact.label === 'Compare' && mobileCompareNav.compact.active && mobileCompareNav.compact.ariaCurrent === 'page' && mobileCompareNav.compact.w >= 44 && mobileCompareNav.compact.h >= 44 && mobileCompareNav.visibleNavCompare === 1, `mobile build Compare: compact topbar Compare is the single visible Compare entry and is active (aria-current=page): ${JSON.stringify(mobileCompareNav)}`);
+    assert(mobileCompareNav.links.join('|') === 'Home|Builds|Codex' && mobileCompareNav.compactCount === 0 && mobileCompareNav.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && mobileCompareNav.items.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.activeTabs.length === 0 && mobileCompareNav.duplicateCompareNav === 0 && mobileCompareNav.visibleNavCompare === 0, `mobile build Compare: Home/Builds/Codex top nav, 6-tab workspace/dropdown with no active tab, summary Tabs, no Compare nav entry or duplicate: ${JSON.stringify(mobileCompareNav)}`);
     await gotoRoute(page, '/settings?section=storage');
     await page.waitForSelector('.settings-page');
     await page.waitForTimeout(350);
     await assertNoOverflow(page, 'mobile settings');
     await assertFontFloor(page, 'Mobile Settings');
 
-    // Every build subroute keeps exactly one visible Compare entry on phones: the compact
-    // 44px topbar link → /build/:id/compare, active only on build Compare; dropdown stays 5 tabs.
+    // Every build subroute on phones keeps the 6-tab workspace dropdown (Sheet / Numbers /
+    // Optimize / Upgrade / Playbook / Acquisition) and no Compare entry in primary nav.
     for (const [sub, selector] of [
       ['', '.wb-head'],
       ['/numbers', '.numbers-page .numbers-hero'],
@@ -4088,28 +4114,20 @@ try {
       await page.waitForSelector(selector, { timeout: 20000 });
       await page.waitForTimeout(sub === '/compare' ? 600 : 250);
       const info = await page.evaluate(() => {
-        const compact = document.querySelector('.topbar-compare');
-        const r = compact?.getBoundingClientRect();
         const visibleNavCompare = Array.from(document.querySelectorAll('.topnav-link, .topbar-compare, .mobile-nav-link')).filter((a) => {
           const b = a.getBoundingClientRect();
           return b.width > 0 && b.height > 0 && ((a.getAttribute('aria-label') || '').trim() === 'Compare' || (a.textContent || '').trim() === 'Compare');
         }).length;
         return {
-          visible: !!r && r.width > 0 && r.height > 0,
-          href: compact?.getAttribute('href'),
-          label: compact?.getAttribute('aria-label'),
-          active: !!compact?.classList.contains('is-active'),
-          ariaCurrent: compact?.getAttribute('aria-current'),
-          w: r ? Math.round(r.width) : 0,
-          h: r ? Math.round(r.height) : 0,
+          compactCount: document.querySelectorAll('.topbar-compare').length,
           visibleNavCompare,
           workspaceTabs: Array.from(document.querySelectorAll('.build-nav-tab')).map((a) => (a.textContent || '').trim()),
           mobileItems: Array.from(document.querySelectorAll('.build-nav-mobile-item')).map((a) => (a.textContent || '').trim()),
+          mobileBtnVisible: !!document.querySelector('.build-nav-mobile-btn')?.getBoundingClientRect().width,
           overflow: document.documentElement.scrollWidth - window.innerWidth,
         };
       });
-      const isCompare = sub === '/compare';
-      assert(info.visible && info.href === `#/build/${MAIN_BUILD.id}/compare` && info.label === 'Compare' && info.w >= 44 && info.h >= 44 && info.visibleNavCompare === 1 && info.active === isCompare && (isCompare ? info.ariaCurrent === 'page' : info.ariaCurrent == null) && info.workspaceTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && info.mobileItems.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: single 44px topbar Compare ${isCompare ? 'active' : 'inactive'} → build Compare, 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace/dropdown, no overflow: ${JSON.stringify(info)}`);
+      assert(info.compactCount === 0 && info.visibleNavCompare === 0 && info.mobileBtnVisible && info.workspaceTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && info.mobileItems.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace/dropdown, no topbar Compare, no overflow: ${JSON.stringify(info)}`);
     }
     {
       const ctx360 = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' });
@@ -4139,7 +4157,7 @@ try {
       assert(mobileErrors360.length === 0, `mobile 360px: zero console/page errors: ${mobileErrors360.slice(0, 2).join(' | ')}`);
       await ctx360.close();
     }
-    ok('Mobile 390px + 360px: 3-link mobile nav (Compare hidden on build routes), single 44px in-build topbar Compare on all 8 build subroutes (active/aria-current on build Compare), 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace/dropdown without Team/Submit/Compare, dense Home + Shared empty, Codex visual grid 30/page, 6 roster rows + compact Inspector button opens/closes mobile sheet, native per-panel scroll (no overscroll traps, page panning works), Numbers 4 tiles + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings, 360px key routes; no horizontal overflow');
+    ok('Mobile 390px + 360px: 3-link mobile nav Home/Builds/Codex (no topbar Compare), 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace/dropdown across all 8 build subroutes, dense Home + Shared empty, Codex visual grid 30/page, 6 roster rows + compact Inspector button opens/closes mobile sheet, native per-panel scroll (no overscroll traps, page panning works), Numbers 4 tiles + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings, 360px key routes; no horizontal overflow');
     await context.close();
   }
 
@@ -4152,7 +4170,7 @@ try {
     assert(navNamed && !(await page.locator('.mobile-nav').isVisible().catch(() => false)), 'tablet top nav keeps visible text labels and mobile nav hidden');
     await assertNoOverflow(page, 'tablet home');
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 5 tabs + 6 roster rows');
+    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 6 tabs + 6 roster rows');
     await assertNoOverflow(page, 'tablet workbench');
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/optimize`);
     await page.waitForSelector('.optimize-page');
@@ -4163,7 +4181,7 @@ try {
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/playbook`);
     await page.waitForSelector('.playbook-page .plan-page-sheet');
     await assertNoOverflow(page, 'tablet playbook');
-    ok('Tablet 820px: labelled top nav, 5-tab Sheet/Numbers/Optimize/Upgrade/Playbook workspace, 6 roster rows, inline Optimize run, Playbook sheet, no horizontal overflow');
+    ok('Tablet 820px: labelled top nav, 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace, 6 roster rows, inline Optimize run, Playbook sheet, no horizontal overflow');
     await context.close();
   }
 

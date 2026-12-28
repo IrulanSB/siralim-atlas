@@ -506,7 +506,7 @@ if (!assetsOnly) {
       ['/codex', '.codex-creature-open', async () => (await page.locator('.codex-creature-open').count()) > 3 && /Creatures/.test(await page.locator('.codex-tabs').innerText())],
       ['/codex?tab=data', '.data-explorer', async () => (await page.locator('.data-explorer-row').count()) > 3],
       ['/codex?tab=data&dataView=overview', '.data-overview', async () => (await page.locator('.data-trust-tile').count()) >= 6],
-      ['/settings', '.settings-page', async () => (await page.locator('.settings-data-table').count()) === 1 && (await page.locator('.settings-rail-btn').count()) === 8],
+      ['/settings', '.settings-page', async () => (await page.locator('.settings-data-table').count()) === 1 && (await page.locator('.settings-rail-btn').count()) === 9],
       ['/settings?section=sim', '.settings-content', async () => /Sim & replay/i.test(await page.locator('.settings-content').innerText()) && (await page.locator('.settings-rail-btn.is-active').innerText()).includes('Sim & replay')],
     ];
     for (const [route, sel, extra] of ROUTE_TESTS) {
@@ -551,11 +551,11 @@ if (!assetsOnly) {
     // --- nav / footer / retired routes
     await goto('/', '.hl-saved-row[data-build-id="demo_hk_end"]');
     const topLinks = await page.locator('.topnav-link').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href'), active: a.classList.contains('is-active') })));
-    check('topbar has exactly 3 links: Builds · Compare · Codex (outside builds Compare → global /compare)', topLinks.length === 3 && topLinks[0].text === 'Builds' && topLinks[1].text === 'Compare' && topLinks[2].text === 'Codex' && topLinks[0].active && topLinks[1].href === '#/compare' && !topLinks[1].active && topLinks[2].href === '#/codex', topLinks.map((l) => `${l.text}:${l.href}`).join(' / '));
+    check('topbar has exactly 3 links: Home · Builds · Codex (Compare lives on the Builds page tab)', topLinks.length === 3 && topLinks[0].text === 'Home' && topLinks[1].text === 'Builds' && topLinks[2].text === 'Codex' && topLinks[0].active && topLinks[0].href === '#/' && topLinks[1].href === '#/builds' && !topLinks[1].active && topLinks[2].href === '#/codex' && !topLinks[2].active, topLinks.map((l) => `${l.text}:${l.href}`).join(' / '));
     check('no Tutorial tab in topbar', !topLinks.some((l) => /tutorial/i.test(l.text)));
     check('Home toolbar keeps Tutorial, Import and New build', (await page.locator('.home-tutorial-link').count()) === 1 && (await page.locator('.home-head-actions').innerText()).includes('Tutorial') && (await page.locator('.home-import-btn').count()) === 1 && (await page.locator('.home-new-btn').count()) === 1);
     const footerLinks = await page.locator('.footer-links a').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href') })));
-    check('footer links GitHub / Changelog / Owner / Siralim Wiki / Data / Settings (no Tutorial)', footerLinks.length === 6 && footerLinks[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[1].text === 'Changelog' && footerLinks[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerLinks[2].text === 'Owner' && footerLinks[2].href === '#/owner' && footerLinks[3].href === 'https://siralimultimate.wiki.gg/' && footerLinks[4].href === '#/codex?tab=data' && footerLinks[5].href === '#/settings' && footerLinks.every((f) => !/\/releases\b/.test(f.href || '') && f.href !== '#/tutorial'), footerLinks.map((f) => f.text).join(', '));
+    check('footer links GitHub / Changelog / Owner / Siralim Wiki (no Data/Settings/Tutorial)', footerLinks.length === 4 && footerLinks[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[1].text === 'Changelog' && footerLinks[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerLinks[2].text === 'Owner' && footerLinks[2].href === '#/owner' && footerLinks[3].href === 'https://siralimultimate.wiki.gg/' && footerLinks.every((f) => !/\/releases\b/.test(f.href || '') && f.href !== '#/tutorial'), footerLinks.map((f) => f.text).join(', '));
     await goto('/data', '.settings-page, .data-explorer, .codex-page');
     await page.waitForTimeout(400);
     check('/data redirects to /codex?tab=data', page.url().includes('#/codex?tab=data'), page.url().split('#')[1]);
@@ -565,8 +565,8 @@ if (!assetsOnly) {
     await page.waitForTimeout(350);
     const railTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
     const railTeamCount = await page.locator('.build-nav-tab', { hasText: /^Team$/ }).count();
-    check('v4.2.3 workspace rail: Sheet · Numbers · Optimize · Upgrade · Playbook (no Team tab, ?mode=team canonicalizes to Sheet, no in-page mode bar)',
-      page.url().endsWith('#/build/demo_hk_end') && railTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && railTeamCount === 0 && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map((t) => t.trim()).join('|') === 'Sheet' && (await page.locator('.wb-mode-btn, .wb-mode-switch').count()) === 0 && !/\bEdit\b/.test(await page.locator('.build-nav').innerText()),
+    check('v4.2.3 workspace rail: Sheet · Numbers · Optimize · Upgrade · Playbook · Acquisition (no Team tab, ?mode=team canonicalizes to Sheet, no in-page mode bar)',
+      page.url().endsWith('#/build/demo_hk_end') && railTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && railTeamCount === 0 && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map((t) => t.trim()).join('|') === 'Sheet' && (await page.locator('.wb-mode-btn, .wb-mode-switch').count()) === 0 && !/\bEdit\b/.test(await page.locator('.build-nav').innerText()),
       `tabs=${railTabs.join(' | ')} teamCount=${railTeamCount} url=${page.url().split('#')[1]}`);
     await goto('/owner', '.owner-unlock-form');
     const ownerCopy = (await page.locator('.owner-page').innerText()).replace(/\s+/g, ' ');
@@ -602,7 +602,7 @@ if (!assetsOnly) {
       await mp.goto(BASE + '#' + hash, { waitUntil: 'domcontentloaded' });
       await mp.waitForTimeout(900);
       const o = await mp.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, nav: [...document.querySelectorAll('.mobile-nav-link')].map((a) => a.textContent.trim()), compact: document.querySelectorAll('.topbar-compare').length }));
-      check(`mobile 390px ${hash}: no horizontal overflow, 3-tab nav (no build-only topbar Compare)`, o.over <= 0 && o.nav.length === 3 && o.nav.join('/') === 'Builds/Compare/Codex' && o.compact === 0, `overflow=${o.over}px nav=${o.nav.join('/')} compact=${o.compact}`);
+      check(`mobile 390px ${hash}: no horizontal overflow, 3-tab nav Home/Builds/Codex (no topbar Compare)`, o.over <= 0 && o.nav.length === 3 && o.nav.join('/') === 'Home/Builds/Codex' && o.compact === 0, `overflow=${o.over}px nav=${o.nav.join('/')} compact=${o.compact}`);
     }
     for (const hash of ['/build/demo_hk_mid/upgrade', '/build/demo_hk_end/submit']) {
       await mp.goto(BASE + '#' + hash, { waitUntil: 'domcontentloaded' });
@@ -622,18 +622,12 @@ if (!assetsOnly) {
           bar: !!document.querySelector('.build-nav'),
           tabs: [...document.querySelectorAll('.build-nav-tab')].map((a) => (a.textContent || '').trim()),
           mobileTabs: [...document.querySelectorAll('.build-nav-mobile-item')].map((a) => (a.textContent || '').trim()),
-          compareHref: cmp?.getAttribute('href') ?? '',
-          compareActive: !!cmp?.classList.contains('is-active'),
-          compactVisible: !!cr && cr.width > 0 && cr.height > 0,
-          compactHref: compact?.getAttribute('href') ?? '',
-          compactLabel: compact?.getAttribute('aria-label') ?? '',
-          compactW: cr ? Math.round(cr.width) : 0,
-          compactH: cr ? Math.round(cr.height) : 0,
-          compactActive: !!compact?.classList.contains('is-active'),
+          compareEntries: document.querySelectorAll('.topnav-link[href*="/compare"], .topbar-compare').length,
+          compactCount: document.querySelectorAll('.topbar-compare').length,
           visibleCompareEntries,
         };
       });
-      check(`mobile 390px ${hash}: no horizontal overflow, workspace rail (5 tabs Sheet/Numbers/Optimize/Upgrade/Playbook) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && o.mobileTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
+      check(`mobile 390px ${hash}: no horizontal overflow, 6-tab workspace rail (Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition), mobile nav replaced by workspace tabs, no topbar Compare`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && o.mobileTabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && o.compactCount === 0 && o.visibleCompareEntries === 0, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compact=${o.compactCount} compareEntries=${o.compareEntries} visible=${o.visibleCompareEntries}`);
     }
     await mp.goto(BASE + '#/', { waitUntil: 'domcontentloaded' });
     await mp.waitForTimeout(900);
