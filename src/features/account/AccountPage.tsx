@@ -129,8 +129,7 @@ export function AccountPage() {
           <span className="eyebrow">Profile &amp; cloud sync</span>
           <h1>Account</h1>
           <p className="account-lead">
-            Optional username account for syncing saved builds across devices and owning submissions you can edit
-            later. Guests keep local builds, share codes and anonymous submissions without signing in.
+            Optional account for syncing builds and owning editable submissions.
           </p>
         </div>
         {session ? <UserBadge session={session} /> : null}
@@ -138,7 +137,7 @@ export function AccountPage() {
 
       {!configLoaded ? (
         <section className="obs-panel account-panel" aria-busy="true">
-          <p className="account-note">Checking cloud account availability…</p>
+          <p className="account-note">Checking account availability…</p>
         </section>
       ) : session ? (
         <SignedInView apiBase={apiBase} session={session} />
@@ -191,8 +190,7 @@ function SignedOutView({ apiBase, onRetryConfig }: { apiBase: string; onRetryCon
           <div>
             <h2 id="account-offline-title">Accounts are unavailable</h2>
             <p className="account-note">
-              The community backend is not configured, so sign-in and cloud sync are turned off.
-              Local builds, share codes and submissions still work on this device.
+              Backend not configured — sign-in and cloud sync are off. Local builds, share codes and submissions still work.
             </p>
           </div>
         </header>
@@ -252,15 +250,9 @@ function SignedOutView({ apiBase, onRetryConfig }: { apiBase: string; onRetryCon
 
       <aside className="obs-panel account-panel account-auth-aside" aria-label="Account notes">
         <h2 className="account-aside-title"><ShieldCheck size={14} aria-hidden="true" /> What an account does</h2>
-        <ul className="account-bullet-list">
-          <li><strong>Cloud build sync:</strong> upload device builds on purpose, pull changes from other devices, and resolve conflicts explicitly.</li>
-          <li><strong>No email or personal info:</strong> only a username, optional display name and password.</li>
-          <li><strong>Recovery codes:</strong> ten single-use codes are shown once after creating an account or resetting a password.</li>
-          <li><strong>Owned submissions:</strong> submissions made while signed in appear under My submissions and can be edited; changes are revisions reviewed before going live.</li>
-          <li><strong>Guests stay first-class:</strong> local builds, share codes and anonymous submissions work without signing in.</li>
-        </ul>
+        <p className="account-note">Optional sync; recover with 10 one-time codes.</p>
         <p className="account-hint">
-          Sessions last 30 days on this browser. Signing out stops sync and clears the session token from this device.
+          Sessions last 30 days; signing out clears the token on this device.
         </p>
       </aside>
     </div>
@@ -306,7 +298,7 @@ function LoginForm({ apiBase, onRecover }: AuthFormProps & { onRecover: () => vo
     <form className="account-form" onSubmit={(e) => { void submit(e); }} noValidate>
       <div className="account-form-head">
         <h2>Sign in</h2>
-        <p className="account-note">Use your username and password. No email is needed.</p>
+        <p className="account-note">No email needed.</p>
       </div>
       <div className="account-field">
         <label className="account-label" htmlFor="account-login-username">Username</label>
@@ -411,7 +403,7 @@ function RegisterForm({ apiBase, onCreated }: AuthFormProps & { onCreated: (payl
     <form className="account-form" onSubmit={(e) => { void submit(e); }} noValidate>
       <div className="account-form-head">
         <h2>Create account</h2>
-        <p className="account-note">Pick a username and password. No email address is collected.</p>
+        <p className="account-note">No email address collected.</p>
       </div>
       <div className="account-grid-2">
         <div className="account-field">
@@ -463,7 +455,7 @@ function RegisterForm({ apiBase, onCreated }: AuthFormProps & { onCreated: (payl
             aria-describedby="account-register-password-hint account-register-password-error"
             onChange={(e) => setPassword(e.target.value)}
           />
-          <p className="account-hint" id="account-register-password-hint">8–128 characters. Recovery codes are the only reset path.</p>
+          <p className="account-hint" id="account-register-password-hint">8–128 characters; recovery codes are the only reset path.</p>
           <FieldError id="account-register-password-error" message={errors.password} />
         </div>
         <div className="account-field">
@@ -553,8 +545,7 @@ function RecoverForm({
       <div className="account-form-head">
         <h2>Recover account</h2>
         <p className="account-note">
-          Use one of your single-use recovery codes to set a new password. Old sessions are signed out
-          and you receive ten fresh codes.
+          One single-use code sets a new password; other sessions sign out and ten new codes are issued.
         </p>
       </div>
       <div className="account-field">
@@ -588,7 +579,7 @@ function RecoverForm({
           aria-describedby="account-recover-code-hint account-recover-code-error"
           onChange={(e) => setRecoveryCode(e.target.value)}
         />
-        <p className="account-hint" id="account-recover-code-hint">Dashes and letter case are ignored. Each code works once.</p>
+        <p className="account-hint" id="account-recover-code-hint">Dashes and case ignored; each code works once.</p>
         <FieldError id="account-recover-code-error" message={errors.recoveryCode} />
       </div>
       <div className="account-grid-2">
@@ -681,8 +672,7 @@ function RecoveryCodesStep({ pending, onContinue }: { pending: PendingRecovery; 
       <div className="account-alert is-warn" role="note">
         <AlertTriangle size={13} aria-hidden="true" />
         <span>
-          These {pending.codes.length} codes are shown once and cannot be viewed again. Each code resets your
-          password a single time. There is no email recovery.
+          Shown once — cannot be viewed again. Each code resets your password once. No email recovery.
         </span>
       </div>
       {pending.codes.length > 0 ? (
@@ -717,7 +707,7 @@ function RecoveryCodesStep({ pending, onContinue }: { pending: PendingRecovery; 
         <button type="button" className="btn btn-primary" disabled={!saved || pending.codes.length === 0} onClick={onContinue}>
           Continue to account
         </button>
-        <p className="account-hint">After continuing you’re signed in on this device and can choose to upload local builds.</p>
+        <p className="account-hint">Continuing signs you in on this device.</p>
       </div>
     </section>
   );
@@ -756,8 +746,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
             <div>
               <h2 id="account-upload-prompt-title">Upload local builds to your account?</h2>
               <p className="account-note">
-                {pluralize(uploadCandidates.length, 'build is', 'builds are')} not in your account yet. Upload adds copies
-                to your account; nothing uploads until you choose.
+                {pluralize(uploadCandidates.length, 'build is', 'builds are')} not in your account. Nothing uploads until you choose.
               </p>
             </div>
           </header>
@@ -788,7 +777,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
               <span className="account-panel-icon" aria-hidden="true"><Cloud size={16} /></span>
               <div>
                 <h2 id="account-sync-title">Cloud build sync</h2>
-                <p className="account-note">Saved builds sync across devices. Local edits push automatically; conflicts never overwrite.</p>
+                <p className="account-note">Saved builds sync across devices; conflicts never overwrite.</p>
               </div>
               <span className={`account-status-chip is-${summary.tone}`}>{summary.label}</span>
             </header>
@@ -854,8 +843,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                 <div>
                   <h2 id="account-conflicts-title">Sync conflicts ({conflicts.length})</h2>
                   <p className="account-note">
-                    These builds changed on this device and in your account. Choose what happens to each copy —
-                    sync won’t overwrite either side until you do.
+                    Changed on this device and in your account. Sync won’t overwrite either side until you choose.
                   </p>
                 </div>
               </header>
@@ -878,11 +866,11 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
               <span className="account-panel-icon" aria-hidden="true"><HardDrive size={16} /></span>
               <div>
                 <h2 id="account-local-title">On this device only</h2>
-                <p className="account-note">Builds saved locally that aren’t in your cloud library yet.</p>
+                <p className="account-note">Local builds not in your cloud library.</p>
               </div>
             </header>
             {localOnly.length === 0 ? (
-              <p className="account-empty">Every build on this device is in your cloud library.</p>
+              <p className="account-empty">All device builds are in your cloud library.</p>
             ) : (
               <>
                 <UploadCandidateList candidates={localOnly} />
@@ -896,7 +884,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                     <Upload size={13} aria-hidden="true" /> {busyAction === 'upload' ? 'Uploading…' : 'Upload all local builds'}
                   </button>
                   <span className="account-hint">
-                    Dismissed builds stay local until uploaded here. Oversized or over-quota builds are skipped and reported.
+                    Dismissed builds stay local until uploaded here; oversized or over-quota builds are skipped.
                   </span>
                 </div>
               </>
@@ -915,7 +903,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
               <InfoTip
                 label="Cloud usage limits"
                 placement="left"
-                content="Free accounts can keep up to 50 active cloud builds and 2 MB of build data. Deleted builds become tombstones that free quota. Single builds are capped at 128 KB."
+                content="Free: 50 active builds, 2 MB total, 128 KB per build; deleted builds become tombstones and free quota."
               />
             </header>
             {meError ? (
@@ -955,7 +943,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
               <button type="button" className="btn btn-sm" onClick={() => { void doLogout(); }} disabled={loggingOut}>
                 <LogOut size={13} aria-hidden="true" /> {loggingOut ? 'Signing out…' : 'Log out'}
               </button>
-              <span className="account-hint">Signing out stops sync on this device. Local builds remain in your library.</span>
+              <span className="account-hint">Signing out stops sync; local builds remain.</span>
             </div>
           </section>
         </div>
@@ -1066,8 +1054,8 @@ function ChangePasswordForm({ apiBase }: { apiBase: string }) {
     setErrors({});
     const other = res.data.revokedOtherSessions;
     setNotice(other > 0
-      ? `Password changed. ${pluralize(other, 'other session')} signed out.`
-      : 'Password changed. No other sessions were signed in.');
+      ? `Password changed; ${pluralize(other, 'other session')} signed out.`
+      : 'Password changed.');
   };
 
   return (

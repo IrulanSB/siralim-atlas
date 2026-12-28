@@ -260,7 +260,7 @@ export function SubmitBenchmarkSummary({
       <SubmitBenchmarkContext scenarioLabel={scenarioLabel} scenarioDetail={scenarioDetail} compact={compact} />
       <SubmitObjectiveBars evidence={evidence} compact={compact} />
       <SubmitInstabilityScale instability={instability} compact={compact} />
-      <p className="submit-bench-note">Model estimate from the deterministic engine, not a guarantee. Actual game results can differ.</p>
+      <p className="submit-bench-note">Simulated estimate — not a guarantee; actual game results can differ.</p>
     </section>
   );
 }

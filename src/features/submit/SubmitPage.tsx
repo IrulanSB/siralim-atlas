@@ -317,7 +317,7 @@ function SubmitPageMissing() {
             <div>
               <h2>Build not found</h2>
               <p className="submit-panel-note">
-                This saved build isn&apos;t stored on this device. Open a saved build and choose Submit build… from its row menu.
+                Build not on this device. Open a saved build and choose Submit build… from its row menu.
               </p>
             </div>
           </div>
@@ -895,8 +895,7 @@ function SubmitPageInner({ build }: { build: Build }) {
               <span className="shared-status-chip is-in_review">{revisionStatusLabel(rev.status)}</span>
             </div>
             <p className="submit-confirm-note">
-              The live build, votes and link stay unchanged until a reviewer approves this revision. Track status and
-              reviewer notes under My submissions.
+              Live build, votes and link stay unchanged until approved; track status in My submissions.
             </p>
             <dl className="submit-confirm-facts">
               <div><dt>Submitted</dt><dd>{formatDateTime(rev.createdAt || new Date().toISOString())}</dd></div>
@@ -973,7 +972,7 @@ function SubmitPageInner({ build }: { build: Build }) {
 
             <p className="submit-confirm-note">
               Approved builds publish to Shared.
-              {session ? ' Saved to your account — edit it later from My submissions.' : ' Guest submission — sign in next time to own and edit your submissions.'}
+              {session ? ' Saved to your account.' : ' Guest submission — sign in next time to own edits.'}
             </p>
             {session ? (
               <div className="submit-notice" role="status">
@@ -1075,7 +1074,7 @@ function SubmitPageInner({ build }: { build: Build }) {
             <History size={14} aria-hidden="true" />
             <span>
               <strong>Editing submission{ownedDetail ? ` “${ownedDetail.submission.title}”` : ''}</strong> — changes are a revision until approved.
-              The live build, votes and link stay unchanged until a reviewer approves it.
+              Live build, votes and link stay unchanged.
             </span>
             <span className="submit-status-actions">
               <Link to={`/build/${build.id}`} className="btn btn-sm btn-ghost">Open in Workbench</Link>
@@ -1086,16 +1085,14 @@ function SubmitPageInner({ build }: { build: Build }) {
           <div className="submit-status-banner is-owned" role="status">
             <CheckCircle2 size={14} aria-hidden="true" />
             <span>
-              Signed in as <strong>@{session.user.username}</strong> — this submission is saved to your account so you can
-              edit it later. Edits are revisions until approved.
+              Signed in as <strong>@{session.user.username}</strong> — saved to your account; edits are revisions until approved.
             </span>
           </div>
         ) : (
           <div className="submit-status-banner is-guest" role="status">
             <Info size={14} aria-hidden="true" />
             <span>
-              Guest submission — anonymous and can’t be edited later. <Link to="/profile" className="submit-inline-link">Sign in</Link> to
-              own and edit submissions.
+              Guest submission — anonymous, can’t be edited later. <Link to="/profile" className="submit-inline-link">Sign in</Link> to own edits.
             </span>
           </div>
         )}
@@ -1202,7 +1199,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <span className="submit-step" aria-hidden="true">1</span>
                   <div>
                     <h2 id="submit-describe-title">Describe the build</h2>
-                    <p className="submit-panel-note">Plain text shown on the public card.</p>
                   </div>
                 </div>
 
@@ -1222,7 +1218,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   {buildSum.error > 0 && (
                     <div className="submit-inline-alert is-warn" role="status">
                       <AlertTriangle size={13} aria-hidden="true" />
-                      <span>{buildSum.error} legality error{buildSum.error === 1 ? '' : 's'} — shown to the reviewer; you can still submit.</span>
+                      <span>{buildSum.error} legality error{buildSum.error === 1 ? '' : 's'} — advisory; shown to reviewer.</span>
                     </div>
                   )}
                   {duplicateBlocker && (
@@ -1307,7 +1303,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                     onBlur={() => touch('summary')}
                     aria-invalid={showError('summary') || undefined}
                   />
-                  <p className="submit-hint">{SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters.</p>
                   {renderMetaError('summary')}
                 </div>
 
@@ -1322,12 +1317,12 @@ function SubmitPageInner({ build }: { build: Build }) {
                     rows={5}
                     value={meta.strategy}
                     maxLength={SUBMISSION_LIMITS.strategyMax}
-                    placeholder="How the party works: opening setup, priorities, key pieces, weaknesses or caveats."
+                    placeholder="How the party works: setup, priorities, key pieces, caveats."
                     onChange={(e) => updateStrategy(e.target.value)}
                     onBlur={() => touch('strategy')}
                     aria-invalid={showError('strategy') || undefined}
                   />
-                  <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters. Synced with the build&apos;s Build notes (Sheet), Playbook and exports — edits save back to the build.</p>
+                  <p className="submit-hint">Synced with Build notes (Sheet), Playbook and exports.</p>
                   {renderMetaError('strategy')}
                 </div>
 
@@ -1336,11 +1331,8 @@ function SubmitPageInner({ build }: { build: Build }) {
                     <span className="submit-label">Notes from the build</span>
                     <span className="submit-notes-count">{itemNoteFields.length} field{itemNoteFields.length === 1 ? '' : 's'}</span>
                   </div>
-                  <p className="submit-hint">
-                    Pulled live from the same inline note fields as the Sheet (Artifact, Spell Gems, Netherstone, Relics, Cards, Guilds and slot notes). Edits here write straight back into the build — there is no separate overlay copy.
-                  </p>
                   {itemNoteFields.length === 0 ? (
-                    <p className="submit-hint submit-notes-empty">No item notes yet. Add them inline in the Sheet boxes and they appear here automatically.</p>
+                    <p className="submit-hint submit-notes-empty">No item notes yet.</p>
                   ) : (
                     <div className="submit-notes-list">
                       {itemNoteFields.map((field) => (
@@ -1456,7 +1448,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                         <strong>{selectedTarget.title}</strong> · publishing as <strong>v{selectedTarget.nextRevision}</strong>
                       </p>
                       {changedDiffRows.length === 0 ? (
-                        <p className="submit-hint">No metadata changes vs v{selectedTarget.publishedRevision} yet. Edit a field to describe the revision.</p>
+                        <p className="submit-hint">No changes vs v{selectedTarget.publishedRevision} yet.</p>
                       ) : (
                         <ul className="submit-diff-list" aria-label="Changes vs published revision">
                           {changedDiffRows.map((row) => (
@@ -1478,7 +1470,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   {submittable && (
                     <span className="submit-foot-note">
                       {blockerCount > 0 || warnings.length > 0
-                        ? 'Blockers and warnings are shown to the reviewer; they do not block submission.'
+                        ? 'Advisory — reviewer decides.'
                         : 'No blockers — continue to Preview.'}
                     </span>
                   )}
@@ -1496,7 +1488,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <span className="submit-step" aria-hidden="true">2</span>
                   <div>
                     <h2 id="submit-preview-title">Preview</h2>
-                    <p className="submit-panel-note">Public card, live Simulated evidence and checks.</p>
                   </div>
                 </div>
 
@@ -1559,7 +1550,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                 ) : (
                   <div className="submit-evidence-empty" role="status">
                     <strong>Simulated evidence unavailable</strong>
-                    <span>The engine could not evaluate this build right now; you can still submit.</span>
+                    <span>Evaluation unavailable — you can still submit.</span>
                   </div>
                 )}
 
@@ -1573,7 +1564,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                     moreTotal={MORE_DETAIL_FIELDS.length}
                   />
                   {(preflight.blockers.length > 0 || warnings.length > 0) && (
-                    <p className="submit-hint">Blockers and warnings are shown to the reviewer; they do not block submission.</p>
+                    <p className="submit-hint">Advisory — reviewer decides.</p>
                   )}
                   {!ready && preflight.blockers.length > 0 && (
                     <ul className="submit-blocker-list" aria-label="Blockers">
@@ -1629,8 +1620,8 @@ function SubmitPageInner({ build }: { build: Build }) {
                     </h2>
                     <p className="submit-panel-note">
                       {isRevisionMode
-                        ? 'Sends this edit to review. The live build stays unchanged until approved.'
-                        : 'Sends directly to review. Status starts as In review.'}
+                        ? 'Live build stays unchanged until approved.'
+                        : 'Status starts as In review.'}
                     </p>
                   </div>
                 </div>
@@ -1735,7 +1726,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>
                       {!ownedDetail
-                        ? 'Loading this submission — submitting unlocks once its review state is known.'
+                        ? 'Loading submission — submitting unlocks once review state is known.'
                         : revisionOpenState.reason ?? 'A revision is already awaiting review for this submission.'}
                     </span>
                   </div>
@@ -1760,7 +1751,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                       {blockerCount > 0 ? `${blockerCount} blocker${blockerCount === 1 ? '' : 's'}` : ''}
                       {blockerCount > 0 && warnings.length > 0 ? ' and ' : ''}
                       {warnings.length > 0 ? `${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}
-                      {' '}shown to the reviewer; they do not block submission. Review them in Preview.
+                      {' '}— advisory; reviewer decides. Review in Preview.
                     </span>
                   </div>
                 )}
@@ -1774,7 +1765,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                     <WifiOff size={14} aria-hidden="true" />
                     <div>
                       <strong>Submissions are offline — review backend is not configured.</strong>
-                      <p>Your draft stays on this device. Configure apiBaseUrl in api-config.json, then retry.</p>
+                      <p>Draft stays on this device. Configure apiBaseUrl in api-config.json, then retry.</p>
                     </div>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfigRetry((n) => n + 1)}>
                       <RefreshCw size={11} aria-hidden="true" /> Retry
@@ -1794,7 +1785,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                 {apiBase && turnstileRequired && !siteKey && !isRevisionMode && (
                   <div className="submit-backend-note is-warn" role="status">
                     <Info size={13} aria-hidden="true" />
-                    <span>Verification is required, but this site's verification key is missing; submitting may be rejected until it is set.</span>
+                    <span>Verification key missing; submitting may be rejected until it is set.</span>
                   </div>
                 )}
 
@@ -1877,7 +1868,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                         <span key={tile.slot} className="submit-preview-mini-slot is-empty" aria-hidden="true">{tile.slot}</span>
                       )))}
                     </div>
-                    <p className="submit-preview-summary">{meta.summary.trim() || 'Short summary appears here as you type.'}</p>
+                    <p className="submit-preview-summary">{meta.summary.trim() || 'Short summary preview.'}</p>
                     {fieldText(meta.strategy) && (
                       <p className="submit-preview-strategy">{fieldText(meta.strategy).slice(0, 220)}{fieldText(meta.strategy).length > 220 ? '…' : ''}</p>
                     )}

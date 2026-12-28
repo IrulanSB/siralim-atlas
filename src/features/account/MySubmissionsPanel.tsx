@@ -133,8 +133,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
         <div>
           <h2 id="account-submissions-title">My submissions</h2>
           <p className="account-note">
-            Submissions you made while signed in. Edit build loads a local copy — changes are sent as a revision and
-            reviewed before they replace the live build.
+            Signed-in submissions. Edit build loads a local copy; edits are reviewed as revisions.
           </p>
         </div>
         <div className="account-sub-head-actions">
@@ -172,7 +171,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
           <p className="account-empty">No submissions yet.</p>
           <p className="account-hint">
             Open a saved build and choose <strong>Submit build</strong> while signed in, or start from{' '}
-            <Link to="/builds" className="account-link-inline">Builds</Link>. Guest submissions stay anonymous and can’t be edited later.
+            <Link to="/builds" className="account-link-inline">Builds</Link>; guest submissions can’t be edited later.
           </p>
         </div>
       ) : (
@@ -214,7 +213,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
                           <Clock3 size={11} aria-hidden="true" /> Revision v{open.revisionNumber} · {revisionStatusLabel(open.status)}
                         </span>
                         <p>
-                          Awaiting review — the live build is unchanged until a reviewer approves it. Updated {shortDate(open.updatedAt)}.
+                          Awaiting review — live build unchanged until approved. Updated {shortDate(open.updatedAt)}.
                         </p>
                         {open.reviewerNote ? <p className="account-sub-revision-note">Reviewer: {open.reviewerNote}</p> : null}
                       </div>
@@ -227,7 +226,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
                         </span>
                         <p>
                           {latest.status === 'needs_changes' || latest.status === 'declined'
-                            ? `Live build unchanged${latest.reviewedAt ? ` · reviewed ${shortDate(latest.reviewedAt)}` : ''}. Edit the build and submit a fresh revision.`
+                            ? `Live build unchanged${latest.reviewedAt ? ` · reviewed ${shortDate(latest.reviewedAt)}` : ''}; submit a fresh revision.`
                             : latest.status === 'approved'
                               ? `Published${latest.approvedAt ? ` ${shortDate(latest.approvedAt)}` : ''} · updated ${shortDate(latest.updatedAt)}.`
                               : `Updated ${shortDate(latest.updatedAt)}.`}
@@ -259,7 +258,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
                     </div>
                     {open ? (
                       <p className="account-hint">
-                        Revision v{open.revisionNumber} is open — you can edit the local copy, and a new revision unlocks after the reviewer decides.
+                        Revision v{open.revisionNumber} is open; new revisions unlock after review.
                       </p>
                     ) : null}
                   </article>

@@ -543,8 +543,8 @@ export function OwnerPage() {
     setConfirm({
       title: isDecline ? 'Decline this submission?' : 'Request changes to this submission?',
       lines: [
-        `${isDecline ? 'Declines' : 'Marks needs changes for'} “${title}”.`,
-        'Leaves In review; the submitter sees your note.',
+        isDecline ? `Declines “${title}”.` : `Marks “${title}” as needs changes.`,
+        'Leaves the In review queue; the submitter sees your note.',
       ],
       confirmLabel: isDecline ? 'Decline' : 'Request changes',
       danger: isDecline,
@@ -722,7 +722,6 @@ export function OwnerPage() {
       lines: [
         `Revision v${rev.revisionNumber} (“${title}”) replaces the live build in place.`,
         slug ? `Keeps the submission id, slug (${slug}) and votes.` : 'Keeps the submission id; a slug is generated on first publish.',
-        'Public pending/approved caches refresh immediately; no deploy needed.',
       ],
       confirmLabel: 'Approve revision',
       danger: false,
@@ -750,7 +749,7 @@ export function OwnerPage() {
       title: isDecline ? 'Decline this revision?' : 'Request changes on this revision?',
       lines: [
         `${isDecline ? 'Declines' : 'Requests changes on'} revision v${rev.revisionNumber} (“${title}”).`,
-        'The live build, votes and public feeds stay unchanged; the owner sees your note.',
+        'Live build, votes and public feeds stay unchanged; the submitter sees your note.',
       ],
       confirmLabel: isDecline ? 'Decline revision' : 'Request changes',
       danger: isDecline,
@@ -793,7 +792,6 @@ export function OwnerPage() {
             <Clock3 size={18} aria-hidden="true" />
             <div>
               <strong>Opening owner console…</strong>
-              <p>Loading.</p>
             </div>
           </div>
         </div>
@@ -1014,7 +1012,7 @@ export function OwnerPage() {
       return (
         <div className="owner-state-card obs-panel" role="status">
           <Clock3 size={18} aria-hidden="true" />
-          <div><strong>Loading submission…</strong><p>Loading details.</p></div>
+          <div><strong>Loading submission…</strong></div>
         </div>
       );
     }
@@ -1128,7 +1126,6 @@ export function OwnerPage() {
         <section className="obs-panel owner-admin-box" aria-label="Admin-only signals">
           <div className="owner-section-head">
             <Pill tone="admin">ADMIN ONLY</Pill>
-            <span className="owner-dim">Admin-only fields</span>
           </div>
           <dl className="owner-facts">
             <div><dt>Held for review</dt><dd>{detail.held ? 'Yes · held' : 'No'}</dd></div>
@@ -1223,7 +1220,7 @@ export function OwnerPage() {
           <div className="owner-action-grid">
             <section className="owner-action-card owner-action-approve" aria-labelledby="owner-approve-heading">
               <h3 id="owner-approve-heading">Approve &amp; publish</h3>
-              <p className="owner-action-desc">Publishes to Shared builds. Blank slug generates from the title.</p>
+              <p className="owner-action-desc">Publishes to Shared builds.</p>
               <div className="owner-field-row">
                 <label className="owner-field" htmlFor="owner-approve-title">
                   <span className="owner-field-label">Title</span>
@@ -1282,7 +1279,7 @@ export function OwnerPage() {
 
             <section className="owner-action-card" aria-labelledby="owner-feedback-heading">
               <h3 id="owner-feedback-heading">Reviewer feedback</h3>
-              <p className="owner-action-desc">Note required. Submissions leave In review.</p>
+              <p className="owner-action-desc">Note required; submissions leave In review.</p>
               <label className="owner-field" htmlFor="owner-note-text">
                 <span className="owner-field-label">Reviewer note (required)</span>
                 <textarea
@@ -1411,7 +1408,7 @@ export function OwnerPage() {
           <Pencil size={18} aria-hidden="true" />
           <div>
             <strong>Nothing selected</strong>
-            <p>Select a pending edit to review the proposed changes against the live build.</p>
+            <p>Select a pending edit to review.</p>
           </div>
         </div>
       );
@@ -1420,7 +1417,7 @@ export function OwnerPage() {
       return (
         <div className="owner-state-card obs-panel" role="status">
           <Clock3 size={18} aria-hidden="true" />
-          <div><strong>Loading revision…</strong><p>Fetching the live build and proposed edit.</p></div>
+          <div><strong>Loading revision…</strong></div>
         </div>
       );
     }
@@ -1539,7 +1536,7 @@ export function OwnerPage() {
             </span>
           </div>
           {!revDiff || revDiff.identical ? (
-            <p className="owner-dim">No changes between the live build and this revision.</p>
+            <p className="owner-dim">No changes vs live build.</p>
           ) : (
             <div className="owner-rev-sections">
               {revDiff.sections.map((diffSection) => (
@@ -1605,7 +1602,7 @@ export function OwnerPage() {
             <p className="owner-busy" role="status"><RefreshCw size={13} className="spin" aria-hidden="true" /> Working…</p>
           ) : null}
           {!open ? (
-            <p className="owner-dim">This revision was already decided ({ownerStatusLabel(status)}). Refresh Pending edits for open revisions.</p>
+            <p className="owner-dim">Already decided ({ownerStatusLabel(status)}).</p>
           ) : null}
           <label className="owner-field" htmlFor="owner-rev-reviewer-name">
             <span className="owner-field-label">Reviewer name (optional)</span>
@@ -1625,7 +1622,7 @@ export function OwnerPage() {
             <section className="owner-action-card owner-action-approve" aria-labelledby="owner-rev-approve-heading">
               <h3 id="owner-rev-approve-heading">Approve revision</h3>
               <p className="owner-action-desc">
-                Replaces the live build in place — same id, slug and votes. Optional publish note.
+                Replaces live build in place — same id, slug and votes.
               </p>
               <label className="owner-field" htmlFor="owner-rev-approve-note">
                 <span className="owner-field-label">Approve note (optional)</span>
@@ -1655,7 +1652,7 @@ export function OwnerPage() {
 
             <section className="owner-action-card" aria-labelledby="owner-rev-feedback-heading">
               <h3 id="owner-rev-feedback-heading">Revision feedback</h3>
-              <p className="owner-action-desc">Note required. Live build, votes and feeds stay unchanged.</p>
+              <p className="owner-action-desc">Note required; live build, votes and feeds stay unchanged.</p>
               <label className="owner-field" htmlFor="owner-rev-note">
                 <span className="owner-field-label">Reviewer note (required)</span>
                 <textarea
@@ -1827,7 +1824,7 @@ export function OwnerPage() {
             {loading && !queue ? (
               <div className="owner-state-card obs-panel" role="status">
                 <Clock3 size={18} aria-hidden="true" />
-                <div><strong>Loading queue…</strong><p>Loading submissions.</p></div>
+                <div><strong>Loading queue…</strong></div>
               </div>
             ) : error && !queue ? (
               <div className="owner-state-card obs-panel is-error" role="alert">
@@ -1843,7 +1840,6 @@ export function OwnerPage() {
                 <ShieldCheck size={18} aria-hidden="true" />
                 <div>
                   <strong>Nothing in this view</strong>
-                  <p>No submissions in this category.</p>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Refresh</button>
                 </div>
               </div>
@@ -1901,14 +1897,13 @@ export function OwnerPage() {
             {revQueueLoading && !revQueue ? (
               <div className="owner-state-card obs-panel" role="status">
                 <Clock3 size={18} aria-hidden="true" />
-                <div><strong>Loading pending edits…</strong><p>Loading revision queue.</p></div>
+                <div><strong>Loading pending edits…</strong></div>
               </div>
             ) : revQueueError && !revQueue ? null : revRows.length === 0 ? (
               <div className="owner-state-card obs-panel" role="status">
                 <ShieldCheck size={18} aria-hidden="true" />
                 <div>
                   <strong>No pending edits</strong>
-                  <p>Owner edit revisions awaiting review appear here.</p>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"

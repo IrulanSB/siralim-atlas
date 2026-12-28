@@ -118,22 +118,21 @@ export function ConflictCard({ conflict, localBuild, busy = false, error, onReso
           <dd>
             {hasLocal
               ? <>{localTitle} · edited locally{local?.updatedAt ? ` · ${formatDateTime(local.updatedAt)}` : ''}</>
-              : 'Local build was deleted on this device.'}
+              : 'Deleted on this device.'}
           </dd>
         </div>
         <div>
           <dt>In your account</dt>
           <dd>
             {serverDeleted
-              ? 'Deleted from your cloud library.'
+              ? 'Deleted from cloud.'
               : `${serverTitle} · v${conflict.server.version} · ${formatDateTime(conflict.server.updatedAt)}`}
           </dd>
         </div>
       </dl>
       <p className="account-conflict-hint">
-        Sync never overwrites automatically. Keep local uploads your device copy over the cloud copy
-        {serverDeleted ? ' (under a new id, since cloud deletions can’t be undone in place)' : ''}; Use server replaces the local copy.
-        {hasLocal && !serverDeleted ? ' Duplicating keeps the server copy here and saves your local copy as a new build.' : ''}
+        Keep local uploads your copy{serverDeleted ? ' under a new id (cloud deletions can’t be undone in place)' : ''};
+        Use server replaces the local copy{hasLocal && !serverDeleted ? '; Duplicating keeps the cloud copy here and saves local as a new build' : ''}.
       </p>
       <div className="account-conflict-actions" role="group" aria-label={`Resolve conflict for ${localTitle}`}>
         {actions.map((action) => (
