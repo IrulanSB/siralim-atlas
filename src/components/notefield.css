@@ -1,0 +1,80 @@
+/* Shared inline NoteField (Workbench boxes, Inspector item details, Submit notes). */
+.notefield {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  width: 100%;
+}
+.notefield-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--faint, #7a8172);
+  font: 650 11px/1.2 var(--font-mono, monospace);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.notefield-label svg { flex: none; color: var(--gold, #c0a25c); }
+.notefield-label > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notefield-count {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--faint, #7a8172);
+}
+.notefield-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 58px;
+  padding: 5px 7px;
+  border: 1px solid var(--obs-line, #2b3026);
+  border-radius: 2px;
+  background: #0d110d;
+  color: var(--ink-soft, #c9c7b8);
+  font: 400 12px/1.45 var(--font-sans, inherit);
+  resize: vertical;
+}
+.notefield-input::placeholder { color: var(--faint, #7a8172); font-size: 11px; }
+.notefield-input:hover { border-color: var(--obs-line-strong, #3a3d2c); }
+.notefield-input:focus {
+  outline: 1px solid var(--gold, #c0a25c);
+  outline-offset: 0;
+  border-color: var(--gold, #c0a25c);
+  background: #101410;
+}
+.notefield.is-compact { gap: 2px; }
+.notefield.is-compact .notefield-label {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+}
+.notefield.is-compact .notefield-input {
+  min-height: 24px;
+  height: 24px;
+  padding: 3px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  resize: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notefield.is-compact .notefield-input:focus { height: 44px; resize: vertical; overflow: auto; }
+.notefield-hint {
+  margin: 0;
+  color: var(--faint, #7a8172);
+  font-size: 11px;
+  line-height: 1.35;
+}
+@media (pointer: coarse), (max-width: 720px) {
+  .notefield-input { font-size: 12px; }
+  .notefield.is-compact .notefield-input { min-height: 32px; height: 32px; font-size: 12px; }
+  .notefield.is-compact .notefield-input:focus { height: 56px; }
+}

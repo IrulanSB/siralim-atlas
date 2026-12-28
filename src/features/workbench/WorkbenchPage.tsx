@@ -43,8 +43,10 @@ import {
 } from './workbenchHelpers';
 import type { TraitSlotRef } from './workbenchHelpers';
 import type { AdvicePickerTarget } from '../../lib/advisor';
-import type { AsideTab, GearTab, MaxPulse, PickerRequest, SourceFocus, TeamTab, TraitSlotKind } from './types';
-import { readTeamTab, writeTeamTab } from './teamTabMemory';
+import { setItemNote } from '../../lib/itemNotes';
+import type { AsideTab, BoxFocus, BoxKind, GearTab, MaxPulse, PickerRequest, SourceFocus, TeamTab, TraitSlotKind } from './types';
+import { readRememberedBox, writeTeamTab } from './teamTabMemory';
+import { BoxInspector } from './BoxInspector';
 import type { IssueQuickAction } from './SourcesAside';
 import { traitFocus } from './sources';
 import './workbench.css';
@@ -55,7 +57,7 @@ const SLOT_CLIPBOARD_KEY = 'siralim.atlas.wb.slotClipboard';
 const DOCK_COLLAPSED_KEY = 'siralim.atlas.wb.dockCollapsed';
 const SPEC_SKIP_KEY_PREFIX = 'siralim.atlas.wb.specSkipped.';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
-const TEAM_SECTION_TABS: Record<string, TeamTab> = {
+const TEAM_SECTION_TABS: Record<string, BoxKind> = {
   relic: 'relics',
   relics: 'relics',
   cards: 'cards',
@@ -71,7 +73,10 @@ const TEAM_SECTION_TABS: Record<string, TeamTab> = {
   traits: 'artifact',
   nether: 'nether',
   gems: 'gems',
-  slotNotes: 'slotNotes',
+  slotNotes: 'slot',
+  slotnotes: 'slot',
+  slot: 'slot',
+  creature: 'slot',
 };
 const GEAR_FIELD_TABS: Record<string, GearTab> = {
   artifact: 'artifact',
@@ -81,11 +86,19 @@ const GEAR_FIELD_TABS: Record<string, GearTab> = {
   gems: 'gems',
   notes: 'notes',
 };
-const GEAR_TO_TEAM_TAB: Record<GearTab, TeamTab> = {
+const GEAR_TO_BOX: Record<GearTab, BoxKind> = {
   artifact: 'artifact',
   nether: 'nether',
   gems: 'gems',
-  notes: 'slotNotes',
+  notes: 'slot',
+};
+const GEAR_ANCHOR: Record<string, string> = {
+  artifact: 'artifact',
+  artifactTrait: 'artifactTrait',
+  traits: 'artifactTrait',
+  nether: 'nether',
+  gems: 'gems',
+  notes: 'slot',
 };
 
 // ---------------------------------------------------------------------------
@@ -579,12 +592,17 @@ export function WorkbenchPage() {
   const [activeSlot, setActiveSlot] = useState(0);
   const [activeTrait, setActiveTrait] = useState<TraitSlotKind>('innate');
   const [hoverTrait, setHoverTrait] = useState<{ slotIndex: number; kind: TraitSlotKind } | null>(null);
-  // Last category is remembered across creature selection, reloads and builds (localStorage).
-  const [teamTab, setTeamTabState] = useState<TeamTab>(() => readTeamTab());
-  const setTeamTab = useCallback((next: TeamTab) => {
-    setTeamTabState(next);
-    writeTeamTab(next);
+  // Last selected visual box is remembered across creature selection, reloads and builds (localStorage).
+  const [boxFocus, setBoxFocusState] = useState<BoxFocus | null>(() => {
+    const remembered = readRememberedBox();
+    return remembered ? { box: remembered, slotIndex: 0 } : null;
+  });
+  const setBoxFocus = useCallback((next: BoxFocus | null) => {
+    setBoxFocusState(next);
+    if (next) writeTeamTab(next.box);
   }, []);
+  const activeSlotRef = useRef(0);
+  activeSlotRef.current = activeSlot;
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() => readDockCollapsed());
   const [mobileDockOpen, setMobileDockOpen] = useState(false);
   const [narrowViewport, setNarrowViewport] = useState<boolean>(() => isNarrowDock());
@@ -774,7 +792,7 @@ export function WorkbenchPage() {
     return () => root.removeEventListener('wheel', onWheel);
   }, [buildId]);
 
-  // Opening a different build starts fresh at Slot 01; the remembered category stays as selected.
+  // Opening a different build starts fresh at Slot 01; the remembered box stays as selected.
   useEffect(() => {
     lastSlotRef.current = 0;
     setActiveSlot(0);
@@ -784,6 +802,8 @@ export function WorkbenchPage() {
     setFlash(null);
     setAsideTab('inspector');
     setSourceFocus(null);
+    const remembered = readRememberedBox();
+    setBoxFocusState(remembered ? { box: remembered, slotIndex: 0 } : null);
     setPicker(null);
     setShareOpen(false);
     setActionsOpen(false);
@@ -802,6 +822,9 @@ export function WorkbenchPage() {
     if (routeState?.chooseSpec || routeState?.openAdvisor) return;
     if (blankBuild && !hasSpecSkipMarker(build.id)) {
       setSetupFirstRun(true);
+      setBoxFocusState((prev) => prev ?? { box: 'spec', slotIndex: 0 });
+      setAsideTab('inspector');
+      setDockCollapsed(false);
       setPicker((prev) => (prev ? null : prev));
     }
   }, [build?.id, blankBuild, routeState?.chooseSpec, routeState?.openAdvisor]);
@@ -814,16 +837,18 @@ export function WorkbenchPage() {
     if (!wantsChoose && !wantsAdvisor) return;
     if (wantsChoose) {
       setSetupFirstRun(true);
-      setTeamTab('spec');
+      setBoxFocus({ box: 'spec', slotIndex: 0 });
+      setAsideTab('inspector');
       setPicker(null);
-      setMobileDockOpen(false);
+      setDockCollapsed(false);
+      if (isNarrowDock()) setMobileDockOpen(true);
     }
     if (wantsAdvisor) {
       setPicker(null);
       setAsideTab('advisor');
     }
     navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
-  }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash, setTeamTab]);
+  }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash, setBoxFocus]);
 
   // Legacy deep links: `/build/:id/fusion?slot=N` redirects here; `?slot=N` selects that slot on the Sheet.
   useEffect(() => {
@@ -831,6 +856,7 @@ export function WorkbenchPage() {
     lastSlotRef.current = slotParam;
     setActiveSlot(slotParam);
     setHoverTrait(null);
+    setBoxFocusState((prev) => (prev ? { ...prev, slotIndex: slotParam } : prev));
     navigate(location.pathname, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slotParam, build?.id]);
@@ -860,8 +886,9 @@ export function WorkbenchPage() {
     if (kind) setActiveTrait(kind);
     setPicker(null);
     setSourceFocus(null);
+    setBoxFocus(null);
     setAsideTab((prev) => (prev === 'sources' ? 'inspector' : prev));
-  }, []);
+  }, [setBoxFocus]);
 
   /** Select a slot without opening the mobile Inspector sheet (keyboard slot cycling, category jumps). */
   const selectGearSlot = useCallback((slotIndex: number) => {
@@ -870,6 +897,7 @@ export function WorkbenchPage() {
     setHoverTrait(null);
     setSourceFocus(null);
     setPicker(null);
+    setBoxFocusState((prev) => (prev ? { ...prev, slotIndex, itemId: null } : prev));
     setMobileDockOpen(false);
   }, []);
 
@@ -920,12 +948,23 @@ export function WorkbenchPage() {
     }
   }, []);
 
+  /** Open a visual box's detail/editor in the right-rail Inspector (item-focus mode). */
+  const focusBox = useCallback((box: BoxKind, itemId: string | null = null, slotIndexOverride?: number) => {
+    const slotIndex = Math.max(0, Math.min(Math.max(0, (build?.party.length ?? 1) - 1), slotIndexOverride ?? activeSlotRef.current));
+    setBoxFocus({ box, slotIndex, itemId });
+    setAsideTab('inspector');
+    setSourceFocus(null);
+    setPicker(null);
+    setHoverTrait(null);
+    setDockCollapsed(false);
+    if (isNarrowDock()) setMobileDockOpen(true);
+  }, [build?.party.length, setBoxFocus]);
+
   const openTeamSpec = useCallback(() => {
     setSetupFirstRun(false);
-    setTeamTab('spec');
-    focusCategories();
+    focusBox('spec');
     if (isNarrowDock()) scrollToCategories();
-  }, [focusCategories, scrollToCategories, setTeamTab]);
+  }, [focusBox, scrollToCategories]);
 
   const openChecks = useCallback(() => {
     setPicker(null);
@@ -960,6 +999,7 @@ export function WorkbenchPage() {
     if (kind) setActiveTrait(kind);
     setPicker(null);
     setSourceFocus(null);
+    setBoxFocus(null);
     setAsideTab('inspector');
     setDockCollapsed(false);
     if (isNarrowDock()) setMobileDockOpen(true);
@@ -1019,6 +1059,7 @@ export function WorkbenchPage() {
     showNotice(message, { undo: saved.changed });
     setSourceFocus(null);
     setHoverTrait(null);
+    setBoxFocus(null);
     const targetSlot = signatureSlot ?? 0;
     lastSlotRef.current = targetSlot;
     setActiveSlot(targetSlot);
@@ -1041,6 +1082,8 @@ export function WorkbenchPage() {
     const saved = saveSetup(draft);
     setPicker(null);
     setSourceFocus(null);
+    setBoxFocus(null);
+    setAsideTab('inspector');
     setMobileDockOpen(false);
     if (saved.changed) {
       const specName = draft.specId ? index.specById.get(draft.specId)?.name ?? 'Specialization' : 'Specialization';
@@ -1054,6 +1097,8 @@ export function WorkbenchPage() {
     setSetupFirstRun(false);
     setPicker(null);
     setSourceFocus(null);
+    setBoxFocus(null);
+    setAsideTab('inspector');
     setMobileDockOpen(false);
     clearRouteState();
     showNotice(hadSpec
@@ -1212,6 +1257,9 @@ export function WorkbenchPage() {
       }
       setPicker(null);
       setMobileDockOpen(false);
+      setAsideTab('inspector');
+      setDockCollapsed(false);
+      setBoxFocus({ box: 'relics', slotIndex: activeSlotRef.current, itemId: value });
       return;
     }
     if (req.kind === 'teamCard') {
@@ -1222,6 +1270,9 @@ export function WorkbenchPage() {
       }), `Added ${set?.family ?? 'card set'} cards — target Tier I.`);
       setPicker(null);
       setMobileDockOpen(false);
+      setAsideTab('inspector');
+      setDockCollapsed(false);
+      setBoxFocus({ box: 'cards', slotIndex: activeSlotRef.current, itemId: value });
       return;
     }
     if (req.kind === 'fusion') {
@@ -1252,11 +1303,15 @@ export function WorkbenchPage() {
       }
       setPicker(null);
       setMobileDockOpen(false);
+      setAsideTab('inspector');
+      setBoxFocus({ box: 'relics', slotIndex: activeSlotRef.current, itemId: null });
       return;
     }
     if (req.kind === 'teamCard') {
       setPicker(null);
       setMobileDockOpen(false);
+      setAsideTab('inspector');
+      setBoxFocus({ box: 'cards', slotIndex: activeSlotRef.current, itemId: null });
       return;
     }
     applyPickerValue(req, null);
@@ -1802,19 +1857,23 @@ export function WorkbenchPage() {
     }, 150);
   };
 
-  /** Select a slot and show one of the flattened gear categories (optionally flash an anchor). */
-  const openGearAt = (slotIndex: number, tab: GearTab, anchor?: string) => {
+  /** Select a slot and open one of its visual boxes in the Inspector (optionally flash an anchor). */
+  const openBoxAt = (slotIndex: number, box: BoxKind, anchor?: string) => {
     const slot = build?.party[slotIndex];
     if (!slot) return;
     lastSlotRef.current = slotIndex;
     setActiveSlot(slotIndex);
-    setTeamTab(GEAR_TO_TEAM_TAB[tab]);
-    focusCategories();
+    focusBox(box, null, slotIndex);
     if (anchor) scheduleGearFlash(anchor);
     if (isNarrowDock() && !anchor) scrollToCategories();
   };
 
-  const teamTabForIssueKey = (key: string): TeamTab | null => TEAM_SECTION_TABS[key] ?? null;
+  const openGearAt = (slotIndex: number, tab: GearTab, anchor?: string) => {
+    openBoxAt(slotIndex, GEAR_TO_BOX[tab], anchor);
+  };
+
+  const boxForIssueKey = (key: string): BoxKind | null => TEAM_SECTION_TABS[key] ?? null;
+  const currentSlotClamped = () => Math.max(0, Math.min(Math.max(0, (build?.party.length ?? 1) - 1), activeSlotRef.current));
 
   const jumpToIssue = (issue: ValidationIssue) => {
     if (jumpTimerRef.current != null) {
@@ -1829,16 +1888,18 @@ export function WorkbenchPage() {
       return;
     }
     if (isTeam) {
-      const targetTab = teamTabForIssueKey(key);
-      if (targetTab === 'spec') openTeamSpec();
+      const targetBox = boxForIssueKey(key);
+      if (targetBox === 'spec') openTeamSpec();
       else {
-        if (targetTab) setTeamTab(targetTab);
-        focusCategories();
+        const box = targetBox ?? 'notes';
+        setActiveSlot(currentSlotClamped());
+        lastSlotRef.current = currentSlotClamped();
+        focusBox(box, null, currentSlotClamped());
         if (isNarrowDock()) scrollToCategories();
       }
       return;
     }
-    const si = issue.slotIndex ?? activeSlot;
+    const si = issue.slotIndex ?? activeSlotRef.current;
     if (key === 'fusion') {
       setActiveTrait('fused');
       handleOpenPicker({ kind: 'fusion', slotIndex: si });
@@ -1846,7 +1907,7 @@ export function WorkbenchPage() {
     }
     const gearTab = GEAR_FIELD_TABS[key];
     if (gearTab) {
-      openGearAt(si, gearTab, key === 'traits' ? 'artifact' : key);
+      openGearAt(si, gearTab, key === 'traits' ? 'artifactTrait' : GEAR_ANCHOR[key]);
       return;
     }
     selectSlot(si, key === 'creature' ? 'innate' : activeTrait);
@@ -1860,8 +1921,8 @@ export function WorkbenchPage() {
       return;
     }
     const gearTab = anchor ? GEAR_FIELD_TABS[anchor] : undefined;
-    if (gearTab) {
-      openGearAt(slotIndex, gearTab, anchor === 'traits' ? 'artifact' : anchor);
+    if (gearTab && anchor) {
+      openGearAt(slotIndex, gearTab, anchor === 'traits' ? 'artifactTrait' : GEAR_ANCHOR[anchor]);
       return;
     }
     selectSlot(slotIndex);
@@ -1870,11 +1931,11 @@ export function WorkbenchPage() {
 
   const goToTeamSection = (section?: string) => {
     const key = section === 'relics' ? 'relic' : section;
-    const targetTab = key ? teamTabForIssueKey(key) : null;
-    if (targetTab === 'spec') openTeamSpec();
+    const targetBox = key ? boxForIssueKey(key) : null;
+    if (targetBox === 'spec') openTeamSpec();
     else {
-      if (targetTab) setTeamTab(targetTab);
-      focusCategories();
+      const box = targetBox ?? 'notes';
+      focusBox(box, null, currentSlotClamped());
       if (isNarrowDock()) scrollToCategories();
     }
   };
@@ -2325,6 +2386,44 @@ export function WorkbenchPage() {
     removeExtraGems,
   };
 
+  // Inline notes write to the shared itemNotes model (mirrors legacy slot/nether notes) and
+  // build.notes; coalesced so typing stays a single Undo step per note field.
+  const handleItemNoteChange = useCallback((key: string, value: string) => {
+    if (!buildId) return;
+    updateBuild(buildId, (b) => setItemNote(b, key, value), { coalesceKey: `wb-note-${key}` });
+  }, [buildId, updateBuild]);
+
+  const handleBuildNotesChange = useCallback((value: string) => {
+    if (!buildId) return;
+    updateBuild(buildId, (b) => ({ ...b, notes: value }), { coalesceKey: 'wb-build-notes' });
+  }, [buildId, updateBuild]);
+
+  const boxDetail = boxFocus ? (
+    <BoxInspector
+      build={build}
+      data={data}
+      index={index}
+      boxFocus={boxFocus}
+      activeSlot={safeSlotIndex}
+      issues={issues}
+      patchSlot={patchSlot}
+      openPicker={handleOpenPicker}
+      openSources={openSources}
+      onOpenChecks={openChecks}
+      tools={tools}
+      onUpdate={(updater, message) => runToolUpdate(updater, message)}
+      onItemNoteChange={handleItemNoteChange}
+      onBuildNotesChange={handleBuildNotesChange}
+      onRunMax={(actionId, slotIndex) => runMaxAction(actionId, slotIndex)}
+      maxPulse={bulkPulse}
+      onFocusBox={(box, itemId) => focusBox(box, itemId)}
+      setupFirstRun={setupFirstRun}
+      onSetupConfirm={handleSetupConfirm}
+      onSetupSaveExit={handleSetupSaveExit}
+      onSetupSkip={handleSetupSkip}
+    />
+  ) : null;
+
   const pickerBanner = pickerView
     ? (picker?.reason ? (
       <>
@@ -2507,14 +2606,12 @@ export function WorkbenchPage() {
                 patchSlot={patchSlot}
                 tools={tools}
                 activeSlot={safeSlotIndex}
-                activeTab={teamTab}
-                onTabChange={setTeamTab}
+                selectedBox={boxFocus}
+                onFocusBox={(box, itemId) => focusBox(box, itemId)}
+                onItemNoteChange={handleItemNoteChange}
+                onBuildNotesChange={handleBuildNotesChange}
                 onRunMax={(actionId, slotIndex) => runMaxAction(actionId, slotIndex)}
                 maxPulse={bulkPulse}
-                setupFirstRun={setupFirstRun}
-                onSetupConfirm={handleSetupConfirm}
-                onSetupSaveExit={handleSetupSaveExit}
-                onSetupSkip={handleSetupSkip}
               />
             </div>
           </div>
@@ -2596,6 +2693,9 @@ export function WorkbenchPage() {
                 onChooseSpec={openTeamSpec}
                 hasSpec={!!spec}
                 onCollapse={() => setDockCollapsed(true)}
+                boxFocus={boxFocus}
+                boxDetail={boxDetail}
+                onExitBoxFocus={() => setBoxFocus(null)}
               />
             )}
           </aside>

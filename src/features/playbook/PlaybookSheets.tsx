@@ -23,6 +23,7 @@ import { selectedPerksInOrder } from '../../lib/perkOrder';
 import { personalityEffectText, personalityRuleOf, personalityStatShort } from '../../lib/personality';
 import { EVIDENCE_KINDS, formatNumber, titleCase } from '../../lib/format';
 import { formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel } from '../../lib/sourceLabels';
+import { cardNoteKey, getItemNote, guildNoteKey, relicNoteKey, slotNoteKey } from '../../lib/itemNotes';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
 import {
   GUILD_WIKI_LABEL,
@@ -397,7 +398,9 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
               <dd>{netherSpellIds.length ? netherSpellIds.map((id) => index.spellById.get(id)?.name ?? 'Unknown spell').join(', ') : 'None'}</dd>
             </div>
             <div><dt>Extra Spell Gem slots</dt><dd>{nether.extraGemSlots}</dd></div>
-            {nether.note.trim() && <div><dt>Note</dt><dd>{nether.note}</dd></div>}
+            {(getItemNote(build, slotNoteKey('nether', slotIndex)) || nether.note).trim() && (
+              <div><dt>Note</dt><dd>{getItemNote(build, slotNoteKey('nether', slotIndex)) || nether.note}</dd></div>
+            )}
           </dl>
           <p className="plan-rule-note">
             Nether Stones are random rolls — this records a target blueprint only. Up to {data.rules.netherStoneRules.maxTraits} traits and {data.rules.netherStoneRules.maxSpells} spells; the Nether Slot needs Artifact tier {tierRules.netherTier}{tierRules.netherRequiresExtraUpgrade ? ' plus the extra upgrade' : ''}.
@@ -469,8 +472,17 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
         )}
       </div>
 
-      {slot.notes.trim() && (
-        <p className="plan-slot-notes"><strong>Slot commentary:</strong> {slot.notes}</p>
+      {(() => {
+        const noteLines: [string, string][] = [
+          ['Artifact note', getItemNote(build, slotNoteKey('artifact', slotIndex))],
+          ['Spell Gems note', getItemNote(build, slotNoteKey('gems', slotIndex))],
+        ].filter((entry): entry is [string, string] => !!entry[1].trim());
+        return noteLines.map(([label, text]) => (
+          <p className="plan-slot-notes" key={label}><strong>{label}:</strong> {text}</p>
+        ));
+      })()}
+      {(getItemNote(build, slotNoteKey('slot', slotIndex)) || slot.notes).trim() && (
+        <p className="plan-slot-notes"><strong>Slot commentary:</strong> {getItemNote(build, slotNoteKey('slot', slotIndex)) || slot.notes}</p>
       )}
     </article>
   );
@@ -480,7 +492,7 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
 // Compact party checklist card
 // ---------------------------------------------------------------------------
 
-export function CompactSlotCard({ slot, slotIndex, data, index }: { slot: PartySlot; slotIndex: number; data: AppData; index: DataIndexes }) {
+export function CompactSlotCard({ slot, slotIndex, build, data, index }: { slot: PartySlot; slotIndex: number; build?: Build; data: AppData; index: DataIndexes }) {
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
   const effectiveClass = effectiveCreatureClass(slot, index) || '';
@@ -555,8 +567,14 @@ export function CompactSlotCard({ slot, slotIndex, data, index }: { slot: PartyS
     if (netherTraitIds.length) netherBits.push(`Traits: ${netherTraitIds.map((id) => index.traitById.get(id)?.name ?? 'Unknown').join(', ')}`);
     if (netherSpellIds.length) netherBits.push(`Spells: ${netherSpellIds.map((id) => index.spellById.get(id)?.name ?? 'Unknown').join(', ')}`);
     if (nether.extraGemSlots > 0) netherBits.push(`+${nether.extraGemSlots} gem slot${nether.extraGemSlots === 1 ? '' : 's'}`);
-    if (nether.note.trim()) netherBits.push(nether.note.trim());
+    const netherNote = (build ? getItemNote(build, slotNoteKey('nether', slotIndex)) : nether.note) || nether.note;
+    if (netherNote.trim()) netherBits.push(netherNote.trim());
   }
+  const compactSlotNote = ((build ? getItemNote(build, slotNoteKey('slot', slotIndex)) : '') || slot.notes || '').trim();
+  const compactExtraNotes: [string, string][] = build ? [
+    ['Artifact note', getItemNote(build, slotNoteKey('artifact', slotIndex))],
+    ['Spell Gems note', getItemNote(build, slotNoteKey('gems', slotIndex))],
+  ].filter((entry): entry is [string, string] => !!entry[1].trim()) : [];
 
   return (
     <article className="pb-compact-slot" data-slot={slotIndex + 1}>
@@ -608,7 +626,10 @@ export function CompactSlotCard({ slot, slotIndex, data, index }: { slot: PartyS
           {gemLines.map((g) => <span key={g.gi} className="pb-compact-gem">{g.text}</span>)}
         </div>
       )}
-      {slot.notes.trim() && <p className="pb-compact-line pb-compact-notes"><span className="plan-label">Slot commentary</span> {slot.notes.trim()}</p>}
+      {compactExtraNotes.map(([label, text]) => (
+        <p key={label} className="pb-compact-line pb-compact-notes"><span className="plan-label">{label}</span> {text.trim()}</p>
+      ))}
+      {compactSlotNote && <p className="pb-compact-line pb-compact-notes"><span className="plan-label">Slot commentary</span> {compactSlotNote}</p>}
     </article>
   );
 }
@@ -818,6 +839,9 @@ export function TeamRelicsPanel({ build, data, index }: { build: Build; data: Ap
                     <em>Piety</em> Awaken {formatNumber(relicCost.unlock)} + upgrades {formatNumber(relicCost.upgrades)} = <strong>{formatNumber(relicCost.total)}</strong>
                   </span>
                 </div>
+                {getItemNote(build, relicNoteKey(relic.id)).trim() && (
+                  <p className="plan-slot-notes"><strong>Relic note:</strong> {getItemNote(build, relicNoteKey(relic.id))}</p>
+                )}
                 {unlocked.length === 0 ? (
                   <p className="plan-muted-line">No rank effects unlocked yet — the first unlocks at rank {rankRows[0]?.rank ?? 10}.</p>
                 ) : (
@@ -875,6 +899,9 @@ export function TeamCardsPanel({ build, index }: { build: Build; index: DataInde
                   <span className="mini-tag mini-gold">Target Tier {roman(target)}</span>
                   {target > tiers.length && <span className="mini-tag mini-red">Beyond {tiers.length} tiers</span>}
                 </div>
+                {getItemNote(build, cardNoteKey(cid)).trim() && (
+                  <p className="plan-slot-notes"><strong>Card note:</strong> {getItemNote(build, cardNoteKey(cid))}</p>
+                )}
                 <ul className="plan-tier-list">
                   {tiers.map((t) => {
                     const reached = target >= t.tier;
@@ -930,6 +957,9 @@ export function TeamGuildsPanel({ build, data }: { build: Build; data: AppData }
                 <p className="plan-guild-meta"><em>Currency</em> {guild.currency} · <em>Receptionist</em> {guild.receptionist}</p>
                 <p className="plan-guild-bonuses"><em>Bonuses</em> {guild.bonuses.join(' · ')}</p>
                 <p className="plan-guild-unlock"><em>Unlock</em> {guild.unlock}</p>
+                {getItemNote(build, guildNoteKey(gid)).trim() && (
+                  <p className="plan-slot-notes"><strong>Guild note:</strong> {getItemNote(build, guildNoteKey(gid))}</p>
+                )}
               </div>
             );
           })}

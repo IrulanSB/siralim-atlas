@@ -5,15 +5,17 @@ import {
   ListChecks, RefreshCw, RotateCcw, Send, WifiOff,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
-import { useBuilds } from '../../lib/store';
+import { useBuildActions, useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { CreatureSprite, StatusPill } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
+import { NoteField } from '../../components/NoteField';
 import { Accordion } from '../../components/obsidian';
 import { formatDateTime } from '../../lib/format';
+import { collectBuildNoteFields, setItemNote, slotNoteKey } from '../../lib/itemNotes';
 import {
   SUBMISSION_LIMITS, SUBMISSION_STAGES, SUBMISSION_TAGS, SUBMISSION_TAG_LABELS,
-  addReceipt, applySlotNotesOverlay, approvedRevisionTargets, buildAtlasSubmissionRequest, buildSubmissionHash,
+  addReceipt, approvedRevisionTargets, buildAtlasSubmissionRequest, buildSubmissionHash,
   clearDraftMetaForBuild, copyTextToClipboard, detectBuildRevisionTarget, diffSubmissionAgainstShared,
   emptySubmissionDraft, isSubmissionStage, isSubmissionTag, loadDraftMetaForBuild, loadReceipts,
   receiptFromAtlasSubmission, resolveRevisionTargetByRef, saveDraftMetaForBuild, sharedBuildsList, sharedPageUrl,
@@ -121,10 +123,13 @@ export function initialSubmitMeta(
   const base = emptyMetaState();
   const loaded = loadDraftMetaForBuild(build.id);
   const hasDraft = Object.keys(loaded).length > 0;
+  const savedNotes = (build.notes ?? '').replace(/\r\n?/g, '\n');
   const meta: MetaState = {
     ...base,
     ...loaded,
     title: (loaded.title && loaded.title.trim()) ? loaded.title : build.name.trim().slice(0, SUBMISSION_LIMITS.titleMax),
+    // Build notes are the canonical source of strategy/notes; fall back to legacy draft meta.
+    strategy: savedNotes.trim() ? savedNotes.slice(0, Math.max(SUBMISSION_LIMITS.strategyMax, SUBMISSION_LIMITS.notesMax)) : (loaded.strategy ?? base.strategy),
     tags: loaded.tags ?? base.tags,
     slotNotes: loaded.slotNotes ?? base.slotNotes,
     contentWarnings: loaded.contentWarnings ?? base.contentWarnings,
@@ -322,6 +327,7 @@ interface SubmittedState {
 function SubmitPageInner({ build }: { build: Build }) {
   const { data, index } = useAppData();
   const navigate = useNavigate();
+  const { updateBuild: updateSavedBuild, patchBuild: patchSavedBuild } = useBuildActions();
   const [searchParams] = useSearchParams();
   const reviseParam = (searchParams.get('revise') ?? '').trim();
 
@@ -423,6 +429,52 @@ function SubmitPageInner({ build }: { build: Build }) {
     saveDraftMetaForBuild(build.id, meta);
   }, [build.id, meta]);
 
+  // Two-way sync: Build notes ↔ Submit Strategy & game plan. Typing here writes to the
+  // build store (so the Sheet's Build notes box updates); edits made in the Sheet update here.
+  const prevBuildNotesRef = useRef(build.notes);
+  const initialStrategyPushedRef = useRef(false);
+  useEffect(() => {
+    if (!initialStrategyPushedRef.current) {
+      initialStrategyPushedRef.current = true;
+      const trimmedNotes = (build.notes ?? '').trim();
+      if (!trimmedNotes && meta.strategy.trim()) {
+        patchSavedBuild(build.id, { notes: meta.strategy }, { coalesceKey: 'submit-strategy' });
+      }
+      return;
+    }
+    if (prevBuildNotesRef.current === build.notes) return;
+    prevBuildNotesRef.current = build.notes;
+    setMeta((prev) => (prev.strategy === build.notes ? prev : { ...prev, strategy: build.notes }));
+  }, [build.notes, build.id, meta.strategy, patchSavedBuild]);
+
+  // Migrate legacy slot-notes draft overlays into the build's shared item notes (no overlay-only path).
+  const legacySlotNotes = meta.slotNotes;
+  useEffect(() => {
+    const hasLegacy = Array.isArray(legacySlotNotes)
+      && legacySlotNotes.some((entry) => typeof entry === 'string' && entry.trim() !== '');
+    if (!hasLegacy) return;
+    updateSavedBuild(build.id, (b) => {
+      let next = b;
+      legacySlotNotes.forEach((entry, i) => {
+        if (typeof entry === 'string' && entry.trim()) next = setItemNote(next, slotNoteKey('slot', i), entry);
+      });
+      return next;
+    }, { coalesceKey: 'submit-legacy-notes' });
+    setMeta((prev) => ({ ...prev, slotNotes: [] }));
+  }, [build.id, legacySlotNotes, updateSavedBuild]);
+
+  const updateStrategy = useCallback((value: string) => {
+    setMeta((prev) => ({ ...prev, strategy: value }));
+    prevBuildNotesRef.current = value;
+    patchSavedBuild(build.id, { notes: value }, { coalesceKey: 'submit-strategy' });
+  }, [build.id, patchSavedBuild]);
+
+  const updateItemNote = useCallback((key: string, value: string) => {
+    updateSavedBuild(build.id, (b) => setItemNote(b, key, value), { coalesceKey: `submit-note-${key}` });
+  }, [build.id, updateSavedBuild]);
+
+  const itemNoteFields = useMemo(() => collectBuildNoteFields(build, index, data), [build, index, data]);
+
   const updateMeta = useCallback(<K extends keyof MetaState>(key: K, value: MetaState[K]) => {
     setMeta((prev) => ({ ...prev, [key]: value }));
   }, []);
@@ -454,7 +506,8 @@ function SubmitPageInner({ build }: { build: Build }) {
   const warnings = preflight.buildIssues.filter((issue) => issue.severity === 'warning');
 
   // Live Simulated evidence is derived from the saved build only (not re-run on metadata typing).
-  const previewBuild = useMemo(() => applySlotNotesOverlay(build, meta.slotNotes), [build, meta.slotNotes]);
+  // Notes live on the build itself (inline itemNotes + build.notes), so no overlay-only copy is used.
+  const previewBuild = build;
   const evidence = useMemo(() => computeSimulatedEvidence(data, previewBuild, { index }), [data, previewBuild, index]);
   const checkRows = useMemo(
     () => submitCheckRows({ validation: preflight, build, specName: chosenSpecName, evidence }),
@@ -652,6 +705,7 @@ function SubmitPageInner({ build }: { build: Build }) {
     const fresh: MetaState = {
       ...emptyMetaState(),
       title: build.name.trim().slice(0, SUBMISSION_LIMITS.titleMax),
+      strategy: build.notes,
       slotNotes: Array.from({ length: 6 }, () => ''),
     };
     setSubmitted(null);
@@ -1003,12 +1057,39 @@ function SubmitPageInner({ build }: { build: Build }) {
                     value={meta.strategy}
                     maxLength={SUBMISSION_LIMITS.strategyMax}
                     placeholder="How the party works: opening setup, priorities, key pieces, weaknesses or caveats."
-                    onChange={(e) => updateMeta('strategy', e.target.value)}
+                    onChange={(e) => updateStrategy(e.target.value)}
                     onBlur={() => touch('strategy')}
                     aria-invalid={showError('strategy') || undefined}
                   />
-                  <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters.</p>
+                  <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters. Synced with the build&apos;s Build notes (Sheet), Playbook and exports — edits save back to the build.</p>
                   {renderMetaError('strategy')}
+                </div>
+
+                <div className="submit-notes-panel" id="submit-notes">
+                  <div className="submit-label-row">
+                    <span className="submit-label">Notes from the build</span>
+                    <span className="submit-notes-count">{itemNoteFields.length} field{itemNoteFields.length === 1 ? '' : 's'}</span>
+                  </div>
+                  <p className="submit-hint">
+                    Pulled live from the same inline note fields as the Sheet (Artifact, Spell Gems, Netherstone, Relics, Cards, Guilds and slot notes). Edits here write straight back into the build — there is no separate overlay copy.
+                  </p>
+                  {itemNoteFields.length === 0 ? (
+                    <p className="submit-hint submit-notes-empty">No item notes yet. Add them inline in the Sheet boxes and they appear here automatically.</p>
+                  ) : (
+                    <div className="submit-notes-list">
+                      {itemNoteFields.map((field) => (
+                        <NoteField
+                          key={field.key}
+                          label={field.label}
+                          value={field.value}
+                          rows={2}
+                          maxLength={SUBMISSION_LIMITS.slotNotesMax}
+                          onChange={(next) => updateItemNote(field.key, next)}
+                          placeholder="Add a note…"
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <Accordion

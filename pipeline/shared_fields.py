@@ -615,6 +615,110 @@ def manual_gem_slot_bonus(slot: Any) -> int:
     return max(0, min(MANUAL_GEM_SLOT_CAP, int(math.floor(float(raw) + 0.5))))
 
 
+# ---------------------------------------------------------------------------
+# Additive per-item notes (`build.itemNotes`)
+# ---------------------------------------------------------------------------
+# Mirrors src/lib/itemNotes.ts. Keys are stable refs:
+#   slot|artifact|nether|gems:<1-6>, relic:<relicId>, card:<cardSetId>, guild:<guildId>
+# Optional field: approved records / shared builds written before it remain valid.
+ITEM_NOTES_MAX_ENTRIES = 64
+ITEM_NOTE_MAX = 500
+ITEM_NOTE_KEY_MAX = 120
+ITEM_NOTE_SLOT_RE = re.compile(r"^(?:slot|artifact|nether|gems):[1-6]$")
+ITEM_NOTE_ENTITY_RE = re.compile(r"^(?:relic|card|guild):[^\s\x00-\x1f\x7f]{1,110}$")
+_ITEM_NOTE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_ITEM_NOTE_HTML_RE = re.compile(r"<\s*/?\s*[a-zA-Z!?][^>]*>")
+_ITEM_NOTE_SCRIPT_RE = re.compile(r"\b(?:javascript|vbscript)\s*:", re.I)
+_ITEM_NOTE_EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
+
+
+def item_note_key_ok(key: Any) -> bool:
+    if not isinstance(key, str) or not key or len(key) > ITEM_NOTE_KEY_MAX or key != key.strip():
+        return False
+    return bool(ITEM_NOTE_SLOT_RE.match(key) or ITEM_NOTE_ENTITY_RE.match(key))
+
+
+def item_note_text_problem(text: str) -> str | None:
+    if _ITEM_NOTE_CONTROL_RE.search(text):
+        return "contains unsupported control characters"
+    if _ITEM_NOTE_HTML_RE.search(text) or _ITEM_NOTE_SCRIPT_RE.search(text):
+        return "contains HTML or script markup; plain text only"
+    if _ITEM_NOTE_EMAIL_RE.search(text):
+        return "contains an email address; remove personal contact details"
+    return None
+
+
+def validate_item_notes(raw) -> list[str]:
+    """Validate optional build.itemNotes. Returns error messages (empty when valid)."""
+    errors: list[str] = []
+    if not isinstance(raw, dict):
+        return ["must be an object mapping note keys to text."]
+    if len(raw) > ITEM_NOTES_MAX_ENTRIES:
+        errors.append(f"has too many entries (max {ITEM_NOTES_MAX_ENTRIES}).")
+    for key, value in raw.items():
+        if not item_note_key_ok(key):
+            errors.append(f"key {key!r} is not a supported note reference.")
+            continue
+        if not isinstance(value, str):
+            errors.append(f"value for {key!r} must be a string.")
+            continue
+        text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if len(text) > ITEM_NOTE_MAX:
+            errors.append(f"value for {key!r} is too long (max {ITEM_NOTE_MAX} characters).")
+        problem = item_note_text_problem(text)
+        if problem:
+            errors.append(f"value for {key!r} {problem}.")
+    return errors
+
+
+def clean_item_notes(raw) -> dict[str, str]:
+    """Trimmed canonical itemNotes dict (sorted keys, blanks/invalid dropped)."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in sorted(raw.keys()):
+        if len(out) >= ITEM_NOTES_MAX_ENTRIES:
+            break
+        if not item_note_key_ok(key):
+            continue
+        value = raw.get(key)
+        if not isinstance(value, str):
+            continue
+        text = value.replace("\r\n", "\n").replace("\r", "\n").strip()[:ITEM_NOTE_MAX]
+        if not text:
+            continue
+        out[key] = text
+    return out
+
+
+def canonical_item_notes(raw, build: Any = None) -> dict[str, str]:
+    """Clean itemNotes and drop slot/nether duplicates already mirrored in legacy fields."""
+    notes = clean_item_notes(raw)
+    if isinstance(build, dict):
+        party = build.get("party") if isinstance(build.get("party"), list) else []
+        for i, slot in enumerate(party[:6]):
+            if not isinstance(slot, dict):
+                continue
+            legacy_slot = slot.get("notes")
+            legacy_slot_text = (
+                legacy_slot.replace("\r\n", "\n").replace("\r", "\n").strip()
+                if isinstance(legacy_slot, str) else ""
+            )
+            skey = f"slot:{i + 1}"
+            if notes.get(skey) and legacy_slot_text and notes[skey] == legacy_slot_text:
+                notes.pop(skey, None)
+            nether = slot.get("nether") if isinstance(slot.get("nether"), dict) else {}
+            legacy_nether = nether.get("note")
+            legacy_nether_text = (
+                legacy_nether.replace("\r\n", "\n").replace("\r", "\n").strip()
+                if isinstance(legacy_nether, str) else ""
+            )
+            nkey = f"nether:{i + 1}"
+            if notes.get(nkey) and legacy_nether_text and notes[nkey] == legacy_nether_text:
+                notes.pop(nkey, None)
+    return notes
+
+
 def allowed_gem_slots(
     build: dict[str, Any],
     slot: Any,

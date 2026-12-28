@@ -10,20 +10,38 @@ export type AsideTab = 'inspector' | 'advisor' | 'checks' | 'sources';
 export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
 
 /**
- * Top-level categories in the Sheet's bottom panel, for the selected creature / build:
- * Spec & Perks · Artifact · Nether · Spell Gems · Slot Notes · Relics · Cards · Guilds · Build Notes.
- * (Acquisition lives on the top workspace rail at /build/:id/acquisition.)
+ * Visual gear-box ids in the Sheet's grouped bottom panel (no tab strip):
+ * Creature & Spec (Spec & Perks, Slot note) · Loadout (Artifact, Netherstone, Spell Gems) ·
+ * Build-wide (Relics, Cards, Guilds, Build notes). Clicking a box opens its detail in Inspector.
  */
-export type TeamTab =
+export type BoxKind =
   | 'spec'
+  | 'slot'
   | 'artifact'
   | 'nether'
   | 'gems'
-  | 'slotNotes'
   | 'relics'
   | 'cards'
   | 'guilds'
   | 'notes';
+
+/** Inspector item-focus state: which box is open for which slot (and optional item id). */
+export interface BoxFocus {
+  box: BoxKind;
+  slotIndex: number;
+  /** Optional entity focus inside a box (e.g. relicId, cardSetId, guildId). */
+  itemId?: string | null;
+}
+
+/** Build-wide boxes are not tied to a single slot, but keep the active slot for context. */
+export const BUILD_WIDE_BOXES: readonly BoxKind[] = ['relics', 'cards', 'guilds', 'notes'];
+
+export function isBuildWideBox(box: BoxKind): boolean {
+  return BUILD_WIDE_BOXES.includes(box);
+}
+
+/** Remembered Sheet box selection (legacy category memory kept compatible). */
+export type TeamTab = BoxKind;
 
 /** Trait slot kinds shown side-by-side on every roster row. */
 export type TraitSlotKind = 'innate' | 'fused' | 'artifact';

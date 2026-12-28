@@ -32,6 +32,7 @@ import {
   type PlaybookSourcesMode,
 } from '../../lib/playbookStore';
 import { buildAcquisitionGuide, type BuildGuide } from '../../lib/guide';
+import { cardNoteKey, getItemNote, guildNoteKey, relicNoteKey, slotNoteKey } from '../../lib/itemNotes';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { resolveInstabilityMetadata } from '../../lib/sim/instability';
@@ -408,7 +409,7 @@ function effectiveStatsMarkdown(slot: PartySlot, index: DataIndexes): string | n
   return `base stats: ${stats.map((key) => `${num(eff[key])} ${labels[key]}`).join(' · ')}`;
 }
 
-function compactSlotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, index: DataIndexes): string[] {
+function compactSlotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, index: DataIndexes, build?: Build): string[] {
   const out: string[] = [];
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
@@ -487,13 +488,20 @@ function compactSlotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppD
     })
     .filter((x): x is string => !!x);
   if (gemLines.length) out.push(`- **Spell Gems:** ${esc(gemLines.join('; '))}`);
-  if (slot.notes.trim()) out.push(`- **Slot commentary:** ${oneLine(slot.notes)}`);
+  if (build) {
+    const artifactNote = getItemNote(build, slotNoteKey('artifact', slotIndex));
+    const gemsNote = getItemNote(build, slotNoteKey('gems', slotIndex));
+    if (artifactNote.trim()) out.push(`- **Artifact note:** ${oneLine(artifactNote)}`);
+    if (gemsNote.trim()) out.push(`- **Spell Gems note:** ${oneLine(gemsNote)}`);
+  }
+  const compactSlotNote = (build ? getItemNote(build, slotNoteKey('slot', slotIndex)) : '') || slot.notes;
+  if (compactSlotNote.trim()) out.push(`- **Slot commentary:** ${oneLine(compactSlotNote)}`);
   out.push('');
   return out;
 }
 
 function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, index: DataIndexes, build: Build, mode: 'compact' | 'full' = 'full'): string[] {
-  if (mode === 'compact') return compactSlotMarkdownLines(slot, slotIndex, data, index);
+  if (mode === 'compact') return compactSlotMarkdownLines(slot, slotIndex, data, index, build);
   const out: string[] = [];
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const heading = creature?.name ?? (slot.creatureId ? 'Unknown creature' : 'No creature chosen');
@@ -608,6 +616,8 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
       out.push('- **Spell Slot:** empty');
     }
   }
+  const artifactNoteMd = getItemNote(build, slotNoteKey('artifact', slotIndex));
+  if (artifactNoteMd.trim()) out.push(`- **Artifact note:** ${oneLine(artifactNoteMd)}`);
 
   const nether = slot.nether;
   const hasNether = nether.enabled || netherTraitIds.length > 0 || netherSpellIds.length > 0 || nether.extraGemSlots > 0 || !!nether.note.trim();
@@ -617,7 +627,8 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
     out.push(`- **Traits (${netherTraitIds.length}/${data.rules.netherStoneRules.maxTraits}):** ${netherTraitIds.length ? netherTraitIds.map((id) => { const t = index.traitById.get(id); return t ? esc(t.name) : 'unknown trait'; }).join(', ') : 'none'}`);
     out.push(`- **Spells (${netherSpellIds.length}/${data.rules.netherStoneRules.maxSpells}):** ${netherSpellIds.length ? netherSpellIds.map((id) => { const s = index.spellById.get(id); return s ? esc(s.name) : 'unknown spell'; }).join(', ') : 'none'}`);
     out.push(`- **Extra Spell Gem slots:** ${nether.extraGemSlots}`);
-    if (nether.note.trim()) out.push(`- **Note:** ${oneLine(nether.note)}`);
+    const netherNoteMd = getItemNote(build, slotNoteKey('nether', slotIndex)) || nether.note;
+    if (netherNoteMd.trim()) out.push(`- **Note:** ${oneLine(netherNoteMd)}`);
   }
 
   const hasGemContent = slot.gems.some((g) => g.spellId != null || g.tier !== 1 || g.propertyIds.some(Boolean));
@@ -639,8 +650,11 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
     });
   }
 
-  if (slot.notes.trim()) {
-    out.push('', `**Slot commentary:** ${oneLine(slot.notes)}`);
+  const gemsNoteMd = getItemNote(build, slotNoteKey('gems', slotIndex));
+  if (gemsNoteMd.trim()) out.push('', `**Spell Gems note:** ${oneLine(gemsNoteMd)}`);
+  const slotNoteMd = getItemNote(build, slotNoteKey('slot', slotIndex)) || slot.notes;
+  if (slotNoteMd.trim()) {
+    out.push('', `**Slot commentary:** ${oneLine(slotNoteMd)}`);
   }
   out.push('');
   return out;
@@ -917,20 +931,26 @@ export function buildToMarkdown(
           for (const rp of build.relics) {
             if (!rp.relicId) continue;
             const relic = index.relicById.get(rp.relicId);
-            lines.push(`- **${relic ? esc(relic.name) : 'Unknown relic'}** — rank ${rp.rank}${rp.bearer != null ? ` · Slot ${rp.bearer + 1}` : ''}`);
+            lines.push(`- **${relic ? esc(relic.name) : 'Unknown relic'}** — rank ${rp.rank}${rp.bearer != null ? ` · Slot ${rp.bearer + 1}` : ''}${getItemNote(build, relicNoteKey(rp.relicId)).trim() ? ` · Note: ${oneLine(getItemNote(build, relicNoteKey(rp.relicId)))}` : ''}`);
           }
           lines.push('');
         }
         const cards = Object.entries(build.cardTargets).filter(([, t]) => t > 0);
         if (cards.length) {
           lines.push('### Card targets', '');
-          for (const [cid, tier] of cards) lines.push(`- ${esc(index.cardById.get(cid)?.family ?? cid)} — Tier ${roman(tier)}`);
+          for (const [cid, tier] of cards) {
+            const note = getItemNote(build, cardNoteKey(cid));
+            lines.push(`- ${esc(index.cardById.get(cid)?.family ?? cid)} — Tier ${roman(tier)}${note.trim() ? ` · Note: ${oneLine(note)}` : ''}`);
+          }
           lines.push('');
         }
         const guilds = Object.entries(build.guildTargets).filter(([, r]) => r > 0);
         if (guilds.length) {
           lines.push('### Guild targets', '');
-          for (const [gid, rank] of guilds) lines.push(`- ${esc(data.reference.guilds.find((g) => g.id === gid)?.name ?? gid)} — rank ${rank}`);
+          for (const [gid, rank] of guilds) {
+            const note = getItemNote(build, guildNoteKey(gid));
+            lines.push(`- ${esc(data.reference.guilds.find((g) => g.id === gid)?.name ?? gid)} — rank ${rank}${note.trim() ? ` · Note: ${oneLine(note)}` : ''}`);
+          }
           lines.push('');
         }
       } else {
@@ -1031,6 +1051,8 @@ export function buildToMarkdown(
               for (const rr of unlocked) lines.push(`  - Rank ${rr.rank}: ${oneLine(rr.text)}`);
             }
             if (locked.length > 0) lines.push(`- **Later rank effects:** ${locked.length} locked (ranks ${locked[0].rank}–${locked[locked.length - 1].rank}).`);
+            const relicNote = getItemNote(build, relicNoteKey(relic.id));
+            if (relicNote.trim()) lines.push(`- **Relic note:** ${oneLine(relicNote)}`);
             lines.push('');
           }
         }
@@ -1053,6 +1075,8 @@ export function buildToMarkdown(
               const mark = t.tier < tier ? 'reached' : t.tier === tier ? 'target' : 'not reached';
               lines.push(`- **Tier ${roman(t.tier)} — ${t.required > 0 ? `${t.required} cards` : 'card count unlisted'}** (${mark}): ${oneLine(t.text)}`);
             }
+            const cardNote = getItemNote(build, cardNoteKey(cid));
+            if (cardNote.trim()) lines.push(`- **Card note:** ${oneLine(cardNote)}`);
             lines.push('');
           }
         }
@@ -1072,7 +1096,8 @@ export function buildToMarkdown(
           for (const [gid, rank] of guildEntries) {
             const guild = data.reference.guilds.find((g) => g.id === gid);
             if (!guild) continue;
-            lines.push(`- **${esc(guild.name)} (target rank ${rank}):** receptionist ${oneLine(guild.receptionist)} · unlock: ${oneLine(guild.unlock)}`);
+            const guildNote = getItemNote(build, guildNoteKey(gid));
+            lines.push(`- **${esc(guild.name)} (target rank ${rank}):** receptionist ${oneLine(guild.receptionist)} · unlock: ${oneLine(guild.unlock)}${guildNote.trim() ? ` · note: ${oneLine(guildNote)}` : ''}`);
           }
           lines.push('');
           lines.push(`_${oneLine(data.reference.guildNotes)}_`, '');

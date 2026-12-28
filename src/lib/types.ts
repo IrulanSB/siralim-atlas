@@ -852,6 +852,12 @@ export interface Build {
   guildTargets: Record<string, number>;
   /** Explicit build context (Ally level, Target RD, Goal, party mix) used by context-aware scenario picking. */
   context?: BuildContext;
+  /**
+   * Additive inline notes keyed by stable refs (slot/artifact/nether/gems:<1-6>,
+   * relic:<relicId>, card:<cardSetId>, guild:<guildId>). Legacy build.notes / party[].notes /
+   * nether.note stay compatible and are mirrored for slot/nether notes.
+   */
+  itemNotes?: Record<string, string>;
 }
 
 export type IssueSeverity = 'error' | 'warning' | 'info';

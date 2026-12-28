@@ -83,10 +83,6 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
     patchSlot: () => {},
     tools: emptyTools(),
     activeSlot: 0,
-    activeTab: 'artifact',
-    onSetupConfirm: () => {},
-    onSetupSaveExit: () => {},
-    onSetupSkip: () => {},
     ...overrides,
   };
 }
@@ -114,17 +110,19 @@ describe('Acquisition lives on the top workspace rail (v4.2.4 workstream A)', ()
     expect(pageSource).not.toContain('wb-acq-btn');
   });
 
-  it('Sheet bottom categories no longer include Acquisition and never render the checklist', () => {
+  it('Grouped Sheet boxes no longer include Acquisition and never render the checklist', () => {
     const build = richBuild();
     const html = renderToStaticMarkup(createElement(MemoryRouter, null,
-      createElement(TeamWorkspace, teamProps(build, { activeTab: 'notes' }))));
+      createElement(TeamWorkspace, teamProps(build))));
     expect(html).not.toContain('data-team-tab="acquisition"');
     expect(html).not.toContain('data-team-panel="acquisition"');
     expect(html).not.toContain('team-panel-acquisition');
     expect(html).not.toContain('acquisition');
-    const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]!.trim());
-    expect(tabs).toEqual(['Spec &amp; Perks', 'Artifact', 'Nether', 'Spell Gems', 'Slot Notes', 'Relics', 'Cards', 'Guilds', 'Build Notes']);
-    expect(tabs).not.toContain('Acquisition');
+    expect(html).not.toContain('role="tab"');
+    expect(html).toContain('data-box="spec"');
+    expect(html).toContain('data-box="notes"');
+    expect(html).toContain('data-box="relics"');
+    expect(html).toContain('Build-wide');
   });
 
   it('AcquisitionWorkspace hosts the checklist on the workspace rail at /build/:id/acquisition', () => {

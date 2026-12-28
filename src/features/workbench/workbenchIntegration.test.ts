@@ -101,10 +101,6 @@ function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): T
     patchSlot: () => {},
     tools: emptyTools(),
     activeSlot: 0,
-    activeTab: 'artifact',
-    onSetupConfirm: () => {},
-    onSetupSaveExit: () => {},
-    onSetupSkip: () => {},
     ...overrides,
   };
 }
@@ -457,38 +453,45 @@ describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
     expect(html).not.toContain('Trait slots: Innate');
   });
 
-  it('TeamWorkspace renders flat categories with summary under planning tabs', () => {
+  it('TeamWorkspace renders grouped visual boxes with no category tab strip or accordions', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Team v4');
     build.specializationId = SPEC.id;
     const perks = data.perks.filter((p) => p.specId === SPEC.id);
     build.perkRanks = { [perks[0].id]: 3 };
     build.anointments = [perks[0].id];
     build.relics = [{ id: 'relic_plan_0', relicId: data.relics[0].id, bearer: 0, rank: 10 }];
-    const html = renderToStaticMarkup(inRouter(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' }))));
-    expect(html).toContain('teamw-summary');
-    expect(html).not.toContain('Edit → Setup');
-    expect(html).not.toContain('>Setup<');
-    expect(html).toContain('pts');
-    expect(html).toContain('Anointments');
-    expect(html).toContain('Artifact');
-    expect(html).toContain('Nether');
-    expect(html).toContain('Spell Gems');
-    expect(html).toContain('Slot Notes');
+    const html = renderToStaticMarkup(inRouter(createElement(TeamWorkspace, teamProps(build, { activeSlot: 0 }))));
+    expect(html).toContain('Creature &amp; Spec');
+    expect(html).toContain('Loadout');
+    expect(html).toContain('Build-wide');
+    expect(html).not.toMatch(/role="tab"/);
+    expect(html).not.toContain('teamw-tabs');
+    expect(html).not.toContain('teamw-panel');
+    expect(html).not.toContain('<details');
+    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'notes']) {
+      expect(html).toContain(`data-box="${box}"`);
+    }
     expect(html).toContain('Spec &amp; Perks');
+    expect(html).toContain('Slot note');
+    expect(html).toContain('Artifact');
+    expect(html).toContain('Netherstone');
+    expect(html).toContain('Spell Gems');
     expect(html).toContain('Relics');
     expect(html).toContain('Cards');
     expect(html).toContain('Guilds');
-    expect(html).toContain('Build Notes');
+    expect(html).toContain('Build notes');
+    expect(html).toContain('pts');
+    expect(html).toContain('anointed');
+    expect(html).toContain('notefield');
+    expect(html).toContain('Artifact note');
+    expect(html).toContain('Netherstone note');
+    expect(html).toContain('Spell Gems note');
     expect(html).not.toContain('data-team-tab="acquisition"');
     expect(html).not.toMatch(/>Acquisition</);
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(9);
-    expect(html).toContain('Add Relic');
-    expect(html).toContain('Max relic ranks');
-    expect(html).toContain('data-team-panel="relics"');
-    // No embedded modal pickers or duplicate spec editor.
     expect(html).not.toContain('role="dialog"');
-    expect(html).not.toContain('Choose specialization');
-    expect(html).toContain('teamw-perk-chips');
+    expect(html).toContain('Copy gear');
+    expect(html).toContain('Paste gear');
+    expect(html).not.toContain('wb-slot-menu-targets');
   });
 
   it('describePicker supports team Relic and Card pickers and Nether labels with allowClear', () => {

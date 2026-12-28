@@ -21,6 +21,7 @@ from shared_fields import (
     personality_id_set,
     validate_evidence,
     validate_issue_number,
+    validate_item_notes,
     validate_reactions,
     validate_revision_history,
     validate_supersedes,
@@ -544,6 +545,7 @@ SHARED_BUILD_FIELDS = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
 }
+SHARED_BUILD_OPTIONAL_FIELDS = {"itemNotes"}
 SHARED_SLOT_FIELDS = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
 SHARED_SLOT_OPTIONAL_FIELDS = {"gemSlotBonus", "personality"}
 SHARED_ARTIFACT_FIELDS = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -815,13 +817,16 @@ def validate_shared_build(owner: str, slug: str, build, record_extras):
     if not isinstance(build, dict):
         err(f"sharedBuilds:{owner}: build must be an object")
         return None
-    extra_keys = set(build.keys()) - SHARED_BUILD_FIELDS
+    extra_keys = set(build.keys()) - (SHARED_BUILD_FIELDS | SHARED_BUILD_OPTIONAL_FIELDS)
     if extra_keys:
         err(f"sharedBuilds:{owner}: build unexpected keys {sorted(extra_keys)}")
     missing_keys = SHARED_BUILD_FIELDS - set(build.keys())
     if missing_keys:
         err(f"sharedBuilds:{owner}: build missing keys {sorted(missing_keys)}")
         return None
+    if "itemNotes" in build:
+        for msg in validate_item_notes(build.get("itemNotes")):
+            err(f"sharedBuilds:{owner}: build.itemNotes {msg}")
     if build.get("id") != f"shared-{slug}":
         err(f"sharedBuilds:{owner}: build.id must be shared-{slug}")
     if not shared_nonempty_str(build.get("name")):

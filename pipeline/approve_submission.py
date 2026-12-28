@@ -64,6 +64,7 @@ if str(_PIPELINE_DIR) not in sys.path:
 from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
+    canonical_item_notes,
     gem_class_permission,
     clean_evidence,
     clean_reactions,
@@ -73,6 +74,7 @@ from shared_fields import (
     personality_id_set,
     validate_evidence,
     validate_issue_number,
+    validate_item_notes,
     validate_reactions,
     validate_revision_history,
     validate_supersedes,
@@ -171,6 +173,7 @@ BUILD_REQUIRED = {"party", "specializationId"}
 BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
     "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
+    "itemNotes",
 }
 SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -672,6 +675,9 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
         problem = text_problem(notes_raw)
         if problem:
             err(f"notes {problem}.")
+    if "itemNotes" in raw:
+        for msg in validate_item_notes(raw.get("itemNotes")):
+            err(f"itemNotes {msg}")
 
     # --- specialization ---
     spec_id = raw.get("specializationId")
@@ -1465,6 +1471,11 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
     if isinstance(raw_build_for_text, dict):
         if isinstance(raw_build_for_text.get("notes"), str):
             published_texts.append(("build.notes", raw_build_for_text["notes"]))
+        item_notes_for_text = raw_build_for_text.get("itemNotes")
+        if isinstance(item_notes_for_text, dict):
+            for key, value in item_notes_for_text.items():
+                if isinstance(value, str):
+                    published_texts.append((f"build.itemNotes[{key}]", value))
         raw_party_for_text = raw_build_for_text.get("party")
         if isinstance(raw_party_for_text, list):
             for idx, slot in enumerate(raw_party_for_text[:6]):
@@ -1558,7 +1569,7 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
             "bearer": r.get("bearer"),
             "rank": r.get("rank", 1),
         })
-    return {
+    record_build = {
         "id": f"shared-{slug}",
         "name": build_name,
         "createdAt": approved_at,
@@ -1574,6 +1585,10 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
         "cardTargets": dict(raw_build.get("cardTargets") or {}),
         "guildTargets": dict(raw_build.get("guildTargets") or {}),
     }
+    item_notes = canonical_item_notes(raw_build.get("itemNotes"), {"party": party_out})
+    if item_notes:
+        record_build["itemNotes"] = item_notes
+    return record_build
 
 
 def build_approved_record(
@@ -1764,6 +1779,9 @@ def validate_approved_record_shape(record: dict, slug: str) -> list[str]:
         unknown_build = sorted(set(build.keys()) - BUILDER_BUILD_ALLOWED)
         if unknown_build:
             errors.append(f"generated build has unknown keys: {', '.join(unknown_build)}")
+        if "itemNotes" in build:
+            for msg in validate_item_notes(build.get("itemNotes")):
+                errors.append(f"generated build itemNotes {msg}")
     blob = json.dumps(record, ensure_ascii=False)
     if "\ufffd" in blob:
         errors.append("generated record contains a replacement character (mojibake).")

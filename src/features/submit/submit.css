@@ -717,3 +717,21 @@
   .submit-step-btn { height: 40px; min-height: 40px; padding: 0 10px; }
   .submit-step-controls .btn, .submit-head-actions .btn, .submit-status-actions .btn, .submit-rail-blockers-btn { height: auto; min-height: 40px; }
 }
+
+/* Submit — inline notes pulled from the build (shared NoteField) */
+.submit-notes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #101410;
+  min-width: 0;
+}
+.submit-notes-count { margin-left: auto; color: var(--faint, #7a8172); font: 600 11px/1 var(--font-mono, monospace); }
+.submit-notes-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 7px; min-width: 0; }
+.submit-notes-list .notefield { min-width: 0; }
+.submit-notes-empty { margin: 0; }
+@media (max-width: 620px) {
+  .submit-notes-list { grid-template-columns: minmax(0, 1fr); }
+}

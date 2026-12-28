@@ -1,6 +1,10 @@
 import { makeEmptyArtifact, makeEmptyNether, validateBuild } from './build';
 import { decodeBuild } from './codec';
 import { normalizeManualGemSlotBonus } from './gems';
+import {
+  canonicalItemNoteKey, canonicalItemNotesForPublish, collectBuildNoteTexts, ITEM_NOTES_MAX_ENTRIES,
+  ITEM_NOTE_MAX, sanitizeItemNotes, slotNoteKey,
+} from './itemNotes';
 import type {
   AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, SharedBuildEvidence, SharedBuildReactions,
   SharedBuildRevision, ValidationIssue,
@@ -634,16 +638,29 @@ function emptyCanonicalSlot(id: string): PartySlot {
 export function applySlotNotesOverlay(build: Build, slotNotes: readonly string[] | null | undefined): Build {
   if (!Array.isArray(slotNotes)) return build;
   const partyIn = Array.isArray(build.party) ? build.party : [];
+  let itemNotes: Record<string, string> | null = null;
   const party: PartySlot[] = Array.from({ length: 6 }, (_, i) => {
     const base = partyIn[i];
     const hasOverlay = i < slotNotes.length && typeof slotNotes[i] === 'string';
     const note = hasOverlay ? slotNotes[i] : (base?.notes ?? '');
+    if (hasOverlay && base) {
+      if (!itemNotes) itemNotes = { ...(build.itemNotes ?? {}) };
+      const key = slotNoteKey('slot', i);
+      if (note.trim()) itemNotes[key] = note;
+      else delete itemNotes[key];
+    }
     if (!base) {
       return { ...emptyCanonicalSlot(`slot_${i + 1}`), notes: note };
     }
     return { ...base, notes: note };
   });
-  return { ...build, party };
+  const next: Build = { ...build, party };
+  if (itemNotes) {
+    const sorted = sanitizeItemNotes(itemNotes);
+    if (Object.keys(sorted).length > 0) next.itemNotes = sorted;
+    else delete next.itemNotes;
+  }
+  return next;
 }
 
 function finiteNumber(v: unknown, fallback: number): number {
@@ -766,6 +783,13 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
   // Note: legacy community, shared and Atlas guide origin fields (originSharedId,
   // originGuideId, originStageId) are intentionally dropped from canonical submission packets.
   // The Shared builds builder rejects legacy community references, so canonical packets stay standalone.
+  // Additive item notes: keep only valid canonical entries and drop slot/nether duplicates that
+  // already live in mirrored legacy fields so migrated legacy builds hash identically.
+  const itemNotes = canonicalItemNotesForPublish({
+    itemNotes: isRecord(buildIn.itemNotes) ? (buildIn.itemNotes as Record<string, string>) : undefined,
+    party: out.party,
+  });
+  if (Object.keys(itemNotes).length > 0) out.itemNotes = itemNotes;
   return out;
 }
 
@@ -884,11 +908,7 @@ function checkTextField(
 }
 
 function validateBuildNotes(build: Build, addBlocker: (field: SubmissionFieldKey, message: string, id?: string) => void): void {
-  const texts: { label: string; text: string }[] = [{ label: 'Build notes', text: build.notes }];
-  build.party.forEach((slot, i) => {
-    if (slot.notes) texts.push({ label: `Slot ${i + 1} commentary`, text: slot.notes });
-    if (slot.nether.note) texts.push({ label: `Slot ${i + 1} Nether notes`, text: slot.nether.note });
-  });
+  const texts = collectBuildNoteTexts(build);
   for (const { label, text } of texts) {
     const problem = publicTextProblem(text);
     if (problem) addBlocker('build', `${label} ${problem}.`);
@@ -936,6 +956,32 @@ export function validateSubmissionDraft(
       const len = charLength(note);
       if (len > SUBMISSION_LIMITS.slotNotesMax) {
         addBlocker('slotNotes', `Slot ${i + 1} commentary must be at most ${SUBMISSION_LIMITS.slotNotesMax} characters (currently ${len}).`, `slot-${i + 1}-notes-long`);
+      }
+    }
+    // Validate raw item notes before canonicalization trims/drops invalid entries.
+    const rawItemNotes = (draft.build as Build).itemNotes;
+    if (rawItemNotes != null) {
+      if (!isRecord(rawItemNotes)) {
+        addBlocker('build', 'Item notes must be an object mapping note references to text.', 'item-notes-invalid');
+      } else {
+        const entries = Object.entries(rawItemNotes);
+        if (entries.length > ITEM_NOTES_MAX_ENTRIES) {
+          addBlocker('build', `Build has too many item notes (at most ${ITEM_NOTES_MAX_ENTRIES}).`, 'item-notes-count');
+        }
+        for (const [key, value] of entries) {
+          if (key.trim().length > 120 || !canonicalItemNoteKey(key)) {
+            addBlocker('build', `Item note reference “${key}” is not a supported note key.`, 'item-note-key');
+            continue;
+          }
+          if (typeof value !== 'string') {
+            addBlocker('build', `Item note “${key}” must be text.`, 'item-note-type');
+            continue;
+          }
+          const len = charLength(value.replace(/\r\n?/g, '\n').trim());
+          if (len > ITEM_NOTE_MAX) {
+            addBlocker('build', `Item note “${key}” must be at most ${ITEM_NOTE_MAX} characters (currently ${len}).`, 'item-note-long');
+          }
+        }
       }
     }
     const buildForValidation = overlay ? applySlotNotesOverlay(draft.build, overlay) : draft.build;

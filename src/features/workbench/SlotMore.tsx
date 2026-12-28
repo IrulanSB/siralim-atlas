@@ -112,7 +112,7 @@ export interface SlotMoreProps {
   onOpenCategory?: (tab: GearTab) => void;
 }
 
-function SlotMenu({
+export function SlotMenu({
   slotIndex, slotCount, tools,
 }: {
   slotIndex: number;

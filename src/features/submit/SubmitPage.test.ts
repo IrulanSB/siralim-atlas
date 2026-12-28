@@ -252,6 +252,23 @@ describe('SubmitPage contract', () => {
     expect(src).toContain('shown to the reviewer; you can still submit.');
   });
 
+  it('syncs Strategy with build.notes and pulls/edits inline notes through the build store', () => {
+    const build = makeTestBuild({ id: 'build_notes_sync', name: 'Notes Sync', notes: 'Strategy written in the Sheet.' });
+    const meta = initialSubmitMeta(build, [], []);
+    expect(meta.strategy).toBe('Strategy written in the Sheet.');
+
+    const src = fs.readFileSync(new URL('./SubmitPage.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('collectBuildNoteFields');
+    expect(src).toContain('setItemNote');
+    expect(src).toContain('useBuildActions');
+    expect(src).toContain('Notes from the build');
+    expect(src).toContain('updateStrategy');
+    expect(src).toContain('updateItemNote');
+    expect(src).toContain('<NoteField');
+    expect(src).not.toContain('applySlotNotesOverlay');
+    expect(src).not.toContain('slotNotes.map');
+  });
+
   it('exports the page component and keeps Turnstile optional when no site key is configured', () => {
     expect(typeof SubmitPage).toBe('function');
     const html = renderToStaticMarkup(createElement(TurnstileBox, { siteKey: null, onToken: noop }));

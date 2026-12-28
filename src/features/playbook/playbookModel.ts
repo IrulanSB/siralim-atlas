@@ -1,5 +1,6 @@
 import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
 import { normalizePersonalityId } from '../../lib/personality';
+import { canonicalItemNotesForPublish } from '../../lib/itemNotes';
 import type { BuildGuide, GuideOrigin, GuidePhaseId, GuideStep } from '../../lib/guide';
 import { sharedOriginOf } from '../../lib/sharedBuilds';
 import type {
@@ -31,6 +32,7 @@ interface CanonicalBuild {
   relics: unknown[];
   cardTargets: Record<string, number>;
   guildTargets: Record<string, number>;
+  itemNotes: Record<string, string>;
 }
 
 function sortedNumberRecord(input: Record<string, number> | undefined): Record<string, number> {
@@ -89,6 +91,7 @@ export function canonicalBuildShape(build: Build): CanonicalBuild {
     })),
     cardTargets: sortedNumberRecord(build.cardTargets),
     guildTargets: sortedNumberRecord(build.guildTargets),
+    itemNotes: canonicalItemNotesForPublish(build),
   };
 }
 

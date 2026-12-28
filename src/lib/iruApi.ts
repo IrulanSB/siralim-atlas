@@ -21,6 +21,7 @@ import type {
 } from './types';
 import { stageFilterFor } from './sharedBuilds';
 import { normalizeManualGemSlotBonus } from './gems';
+import { sanitizeBuildItemNotes, sanitizeItemNotes } from './itemNotes';
 
 export const IRU_API_CONFIG_FILE = 'api-config.json';
 export const DEFAULT_IRU_API_TIMEOUT_MS = 3000;
@@ -1933,7 +1934,8 @@ export function sanitizeLiveBuild(
     ? src.perkOrder.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 64)
     : undefined;
   const dataVersion = trimmedOrEmpty(src.dataVersion) || trimmedOrEmpty(detail.meta?.era) || 'live';
-  return {
+  const itemNotes = sanitizeItemNotes(src.itemNotes);
+  const build: Build = {
     id: trimmedOrEmpty(src.id) || detail.id,
     name: trimmedOrEmpty(src.name) || buildName || slug,
     createdAt: trimmedOrEmpty(src.createdAt) || detail.createdAt || approvedAt || new Date(0).toISOString(),
@@ -1951,7 +1953,9 @@ export function sanitizeLiveBuild(
     relics: relicPlans,
     cardTargets: numberMap(src.cardTargets),
     guildTargets: numberMap(src.guildTargets),
+    ...(Object.keys(itemNotes).length > 0 ? { itemNotes } : {}),
   };
+  return sanitizeBuildItemNotes(build);
 }
 
 function liveSharedExtras(build: Build): SharedBuildExtras {

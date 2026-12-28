@@ -12,6 +12,7 @@ import { effectiveCreatureClass, summarizeIssues, validateBuild } from '../../li
 import { prunePerkOrderForSpec, selectedPerksInOrder } from '../../lib/perkOrder';
 import { buildAcquisitionGuide, type BuildGuide, type GuideOrigin, type GuideStep } from '../../lib/guide';
 import { buildShareUrl, encodeBuild } from '../../lib/codec';
+import { getItemNote, slotNoteKey } from '../../lib/itemNotes';
 import {
   buildToMarkdown, collectSourceItems, downloadBuildJson, downloadPlaybookHtml, downloadPlaybookMarkdown, slotIsEmpty,
   type BuildSourceGroups, type SourceItem,
@@ -632,13 +633,18 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           <p>Compact checklist: one entry per filled slot, with planned traits, Artifact and Spell Gems only (empty slots and empty gear rows omitted).</p>
         </div>
       ));
-      const rowUnits = filledSlots.map(({ slot }) => {
+      const rowUnits = filledSlots.map(({ slot, i }) => {
         const gems = slot.gems.filter((g) => g.spellId != null || g.tier !== 1 || g.propertyIds.some(Boolean)).length;
         const hasArt = !!slot.artifact.typeId || slot.artifact.tier !== 1 || slot.artifact.extraUpgrade || slot.artifact.spellSlotId != null
           || slot.artifact.statSlots.some(Boolean) || slot.artifact.trickSlots.some(Boolean) || slot.artifactTraitId != null;
-        const netherBits = slot.nether.enabled || slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || slot.nether.extraGemSlots > 0 || !!slot.nether.note.trim();
+        const netherBits = slot.nether.enabled || slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || slot.nether.extraGemSlots > 0 || !!getItemNote(build, slotNoteKey('nether', i)).trim();
         const traits = !!(slot.creatureId || slot.fusionId || slot.artifactTraitId || slot.nether.traitIds.some(Boolean));
-        return 4.6 + (traits ? 1.0 : 0) + (hasArt ? 1.4 : 0) + (netherBits ? 1.0 : 0) + gems * 0.8 + (slot.notes.trim() ? 0.8 : 0);
+        const noteRows = [
+          getItemNote(build, slotNoteKey('slot', i)),
+          getItemNote(build, slotNoteKey('artifact', i)),
+          getItemNote(build, slotNoteKey('gems', i)),
+        ].filter((text) => text.trim()).length;
+        return 4.6 + (traits ? 1.0 : 0) + (hasArt ? 1.4 : 0) + (netherBits ? 1.0 : 0) + gems * 0.8 + noteRows * 0.8;
       });
       addBlock(
         slotsSection,
@@ -646,7 +652,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         (slice) => (
           <div className="pb-compact-slots">
             {filledSlots.slice(slice.rowStart ?? 0, slice.rowEnd ?? 0).map(({ slot, i }) => (
-              <CompactSlotCard key={i} slot={slot} slotIndex={i} data={data} index={index} />
+              <CompactSlotCard key={i} slot={slot} slotIndex={i} build={build} data={data} index={index} />
             ))}
           </div>
         ),
@@ -655,8 +661,14 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       filledSlots.forEach(({ slot, i }, fi) => {
         const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
         const gemRows = slot.gems.filter((g) => g.spellId != null || g.tier !== 1 || g.propertyIds.some(Boolean)).length;
+        const noteLines = [
+          getItemNote(build, slotNoteKey('slot', i)),
+          getItemNote(build, slotNoteKey('artifact', i)),
+          getItemNote(build, slotNoteKey('nether', i)),
+          getItemNote(build, slotNoteKey('gems', i)),
+        ].filter((text) => text.trim()).length;
         const units = 26 + (slot.artifact.typeId || slot.artifact.tier > 1 || slot.artifact.statSlots.some(Boolean) || slot.artifact.trickSlots.some(Boolean) ? 14 : 2)
-          + gemRows * 1.7 + (slot.nether.enabled || slot.nether.traitIds.some(Boolean) ? 7 : 0) + (slot.notes.trim() ? 2 : 0);
+          + gemRows * 1.7 + (slot.nether.enabled || slot.nether.traitIds.some(Boolean) ? 7 : 0) + noteLines * 2;
         addBlock(
           slotsSection,
           { kind: 'atomic', id: `slot-${i}`, units, breakBefore: fi > 0 },

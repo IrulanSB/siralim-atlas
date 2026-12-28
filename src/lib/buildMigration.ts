@@ -1,4 +1,5 @@
 import type { Build } from './types';
+import { normalizeBuildItemNotes, sanitizeBuildItemNotes } from './itemNotes';
 
 const MAX_SHARED_ORIGIN_LENGTH = 200;
 
@@ -162,7 +163,7 @@ export function migrateLegacyBuild(raw: unknown): Build | null {
     typeof raw.notes === 'string' ? raw.notes : '',
     { aggressive: hadLegacyOrigin },
   );
-  return rest as unknown as Build;
+  return sanitizeBuildItemNotes(rest as unknown as Build);
 }
 
 /** Migrate a persisted `siralim-atlas.builds.v1` array, dropping legacy samples and garbage items. */
@@ -175,7 +176,7 @@ export function migrateStoredBuilds(raw: unknown): Build[] {
     if (!migrated) continue;
     if (typeof migrated.id !== 'string' || !migrated.id.trim()) continue;
     if (!Array.isArray(migrated.party)) continue;
-    out.push(migrated);
+    out.push(normalizeBuildItemNotes(migrated));
   }
   return out;
 }

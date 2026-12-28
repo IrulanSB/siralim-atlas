@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  AlertTriangle, BookOpen, Dna, Gem, Info, PanelRightClose, Search, Sparkles,
+  AlertTriangle, ArrowLeft, BookOpen, Dna, Gem, Info, PanelRightClose, Search, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import type { AdvicePickerTarget } from '../../lib/advisor';
@@ -17,7 +17,8 @@ import { AdvisorPanelView } from './AdvisorPanel';
 import { ChecksBody, SourcesBody } from './SourcesAside';
 import type { IssueQuickAction } from './SourcesAside';
 import { buildSlotSourceEntries, traitFocus } from './sources';
-import type { AsideTab, PickerRequest, SourceFocus, TraitSlotKind } from './types';
+import { boxFocusHeader } from './BoxInspector';
+import type { AsideTab, BoxFocus, PickerRequest, SourceFocus, TraitSlotKind } from './types';
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -60,6 +61,12 @@ export interface InspectorPanelProps {
   hasSpec: boolean;
   /** In-flow collapse control inside the dock tab strip (desktop only). */
   onCollapse?: () => void;
+  /** Item-focus state when a grouped bottom-panel box is open in Inspector. */
+  boxFocus?: BoxFocus | null;
+  /** Rendered detail surface for the focused box (ArtifactEditor, NetherstoneBuilder, etc.). */
+  boxDetail?: React.ReactNode;
+  /** Return to the creature/slot Inspector view. */
+  onExitBoxFocus?: () => void;
 }
 
 interface TraitInfo {
@@ -459,13 +466,14 @@ export function InspectorPanel({
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
-  onChooseSpec, hasSpec, onCollapse,
+  onChooseSpec, hasSpec, onCollapse, boxFocus = null, boxDetail = null, onExitBoxFocus,
 }: InspectorPanelProps) {
   void slotIssues;
   const safeSlotIndex = Math.max(0, Math.min(build.party.length - 1, activeSlot));
   const slot = build.party[safeSlotIndex];
   const sourceCount = sourceFocus ? 1 : slot ? buildSlotSourceEntries(slot, data, index).length : 0;
   const activeTab: AsideTab = tab;
+  const focusHeader = boxFocus ? boxFocusHeader(boxFocus, build, index) : null;
   const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
@@ -529,7 +537,24 @@ export function InspectorPanel({
         ) : null}
       </div>
       <div className="wb-dock-body" id="wb-tabpanel" role="tabpanel" aria-labelledby={`wb-tab-${activeTab}`}>
-        {activeTab === 'inspector' && slot ? (
+        {activeTab === 'inspector' && boxFocus && boxDetail ? (
+          <div className="wb-insp-focus" data-box-focus={boxFocus.box}>
+            <div className="wb-insp-focus-bar">
+              <button
+                type="button"
+                className="wb-insp-back"
+                onClick={() => onExitBoxFocus?.()}
+                aria-label={focusHeader?.backLabel ?? 'Back to creature'}
+              >
+                <ArrowLeft size={13} aria-hidden="true" />
+                <span>{focusHeader?.backLabel ?? 'Back to creature'}</span>
+              </button>
+              <span className="wb-insp-focus-kicker">{focusHeader?.kicker}</span>
+            </div>
+            {boxDetail}
+          </div>
+        ) : null}
+        {activeTab === 'inspector' && !(boxFocus && boxDetail) && slot ? (
           <InspectorBody
             slot={slot}
             slotIndex={safeSlotIndex}

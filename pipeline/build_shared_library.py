@@ -44,6 +44,7 @@ if str(_PIPELINE_DIR) not in sys.path:
 from shared_fields import (
     MANUAL_GEM_SLOT_CAP,
     allowed_gem_slots,
+    canonical_item_notes,
     clean_evidence,
     clean_reactions,
     clean_revision_history,
@@ -51,6 +52,7 @@ from shared_fields import (
     personality_id_set,
     validate_evidence,
     validate_issue_number,
+    validate_item_notes,
     validate_reactions,
     validate_revision_history,
     validate_supersedes,
@@ -167,7 +169,7 @@ INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
 BUILD_ALLOWED = {
     "id", "name", "createdAt", "updatedAt", "dataVersion", "isSample", "originSharedId", "notes",
     "specializationId", "party", "perkRanks", "anointments", "ascensionAllSpecs", "relics",
-    "cardTargets", "guildTargets",
+    "cardTargets", "guildTargets", "itemNotes",
 }
 SLOT_ALLOWED = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes", "gemSlotBonus", "personality"}
 ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
@@ -874,6 +876,11 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
     if problem:
         fail(f"build.notes {problem}")
         return None
+    raw_item_notes = raw.get("itemNotes")
+    if raw_item_notes is not None:
+        for msg in validate_item_notes(raw_item_notes):
+            fail(f"build.itemNotes {msg}")
+            return None
 
     spec_id = raw.get("specializationId")
     spec_name = None
@@ -1055,6 +1062,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         fail(f"generated build.notes {problem}")
         return None
 
+    item_notes = canonical_item_notes(raw.get("itemNotes"), {"party": party})
     build = {
         "id": f"shared-{slug}",
         "name": "",  # filled by caller with buildName
@@ -1070,6 +1078,7 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         "relics": relics,
         "cardTargets": dict(sorted(card_targets.items())),
         "guildTargets": dict(sorted(guild_targets.items())),
+        **({"itemNotes": item_notes} if item_notes else {}),
     }
     return spec_id, spec_name, build, extras
 

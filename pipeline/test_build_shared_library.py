@@ -785,6 +785,27 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             result = self._run_validator(tmp_root)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+            # Additive build.itemNotes: valid map accepted, malformed key/value rejected.
+            noted = copy.deepcopy(out)
+            noted["build"]["itemNotes"] = {
+                "artifact:1": "Artifact note.",
+                "relic:relic:amalgam": "Relic note.",
+                "card:cardset:abomination": "Card note.",
+            }
+            payload["builds"] = [noted]
+            (data_dir / "sharedBuilds.json").write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            result = self._run_validator(tmp_root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            bad_notes = copy.deepcopy(out)
+            bad_notes["build"]["itemNotes"] = {"slot:9": "bad key", "gems:1": "Contact me at private@example.com"}
+            payload["builds"] = [bad_notes]
+            (data_dir / "sharedBuilds.json").write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            result = self._run_validator(tmp_root)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            combined = (result.stdout + result.stderr).lower()
+            self.assertIn("itemnotes", combined)
+            payload["builds"] = [out]
+
             # Directly edit the published record: unsafe/long text, bad tag, unsafe notes, bad URL.
             bad = copy.deepcopy(out)
             bad["description"] = "Contact me at private@example.com " + "x" * 140

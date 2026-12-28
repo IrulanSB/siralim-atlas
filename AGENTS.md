@@ -27,6 +27,7 @@ workstream notes and plans are shorter-lived pointers that never override these 
 Never change these willy-nilly, and never reintroduce removed features/patterns:
 
 - **Tooltips:** `InfoTip` only — no native `title` tooltips on UI elements.
+- **Notes:** inline `NoteField` writes `Build.itemNotes` (stable refs) + mirrors legacy `party[].notes`/`nether.note`; Submit pulls those same fields; no Slot Notes/Build Notes tabs or overlay-only notes.
 - **Density/type:** density never increases; 11px is the UI floor, 12px is body text.
 - **Assets:** real game assets only — no fake or generated art for in-game content.
 - **Text honesty:** game text is verbatim; source/estimate labels are exactly

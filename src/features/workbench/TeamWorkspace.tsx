@@ -1,27 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Sparkles, Trash2,
+  ChevronRight, ClipboardPaste, Copy, Footprints, Gem, HardHat, Hammer, Shield, Sparkles, Sword, Wand2,
 } from 'lucide-react';
-import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, ValidationIssue } from '../../lib/types';
+import type { LucideIcon } from 'lucide-react';
+import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
 import {
-  activePerkPoints, anointmentCap, relicCostTotal, specPerks,
+  activePerkPoints, anointmentCap, artifactCost, artifactTierRules, gemSlotCount, relicCostTotal, specPerks,
 } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
+import {
+  cardNoteKey, getItemNote, guildNoteKey, itemNoteCount, relicNoteKey, setItemNote, slotNoteKey,
+} from '../../lib/itemNotes';
 import { GameIcon } from '../../components/GameIcon';
-import { InfoTip } from '../../components/InfoTip';
-import { Stepper } from '../../components/ui';
-import { GlossaryText } from './glossary';
+import { NoteField } from '../../components/NoteField';
 import { specMeta } from './specChooserHelpers';
-import { SetupWorkspace } from './SetupWorkspace';
-import type { SetupDraft } from './setupHelpers';
-import { SlotMore } from './SlotMore';
+import { SlotMenu } from './SlotMore';
 import type { SlotTools } from './SlotMore';
-import type {
-  GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot, TeamTab,
-} from './types';
-import { DEFAULT_TEAM_TAB, normalizeTeamTab } from './teamTabMemory';
+import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
 import './teamWorkspace.css';
 
 export interface TeamWorkspaceProps {
@@ -35,691 +32,832 @@ export interface TeamWorkspaceProps {
   onOpenChecks: () => void;
   patchSlot: PatchSlot;
   tools: SlotTools;
-  /** Currently selected roster slot; its gear fields render in the flat gear categories. */
+  /** Currently selected roster slot; its gear boxes render in the grouped panel. */
   activeSlot: number;
-  activeTab?: TeamTab;
-  onTabChange?: (tab: TeamTab) => void;
+  /** Selected visual box (highlighted in the grid; its detail is open in the Inspector). */
+  selectedBox?: BoxFocus | null;
+  /** Open a box's detail/editor in the right-rail Inspector (never defaults to Spec & Perks). */
+  onFocusBox?: (box: BoxKind, itemId?: string | null) => void;
+  /** Coalesced item-note write; falls back to onUpdate when omitted. */
+  onItemNoteChange?: (key: string, value: string) => void;
+  /** Coalesced Build Notes write; falls back to onUpdate when omitted. */
+  onBuildNotesChange?: (value: string) => void;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   maxPulse?: MaxPulse | null;
-  setupFirstRun?: boolean;
-  onSetupConfirm: (draft: SetupDraft) => void;
-  onSetupSaveExit: (draft: SetupDraft) => void;
-  onSetupSkip: () => void;
-}
-
-const TEAM_TABS: { id: TeamTab; label: string }[] = [
-  { id: 'spec', label: 'Spec & Perks' },
-  { id: 'artifact', label: 'Artifact' },
-  { id: 'nether', label: 'Nether' },
-  { id: 'gems', label: 'Spell Gems' },
-  { id: 'slotNotes', label: 'Slot Notes' },
-  { id: 'relics', label: 'Relics' },
-  { id: 'cards', label: 'Cards' },
-  { id: 'guilds', label: 'Guilds' },
-  { id: 'notes', label: 'Build Notes' },
-];
-
-const GEAR_PANE_BY_TAB: Partial<Record<TeamTab, GearTab>> = {
-  artifact: 'artifact',
-  nether: 'nether',
-  gems: 'gems',
-  slotNotes: 'notes',
-};
-
-function gearPaneToTab(pane: GearTab): TeamTab {
-  return pane === 'notes' ? 'slotNotes' : pane;
 }
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  helmet: HardHat,
+  sword: Sword,
+  staff: Wand2,
+  shield: Shield,
+  boots: Footprints,
+};
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-interface TeamSummaryProps {
-  build: Build;
-  data: AppData;
-  index: DataIndexes;
-  onOpenSpec: () => void;
+interface BoxShellProps {
+  box: BoxKind;
+  title: string;
+  meta?: ReactNode;
+  icon: ReactNode;
+  selected: boolean;
+  onOpen?: () => void;
+  anchor?: string;
+  className?: string;
+  /** Non-interactive visual summary shown inside the clickable box button. */
+  summary: ReactNode;
+  /** Optional rich rows (buttons / inline NoteFields) rendered outside the button. */
+  children?: ReactNode;
+  /** Inline NoteField row rendered below the body. */
+  footer?: ReactNode;
 }
 
-function TeamSummary({ build, data, index, onOpenSpec }: TeamSummaryProps) {
+function BoxShell({
+  box, title, meta, icon, selected, onOpen, anchor, className = '', summary, children, footer,
+}: BoxShellProps) {
+  const handleArticleClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, textarea, select, label')) return;
+    onOpen?.();
+  };
+  return (
+    <article
+      className={`wb-box is-${box}${selected ? ' is-selected' : ''}${className ? ` ${className}` : ''}`}
+      data-box={box}
+      data-wb-anchor={anchor ?? box}
+      onClick={handleArticleClick}
+    >
+      <button
+        type="button"
+        className="wb-box-main"
+        onClick={onOpen}
+        aria-pressed={selected}
+        aria-label={`${title} — open in Inspector`}
+      >
+        <span className="wb-box-head">
+          <span className="wb-box-title">
+            <span className="wb-box-ico" aria-hidden="true">{icon}</span>
+            <span className="wb-box-name">{title}</span>
+          </span>
+          {meta ? <span className="wb-box-meta">{meta}</span> : null}
+        </span>
+        <span className="wb-box-body">{summary}</span>
+        <span className="wb-box-foot">
+          <span className="wb-box-open">Open in Inspector <ChevronRight size={12} aria-hidden="true" /></span>
+        </span>
+      </button>
+      {children ? <div className="wb-box-extra">{children}</div> : null}
+      {footer ? <div className="wb-box-note">{footer}</div> : null}
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Group 1 — Creature & Spec
+// ---------------------------------------------------------------------------
+
+function SpecBox({ build, data, index, selected, onFocus }: {
+  build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
+}) {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const meta = spec ? specMeta(spec.id) : null;
   const perks = useMemo(() => specPerks(build, data), [build, data]);
   const points = useMemo(() => activePerkPoints(build, data), [build, data]);
   const cap = anointmentCap(build, data);
-  const selectedPerks = perks
+  const ranked = perks
     .map((p) => ({ perk: p, rank: Math.max(0, Math.min(p.ranks, points.ranks[p.id] ?? 0)) }))
     .filter((entry) => entry.rank > 0);
 
   return (
-    <section className="teamw-summary" aria-label="Build summary">
-      <div className="teamw-summary-main">
-        {spec ? (
-          <>
-            <span className="teamw-seal" aria-hidden="true">
-              <GameIcon kind="spec" id={spec.id} size={26} animate="none" label={spec.name} />
+    <BoxShell
+      box="spec"
+      title="Spec & Perks"
+      icon={<Sparkles size={14} />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`${points.spent} pts · ${build.anointments.length}/${cap} anointed`}
+      summary={spec ? (
+        <>
+          <span className="wb-box-spec">
+            <span className="wb-box-spec-seal" aria-hidden="true">
+              <GameIcon kind="spec" id={spec.id} size={24} animate="none" />
             </span>
-            <div className="teamw-summary-id">
-              <div className="teamw-summary-title">
-                <h2>{spec.name}</h2>
-                {meta ? (
-                  <span className="teamw-tags">
-                    <span className="setup-tag is-acc" style={{ '--acc': meta.acc } as CSSProperties}>{meta.tags[0]}</span>
-                    <span className="setup-tag">{meta.tags[1]}</span>
-                  </span>
-                ) : null}
-              </div>
-              <div className="teamw-metrics">
-                <span><strong>{formatNumber(points.spent)}</strong> pts</span>
-                <span><strong>{build.anointments.length}</strong> / {cap} Anointments</span>
-                <span><strong>{selectedPerks.length}</strong> / {perks.length} perks ranked</span>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="teamw-summary-id">
-            <div className="teamw-summary-title"><h2>No specialization</h2></div>
-            <div className="teamw-metrics"><span>Specs, perks and Anointments live in Spec &amp; Perks.</span></div>
-          </div>
-        )}
-      </div>
-      <button type="button" className="btn btn-secondary btn-sm teamw-edit" onClick={onOpenSpec}>
-        <Sparkles size={12} aria-hidden="true" /> Spec &amp; Perks
-      </button>
-      <div className="teamw-perk-chips" aria-label="Selected perks">
-        {selectedPerks.length > 0 ? selectedPerks.map(({ perk, rank }) => (
-          <InfoTip
-            key={perk.id}
-            plain
-            placement="top"
-            triggerClassName={`teamw-chip${build.anointments.includes(perk.id) ? ' is-anointed' : ''}`}
-            label={`${perk.name} rank ${rank} of ${perk.ranks}: ${perk.text}`}
-            content={(
-              <span className="teamw-perk-tip">
-                <b>Rank {rank} of {perk.ranks}{build.anointments.includes(perk.id) ? ' · Anointed' : ''}.</b>{' '}
-                <GlossaryText text={perk.text} interactive={false} iconSize={11} />
+            <span className="wb-box-spec-id">
+              <span className="wb-box-lead">{spec.name}</span>
+              <span className="wb-box-sub">
+                {points.spent} pts · {ranked.length}/{perks.length} perks ranked
+                {meta ? ` · ${meta.tags[0]}` : ''}
               </span>
-            )}
-          >
-            {perk.name} <b>{rank}/{perk.ranks}</b>
-          </InfoTip>
-        )) : (
-          <span className="teamw-chip is-muted">No perks ranked yet — open Spec &amp; Perks</span>
-        )}
-        {build.anointments.length > 0 ? (
-          <span className="teamw-anoint-line">
-            <Sparkles size={11} aria-hidden="true" /> {build.anointments.length}/{cap} anointed
+            </span>
           </span>
-        ) : null}
-      </div>
-    </section>
+          <span className="wb-box-chips">
+            {ranked.length > 0 ? ranked.slice(0, 4).map(({ perk, rank }) => (
+              <span
+                key={perk.id}
+                className={`wb-box-chip${build.anointments.includes(perk.id) ? ' is-anointed' : ''}`}
+              >
+                {perk.name} <b>{rank}/{perk.ranks}</b>
+              </span>
+            )) : (
+              <span className="wb-box-chip is-muted">No perks ranked yet — open to choose a specialization</span>
+            )}
+            {ranked.length > 4 ? <span className="wb-box-chip is-more">+{ranked.length - 4}</span> : null}
+          </span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>Choose a specialization</strong>
+          <span>Specs, perks and Anointments open in the Inspector.</span>
+        </span>
+      )}
+    />
   );
 }
 
-export function TeamWorkspace({
-  build, data, index, issues, onUpdate, onOpenPicker, openSources, onOpenChecks, patchSlot, tools,
-  activeSlot, activeTab, onTabChange, onRunMax, maxPulse,
-  setupFirstRun = false, onSetupConfirm, onSetupSaveExit, onSetupSkip,
-}: TeamWorkspaceProps) {
-  const initialTab = normalizeTeamTab(activeTab ?? DEFAULT_TEAM_TAB);
-  const [localTab, setLocalTab] = useState<TeamTab>(initialTab);
-  const tab = activeTab !== undefined ? normalizeTeamTab(activeTab) : localTab;
-  const setTab = (next: TeamTab) => {
-    setLocalTab(next);
-    if (next !== tab) onTabChange?.(next);
-  };
+function SlotNoteBox({ build, index, slotIndex, selected, onFocus, onNote }: {
+  build: Build; index: DataIndexes; slotIndex: number; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+}) {
+  const slot = build.party[slotIndex];
+  const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+  const key = slotNoteKey('slot', slotIndex);
+  const value = getItemNote(build, key);
+  return (
+    <BoxShell
+      box="slot"
+      title="Slot note"
+      icon={<GameIcon kind="stat" id="intelligence" size={13} decorative />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={value.trim() ? `${value.trim().length} chars` : 'No notes'}
+      summary={(
+        <>
+          <span className="wb-box-lead">{creature?.name ?? (slot?.creatureId ? 'Unknown creature' : 'Empty slot')} <span className="wb-box-sub-inline">· Slot {pad2(slotIndex + 1)}</span></span>
+          <span className="wb-box-sub">Creature &amp; slot commentary — prints in the Playbook and Submit.</span>
+          <span className="wb-box-note-preview">{value.trim() || 'No slot note yet.'}</span>
+        </>
+      )}
+      footer={(
+        <NoteField
+          compact
+          label="Slot note"
+          value={value}
+          onChange={(next) => onNote(key, next)}
+          placeholder="Why this creature is here…"
+        />
+      )}
+    />
+  );
+}
 
-  const tabsRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [tabOverflow, setTabOverflow] = useState({ overflow: false, left: false, right: false });
+// ---------------------------------------------------------------------------
+// Group 2 — Loadout
+// ---------------------------------------------------------------------------
 
-  const measureTabs = useCallback(() => {
-    const el = tabsRef.current;
-    if (!el) return;
-    const overflow = el.scrollWidth > el.clientWidth + 1;
-    const left = overflow && el.scrollLeft > 1;
-    const right = overflow && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setTabOverflow((prev) => (prev.overflow === overflow && prev.left === left && prev.right === right
-      ? prev
-      : { overflow, left, right }));
-  }, []);
-
-  const scrollTabIntoView = useCallback((id: TeamTab) => {
-    const scroller = tabsRef.current;
-    const el = tabRefs.current[id];
-    if (!scroller || !el) return;
-    const sRect = scroller.getBoundingClientRect();
-    const eRect = el.getBoundingClientRect();
-    const pad = 8;
-    let next = scroller.scrollLeft;
-    if (eRect.left < sRect.left + pad) next -= sRect.left + pad - eRect.left;
-    else if (eRect.right > sRect.right - pad) next += eRect.right - (sRect.right - pad);
-    if (next !== scroller.scrollLeft) scroller.scrollLeft = Math.max(0, next);
-    measureTabs();
-  }, [measureTabs]);
-
-  useEffect(() => {
-    measureTabs();
-    const scroller = tabsRef.current;
-    if (!scroller) return;
-    const sync = () => {
-      measureTabs();
-      scrollTabIntoView(tab);
-    };
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
-    ro?.observe(scroller);
-    window.addEventListener('resize', sync);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', sync);
-    };
-  }, [measureTabs, scrollTabIntoView, tab]);
-
-  // Remembered/active category should always be visible on mount and on every change (including
-  // the reflow when the overflow chevrons first appear and narrow the scroller).
-  useEffect(() => {
-    scrollTabIntoView(tab);
-  }, [tab, scrollTabIntoView, tabOverflow.overflow]);
-
-  const scrollTabsBy = (dir: -1 | 1) => {
-    const el = tabsRef.current;
-    if (!el) return;
-    el.scrollLeft += dir * Math.max(120, Math.round(el.clientWidth * 0.7));
-    measureTabs();
-  };
-
-  const moveTabFocus = (from: TeamTab, step: 1 | -1 | 'first' | 'last') => {
-    const idx = TEAM_TABS.findIndex((t) => t.id === from);
-    if (idx < 0) return;
-    const nextIdx = step === 'first'
-      ? 0
-      : step === 'last'
-        ? TEAM_TABS.length - 1
-        : (idx + step + TEAM_TABS.length) % TEAM_TABS.length;
-    const next = TEAM_TABS[nextIdx].id;
-    setTab(next);
-    tabRefs.current[next]?.focus();
-  };
-
-  const onTabListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const id = (e.target as HTMLElement | null)?.dataset?.teamTab as TeamTab | undefined;
-    if (!id) return;
-    if (e.key === 'ArrowRight') { e.preventDefault(); moveTabFocus(id, 1); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); moveTabFocus(id, -1); }
-    else if (e.key === 'Home') { e.preventDefault(); moveTabFocus(id, 'first'); }
-    else if (e.key === 'End') { e.preventDefault(); moveTabFocus(id, 'last'); }
-  };
-
-  const relicTotal = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
-  const cardEntries = Object.entries(build.cardTargets).filter(([, tier]) => (tier ?? 0) > 0);
-  const guildEntries = Object.entries(build.guildTargets).filter(([, rank]) => (rank ?? 0) > 0);
-  const selectedSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
-  const selectedSlot = build.party[selectedSlotIndex] ?? null;
-  const selectedCreature = selectedSlot?.creatureId ? index.creatureById.get(selectedSlot.creatureId) ?? null : null;
-  const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === selectedSlotIndex);
-
-  const updateRelic = (planId: string, patch: Partial<RelicPlan>) => {
-    onUpdate((b) => ({ ...b, relics: b.relics.map((r) => (r.id === planId ? { ...r, ...patch } : r)) }));
-  };
-  const removeRelic = (planId: string, name: string) => {
-    onUpdate((b) => ({ ...b, relics: b.relics.filter((r) => r.id !== planId) }), `Removed ${name}.`);
-  };
-  const setCardTarget = (setId: string, tier: number) => {
-    onUpdate((b) => {
-      const next = { ...b.cardTargets };
-      if (tier <= 0) delete next[setId];
-      else next[setId] = tier;
-      return { ...b, cardTargets: next };
-    });
-  };
-  const removeCardSet = (setId: string, label: string) => {
-    onUpdate((b) => {
-      const next = { ...b.cardTargets };
-      delete next[setId];
-      return { ...b, cardTargets: next };
-    }, `Removed ${label} target.`);
-  };
-  const setGuildTarget = (guildId: string, rank: number) => {
-    onUpdate((b) => {
-      const next = { ...b.guildTargets };
-      if (rank <= 0) delete next[guildId];
-      else next[guildId] = rank;
-      return { ...b, guildTargets: next };
-    });
-  };
-
-  const tabCount = (id: TeamTab): number => {
-    if (id === 'relics') return build.relics.length;
-    if (id === 'cards') return cardEntries.length;
-    if (id === 'guilds') return guildEntries.length;
-    if (id === 'notes') return build.notes.trim() ? 1 : 0;
-    if (id === 'slotNotes') return selectedSlot?.notes.trim() ? 1 : 0;
-    return 0;
-  };
-
-  const gearPane = GEAR_PANE_BY_TAB[tab];
+function ArtifactBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
+  build: Build; index: DataIndexes; data: AppData; slotIndex: number; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+}) {
+  const slot = build.party[slotIndex];
+  const art = slot?.artifact;
+  const tierRules = artifactTierRules(data);
+  const artType = art?.typeId ? index.artifactTypeById.get(art.typeId) ?? null : null;
+  const TypeIcon = artType ? TYPE_ICONS[artType.id] ?? Shield : Hammer;
+  const cost = artifactCost(art?.tier ?? 1, !!art?.extraUpgrade, data);
+  const key = slotNoteKey('artifact', slotIndex);
+  const note = getItemNote(build, key);
+  const trait = slot?.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
+  const spell = art?.spellSlotId ? index.spellById.get(art.spellSlotId) ?? null : null;
+  const statNames = (art?.statSlots ?? []).map((id) => (id ? index.artModById.get(id)?.name ?? 'Unknown' : null));
+  const trickNames = (art?.trickSlots ?? []).map((id) => (id ? index.artModById.get(id)?.name ?? 'Unknown' : null));
+  const summaryParts = [
+    ...statNames.map((n, i) => (n ? `Stat ${i + 1}: ${n}` : null)),
+    ...trickNames.map((n, i) => (n ? `Trick ${i + 1}: ${n}` : null)),
+    trait ? `Trait: ${trait.name}` : null,
+    spell ? `Spell: ${spell.name}` : null,
+  ].filter(Boolean) as string[];
 
   return (
-    <div className="teamw" data-team-tab={tab}>
-      <div className="teamw-tabs-shell">
-        <button
-          type="button"
-          className="teamw-tabscroll is-left"
-          hidden={!tabOverflow.overflow}
-          disabled={!tabOverflow.left}
-          onClick={() => scrollTabsBy(-1)}
-          aria-label="Scroll categories left"
-          tabIndex={tabOverflow.overflow && tabOverflow.left ? 0 : -1}
-        >
-          <ChevronLeft size={14} aria-hidden="true" />
-        </button>
-        <div className={`teamw-tabs-wrap${tabOverflow.left ? ' has-left' : ''}${tabOverflow.right ? ' has-right' : ''}`}>
-          <div
-            className="teamw-tabs"
-            role="tablist"
-            aria-label="Sheet categories"
-            aria-orientation="horizontal"
-            ref={tabsRef}
-            onScroll={measureTabs}
-            onKeyDown={onTabListKeyDown}
-          >
-            {TEAM_TABS.map((t) => {
-              const count = tabCount(t.id);
-              return (
-                <button
-                  key={t.id}
-                  ref={(el) => { tabRefs.current[t.id] = el; }}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  tabIndex={tab === t.id ? 0 : -1}
-                  id={`team-tab-${t.id}`}
-                  aria-controls={`team-panel-${t.id}`}
-                  className={`teamw-tab${tab === t.id ? ' is-active' : ''}`}
-                  data-team-tab={t.id}
-                  onClick={() => setTab(t.id)}
+    <BoxShell
+      box="artifact"
+      title="Artifact"
+      icon={<TypeIcon size={14} aria-hidden="true" />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`T${art?.tier ?? 1}${art?.extraUpgrade ? '+' : ''} · ${formatNumber(cost.total)} Brimstone`}
+      summary={artType || summaryParts.length > 0 ? (
+        <>
+          <span className="wb-box-lead-row">
+            <span className="wb-box-lead">{artType?.name ?? 'Artifact'}</span>
+            {artType ? <span className="wb-box-badge is-gold">{artType.proc}% on {artType.trigger.toLowerCase()}</span> : null}
+            {art?.extraUpgrade ? <span className="wb-box-badge">post-{tierRules.netherTier}</span> : null}
+          </span>
+          <span className="wb-box-sub">
+            Tier {art?.tier ?? 1}{art?.extraUpgrade ? '+' : ''} · {formatNumber(cost.total)} Brimstone
+            {artType ? ` · base ${artType.stat}` : ''}
+          </span>
+          {summaryParts.length > 0 ? (
+            <span className="wb-box-chips">
+              {summaryParts.slice(0, 5).map((part) => (
+                <span
+                  key={part}
+                  className={`wb-box-chip${part.startsWith('Trait:') ? ' is-violet' : part.startsWith('Spell:') ? ' is-gold' : ''}`}
+                  data-wb-anchor={part.startsWith('Trait:') ? 'artifactTrait' : undefined}
                 >
-                  {t.label}
-                  {count > 0 ? <span className="teamw-tab-count">{count}</span> : null}
-                </button>
-              );
-            })}
+                  {part}
+                </span>
+              ))}
+              {summaryParts.length > 5 ? <span className="wb-box-chip is-more">+{summaryParts.length - 5}</span> : null}
+            </span>
+          ) : (
+            <span className="wb-box-sub">No stat, trick, trait or spell materials chosen yet.</span>
+          )}
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>No Artifact planned</strong>
+          <span>Choose a type, tier and materials in the Inspector.</span>
+        </span>
+      )}
+      footer={(
+        <NoteField
+          compact
+          label="Artifact note"
+          value={note}
+          onChange={(next) => onNote(key, next)}
+          placeholder="Why this artifact / tier…"
+        />
+      )}
+    />
+  );
+}
+
+function SlotPips({ count, max }: { count: number; max: number }) {
+  const safeMax = Math.max(1, max);
+  return (
+    <span className="wb-pips" aria-hidden="true">
+      {Array.from({ length: safeMax }, (_, i) => (
+        <span key={i} className={`wb-pip${i < count ? ' is-on' : ''}`} />
+      ))}
+    </span>
+  );
+}
+
+function NetherBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
+  build: Build; index: DataIndexes; data: AppData; slotIndex: number; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+}) {
+  const slot = build.party[slotIndex];
+  const nether = slot?.nether;
+  const key = slotNoteKey('nether', slotIndex);
+  const note = getItemNote(build, key);
+  const rules = data.rules.netherStoneRules;
+  const maxExtra = Math.max(0, Math.min(8, Math.round(Number.isFinite(rules.estimatedMaxSpellSlots) ? rules.estimatedMaxSpellSlots : 8)));
+  const traits = (nether?.traitIds ?? []).map((id) => (id ? index.traitById.get(id) ?? null : null)).filter(Boolean);
+  const spells = (nether?.spellIds ?? []).map((id) => (id ? index.spellById.get(id) ?? null : null)).filter(Boolean);
+  const extra = Math.max(0, Math.min(maxExtra, nether?.extraGemSlots ?? 0));
+  const on = !!nether?.enabled;
+
+  return (
+    <BoxShell
+      box="nether"
+      title="Netherstone"
+      icon={<Sparkles size={14} aria-hidden="true" />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={(
+        <>
+          {on ? <span className="wb-box-badge is-gold">Rarity {formatNumber(nether?.rarity ?? 0)}</span> : null}
+          <span className={`wb-box-badge${on ? ' is-on' : ''}`}>{on ? 'ON' : 'OFF'}</span>
+        </>
+      )}
+      summary={on ? (
+        <>
+          <span className="wb-box-lead">
+            <span className="wb-box-badge is-gold">Rarity {formatNumber(nether?.rarity ?? 0)}</span>
+            {traits.length} trait{traits.length === 1 ? '' : 's'} · {spells.length} spell{spells.length === 1 ? '' : 's'}
+          </span>
+          {traits.length > 0 ? (
+            <span className="wb-box-list">
+              {traits.slice(0, 3).map((t, i) => (
+                <span className="wb-box-row" key={`${t!.id}-${i}`}>
+                  <GameIcon kind="material" id={t!.materialId || t!.id} size={12} decorative />
+                  <span className="wb-box-row-name">{t!.name}</span>
+                  {t!.doesNotStack ? <span className="mini-tag mini-warning">NS</span> : null}
+                </span>
+              ))}
+            </span>
+          ) : null}
+          {spells.length > 0 ? (
+            <span className="wb-box-list">
+              {spells.slice(0, 3).map((s, i) => (
+                <span className="wb-box-row" key={`${s!.id}-${i}`}>
+                  <GameIcon kind="class" id={s!.klass || 'unknown'} size={12} decorative />
+                  <span className="wb-box-row-name">{s!.name}</span>
+                  {s!.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
+                </span>
+              ))}
+            </span>
+          ) : null}
+          <span className="wb-box-pips-row">
+            <span className="wb-box-kicker">Extra</span>
+            <SlotPips count={extra} max={maxExtra} />
+            <span className="wb-box-pip-count">{extra} / {maxExtra}</span>
+          </span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>Netherstone off</strong>
+          <span>Open the Netherstone builder to set rarity, traits, spells and extra gem slots.</span>
+        </span>
+      )}
+      footer={(
+        <NoteField
+          compact
+          label="Netherstone note"
+          value={note}
+          onChange={(next) => onNote(key, next)}
+          placeholder="Blueprint intent…"
+        />
+      )}
+    />
+  );
+}
+
+function GemsBox({ build, index, data, slotIndex, selected, onFocus, onNote }: {
+  build: Build; index: DataIndexes; data: AppData; slotIndex: number; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+}) {
+  const slot = build.party[slotIndex];
+  const key = slotNoteKey('gems', slotIndex);
+  const note = getItemNote(build, key);
+  const total = slot ? gemSlotCount(slot, data, index, build, slotIndex) : 0;
+  const gems = slot?.gems ?? [];
+  const filledGems = gems.map((g, gi) => ({ gi, spell: g.spellId ? index.spellById.get(g.spellId) ?? null : null, tier: g.tier }))
+    .filter((row) => row.spell);
+  const filled = filledGems.length;
+  const rows = filledGems.slice(0, 4);
+
+  return (
+    <BoxShell
+      box="gems"
+      title="Spell Gems"
+      icon={<Gem size={14} aria-hidden="true" />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`${filled} / ${total}`}
+      summary={filled > 0 ? (
+        <>
+          <span className="wb-box-lead-row">
+            <span className="wb-box-lead">{filled} of {total} Spell Gem slot{total === 1 ? '' : 's'} socketed</span>
+            {gems.length > total ? <span className="wb-box-badge is-warn">+{gems.length - total} overflow</span> : null}
+          </span>
+          <span className="wb-box-list">
+            {rows.map((row) => (
+              <span className="wb-box-row" key={row.gi}>
+                <GameIcon kind="class" id={row.spell?.klass || 'unknown'} size={12} decorative />
+                <span className="wb-box-row-name">{row.spell?.name ?? 'Unknown spell'}</span>
+                <span className="wb-box-row-side">T{row.tier}{row.spell?.isNew2_0 ? ' · 2.0' : ''}</span>
+              </span>
+            ))}
+            {filled > rows.length ? (
+              <span className="wb-box-row wb-box-row-more">+{filled - rows.length} more gem{filled - rows.length === 1 ? '' : 's'}</span>
+            ) : null}
+          </span>
+          <span className="wb-box-pips-row">
+            <span className="wb-box-kicker">Slots</span>
+            <SlotPips count={filled} max={Math.max(total, filled)} />
+            <span className="wb-box-pip-count">{filled} / {total}</span>
+          </span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>No Spell Gems socketed</strong>
+          <span>{total} slot{total === 1 ? '' : 's'} available — open the builder to choose spells, tiers and properties.</span>
+        </span>
+      )}
+      footer={(
+        <NoteField
+          compact
+          label="Spell Gems note"
+          value={note}
+          onChange={(next) => onNote(key, next)}
+          placeholder="Gem plan / property priorities…"
+        />
+      )}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Group 3 — Build-wide
+// ---------------------------------------------------------------------------
+
+function RelicsBox({ build, data, index, selected, onFocus, onNote, onOpenPicker }: {
+  build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+  onOpenPicker: OpenPicker;
+}) {
+  const planned = build.relics.filter((r) => r.relicId);
+  const total = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
+  const unchosen = build.relics.filter((r) => !r.relicId);
+  return (
+    <BoxShell
+      box="relics"
+      title="Relics"
+      icon={<GameIcon kind="relic" id={planned[0]?.relicId ?? 'relic'} size={14} decorative />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`${planned.length} planned`}
+      anchor="relics"
+      summary={planned.length > 0 ? (
+        <>
+          <span className="wb-box-lead">{planned.length} Relic{planned.length === 1 ? '' : 's'} planned</span>
+          <span className="wb-box-sub">{formatNumber(total)} Piety total · awaken {formatNumber(data.rules.relicRules.unlockCostPiety)} Piety</span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>No Relics planned</strong>
+          <span>Open Relics in the Inspector, add a Relic from the rail picker and assign its bearer.</span>
+        </span>
+      )}
+      footer={planned.length > 0 || unchosen.length > 0 ? (
+        <>
+          {planned.slice(0, 3).map((rp) => {
+            const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
+            const bearerSlot = rp.bearer != null && rp.bearer >= 0 && rp.bearer < build.party.length ? build.party[rp.bearer] : null;
+            const bearerCreature = bearerSlot?.creatureId ? index.creatureById.get(bearerSlot.creatureId) ?? null : null;
+            const bearerLabel = rp.bearer == null
+              ? 'Unattuned'
+              : rp.bearer < 0 || rp.bearer > 5
+                ? `Invalid slot (${rp.bearer})`
+                : `Slot ${pad2(rp.bearer + 1)} — ${bearerCreature?.name ?? 'Empty'}`;
+            return (
+              <div className="wb-box-item" key={rp.id}>
+                <span className="wb-box-row">
+                  <span className="wb-box-item-ico" aria-hidden="true">
+                    <GameIcon kind="relic" id={relic?.id ?? rp.relicId ?? 'relic'} size={18} />
+                  </span>
+                  <span className="wb-box-row-main">
+                    <span className="wb-box-row-name">{relic?.name ?? 'Unknown Relic'}</span>
+                    <span className="wb-box-row-sub">R{Math.max(1, Math.min(100, Math.round(rp.rank || 1)))} · {bearerLabel} · {formatNumber(relicCostTotal(rp.rank, data).total)} Piety</span>
+                  </span>
+                </span>
+                {rp.relicId ? (
+                  <NoteField
+                    compact
+                    hideLabel
+                    label={`Relic note — ${relic?.name ?? rp.relicId}`}
+                    value={getItemNote(build, relicNoteKey(rp.relicId))}
+                    onChange={(next) => onNote(relicNoteKey(rp.relicId!), next)}
+                    placeholder="Relic note…"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+          {planned.length > 3 ? <span className="wb-box-row wb-box-row-more">+{planned.length - 3} more</span> : null}
+          {unchosen.length > 0 ? (
+            <span className="wb-box-inline-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenPicker({ kind: 'teamRelic', slotIndex: 0, planId: unchosen[0].id })}
+              >
+                Choose relic
+              </button>
+            </span>
+          ) : null}
+          {unchosen.map((rp) => (
+            <span key={rp.id} className="wb-box-sub">Relic slot open — rank {rp.rank || 1}. Use the Inspector to choose a Relic.</span>
+          ))}
+        </>
+      ) : null}
+    />
+  );
+}
+
+function CardsBox({ build, index, selected, onFocus, onNote, onOpenPicker }: {
+  build: Build; index: DataIndexes; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+  onOpenPicker: OpenPicker;
+}) {
+  const entries = Object.entries(build.cardTargets).filter(([, tier]) => (tier ?? 0) > 0);
+  return (
+    <BoxShell
+      box="cards"
+      title="Cards"
+      icon={<GameIcon kind="emblem" id="card" size={14} decorative />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`${entries.length} set${entries.length === 1 ? '' : 's'}`}
+      anchor="cards"
+      summary={entries.length > 0 ? (
+        <>
+          <span className="wb-box-lead">{entries.length} card set{entries.length === 1 ? '' : 's'} targeted</span>
+          <span className="wb-box-sub">
+            {entries.slice(0, 2).map(([cid, tier]) => `${index.cardById.get(cid)?.family ?? 'Unknown'} T${ROMAN[tier] ?? tier}`).join(' · ')}
+            {entries.length > 2 ? ` +${entries.length - 2}` : ''}
+          </span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>No card sets targeted</strong>
+          <span>Open Cards in the Inspector to add a family and choose its tier.</span>
+        </span>
+      )}
+      footer={entries.length > 0 ? (
+        <>
+          {entries.slice(0, 3).map(([cid, tier]) => {
+            const set = index.cardById.get(cid);
+            return (
+              <div className="wb-box-item" key={cid}>
+                <span className="wb-box-row">
+                  <span className="wb-box-tier-chips" aria-hidden="true">
+                    {[0, 1, 2].map((i) => (
+                      <span key={i} className={`wb-box-tier-chip${i < tier ? ' is-on' : ''}`}>{ROMAN[i + 1]}</span>
+                    ))}
+                  </span>
+                  <span className="wb-box-row-main">
+                    <span className="wb-box-row-name">{set?.family ?? 'Unknown card set'}</span>
+                    <span className="wb-box-row-sub">Tier {ROMAN[tier] ?? tier}{set ? ` · ${set.tiers.map((t) => (t.required > 0 ? t.required : '—')).join('/')} cards` : ''}</span>
+                  </span>
+                </span>
+                <NoteField
+                  compact
+                  hideLabel
+                  label={`Card note — ${set?.family ?? cid}`}
+                  value={getItemNote(build, cardNoteKey(cid))}
+                  onChange={(next) => onNote(cardNoteKey(cid), next)}
+                  placeholder="Card target note…"
+                />
+              </div>
+            );
+          })}
+          {entries.length > 3 ? <span className="wb-box-row wb-box-row-more">+{entries.length - 3} more</span> : null}
+          <span className="wb-box-inline-actions">
+            <button type="button" className="link-btn" onClick={() => onOpenPicker({ kind: 'teamCard', slotIndex: 0 })}>+ Add card set</button>
+          </span>
+        </>
+      ) : null}
+    />
+  );
+}
+
+function GuildsBox({ build, data, selected, onFocus, onNote }: {
+  build: Build; data: AppData; selected: boolean; onFocus?: () => void;
+  onNote: (key: string, value: string) => void;
+}) {
+  const entries = Object.entries(build.guildTargets).filter(([, rank]) => (rank ?? 0) > 0);
+  return (
+    <BoxShell
+      box="guilds"
+      title="Guilds"
+      icon={<GameIcon kind="resource" id="chaos" size={14} decorative />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={`${entries.length} / ${data.reference.guilds.length} targeted`}
+      anchor="guilds"
+      summary={entries.length > 0 ? (
+        <>
+          <span className="wb-box-lead">{entries.length} Guild target{entries.length === 1 ? '' : 's'}</span>
+          <span className="wb-box-sub">Ranks 0–50 · {data.reference.guilds.find((g) => g.id === entries[0][0])?.name ?? entries[0][0]} R{entries[0][1]}</span>
+        </>
+      ) : (
+        <span className="wb-box-empty">
+          <strong>No Guild targets</strong>
+          <span>Open Guilds in the Inspector to set target ranks 0–50.</span>
+        </span>
+      )}
+      footer={entries.length > 0 ? (
+        <>
+          {entries.slice(0, 3).map(([gid, rank]) => {
+            const guild = data.reference.guilds.find((g) => g.id === gid);
+            return (
+              <div className="wb-box-item" key={gid}>
+                <span className="wb-box-row">
+                  <span className="wb-box-item-ico" aria-hidden="true">
+                    <GameIcon kind="resource" id={(guild?.currency ?? 'chaos').toLowerCase()} size={16} />
+                  </span>
+                  <span className="wb-box-row-main">
+                    <span className="wb-box-row-name">{guild?.name ?? 'Unknown Guild'}</span>
+                    <span className="wb-box-row-sub">{guild?.currency ?? '—'} · target rank {rank} / 50</span>
+                  </span>
+                </span>
+                <NoteField
+                  compact
+                  hideLabel
+                  label={`Guild note — ${guild?.name ?? gid}`}
+                  value={getItemNote(build, guildNoteKey(gid))}
+                  onChange={(next) => onNote(guildNoteKey(gid), next)}
+                  placeholder="Guild plan note…"
+                />
+              </div>
+            );
+          })}
+          {entries.length > 3 ? <span className="wb-box-row wb-box-row-more">+{entries.length - 3} more</span> : null}
+        </>
+      ) : null}
+    />
+  );
+}
+
+function BuildNotesBox({ build, selected, onFocus, onNote }: {
+  build: Build; selected: boolean; onFocus?: () => void; onNote: (value: string) => void;
+}) {
+  const chars = build.notes.trim().length;
+  return (
+    <BoxShell
+      box="notes"
+      title="Build notes"
+      icon={<GameIcon kind="stat" id="speed" size={13} decorative />}
+      selected={selected}
+      onOpen={onFocus}
+      meta={chars > 0 ? `${chars} chars` : 'No notes'}
+      anchor="notes"
+      summary={(
+        <>
+          <span className="wb-box-sub">Build strategy, turn order or swap reminders — prints in the Playbook and mirrors Submit strategy.</span>
+          <span className="wb-box-note-preview">{build.notes.trim() || 'No build notes yet.'}</span>
+        </>
+      )}
+      footer={(
+        <NoteField
+          label="Build notes"
+          value={build.notes}
+          rows={2}
+          maxLength={2000}
+          onChange={onNote}
+          placeholder="Turn order, swap reminders, why a pick bends a rule…"
+          showCount={false}
+        />
+      )}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Workspace root
+// ---------------------------------------------------------------------------
+
+export function TeamWorkspace({
+  build, data, index, issues, onUpdate, onOpenPicker, tools, activeSlot,
+  selectedBox, onFocusBox, onItemNoteChange, onBuildNotesChange,
+}: TeamWorkspaceProps) {
+  void issues;
+  const selectedSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
+  const selectedSlot: PartySlot | null = build.party[selectedSlotIndex] ?? null;
+  const selectedCreature = selectedSlot?.creatureId ? index.creatureById.get(selectedSlot.creatureId) ?? null : null;
+  const isSelected = (box: BoxKind): boolean => selectedBox?.box === box;
+
+  const writeNote = (key: string, value: string) => {
+    if (onItemNoteChange) onItemNoteChange(key, value);
+    else onUpdate((b) => setItemNote(b, key, value));
+  };
+  const writeBuildNotes = (value: string) => {
+    if (onBuildNotesChange) onBuildNotesChange(value);
+    else onUpdate((b) => ({ ...b, notes: value }));
+  };
+  const openBox = (box: BoxKind, itemId?: string | null) => onFocusBox?.(box, itemId ?? null);
+  const noteCount = itemNoteCount(build);
+
+  return (
+    <div className="teamw teamw-boxgrid" data-selected-box={selectedBox?.box ?? ''}>
+      <div className="teamw-scroll">
+        <div className="teamw-box-head">
+          <div className="teamw-box-head-main">
+            <span className="teamw-box-slot">
+              SLOT {pad2(selectedSlotIndex + 1)}
+              {selectedCreature ? ` · ${selectedCreature.name}` : selectedSlot?.creatureId ? ' · Unknown creature' : ' · Empty slot'}
+            </span>
+            <span className="teamw-box-groups-meta">3 groups · boxes visible · select to edit in Inspector</span>
+          </div>
+          <div className="wb-gear-actions teamw-box-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => tools.copyGear(selectedSlotIndex)}
+              aria-label="Copy gear — copy Artifact, Artifact trait, Nether blueprint and Spell Gems (Alt+C)"
+            >
+              <Copy size={12} aria-hidden="true" /> Copy gear
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => tools.pasteGear(selectedSlotIndex)}
+              disabled={!tools.clipboard.gear}
+              aria-label={tools.clipboard.gear
+                ? `Paste gear — ${tools.clipboardLabel ?? 'copied gear'} (Alt+V)`
+                : 'Paste gear — copy gear from a slot first (Alt+C)'}
+            >
+              <ClipboardPaste size={12} aria-hidden="true" /> Paste gear
+            </button>
+            <SlotMenu slotIndex={selectedSlotIndex} slotCount={build.party.length} tools={tools} />
           </div>
         </div>
-        <button
-          type="button"
-          className="teamw-tabscroll is-right"
-          hidden={!tabOverflow.overflow}
-          disabled={!tabOverflow.right}
-          onClick={() => scrollTabsBy(1)}
-          aria-label="Scroll categories right"
-          tabIndex={tabOverflow.overflow && tabOverflow.right ? 0 : -1}
-        >
-          <ChevronRight size={14} aria-hidden="true" />
-        </button>
+
+        <section className="teamw-group" aria-labelledby="teamw-group-creature">
+          <header className="teamw-group-head">
+            <h3 id="teamw-group-creature">Creature &amp; Spec</h3>
+            <span className="teamw-group-count">2 boxes</span>
+            <span className="teamw-group-hint">Specialization · slot note</span>
+          </header>
+          <div className="teamw-boxes teamw-boxes--creature">
+            <SpecBox build={build} data={data} index={index} selected={isSelected('spec')} onFocus={() => openBox('spec')} />
+            {selectedSlot ? (
+              <SlotNoteBox
+                build={build}
+                index={index}
+                slotIndex={selectedSlotIndex}
+                selected={isSelected('slot')}
+                onFocus={() => openBox('slot')}
+                onNote={writeNote}
+              />
+            ) : null}
+          </div>
+        </section>
+
+        <section className="teamw-group" aria-labelledby="teamw-group-loadout">
+          <header className="teamw-group-head">
+            <h3 id="teamw-group-loadout">Loadout</h3>
+            <span className="teamw-group-count">3 boxes</span>
+            <span className="teamw-group-hint">Artifact · Netherstone · Spell Gems</span>
+          </header>
+          <div className="teamw-boxes teamw-boxes--loadout">
+            <ArtifactBox
+              build={build}
+              index={index}
+              data={data}
+              slotIndex={selectedSlotIndex}
+              selected={isSelected('artifact')}
+              onFocus={() => openBox('artifact')}
+              onNote={writeNote}
+            />
+            <NetherBox
+              build={build}
+              index={index}
+              data={data}
+              slotIndex={selectedSlotIndex}
+              selected={isSelected('nether')}
+              onFocus={() => openBox('nether')}
+              onNote={writeNote}
+            />
+            <GemsBox
+              build={build}
+              index={index}
+              data={data}
+              slotIndex={selectedSlotIndex}
+              selected={isSelected('gems')}
+              onFocus={() => openBox('gems')}
+              onNote={writeNote}
+            />
+          </div>
+        </section>
+
+        <section className="teamw-group" aria-labelledby="teamw-group-build">
+          <header className="teamw-group-head">
+            <h3 id="teamw-group-build">Build-wide</h3>
+            <span className="teamw-group-count">4 boxes</span>
+            <span className="teamw-group-hint">Relics · Cards · Guilds · Build notes{noteCount > 0 ? ` · ${noteCount} note${noteCount === 1 ? '' : 's'}` : ''}</span>
+          </header>
+          <div className="teamw-boxes teamw-boxes--build">
+            <RelicsBox
+              build={build}
+              data={data}
+              index={index}
+              selected={isSelected('relics')}
+              onFocus={() => openBox('relics')}
+              onNote={writeNote}
+              onOpenPicker={onOpenPicker}
+            />
+            <CardsBox
+              build={build}
+              index={index}
+              selected={isSelected('cards')}
+              onFocus={() => openBox('cards')}
+              onNote={writeNote}
+              onOpenPicker={onOpenPicker}
+            />
+            <GuildsBox
+              build={build}
+              data={data}
+              selected={isSelected('guilds')}
+              onFocus={() => openBox('guilds')}
+              onNote={writeNote}
+            />
+            <BuildNotesBox
+              build={build}
+              selected={isSelected('notes')}
+              onFocus={() => openBox('notes')}
+              onNote={writeBuildNotes}
+            />
+          </div>
+        </section>
       </div>
-
-      {tab === 'spec' ? (
-        <section className="teamw-panel teamw-spec" id="team-panel-spec" role="tabpanel" aria-labelledby="team-tab-spec" data-team-panel="spec">
-          <SetupWorkspace
-            key={build.id}
-            build={build}
-            data={data}
-            index={index}
-            firstRun={setupFirstRun || !build.specializationId}
-            onConfirm={onSetupConfirm}
-            onSaveExit={onSetupSaveExit}
-            onSkip={onSetupSkip}
-          />
-        </section>
-      ) : null}
-
-      {gearPane && selectedSlot ? (
-        <section
-          className={`teamw-panel teamw-gear is-${tab}`}
-          id={`team-panel-${tab}`}
-          role="tabpanel"
-          aria-labelledby={`team-tab-${tab}`}
-          data-team-panel={tab}
-        >
-          <SlotMore
-            slot={selectedSlot}
-            slotIndex={selectedSlotIndex}
-            slotCount={build.party.length}
-            slotLabel={`Slot ${pad2(selectedSlotIndex + 1)}${selectedCreature ? ` · ${selectedCreature.name}` : selectedSlot.creatureId ? ' · Unknown creature' : ' · Empty slot'}`}
-            build={build}
-            data={data}
-            index={index}
-            issues={slotIssues}
-            patchSlot={patchSlot}
-            openPicker={onOpenPicker}
-            openSources={openSources}
-            onOpenChecks={onOpenChecks}
-            tools={tools}
-            onRunMax={onRunMax}
-            maxPulse={maxPulse}
-            activeTab={gearPane}
-            onOpenCategory={(next) => setTab(gearPaneToTab(next))}
-          />
-        </section>
-      ) : null}
-
-      {(tab === 'relics' || tab === 'cards' || tab === 'guilds' || tab === 'notes') ? (
-        <TeamSummary build={build} data={data} index={index} onOpenSpec={() => setTab('spec')} />
-      ) : null}
-
-      {tab === 'relics' ? (
-        <section className="teamw-panel" id="team-panel-relics" role="tabpanel" aria-labelledby="team-tab-relics" data-team-panel="relics">
-          <div className="teamw-panel-head">
-            <div className="teamw-panel-title">
-              <h3>Relics</h3>
-              <span className="teamw-panel-meta">{build.relics.length} planned · {formatNumber(relicTotal)} Piety · awaken {formatNumber(data.rules.relicRules.unlockCostPiety)} Piety</span>
-            </div>
-            <div className="teamw-panel-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onRunMax?.('max-relics')}
-                disabled={!onRunMax || build.relics.length === 0}
-                aria-label="Max relic ranks — raise every planned Relic to rank 100"
-              >
-                Max relic ranks
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenPicker({ kind: 'teamRelic', slotIndex: 0 })}>
-                <Plus size={13} aria-hidden="true" /> Add Relic
-              </button>
-            </div>
-          </div>
-          {build.relics.length === 0 ? (
-            <p className="teamw-empty">No Relics planned. Add one, then pick a bearer and target rank.</p>
-          ) : (
-            <div className="teamw-list">
-              {build.relics.map((rp) => {
-                const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
-                const cost = relicCostTotal(rp.rank, data);
-                const rank = Math.max(1, Math.min(100, Math.round(rp.rank || 1)));
-                const effects = relic ? [...relic.ranks].sort((a, b) => a.rank - b.rank) : [];
-                const unlocked = effects.filter((e) => e.rank <= rank);
-                const locked = effects.filter((e) => e.rank > rank);
-                const bearerInvalid = rp.bearer != null && (rp.bearer < 0 || rp.bearer >= build.party.length);
-                return (
-                  <article key={rp.id} className="teamw-relic">
-                    <div className="teamw-relic-head">
-                      <span className="teamw-relic-ico" aria-hidden="true">
-                        <GameIcon kind="relic" id={relic?.id ?? rp.relicId ?? 'relic'} size={28} />
-                      </span>
-                      <div className="teamw-relic-id">
-                        <h4>{relic ? relic.name : rp.relicId ? 'Unknown Relic' : 'Relic not chosen'}</h4>
-                        {relic ? (
-                          <p>
-                            {relic.title}
-                            {relic.god && !relic.title.toLowerCase().includes(relic.god.toLowerCase()) ? ` · ${relic.god}` : ''}
-                            {' '}· +{data.rules.relicRules.statBonusPerRankPct}% {relic.statBonus}/rank
-                          </p>
-                        ) : (
-                          <p className="is-warn"><AlertTriangle size={12} aria-hidden="true" /> Not in this data snapshot — choose another Relic.</p>
-                        )}
-                      </div>
-                      <div className="teamw-row-actions">
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenPicker({ kind: 'teamRelic', slotIndex: 0, planId: rp.id })}>
-                          Change
-                        </button>
-                        <button type="button" className="icon-btn" onClick={() => removeRelic(rp.id, relic?.name ?? 'relic')} aria-label={`Remove ${relic?.name ?? 'relic'}`}>
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                    {relic ? (
-                      <>
-                        <div className="teamw-relic-controls">
-                          <div className="teamw-field">
-                            <span className="teamw-label">Rank</span>
-                            <div className="teamw-rank">
-                              <Stepper value={rank} min={1} max={100} onChange={(v) => updateRelic(rp.id, { rank: v })} ariaLabel={`${relic.name} rank`} />
-                              <span className="teamw-rank-val">Rank {rp.rank}</span>
-                              <span className="teamw-cost">{formatNumber(cost.total)} Piety</span>
-                            </div>
-                          </div>
-                          <label className="teamw-field teamw-bearer">
-                            <span className="teamw-label">Bearer</span>
-                            <select
-                              className="select select-sm"
-                              value={rp.bearer == null ? '' : String(rp.bearer)}
-                              aria-label={`${relic.name} bearer`}
-                              onChange={(e) => updateRelic(rp.id, { bearer: e.target.value === '' ? null : Number(e.target.value) })}
-                            >
-                              <option value="">Unattuned — no bearer</option>
-                              {build.party.map((slot, si) => {
-                                const c = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-                                return (
-                                  <option key={si} value={si}>
-                                    Slot {pad2(si + 1)} — {c?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty')}
-                                  </option>
-                                );
-                              })}
-                            </select>
-                            {bearerInvalid ? (
-                              <span className="teamw-bearer-line is-warn">Invalid slot ({rp.bearer})</span>
-                            ) : null}
-                          </label>
-                        </div>
-                        <details className="teamw-details">
-                          <summary>
-                            <ChevronDown size={12} aria-hidden="true" />
-                            {relic.name} effects — {unlocked.length}/{effects.length} unlocked
-                          </summary>
-                          <ul className="teamw-effect-list">
-                            {unlocked.map((e) => (
-                              <li key={e.rank} className="is-unlocked">
-                                <span className="teamw-rank-pill">R{e.rank}</span>
-                                <span><GlossaryText text={e.text} iconSize={11} /></span>
-                                <Check size={12} aria-hidden="true" />
-                              </li>
-                            ))}
-                            {locked.map((e) => (
-                              <li key={e.rank} className="is-locked">
-                                <span className="teamw-rank-pill">R{e.rank}</span>
-                                <span><GlossaryText text={e.text} iconSize={11} /></span>
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
-                      </>
-                    ) : null}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-          <details className="teamw-details teamw-rules">
-            <summary><ChevronDown size={12} aria-hidden="true" /> Relic rules &amp; Piety</summary>
-            <p>{data.rules.relicRules.attunement} One Relic per creature; duplicates and missing bearers are flagged by Checks.</p>
-            <p>{data.rules.relicRules.unlockProject} {data.rules.relicRules.pietySources}</p>
-          </details>
-        </section>
-      ) : null}
-
-      {tab === 'cards' ? (
-        <section className="teamw-panel" id="team-panel-cards" role="tabpanel" aria-labelledby="team-tab-cards" data-team-panel="cards">
-          <div className="teamw-panel-head">
-            <div className="teamw-panel-title">
-              <h3>Cards</h3>
-              <span className="teamw-panel-meta">{cardEntries.length} set{cardEntries.length === 1 ? '' : 's'} targeted</span>
-            </div>
-            <div className="teamw-panel-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onRunMax?.('max-cards')}
-                disabled={!onRunMax || cardEntries.length === 0}
-                aria-label="Max to Tier III — raise every targeted card set to its highest tier"
-              >
-                Max to Tier III
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenPicker({ kind: 'teamCard', slotIndex: 0 })}>
-                <Plus size={13} aria-hidden="true" /> Add Card
-              </button>
-            </div>
-          </div>
-          {cardEntries.length === 0 ? (
-            <p className="teamw-empty">No card sets targeted. Add a family to choose its tier.</p>
-          ) : (
-            <div className="teamw-list">
-              {cardEntries.map(([cid, rawTier]) => {
-                const set = index.cardById.get(cid);
-                if (!set) {
-                  return (
-                    <article key={cid} className="teamw-card-set">
-                      <div className="teamw-row-head">
-                        <h4>Unknown card set</h4>
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeCardSet(cid, cid)}>
-                          <Trash2 size={12} aria-hidden="true" /> Remove
-                        </button>
-                      </div>
-                      <p className="teamw-inline-warn"><AlertTriangle size={12} aria-hidden="true" /> Card set “{cid}” is not in this data snapshot.</p>
-                    </article>
-                  );
-                }
-                const tiers = [...set.tiers].sort((a, b) => a.tier - b.tier);
-                const target = Math.max(0, Math.round(rawTier));
-                return (
-                  <article key={cid} className="teamw-card-set">
-                    <div className="teamw-row-head">
-                      <div className="teamw-row-title">
-                        <h4>{set.family} cards</h4>
-                        <p>{tiers.map((t) => (t.required > 0 ? t.required : '—')).join(' / ')} cards across {tiers.length} tiers · target {target > 0 ? `Tier ${ROMAN[target] ?? target}` : 'none'}</p>
-                      </div>
-                      <div className="teamw-row-actions">
-                        <div className="teamw-seg" role="group" aria-label={`${set.family} target tier`}>
-                          {[0, ...tiers.map((t) => t.tier)].map((n) => (
-                            <button
-                              key={n}
-                              type="button"
-                              className={`teamw-seg-btn${target === n ? ' is-active' : ''}`}
-                              aria-pressed={target === n}
-                              onClick={() => setCardTarget(set.id, n)}
-                            >
-                              {n === 0 ? 'None' : ROMAN[n] ?? n}
-                            </button>
-                          ))}
-                        </div>
-                        <button type="button" className="icon-btn" onClick={() => removeCardSet(set.id, `${set.family} cards`)} aria-label={`Remove ${set.family} cards target`}>
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-                    <details className="teamw-details">
-                      <summary><ChevronDown size={12} aria-hidden="true" /> Tier effects</summary>
-                      <ul className="teamw-tier-list">
-                        {tiers.map((t) => {
-                          const reached = target >= t.tier;
-                          return (
-                            <li key={t.tier} className={`${reached ? 'is-reached' : ''}${target === t.tier ? ' is-target' : ''}`}>
-                              <span className="teamw-rank-pill">{ROMAN[t.tier] ?? t.tier}</span>
-                              <span className="teamw-tier-body">
-                                <b>{t.required > 0 ? `${t.required} cards` : 'Card count unlisted'}{target === t.tier ? ' · Target' : reached ? ' · Reached' : ''}</b>
-                                <span><GlossaryText text={t.text} iconSize={11} /></span>
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </details>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {tab === 'guilds' ? (
-        <section className="teamw-panel" id="team-panel-guilds" role="tabpanel" aria-labelledby="team-tab-guilds" data-team-panel="guilds">
-          <div className="teamw-panel-head">
-            <div className="teamw-panel-title">
-              <h3>Guilds</h3>
-              <span className="teamw-panel-meta">{guildEntries.length} / {data.reference.guilds.length} targeted · rank 0–50</span>
-            </div>
-            <div className="teamw-panel-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => onRunMax?.('max-guilds')}
-                disabled={!onRunMax || guildEntries.length === 0}
-                aria-label="Max to 50 — raise every targeted guild to rank 50"
-              >
-                Max to 50
-              </button>
-            </div>
-          </div>
-          <div className="teamw-list">
-            {data.reference.guilds.map((g) => {
-              const raw = build.guildTargets[g.id] ?? 0;
-              const rank = Math.max(0, Math.min(50, Math.round(raw || 0)));
-              return (
-                <article key={g.id} className={`teamw-guild${rank > 0 ? ' is-active' : ''}`}>
-                  <div className="teamw-guild-main">
-                    <div className="teamw-guild-title">
-                      <h4>{g.name}</h4>
-                      <span className="teamw-currency">
-                        <GameIcon kind="resource" id={g.currency.toLowerCase()} size={12} label={g.currency} /> {g.currency}
-                      </span>
-                      {rank > 0 ? <span className="teamw-rank-pill is-gold">Target {rank}</span> : null}
-                    </div>
-                    <details className="teamw-details">
-                      <summary><ChevronDown size={12} aria-hidden="true" /> Bonuses &amp; unlock</summary>
-                      <p><GlossaryText text={g.bonuses.join(' · ')} iconSize={11} /></p>
-                      <p className="teamw-muted">Receptionist: {g.receptionist} · {g.unlock}</p>
-                    </details>
-                  </div>
-                  <div className="teamw-guild-control">
-                    <Stepper
-                      value={rank}
-                      min={0}
-                      max={50}
-                      onChange={(v) => setGuildTarget(g.id, v)}
-                      ariaLabel={`${g.name} target rank`}
-                    />
-                    <span className="teamw-rank-val">{rank}/50</span>
-                    {rank > 0 ? (
-                      <button type="button" className="link-btn teamw-clear" onClick={() => setGuildTarget(g.id, 0)} aria-label={`Clear ${g.name} target rank`}>
-                        Clear
-                      </button>
-                    ) : null}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-          <details className="teamw-details teamw-rules">
-            <summary><ChevronDown size={12} aria-hidden="true" /> Guild rank rules</summary>
-            <p>{data.reference.guildNotes}</p>
-          </details>
-        </section>
-      ) : null}
-
-      {tab === 'notes' ? (
-        <section className="teamw-panel" id="team-panel-notes" role="tabpanel" aria-labelledby="team-tab-notes" data-team-panel="notes">
-          <div className="teamw-panel-head">
-            <div className="teamw-panel-title">
-              <h3>Build strategy</h3>
-              <span className="teamw-panel-meta">{formatNumber(build.notes.length)} characters · prints in the Playbook</span>
-            </div>
-          </div>
-          <label className="sr-only" htmlFor="teamw-notes">Build notes</label>
-          <textarea
-            id="teamw-notes"
-            className="input teamw-notes"
-            rows={8}
-            value={build.notes}
-            onChange={(e) => onUpdate((b) => ({ ...b, notes: e.target.value }))}
-            placeholder="Turn order, swap reminders, why a pick bends a rule…"
-            spellCheck
-          />
-        </section>
-      ) : null}
     </div>
   );
 }

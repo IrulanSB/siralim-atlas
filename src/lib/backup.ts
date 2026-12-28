@@ -21,6 +21,7 @@
  */
 import type { Build } from './types';
 import { migrateStoredBuilds } from './buildMigration';
+import { canonicalItemNoteKey, ITEM_NOTE_KEY_MAX, ITEM_NOTES_MAX_ENTRIES, ITEM_NOTE_MAX } from './itemNotes';
 
 export const APP_VERSION = '4.2.3';
 
@@ -281,6 +282,19 @@ function buildShapeIssue(raw: unknown, index: number): string | null {
     return `${label} has an invalid specialization.`;
   }
   if (raw.notes !== undefined && typeof raw.notes !== 'string') return `${label} has invalid notes.`;
+  if (raw.itemNotes !== undefined && raw.itemNotes !== null) {
+    if (!isPlainObject(raw.itemNotes)) return `${label} has invalid item notes.`;
+    const entries = Object.entries(raw.itemNotes);
+    if (entries.length > ITEM_NOTES_MAX_ENTRIES) return `${label} has too many item notes.`;
+    for (const [key, value] of entries) {
+      if (key.trim().length > ITEM_NOTE_KEY_MAX || canonicalItemNoteKey(key) !== key) {
+        return `${label} has an invalid item note key.`;
+      }
+      if (typeof value !== 'string' || value.length > ITEM_NOTE_MAX) {
+        return `${label} has an invalid item note value.`;
+      }
+    }
+  }
   return null;
 }
 
