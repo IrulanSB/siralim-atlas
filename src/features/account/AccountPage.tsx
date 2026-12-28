@@ -17,6 +17,7 @@ import { Accordion, InfoTip } from '../../components/obsidian';
 import { TurnstileBox } from '../home/TurnstileBox';
 import { useAccountSyncSummary, useCloudSync } from './CloudSyncProvider';
 import { ConflictCard, UploadCandidateList, UploadResultList } from './AccountCards';
+import { MySubmissionsPanel } from './MySubmissionsPanel';
 import './account.css';
 
 type AuthMode = 'login' | 'register' | 'recover';
@@ -143,8 +144,8 @@ export function AccountPage() {
           <span className="eyebrow">Profile &amp; cloud sync</span>
           <h1>Account</h1>
           <p className="account-lead">
-            Optional username account for syncing saved builds across devices. Guests keep local builds,
-            share codes and submissions without signing in.
+            Optional username account for syncing saved builds across devices and owning submissions you can edit
+            later. Guests keep local builds, share codes and anonymous submissions without signing in.
           </p>
         </div>
         {session ? <UserBadge session={session} /> : null}
@@ -272,7 +273,8 @@ function SignedOutView({ apiBase, siteKey, onRetryConfig }: { apiBase: string; s
           <li><strong>Cloud build sync:</strong> upload device builds on purpose, pull changes from other devices, and resolve conflicts explicitly.</li>
           <li><strong>No email or personal info:</strong> only a username, optional display name and password.</li>
           <li><strong>Recovery codes:</strong> ten single-use codes are shown once after creating an account or resetting a password.</li>
-          <li><strong>Guests stay first-class:</strong> local builds, share codes and submissions work without signing in.</li>
+          <li><strong>Owned submissions:</strong> submissions made while signed in appear under My submissions and can be edited; changes are revisions reviewed before going live.</li>
+          <li><strong>Guests stay first-class:</strong> local builds, share codes and anonymous submissions work without signing in.</li>
         </ul>
         <p className="account-hint">
           Sessions last 30 days on this browser. Signing out stops sync and clears the session token from this device.
@@ -833,6 +835,8 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
           </div>
         </section>
       ) : null}
+
+      <MySubmissionsPanel apiBase={effectiveApiBase} />
 
       <div className="account-columns">
         <div className="account-col-main">

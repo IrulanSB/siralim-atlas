@@ -24,8 +24,15 @@ import {
   type SubmissionFieldKey, type SubmissionReceipt, type SubmissionTag, type SubmissionValidation,
 } from '../../lib/submissions';
 import {
-  checkAtlasHealth, getIruApiConfig, invalidateAtlasPendingCache, submitAtlasSubmission, type AtlasSubmissionDetail,
+  checkAtlasHealth, getIruApiConfig, invalidateAtlasPendingCache, type AtlasSubmissionDetail,
 } from '../../lib/iruApi';
+import {
+  buildRevisionPayload, createSubmissionRevision, describeRevisionError, describeRevisionOpenState,
+  getOwnSubmission, metaStateFromSubmissionSource, pickRevisionBase, pickStatusLabel, revisionStatusLabel,
+  submitAtlasSubmissionAuthed,
+  type OwnedRevision, type OwnedSubmissionDetailResponse,
+} from '../../lib/revisionApi';
+import { useAuthSession } from '../account/CloudSyncProvider';
 import { computeSimulatedEvidence } from '../../lib/communityEvidence';
 import { loadSimOptions } from '../../lib/sim/settings';
 import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
@@ -151,6 +158,14 @@ export function describeSubmitError(res: { error: string; reasonCode?: string; s
       return 'Network unavailable — check your connection and retry.';
     case 'rate_limited':
       return 'Too many requests — wait a moment and retry.';
+    case 'invalid_session':
+    case 'unauthorized':
+    case 'not_signed_in':
+      return 'Your session expired — sign in again to submit. Your draft stays on this device.';
+    case 'account_disabled':
+      return 'This account is disabled — sign in with an active account or submit as a guest.';
+    case 'open_revision_exists':
+      return 'A revision is already awaiting review for this submission.';
     case 'turnstile_required':
       return 'Verification is required — complete the verification widget and retry.';
     case 'turnstile_failed':
@@ -330,6 +345,9 @@ function SubmitPageInner({ build }: { build: Build }) {
   const { updateBuild: updateSavedBuild, patchBuild: patchSavedBuild } = useBuildActions();
   const [searchParams] = useSearchParams();
   const reviseParam = (searchParams.get('revise') ?? '').trim();
+  const revisionSubmissionId = (searchParams.get('revision') ?? '').trim() || null;
+  const isRevisionMode = !!revisionSubmissionId;
+  const session = useAuthSession();
 
   const initialReceipts = useMemo(() => loadReceipts(), []);
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(initialReceipts);
@@ -361,6 +379,12 @@ function SubmitPageInner({ build }: { build: Build }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
+  const [ownedDetail, setOwnedDetail] = useState<OwnedSubmissionDetailResponse | null>(null);
+  const [ownedLoading, setOwnedLoading] = useState(false);
+  const [ownedError, setOwnedError] = useState<string | null>(null);
+  const [ownedNonce, setOwnedNonce] = useState(0);
+  const [revisionSubmitted, setRevisionSubmitted] = useState<{ revision: OwnedRevision; title: string } | null>(null);
+  const ownedSeededRef = useRef(false);
   const aliveRef = useRef(true);
 
   const detectedTarget = useMemo(
@@ -428,6 +452,52 @@ function SubmitPageInner({ build }: { build: Build }) {
   useEffect(() => {
     saveDraftMetaForBuild(build.id, meta);
   }, [build.id, meta]);
+
+  // Revision mode (?revision=<submissionId>): load the owned submission for open-revision state.
+  useEffect(() => {
+    if (!isRevisionMode || !revisionSubmissionId || !apiBase) {
+      setOwnedLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setOwnedLoading(true);
+    setOwnedError(null);
+    getOwnSubmission(revisionSubmissionId, { apiBaseUrl: apiBase })
+      .then((res) => {
+        if (cancelled) return;
+        setOwnedLoading(false);
+        if (!res.ok) {
+          if (res.sessionExpired) {
+            setOwnedError('Your session expired — sign in again from Profile to load this submission.');
+          } else {
+            setOwnedError(describeRevisionError(res, 'load'));
+          }
+          return;
+        }
+        setOwnedDetail(res.data);
+        setOwnedError(null);
+        // Direct URL visit with no saved draft: seed Describe fields from the submission base.
+        if (!ownedSeededRef.current && Object.keys(loadDraftMetaForBuild(build.id)).length === 0) {
+          const base = pickRevisionBase(res.data);
+          if (base.build) {
+            const seeded = metaStateFromSubmissionSource(base.source);
+            saveDraftMetaForBuild(build.id, seeded);
+            patchSavedBuild(build.id, { notes: seeded.strategy }, { coalesceKey: 'submission-edit-seed' });
+            setMeta(seeded);
+          }
+        }
+        ownedSeededRef.current = true;
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOwnedLoading(false);
+        setOwnedError('Could not load this submission. Check your connection and retry.');
+      });
+    return () => { cancelled = true; };
+  }, [isRevisionMode, revisionSubmissionId, apiBase, ownedNonce, build.id, patchSavedBuild]);
+
+  const revisionOpenState = useMemo(() => describeRevisionOpenState(ownedDetail), [ownedDetail]);
+  const revisionBlocked = isRevisionMode && (!ownedDetail || !revisionOpenState.canSubmitRevision);
 
   // Two-way sync: Build notes ↔ Submit Strategy & game plan. Typing here writes to the
   // build store (so the Sheet's Build notes box updates); edits made in the Sheet update here.
@@ -643,10 +713,72 @@ function SubmitPageInner({ build }: { build: Build }) {
       setSubmitError('Submissions are offline — the review backend is not configured.');
       return;
     }
+    if (isRevisionMode) {
+      if (!revisionSubmissionId) return;
+      if (!ownedDetail) {
+        setSubmitError(ownedLoading ? 'Still loading this submission — retry in a moment.' : 'This submission could not be loaded. Retry from My submissions.');
+        return;
+      }
+      const freshOpen = describeRevisionOpenState(ownedDetail);
+      if (!freshOpen.canSubmitRevision) {
+        setSubmitError(freshOpen.reason ?? 'A revision is already awaiting review for this submission.');
+        return;
+      }
+      const { payload, sizeError } = buildRevisionPayload({
+        meta,
+        build: fresh.canonicalBuild,
+        evidence,
+        turnstileToken: turnstileToken ?? '',
+      });
+      if (sizeError) {
+        setSubmitError(sizeError);
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const res = await createSubmissionRevision(revisionSubmissionId, {
+          build: payload.build,
+          title: payload.title,
+          credit: payload.credit,
+          era: payload.era,
+          summary: payload.summary,
+          strategy: payload.strategy,
+          tags: payload.tags,
+          extras: payload.extras,
+          ...(payload.evidence !== undefined ? { evidence: payload.evidence } : {}),
+          turnstileToken: payload.turnstileToken,
+        }, { apiBaseUrl: apiBase });
+        if (!aliveRef.current) return;
+        if (!res.ok) {
+          setSubmitError(describeRevisionError(res));
+          if (res.error === 'turnstile_failed' || res.error === 'turnstile_required' || /turnstile/i.test(res.error)) {
+            setTurnstileToken(null);
+            setTurnstileReset((n) => n + 1);
+          }
+          if (res.error === 'open_revision_exists' || res.error === 'revision_conflict') {
+            setOwnedNonce((n) => n + 1);
+          }
+          return;
+        }
+        setRevisionSubmitted({ revision: res.data.revision, title: payload.title || build.name });
+        if (siteKey) {
+          setTurnstileToken(null);
+          setTurnstileReset((n) => n + 1);
+        }
+        // Refresh the submission detail so an immediate revisit shows the open revision lock.
+        setOwnedNonce((n) => n + 1);
+        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {
+        if (aliveRef.current) setSubmitError('Network unavailable — check your connection and retry.');
+      } finally {
+        if (aliveRef.current) setSubmitting(false);
+      }
+      return;
+    }
     const request = buildAtlasSubmissionRequest(meta, fresh.canonicalBuild, { supersedes: selectedTarget?.ref ?? null });
     setSubmitting(true);
     try {
-      const res = await submitAtlasSubmission({
+      const res = await submitAtlasSubmissionAuthed({
         build: request.build,
         meta: request.meta,
         turnstileToken: turnstileToken ?? undefined,
@@ -728,6 +860,68 @@ function SubmitPageInner({ build }: { build: Build }) {
   };
 
   // -------------------------------------------------------------------------
+  // Revision submitted view (owned submission edit — no new receipt)
+  // -------------------------------------------------------------------------
+  if (revisionSubmitted) {
+    const rev = revisionSubmitted.revision;
+    const liveSlug = ownedDetail?.submission.slug ?? null;
+    return (
+      <div className="submit-page submit-page-context">
+        <BuildWorkspaceNav build={build} />
+        <div className="page-wrap submit-wrap">
+          <header className="submit-head">
+            <div className="submit-head-main">
+              <span className="eyebrow">Owned submission</span>
+              <h1>Revision submitted</h1>
+            </div>
+            <div className="submit-head-actions">
+              <Link to={`/build/${build.id}`} className="btn btn-sm">
+                <ArrowLeft size={13} aria-hidden="true" /> Back to build
+              </Link>
+            </div>
+          </header>
+          <section className="obs-panel submit-confirm" aria-labelledby="submit-revision-confirm-title">
+            <div className="submit-confirm-head">
+              <div className="submit-confirm-icon" aria-hidden="true"><CheckCircle2 size={20} /></div>
+              <div>
+                <h2 id="submit-revision-confirm-title">Revision v{rev.revisionNumber} pending review</h2>
+                <p className="submit-confirm-sub">
+                  <strong>{revisionSubmitted.title}</strong> · submission <span className="mono">{rev.submissionId}</span>
+                  {rev.id ? <> · revision <span className="mono">{rev.id}</span></> : null}
+                </p>
+              </div>
+              <span className="shared-status-chip is-in_review">{revisionStatusLabel(rev.status)}</span>
+            </div>
+            <p className="submit-confirm-note">
+              The live build, votes and link stay unchanged until a reviewer approves this revision. Track status and
+              reviewer notes under My submissions.
+            </p>
+            <dl className="submit-confirm-facts">
+              <div><dt>Submitted</dt><dd>{formatDateTime(rev.createdAt || new Date().toISOString())}</dd></div>
+              <div><dt>Submission</dt><dd className="mono">{rev.submissionId}</dd></div>
+              <div><dt>Revision</dt><dd>v{rev.revisionNumber}</dd></div>
+              <div><dt>Status</dt><dd>{revisionStatusLabel(rev.status)}</dd></div>
+            </dl>
+            <div className="submit-confirm-actions">
+              <Link to="/profile" className="btn btn-primary btn-lg">
+                <Send size={14} aria-hidden="true" /> My submissions
+              </Link>
+              <Link to={`/build/${build.id}`} className="btn btn-ghost">
+                Keep editing local copy
+              </Link>
+              {liveSlug ? (
+                <Link to={`/shared/${encodeURIComponent(liveSlug)}`} className="btn btn-ghost">
+                  <ExternalLink size={13} aria-hidden="true" /> View live build
+                </Link>
+              ) : null}
+            </div>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Submitted view: automatic receipt + In review status
   // -------------------------------------------------------------------------
   if (submitted) {
@@ -777,7 +971,13 @@ function SubmitPageInner({ build }: { build: Build }) {
 
             <p className="submit-confirm-note">
               Approved builds publish to Shared.
+              {session ? ' Saved to your account — edit it later from My submissions.' : ' Guest submission — sign in next time to own and edit your submissions.'}
             </p>
+            {session ? (
+              <div className="submit-notice" role="status">
+                <Info size={13} aria-hidden="true" /> Owned by @{session.user.username} · <Link to="/profile" className="link-btn">Open My submissions</Link>
+              </div>
+            ) : null}
 
             {submitted.submission.status && submitted.submission.status !== 'in_review' && submitted.submission.status !== 'pending' && (
               <div className="submit-notice" role="status">
@@ -867,8 +1067,72 @@ function SubmitPageInner({ build }: { build: Build }) {
           </div>
         </header>
 
+        {/* Ownership / revision mode banners */}
+        {isRevisionMode ? (
+          <div className="submit-status-banner is-revision" role="status">
+            <History size={14} aria-hidden="true" />
+            <span>
+              <strong>Editing submission{ownedDetail ? ` “${ownedDetail.submission.title}”` : ''}</strong> — changes are a revision until approved.
+              The live build, votes and link stay unchanged until a reviewer approves it.
+            </span>
+            <span className="submit-status-actions">
+              <Link to={`/build/${build.id}`} className="btn btn-sm btn-ghost">Open in Workbench</Link>
+              <Link to="/profile" className="btn btn-sm btn-ghost">My submissions</Link>
+            </span>
+          </div>
+        ) : session ? (
+          <div className="submit-status-banner is-owned" role="status">
+            <CheckCircle2 size={14} aria-hidden="true" />
+            <span>
+              Signed in as <strong>@{session.user.username}</strong> — this submission is saved to your account so you can
+              edit it later. Edits are revisions until approved.
+            </span>
+          </div>
+        ) : (
+          <div className="submit-status-banner is-guest" role="status">
+            <Info size={14} aria-hidden="true" />
+            <span>
+              Guest submission — anonymous and can’t be edited later. <Link to="/profile" className="submit-inline-link">Sign in</Link> to
+              own and edit submissions.
+            </span>
+          </div>
+        )}
+        {isRevisionMode && ownedLoading && !ownedDetail ? (
+          <div className="submit-status-banner is-revision" role="status">
+            <RefreshCw size={14} className="spin" aria-hidden="true" />
+            <span>Loading submission details…</span>
+          </div>
+        ) : null}
+        {isRevisionMode && ownedError && !ownedDetail ? (
+          <div className="submit-status-banner is-declined" role="alert">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{ownedError}</span>
+            <span className="submit-status-actions">
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setOwnedNonce((n) => n + 1)}>
+                <RefreshCw size={11} aria-hidden="true" /> Retry
+              </button>
+              <Link to="/profile" className="btn btn-sm btn-ghost">My submissions</Link>
+            </span>
+          </div>
+        ) : null}
+        {isRevisionMode && ownedDetail && revisionOpenState.open ? (
+          <div className="submit-status-banner is-changes" role="status">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>
+              <strong>Revision v{revisionOpenState.open.revisionNumber} is {revisionStatusLabel(revisionOpenState.open.status)}.</strong>{' '}
+              {revisionOpenState.reason}
+              {revisionOpenState.open.reviewerNote ? ` Reviewer note: ${revisionOpenState.open.reviewerNote}` : ''}
+            </span>
+            <span className="submit-status-actions">
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setOwnedNonce((n) => n + 1)}>
+                <RefreshCw size={11} aria-hidden="true" /> Refresh status
+              </button>
+            </span>
+          </div>
+        ) : null}
+
         {/* Status banners */}
-        {approvedForBuild && (
+        {!isRevisionMode && approvedForBuild && (
           <div className="submit-status-banner is-approved" role="status">
             <CheckCircle2 size={14} aria-hidden="true" />
             <span>
@@ -889,7 +1153,7 @@ function SubmitPageInner({ build }: { build: Build }) {
             </span>
           </div>
         )}
-        {priorNeedsChanges && (
+        {!isRevisionMode && priorNeedsChanges && (
           <div className={`submit-status-banner is-${priorNeedsChanges.status === 'declined' ? 'declined' : 'changes'}`} role="status">
             <AlertTriangle size={14} aria-hidden="true" />
             <span>
@@ -1156,7 +1420,8 @@ function SubmitPageInner({ build }: { build: Build }) {
                   </div>
                 </Accordion>
 
-                {/* Revision target + simple diff */}
+                {/* Revision target + simple diff (guest/new submissions only; owned edits use ?revision=) */}
+                {!isRevisionMode && (
                 <div className="submit-revision-box" id="submit-revision">
                   <div className="submit-revision-head">
                     <span className="obs-kicker"><History size={12} aria-hidden="true" /> Revision</span>
@@ -1205,6 +1470,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="submit-step-foot">
                   {submittable && (
@@ -1244,7 +1510,10 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <header className="submit-public-head">
                     <div className="submit-public-badges">
                       <span className="shared-status-chip is-in_review">In review preview</span>
-                      {selectedTarget && (
+                      {isRevisionMode && (
+                        <span className="shared-rev-tag"><History size={10} aria-hidden="true" /> Revision v{revisionOpenState.nextRevisionNumber}</span>
+                      )}
+                      {!isRevisionMode && selectedTarget && (
                         <span className="shared-rev-tag"><History size={10} aria-hidden="true" /> Revision v{selectedTarget.nextRevision}</span>
                       )}
                       {isSubmissionStage(meta.stage) && (
@@ -1351,24 +1620,51 @@ function SubmitPageInner({ build }: { build: Build }) {
                 <div className="submit-panel-head">
                   <span className="submit-step" aria-hidden="true">3</span>
                   <div>
-                    <h2 id="submit-final-title">{selectedTarget ? `Submit revision v${selectedTarget.nextRevision}` : 'Submit build'}</h2>
-                    <p className="submit-panel-note">Sends directly to review. Status starts as In review.</p>
+                    <h2 id="submit-final-title">
+                      {isRevisionMode
+                        ? `Submit revision v${revisionOpenState.nextRevisionNumber}`
+                        : selectedTarget ? `Submit revision v${selectedTarget.nextRevision}` : 'Submit build'}
+                    </h2>
+                    <p className="submit-panel-note">
+                      {isRevisionMode
+                        ? 'Sends this edit to review. The live build stays unchanged until approved.'
+                        : 'Sends directly to review. Status starts as In review.'}
+                    </p>
                   </div>
                 </div>
 
                 <ol className="submit-final-flow" aria-label="What happens after submitting">
-                  <li>
-                    <span className="submit-flow-num" aria-hidden="true">1</span>
-                    <span className="submit-flow-text"><strong>In review</strong><em>Reviewer sees the public card, Simulated evidence and warnings</em></span>
-                  </li>
-                  <li>
-                    <span className="submit-flow-num" aria-hidden="true">2</span>
-                    <span className="submit-flow-text"><strong>Approved</strong><em>Publishes to Shared builds with credit and tags</em></span>
-                  </li>
-                  <li>
-                    <span className="submit-flow-num" aria-hidden="true">3</span>
-                    <span className="submit-flow-text"><strong>Community</strong><em>Votes and reactions on the shared page</em></span>
-                  </li>
+                  {isRevisionMode ? (
+                    <>
+                      <li>
+                        <span className="submit-flow-num" aria-hidden="true">1</span>
+                        <span className="submit-flow-text"><strong>Pending review</strong><em>Reviewer compares this revision with the live build</em></span>
+                      </li>
+                      <li>
+                        <span className="submit-flow-num" aria-hidden="true">2</span>
+                        <span className="submit-flow-text"><strong>Approved</strong><em>Replaces the live build in place — same id, slug and votes</em></span>
+                      </li>
+                      <li>
+                        <span className="submit-flow-num" aria-hidden="true">3</span>
+                        <span className="submit-flow-text"><strong>Changes requested</strong><em>Live build stays unchanged; edit and submit a fresh revision</em></span>
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li>
+                        <span className="submit-flow-num" aria-hidden="true">1</span>
+                        <span className="submit-flow-text"><strong>In review</strong><em>Reviewer sees the public card, Simulated evidence and warnings</em></span>
+                      </li>
+                      <li>
+                        <span className="submit-flow-num" aria-hidden="true">2</span>
+                        <span className="submit-flow-text"><strong>Approved</strong><em>Publishes to Shared builds with credit and tags</em></span>
+                      </li>
+                      <li>
+                        <span className="submit-flow-num" aria-hidden="true">3</span>
+                        <span className="submit-flow-text"><strong>Community</strong><em>Votes and reactions on the shared page</em></span>
+                      </li>
+                    </>
+                  )}
                 </ol>
 
                 <div className="submit-final-grid">
@@ -1412,7 +1708,16 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <div><dt>Era</dt><dd>{isSubmissionStage(meta.stage) ? `${SUBMISSION_STAGES.find((s) => s.id === meta.stage)?.label} · ${SUBMISSION_STAGES.find((s) => s.id === meta.stage)?.band}` : '—'}</dd></div>
                   <div><dt>Spec</dt><dd>{chosenSpecName ?? 'Any specialization'}</dd></div>
                   <div><dt>Realm depth</dt><dd>{meta.rd.trim() ? `RD ${meta.rd.trim()}` : 'Not stated'}</dd></div>
-                  {selectedTarget && (
+                  {isRevisionMode && ownedDetail && (
+                    <div className="is-wide">
+                      <dt>Editing submission</dt>
+                      <dd>
+                        {ownedDetail.submission.title} ({ownedDetail.submission.id}) · live status {pickStatusLabel(ownedDetail.submission.status)}
+                        {' '}· submitting revision v{revisionOpenState.nextRevisionNumber}
+                      </dd>
+                    </div>
+                  )}
+                  {!isRevisionMode && selectedTarget && (
                     <div className="is-wide">
                       <dt>Supersedes</dt>
                       <dd>{selectedTarget.title} ({selectedTarget.ref}) · publishing as v{selectedTarget.nextRevision} · {changedDiffRows.length} changed field{changedDiffRows.length === 1 ? '' : 's'}</dd>
@@ -1423,6 +1728,16 @@ function SubmitPageInner({ build }: { build: Build }) {
                     <dd>{filledCreatures}/6 creatures · {partySummary(build, index)}</dd>
                   </div>
                 </dl>
+                {isRevisionMode && revisionBlocked && (
+                  <div className="submit-inline-alert is-bad" role="alert">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <span>
+                      {!ownedDetail
+                        ? 'Loading this submission — submitting unlocks once its review state is known.'
+                        : revisionOpenState.reason ?? 'A revision is already awaiting review for this submission.'}
+                    </span>
+                  </div>
+                )}
 
                 {!submittable && (
                   <div className="submit-inline-alert is-bad" role="alert">
@@ -1495,12 +1810,14 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <button
                     type="button"
                     className="btn btn-primary btn-lg submit-submit-btn"
-                    disabled={!submittable || submitting || !apiBase}
+                    disabled={!submittable || submitting || !apiBase || revisionBlocked}
                     onClick={() => void handleSubmit()}
                   >
-                    <Send size={14} aria-hidden="true" /> {submitting
-                      ? (selectedTarget ? `Submitting revision v${selectedTarget.nextRevision}…` : 'Submitting…')
-                      : (selectedTarget ? `Submit revision v${selectedTarget.nextRevision}` : 'Submit build')}
+                    <Send size={14} aria-hidden="true" /> {isRevisionMode
+                      ? (submitting ? `Submitting revision v${revisionOpenState.nextRevisionNumber}…` : `Submit revision v${revisionOpenState.nextRevisionNumber}`)
+                      : submitting
+                        ? (selectedTarget ? `Submitting revision v${selectedTarget.nextRevision}…` : 'Submitting…')
+                        : (selectedTarget ? `Submit revision v${selectedTarget.nextRevision}` : 'Submit build')}
                   </button>
                 </div>
 

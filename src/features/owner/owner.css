@@ -1026,3 +1026,221 @@
   .owner-token-help summary { min-height: 40px; display: flex; align-items: center; }
   .owner-check { min-height: 40px; align-items: center; }
 }
+
+/* ---- Workstream D Phase 2: Pending edits review ------------------------- */
+
+.owner-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  align-self: flex-start;
+}
+
+.owner-section-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.owner-section-tab:hover {
+  color: var(--ink);
+  border-color: var(--obs-line-strong);
+}
+
+.owner-section-tab.is-active {
+  color: var(--gold-bright);
+  border-color: var(--obs-gold-line-strong);
+  background: var(--gold-dim);
+}
+
+.owner-rev-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.owner-rev-counts .owner-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.owner-rev-refresh {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.owner-rev-card .owner-card-meta {
+  gap: 3px 8px;
+}
+
+.owner-rev-detail {
+  min-width: 0;
+}
+
+.owner-rev-diff {
+  min-width: 0;
+}
+
+.owner-rev-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 6px;
+  min-width: 0;
+}
+
+.owner-rev-section {
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.owner-rev-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 0.02em;
+}
+
+.owner-rev-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.owner-rev-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.owner-rev-change {
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--obs-line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+
+.owner-rev-change-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.owner-rev-change-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.owner-rev-side {
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--obs-line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.owner-rev-side.is-live {
+  border-left: 2px solid rgba(215, 118, 106, 0.65);
+}
+
+.owner-rev-side.is-proposed {
+  border-left: 2px solid rgba(143, 179, 127, 0.75);
+}
+
+.owner-rev-side-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.owner-rev-side p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.owner-rev-party-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.owner-rev-party-grid > div {
+  min-width: 0;
+}
+
+.owner-rev-actions .owner-field {
+  margin-top: 8px;
+  max-width: 340px;
+}
+
+@media (max-width: 640px) {
+  .owner-section-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: var(--touch-target);
+  }
+  .owner-rev-change-grid,
+  .owner-rev-party-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .owner-rev-refresh {
+    min-height: var(--touch-target);
+  }
+}

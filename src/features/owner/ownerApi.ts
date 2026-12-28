@@ -27,6 +27,7 @@ export const OWNER_STATUS_LABELS: Record<string, string> = {
   approved: 'Approved',
   needs_changes: 'Needs changes',
   declined: 'Declined',
+  superseded: 'Superseded',
 };
 
 export function ownerStatusLabel(status: unknown): string {
@@ -712,4 +713,211 @@ export function isValidOwnerSubmissionId(raw: unknown): raw is string {
     && raw.length >= 1
     && raw.length <= OWNER_LIMITS.id
     && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(raw);
+}
+
+// ---------------------------------------------------------------------------
+// Workstream D Phase 2: admin revision review (pending edits)
+// ---------------------------------------------------------------------------
+
+export type OwnerRevisionDecision = 'approved' | 'needs_changes' | 'declined';
+
+export interface OwnerRevisionCounts {
+  pending: number;
+  in_review: number;
+  review: number;
+  approved: number;
+  needs_changes: number;
+  declined: number;
+  superseded: number;
+  held: number;
+  all: number;
+}
+
+export interface OwnerRevisionSummary {
+  id: string;
+  submissionId: string;
+  revisionNumber: number;
+  status: string;
+  held?: boolean;
+  filterReasonCodes?: string[];
+  buildHash?: string;
+  title?: string;
+  credit?: string;
+  era?: string;
+  summary?: string;
+  strategy?: string;
+  tags?: string[];
+  extras?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  preview?: OwnerPreview | null;
+  reviewerNote?: string | null;
+  reviewer?: string | null;
+  reviewedAt?: string | null;
+  approvedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  createdByUserId?: string;
+  /** Optional owner display fields when the backend supplies them. */
+  ownerUsername?: string;
+  /** Full revision content (detail endpoint only). */
+  build?: unknown;
+  evidence?: unknown;
+  submission?: OwnerSubmissionSummary | null;
+}
+
+export interface OwnerRevisionQueueResponse {
+  ok: true;
+  generatedAt: string;
+  counts: OwnerRevisionCounts;
+  revisions: OwnerRevisionSummary[];
+  count: number;
+  limit: number;
+  offset: number;
+}
+
+export interface OwnerRevisionDetailResponse {
+  ok: true;
+  generatedAt: string;
+  revision: OwnerRevisionSummary;
+  submission: OwnerSubmissionSummary;
+  revisionHistory: unknown[];
+  revisions: OwnerRevisionSummary[];
+}
+
+export interface OwnerRevisionPatchResponse {
+  ok: true;
+  published: boolean;
+  revision: OwnerRevisionSummary;
+  submission?: OwnerSubmissionSummary;
+}
+
+export function isOpenOwnerRevisionStatus(status: unknown): boolean {
+  const key = typeof status === 'string' ? status.trim().toLowerCase() : '';
+  return key === 'pending' || key === 'in_review';
+}
+
+export function ownerRevisionOpenCount(counts: Partial<OwnerRevisionCounts> | null | undefined): number {
+  if (!counts) return 0;
+  const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+  if (typeof counts.review === 'number' && Number.isFinite(counts.review)) return num(counts.review);
+  return num(counts.pending) + num(counts.in_review);
+}
+
+/** Owner username when the payload provides one (newer backend/admin detail); otherwise ''. */
+export function ownerRevisionOwnerLabel(rev: Partial<OwnerRevisionSummary> | null | undefined): string {
+  if (!rev || typeof rev !== 'object') return '';
+  const record = rev as Record<string, unknown>;
+  const candidates: unknown[] = [
+    record.ownerUsername,
+    record.owner_username,
+    record.ownerName,
+    record.username,
+  ];
+  const submission = record.submission && typeof record.submission === 'object'
+    ? (record.submission as Record<string, unknown>)
+    : null;
+  if (submission) {
+    candidates.push(submission.ownerUsername, submission.owner_username, submission.ownerName);
+  }
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+/** Keeps the selected revision id when it is still in the queue, otherwise picks the first row. */
+export function nextOwnerRevisionSelection(
+  rows: readonly Pick<OwnerRevisionSummary, 'id'>[],
+  previousId: string | null,
+): string | null {
+  if (previousId && rows.some((row) => row.id === previousId)) return previousId;
+  return rows.length > 0 ? rows[0].id : null;
+}
+
+export function fetchOwnerRevisionQueue(
+  apiBaseUrl: string,
+  token: string,
+  query: { limit?: number; offset?: number } = {},
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerRevisionQueueResponse>> {
+  const params = new URLSearchParams();
+  if (typeof query.limit === 'number' && Number.isFinite(query.limit) && query.limit > 0) {
+    params.set('limit', String(Math.min(200, Math.floor(query.limit))));
+  }
+  if (typeof query.offset === 'number' && Number.isFinite(query.offset) && query.offset > 0) {
+    params.set('offset', String(Math.floor(query.offset)));
+  }
+  const suffix = params.toString();
+  return ownerApiRequest<OwnerRevisionQueueResponse>(
+    apiBaseUrl,
+    token,
+    'GET',
+    `/v1/admin/revision-queue${suffix ? `?${suffix}` : ''}`,
+    undefined,
+    options,
+  );
+}
+
+export function fetchOwnerRevision(
+  apiBaseUrl: string,
+  token: string,
+  revisionId: string,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerRevisionDetailResponse>> {
+  const key = typeof revisionId === 'string' ? revisionId.trim() : '';
+  if (!isValidOwnerSubmissionId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Revision id is missing or invalid.' });
+  }
+  return ownerApiRequest<OwnerRevisionDetailResponse>(
+    apiBaseUrl,
+    token,
+    'GET',
+    `/v1/admin/revisions/${encodeURIComponent(key)}`,
+    undefined,
+    options,
+  );
+}
+
+export function patchOwnerRevision(
+  apiBaseUrl: string,
+  token: string,
+  revisionId: string,
+  patch: Record<string, unknown>,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerRevisionPatchResponse>> {
+  const key = typeof revisionId === 'string' ? revisionId.trim() : '';
+  if (!isValidOwnerSubmissionId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Revision id is missing or invalid.' });
+  }
+  return ownerApiRequest<OwnerRevisionPatchResponse>(
+    apiBaseUrl,
+    token,
+    'PATCH',
+    `/v1/admin/revisions/${encodeURIComponent(key)}`,
+    patch,
+    options,
+  );
+}
+
+/**
+ * Builds a validated PATCH body for a revision decision:
+ * - approved: optional note (omitted to preserve any existing note),
+ * - needs_changes / declined: note required,
+ * - reviewer optional for all.
+ */
+export function buildOwnerRevisionPatch(
+  status: OwnerRevisionDecision,
+  input: { note?: string; reviewer?: string } = {},
+): { ok: true; patch: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const patch: Record<string, unknown> = { status };
+  const noteRequired = status !== 'approved';
+  const noteResult = validateOwnerNote(input.note, { required: noteRequired });
+  if (!noteResult.ok) errors.note = noteResult.error;
+  else if (noteResult.value) patch.note = noteResult.value;
+  const reviewerResult = validateOwnerReviewer(input.reviewer);
+  if (!reviewerResult.ok) errors.reviewer = reviewerResult.error;
+  else if (reviewerResult.value) patch.reviewer = reviewerResult.value;
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, patch };
 }

@@ -109,6 +109,8 @@ describe('Submit flow steps and fields', () => {
     expect(describeSubmitError({ error: 'Build has rule blockers', reasonCode: 'validation_failed' })).toContain('rule check');
     expect(describeSubmitError({ error: 'something odd', reasonCode: '' })).toContain('Could not submit');
     expect(describeSubmitError({ error: 'http_500' })).toBe('Could not submit — retry in a moment.');
+    expect(describeSubmitError({ error: 'invalid_session', reasonCode: 'invalid_session', status: 401 })).toContain('session expired');
+    expect(describeSubmitError({ error: 'open_revision_exists', reasonCode: 'open_revision_exists' })).toContain('already awaiting review');
   });
 
   it('allows submitting with advisory build blockers and warnings while still gating required form fields', () => {
@@ -219,7 +221,7 @@ describe('SubmitPage contract', () => {
     expect(src).toContain('Continue to Submit');
     expect(src).toContain('Roster');
     expect(src).toContain('Duplicate');
-    expect(src).toContain('submitAtlasSubmission');
+    expect(src).toContain('submitAtlasSubmissionAuthed');
     expect(src).toContain('Submit revision v');
     expect(src).toContain('Supersedes');
     expect(src).toContain('detectBuildRevisionTarget');
@@ -245,11 +247,34 @@ describe('SubmitPage contract', () => {
   it('keeps Submit enabled for advisory blockers/warnings and explains the reviewer decides', () => {
     expect(src).toContain('Blockers and warnings are shown to the reviewer; they do not block submission.');
     expect(src).toContain('they do not block submission');
-    expect(src).toContain('disabled={!submittable || submitting || !apiBase}');
+    expect(src).toContain('disabled={!submittable || submitting || !apiBase || revisionBlocked}');
     expect(src).not.toContain('disabled={!ready || submitting || !apiBase || !!duplicateBlocker}');
     expect(src).not.toContain('to clear before submitting');
     expect(src).not.toContain('Fix {buildSum.error} legality error');
     expect(src).toContain('shown to the reviewer; you can still submit.');
+  });
+
+  it('wires auth-aware owned submission + revision edit mode (no new receipt for revisions)', () => {
+    expect(src).toContain('useAuthSession');
+    expect(src).toContain('submitAtlasSubmissionAuthed');
+    expect(src).toContain('createSubmissionRevision');
+    expect(src).toContain('getOwnSubmission');
+    expect(src).toContain('buildRevisionPayload');
+    expect(src).toContain('describeRevisionOpenState');
+    expect(src).toContain('pickRevisionBase');
+    expect(src).toContain("searchParams.get('revision')");
+    expect(src).toContain('changes are a revision until approved');
+    expect(src).toContain('Open in Workbench');
+    expect(src).toContain('My submissions');
+    expect(src).toContain('Guest submission');
+    expect(src).toContain('Signed in as');
+    expect(src).toContain('Revision submitted');
+    expect(src).toContain('revisionBlocked');
+    expect(src).toContain('stay unchanged until a reviewer approves it');
+    // Revision mode must not write a new local receipt (owned edits stay linked to the submission).
+    const revisionBranch = src.slice(src.indexOf('if (isRevisionMode) {'), src.indexOf('const request = buildAtlasSubmissionRequest'));
+    expect(revisionBranch).not.toContain('addReceipt');
+    expect(revisionBranch).not.toContain('clearDraftMetaForBuild');
   });
 
   it('syncs Strategy with build.notes and pulls/edits inline notes through the build store', () => {

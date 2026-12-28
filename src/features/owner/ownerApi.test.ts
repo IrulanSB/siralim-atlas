@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   OWNER_REMEMBER_DEFAULT, OWNER_TOKEN_LOCAL_KEY, OWNER_TOKEN_SESSION_KEY,
-  buildOwnerApprovePatch, buildOwnerReviewNotePatch, clearStoredOwnerToken, deleteOwnerSubmission,
-  fetchOwnerQueue, fetchOwnerStats, isValidOwnerSubmissionId, mergeOwnerSubmission, normalizeOwnerToken,
-  ownerApiRequest, ownerStatusLabel, ownerTabCount, patchOwnerSubmission, readStoredOwnerToken,
+  buildOwnerApprovePatch, buildOwnerReviewNotePatch, buildOwnerRevisionPatch, clearStoredOwnerToken, deleteOwnerSubmission,
+  fetchOwnerQueue, fetchOwnerRevision, fetchOwnerRevisionQueue, fetchOwnerStats, isOpenOwnerRevisionStatus, isValidOwnerSubmissionId,
+  mergeOwnerSubmission, nextOwnerRevisionSelection, normalizeOwnerToken, ownerApiRequest, ownerRevisionOpenCount,
+  ownerRevisionOwnerLabel, ownerStatusLabel, ownerTabCount, patchOwnerRevision, patchOwnerSubmission, readStoredOwnerToken,
   storeOwnerToken, suggestOwnerSlug, validateOwnerNote, validateOwnerSlug, validateOwnerTitle,
   type StorageLike,
 } from './ownerApi';
@@ -199,5 +200,103 @@ describe('owner admin API client', () => {
     expect(ownerTabCount(counts, 'all')).toBe(10);
     expect(ownerTabCount({ pending: 2, in_review: 1 }, 'review')).toBe(3);
     expect(ownerTabCount(null, 'all')).toBe(0);
+  });
+});
+
+describe('owner revision review client + patch builders', () => {
+  it('builds validated revision decision patches (optional approve note, required needs_changes/declined note)', () => {
+    expect(buildOwnerRevisionPatch('approved')).toEqual({ ok: true, patch: { status: 'approved' } });
+    expect(buildOwnerRevisionPatch('approved', { note: 'Looks good', reviewer: 'Owner' })).toEqual({
+      ok: true,
+      patch: { status: 'approved', note: 'Looks good', reviewer: 'Owner' },
+    });
+    expect(buildOwnerRevisionPatch('approved', { reviewer: 'x\ny' }).ok).toBe(false);
+
+    const missing = buildOwnerRevisionPatch('needs_changes', { note: '   ' });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.errors.note).toContain('required');
+
+    expect(buildOwnerRevisionPatch('declined', { note: 'Not a legal build', reviewer: 'Owner' })).toEqual({
+      ok: true,
+      patch: { status: 'declined', note: 'Not a legal build', reviewer: 'Owner' },
+    });
+    expect(buildOwnerRevisionPatch('needs_changes', { note: 'Update the gems' })).toEqual({
+      ok: true,
+      patch: { status: 'needs_changes', note: 'Update the gems' },
+    });
+    expect(buildOwnerRevisionPatch('declined', { note: 'x'.repeat(1001) }).ok).toBe(false);
+  });
+
+  it('fetches revision queue/detail and patches decisions with the admin bearer token + mapped errors', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.includes('/v1/admin/revision-queue')) {
+        return jsonResponse({
+          ok: true, generatedAt: '2026-12-23T00:00:00.000Z',
+          counts: { pending: 1, in_review: 2, review: 3, approved: 0, needs_changes: 1, declined: 0, superseded: 0, held: 1, all: 4 },
+          revisions: [{ id: 'rev_1', submissionId: 'sub_1', revisionNumber: 2, status: 'pending', title: 'T', submission: { id: 'sub_1', status: 'approved', slug: 'live-slug' } }],
+          count: 1, limit: 50, offset: 0,
+        });
+      }
+      if (url.endsWith('/v1/admin/revisions/rev_conflict')) {
+        return jsonResponse({ ok: false, error: 'duplicate_build_hash', message: 'Another submission already uses this build.' }, 409);
+      }
+      if (url.endsWith('/v1/admin/revisions/rev_closed')) {
+        return jsonResponse({ ok: false, error: 'revision_not_open', message: 'Revision is no longer open for review.' }, 409);
+      }
+      if (url.endsWith('/v1/admin/revisions/rev_1') && (init?.method ?? 'GET') === 'GET') {
+        return jsonResponse({
+          ok: true, generatedAt: '2026-12-23T00:00:00.000Z',
+          revision: { id: 'rev_1', submissionId: 'sub_1', revisionNumber: 2, status: 'pending', title: 'T', build: { party: [] } },
+          submission: { id: 'sub_1', status: 'approved', slug: 'live-slug', build: { party: [] } },
+          revisionHistory: [], revisions: [],
+        });
+      }
+      return jsonResponse({ ok: true, published: true, revision: { id: 'rev_1', submissionId: 'sub_1', revisionNumber: 2, status: 'approved' }, submission: { id: 'sub_1', status: 'approved', slug: 'live-slug' } });
+    }) as unknown as typeof fetch;
+
+    const token = 'admin-secret-token';
+    const queue = await fetchOwnerRevisionQueue('https://api.example/', token, { limit: 50, offset: 0 }, { fetchImpl });
+    expect(queue.ok).toBe(true);
+    expect(calls[0].url).toBe('https://api.example/v1/admin/revision-queue?limit=50');
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${token}`);
+
+    const detail = await fetchOwnerRevision('https://api.example', token, 'rev_1', { fetchImpl });
+    expect(detail.ok).toBe(true);
+    expect(calls[1].url).toBe('https://api.example/v1/admin/revisions/rev_1');
+
+    const badId = await fetchOwnerRevision('https://api.example', token, '../etc', { fetchImpl });
+    expect(badId).toMatchObject({ ok: false, error: 'invalid_id' });
+
+    const patched = await patchOwnerRevision('https://api.example', token, 'rev_1', { status: 'approved' }, { fetchImpl });
+    expect(patched.ok).toBe(true);
+    if (patched.ok) expect(patched.data.published).toBe(true);
+    expect(calls[2].init?.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ status: 'approved' });
+
+    const duplicate = await patchOwnerRevision('https://api.example', token, 'rev_conflict', { status: 'approved' }, { fetchImpl });
+    expect(duplicate).toMatchObject({ ok: false, status: 409, error: 'duplicate_build_hash' });
+    if (!duplicate.ok) expect(duplicate.message).toContain('already uses this build');
+
+    const closed = await patchOwnerRevision('https://api.example', token, 'rev_closed', { status: 'declined', note: 'x' }, { fetchImpl });
+    expect(closed).toMatchObject({ ok: false, status: 409, error: 'revision_not_open' });
+    if (!closed.ok) expect(closed.message).toContain('no longer open');
+  });
+
+  it('maps revision counts, owner label, open status and selection', () => {
+    expect(isOpenOwnerRevisionStatus('pending')).toBe(true);
+    expect(isOpenOwnerRevisionStatus('in_review')).toBe(true);
+    expect(isOpenOwnerRevisionStatus('approved')).toBe(false);
+    expect(ownerRevisionOpenCount({ pending: 2, in_review: 1 })).toBe(3);
+    expect(ownerRevisionOpenCount({ review: 4, pending: 2, in_review: 1 })).toBe(4);
+    expect(ownerRevisionOwnerLabel({ ownerUsername: 'alice_01' })).toBe('alice_01');
+    expect(ownerRevisionOwnerLabel({ submission: { owner_username: 'bob_02' } as never })).toBe('bob_02');
+    expect(ownerRevisionOwnerLabel({ createdByUserId: 'usr_abc' })).toBe('');
+    expect(nextOwnerRevisionSelection([{ id: 'rev_1' }, { id: 'rev_2' }], 'rev_2')).toBe('rev_2');
+    expect(nextOwnerRevisionSelection([{ id: 'rev_1' }, { id: 'rev_2' }], 'rev_gone')).toBe('rev_1');
+    expect(nextOwnerRevisionSelection([], 'rev_1')).toBeNull();
+    expect(ownerStatusLabel('superseded')).toBe('Superseded');
   });
 });

@@ -2,20 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, Clock3, Eye, EyeOff, ExternalLink, GitMerge, Lock,
+  AlertTriangle, ArrowLeft, CheckCircle2, Clock3, Eye, EyeOff, ExternalLink, GitMerge, Lock, Pencil,
   RefreshCw, ShieldCheck, Trash2, Wrench, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { getIruApiConfig, invalidateAtlasPendingCache, invalidateAtlasSubmissionCache } from '../../lib/iruApi';
 import { formatDateTime, formatNumber } from '../../lib/format';
+import { diffSubmissionRevision, type DiffSourceInput, type RevisionDiff } from '../../lib/submissionDiff';
 import { CreatureSprite, Modal } from '../../components/ui';
 import {
   OWNER_QUEUE_TABS, OWNER_REMEMBER_DEFAULT,
-  buildOwnerApprovePatch, buildOwnerReviewNotePatch, clearStoredOwnerToken, deleteOwnerSubmission,
-  fetchOwnerQueue, fetchOwnerStats, fetchOwnerSubmission, isValidOwnerSubmissionId, mergeOwnerSubmission,
-  normalizeOwnerToken, ownerStatusLabel, ownerTabCount, patchOwnerSubmission, readStoredOwnerToken,
-  rebuildOwnerCache, storeOwnerToken, suggestOwnerSlug,
-  type OwnerAdminCounts, type OwnerApiResult, type OwnerQueueResponse, type OwnerStatsResponse,
+  buildOwnerApprovePatch, buildOwnerReviewNotePatch, buildOwnerRevisionPatch, clearStoredOwnerToken, deleteOwnerSubmission,
+  fetchOwnerQueue, fetchOwnerRevision, fetchOwnerRevisionQueue, fetchOwnerStats, fetchOwnerSubmission,
+  isOpenOwnerRevisionStatus, isValidOwnerSubmissionId, mergeOwnerSubmission, nextOwnerRevisionSelection,
+  normalizeOwnerToken, ownerRevisionOpenCount, ownerRevisionOwnerLabel, ownerStatusLabel, ownerTabCount,
+  patchOwnerRevision, patchOwnerSubmission, readStoredOwnerToken, rebuildOwnerCache, storeOwnerToken, suggestOwnerSlug,
+  type OwnerAdminCounts, type OwnerApiResult, type OwnerQueueResponse, type OwnerRevisionDetailResponse,
+  type OwnerRevisionQueueResponse, type OwnerRevisionSummary, type OwnerStatsResponse,
   type OwnerStatusTabKey, type OwnerSubmissionSummary,
 } from './ownerApi';
 import './owner.css';
@@ -173,7 +176,7 @@ interface NoticeState {
 // ---------------------------------------------------------------------------
 
 export function OwnerPage() {
-  const { index } = useAppData();
+  const { data, index } = useAppData();
 
   const [apiBase, setApiBase] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -184,11 +187,23 @@ export function OwnerPage() {
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
+  const [section, setSection] = useState<'submissions' | 'edits'>('submissions');
   const [tab, setTab] = useState<OwnerStatusTabKey>('review');
   const [queue, setQueue] = useState<OwnerQueueResponse | null>(null);
   const [stats, setStats] = useState<OwnerStatsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [revQueue, setRevQueue] = useState<OwnerRevisionQueueResponse | null>(null);
+  const [revQueueLoading, setRevQueueLoading] = useState(false);
+  const [revQueueError, setRevQueueError] = useState<string | null>(null);
+  const [selectedRevId, setSelectedRevId] = useState<string | null>(null);
+  const [revDetail, setRevDetail] = useState<OwnerRevisionDetailResponse | null>(null);
+  const [revDetailLoading, setRevDetailLoading] = useState(false);
+  const [revDetailError, setRevDetailError] = useState<string | null>(null);
+  const [revDetailNonce, setRevDetailNonce] = useState(0);
+  const [revNote, setRevNote] = useState('');
+  const [revApproveNote, setRevApproveNote] = useState('');
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<OwnerSubmissionSummary | null>(null);
@@ -210,6 +225,8 @@ export function OwnerPage() {
 
   const queueSeq = useRef(0);
   const detailSeq = useRef(0);
+  const revQueueSeq = useRef(0);
+  const revDetailSeq = useRef(0);
 
   // Resolve the public API config once, then restore any stored token.
   useEffect(() => {
@@ -233,12 +250,21 @@ export function OwnerPage() {
     clearStoredOwnerToken();
     setToken(null);
     setRemembered(false);
+    setSection('submissions');
     setQueue(null);
     setStats(null);
     setDetail(null);
     setSelectedId(null);
     setDetailError(null);
     setError(null);
+    setRevQueue(null);
+    setRevQueueLoading(false);
+    setRevQueueError(null);
+    setRevDetail(null);
+    setSelectedRevId(null);
+    setRevDetailError(null);
+    setRevNote('');
+    setRevApproveNote('');
     setNotice(null);
     setActionError(null);
     setActionBusy(null);
@@ -275,10 +301,74 @@ export function OwnerPage() {
     setError(null);
   }, [lockConsole]);
 
+  const loadRevisionQueue = useCallback(async (activeToken: string, activeBase: string | null) => {
+    if (!activeBase) return;
+    const seq = ++revQueueSeq.current;
+    setRevQueueLoading(true);
+    setRevQueueError(null);
+    const res = await fetchOwnerRevisionQueue(activeBase, activeToken, { limit: 100 });
+    if (seq !== revQueueSeq.current) return;
+    setRevQueueLoading(false);
+    if (res.ok) {
+      setRevQueue(res.data);
+      setRevQueueError(null);
+    } else if (res.status === 401) {
+      lockConsole('Token not accepted. Try again.');
+    } else {
+      setRevQueueError(res.message);
+    }
+  }, [lockConsole]);
+
   useEffect(() => {
     if (!apiBase || !token) return;
     void loadAll(token, tab, apiBase);
-  }, [apiBase, token, tab, loadAll]);
+    void loadRevisionQueue(token, apiBase);
+  }, [apiBase, token, tab, loadAll, loadRevisionQueue]);
+
+  // Keep a valid pending-edit selection (default to first row; drop rows that left the queue).
+  useEffect(() => {
+    if (!revQueue) return;
+    const rows = Array.isArray(revQueue.revisions) ? revQueue.revisions : [];
+    setSelectedRevId((prev) => nextOwnerRevisionSelection(rows, prev));
+  }, [revQueue]);
+
+  // Clear stale revision detail when the selected revision changes.
+  useEffect(() => {
+    setRevDetail((prev) => (prev && prev.revision.id === selectedRevId ? prev : null));
+  }, [selectedRevId]);
+
+  // Load the selected revision detail + diff source (only while the Pending edits section is open).
+  useEffect(() => {
+    if (!apiBase || !token || !selectedRevId || section !== 'edits') {
+      if (!selectedRevId) setRevDetail(null);
+      setRevDetailLoading(false);
+      return;
+    }
+    const seq = ++revDetailSeq.current;
+    setRevDetailLoading(true);
+    setRevDetailError(null);
+    fetchOwnerRevision(apiBase, token, selectedRevId)
+      .then((res) => {
+        if (seq !== revDetailSeq.current) return;
+        setRevDetailLoading(false);
+        if (res.ok) {
+          setRevDetail(res.data);
+          setRevNote('');
+          setRevApproveNote('');
+          setActionError(null);
+        } else if (res.status === 401) {
+          lockConsole('Token not accepted. Try again.');
+        } else {
+          setRevDetail(null);
+          setRevDetailError(res.message);
+        }
+      })
+      .catch(() => {
+        if (seq !== revDetailSeq.current) return;
+        setRevDetailLoading(false);
+        setRevDetailError('Could not load this revision. Try refreshing.');
+      });
+  }, [apiBase, token, selectedRevId, revDetailNonce, section, lockConsole]);
 
   // Keep a valid queue selection (auto-select first row, clear selection when empty).
   useEffect(() => {
@@ -547,7 +637,125 @@ export function OwnerPage() {
   const refreshAll = () => {
     if (!apiBase || !token) return;
     void loadAll(token, tab, apiBase);
+    void loadRevisionQueue(token, apiBase);
     if (selectedId) setDetailNonce((n) => n + 1);
+    if (selectedRevId) setRevDetailNonce((n) => n + 1);
+  };
+
+  const runRevisionDecision = async (
+    label: string,
+    revId: string,
+    decision: 'approved' | 'needs_changes' | 'declined',
+    input: { note?: string; reviewer?: string },
+  ) => {
+    if (!token || !apiBase || actionBusy) return;
+    const built = buildOwnerRevisionPatch(decision, input);
+    if (!built.ok) {
+      setActionError(Object.values(built.errors).join(' '));
+      return;
+    }
+    setActionBusy(label);
+    setActionError(null);
+    setNotice(null);
+    const targetRev = (revDetail && revDetail.revision.id === revId ? revDetail.revision : null)
+      ?? revQueue?.revisions.find((row) => row.id === revId)
+      ?? null;
+    const liveSub = revDetail && revDetail.revision.id === revId ? revDetail.submission : targetRev?.submission ?? null;
+    const revNumber = targetRev ? targetRev.revisionNumber : null;
+    const title = str(targetRev?.title) || submissionTitle(liveSub) || '(untitled)';
+    const res = await patchOwnerRevision(apiBase, token, revId, built.patch);
+    if (res.ok) {
+      invalidateAtlasPendingCache();
+      const returnedSub = res.data.submission ?? null;
+      const slug = str(returnedSub?.slug) || str(liveSub?.slug);
+      if (returnedSub?.id) invalidateAtlasSubmissionCache(returnedSub.id);
+      if (targetRev?.submissionId) invalidateAtlasSubmissionCache(targetRev.submissionId);
+      if (slug) invalidateAtlasSubmissionCache(slug);
+      if (decision === 'approved') {
+        setNotice({
+          text: res.data.published
+            ? `Approved revision${revNumber != null ? ` v${revNumber}` : ''} — live build updated in place${slug ? ` (${slug})` : ''}. Same id, slug and votes.`
+            : `Approved revision${revNumber != null ? ` v${revNumber}` : ''}.`,
+          ...(slug ? { href: `#/shared/${encodeURIComponent(slug)}` } : {}),
+        });
+      } else if (decision === 'needs_changes') {
+        setNotice({ text: `Requested changes on revision${revNumber != null ? ` v${revNumber}` : ''} “${title}” — live build unchanged.` });
+      } else {
+        setNotice({ text: `Declined revision${revNumber != null ? ` v${revNumber}` : ''} “${title}” — live build unchanged.` });
+      }
+      setRevNote('');
+      setRevApproveNote('');
+      await Promise.all([loadRevisionQueue(token, apiBase), loadAll(token, tab, apiBase)]);
+      setRevDetailNonce((n) => n + 1);
+    } else if (res.status === 401) {
+      lockConsole('Token not accepted. Try again.');
+      return;
+    } else {
+      setActionError(res.message);
+      if (res.error === 'revision_not_open' || res.error === 'duplicate_build_hash') {
+        void loadRevisionQueue(token, apiBase);
+        setRevDetailNonce((n) => n + 1);
+      }
+    }
+    setActionBusy(null);
+  };
+
+  const onApproveRevision = () => {
+    if (!revDetail || !token || !apiBase || actionBusy) return;
+    setActionError(null);
+    const rev = revDetail.revision;
+    const live = revDetail.submission;
+    if (!isOpenOwnerRevisionStatus(rev.status)) {
+      setActionError('This revision is no longer open for review.');
+      return;
+    }
+    const built = buildOwnerRevisionPatch('approved', { note: revApproveNote, reviewer: reviewerName });
+    if (!built.ok) {
+      setActionError(Object.values(built.errors).join(' '));
+      return;
+    }
+    const title = str(rev.title) || submissionTitle(live);
+    const slug = str(live.slug);
+    const noteForRun = revApproveNote;
+    setConfirm({
+      title: 'Approve this revision?',
+      lines: [
+        `Revision v${rev.revisionNumber} (“${title}”) replaces the live build in place.`,
+        slug ? `Keeps the submission id, slug (${slug}) and votes.` : 'Keeps the submission id; a slug is generated on first publish.',
+        'Public pending/approved caches refresh immediately; no deploy needed.',
+      ],
+      confirmLabel: 'Approve revision',
+      danger: false,
+      run: () => runRevisionDecision('rev-approve', rev.id, 'approved', { note: noteForRun, reviewer: reviewerName }),
+    });
+  };
+
+  const onRevisionDecision = (decision: 'needs_changes' | 'declined') => {
+    if (!revDetail || !token || !apiBase || actionBusy) return;
+    setActionError(null);
+    const rev = revDetail.revision;
+    if (!isOpenOwnerRevisionStatus(rev.status)) {
+      setActionError('This revision is no longer open for review.');
+      return;
+    }
+    const built = buildOwnerRevisionPatch(decision, { note: revNote, reviewer: reviewerName });
+    if (!built.ok) {
+      setActionError(Object.values(built.errors).join(' '));
+      return;
+    }
+    const title = str(rev.title) || submissionTitle(revDetail.submission);
+    const isDecline = decision === 'declined';
+    const noteForRun = revNote;
+    setConfirm({
+      title: isDecline ? 'Decline this revision?' : 'Request changes on this revision?',
+      lines: [
+        `${isDecline ? 'Declines' : 'Requests changes on'} revision v${rev.revisionNumber} (“${title}”).`,
+        'The live build, votes and public feeds stay unchanged; the owner sees your note.',
+      ],
+      confirmLabel: isDecline ? 'Decline revision' : 'Request changes',
+      danger: isDecline,
+      run: () => runRevisionDecision(decision, rev.id, decision, { note: noteForRun, reviewer: reviewerName }),
+    });
   };
 
   const statsCells = useMemo(() => {
@@ -565,6 +773,15 @@ export function OwnerPage() {
       { label: 'Reactions', value: stats ? formatNumber(stats.reactions ?? 0) : '—' },
     ];
   }, [counts, stats]);
+
+  const revDiff = useMemo<RevisionDiff | null>(() => {
+    if (!revDetail) return null;
+    return diffSubmissionRevision(
+      revDetail.submission as unknown as DiffSourceInput,
+      revDetail.revision as unknown as DiffSourceInput,
+      { index, data },
+    );
+  }, [revDetail, index, data]);
 
   // ---- Config / unlock states ------------------------------------------------
 
@@ -1144,9 +1361,349 @@ export function OwnerPage() {
     );
   };
 
+  const renderRevisionCard = (rev: OwnerRevisionSummary) => {
+    const selected = rev.id === selectedRevId;
+    const title = str(rev.title) || submissionTitle(rev.submission);
+    const subTitle = submissionTitle(rev.submission);
+    const slug = str(rev.submission?.slug);
+    const ownerLabel = ownerRevisionOwnerLabel(rev);
+    const status = str(rev.status) || 'pending';
+    const createdIso = firstString(rev.createdAt, rev.updatedAt);
+    return (
+      <li key={rev.id} className="owner-queue-entry">
+        <button
+          type="button"
+          className={`owner-queue-card owner-rev-card${selected ? ' is-selected' : ''}`}
+          onClick={() => setSelectedRevId(rev.id)}
+          aria-pressed={selected}
+          data-revision-id={rev.id}
+        >
+          <span className="owner-card-top">
+            <span className="owner-card-title">{title}</span>
+            <span className="owner-card-pills">
+              {rev.held ? <Pill tone="red">HELD</Pill> : null}
+              <Pill tone={statusTone(status, rev.held)}>{ownerStatusLabel(status)}</Pill>
+              <Pill tone="neutral">v{rev.revisionNumber}</Pill>
+            </span>
+          </span>
+          <span className="owner-card-meta">
+            <span>live: {subTitle}</span>
+            {slug ? <span className="owner-mono">{slug}</span> : <span>slug on first publish</span>}
+            {ownerLabel ? <span>owner @{ownerLabel}</span> : null}
+            {rev.submission?.status ? <span>live {ownerStatusLabel(rev.submission.status)}</span> : null}
+          </span>
+          <span className="owner-card-foot">
+            <span className="owner-mono">{str(rev.buildHash) ? `build ${str(rev.buildHash).slice(0, 12)}…` : ''}</span>
+            <span className="owner-card-date">
+              <Clock3 size={11} aria-hidden="true" /> {relativeTime(createdIso)}
+              <span className="sr-only"> — submitted {formatDateTime(createdIso)}</span>
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+
+  const renderRevisionDetail = () => {
+    if (!selectedRevId) {
+      return (
+        <div className="owner-state-card obs-panel" role="status">
+          <Pencil size={18} aria-hidden="true" />
+          <div>
+            <strong>Nothing selected</strong>
+            <p>Select a pending edit to review the proposed changes against the live build.</p>
+          </div>
+        </div>
+      );
+    }
+    if (revDetailLoading && !revDetail) {
+      return (
+        <div className="owner-state-card obs-panel" role="status">
+          <Clock3 size={18} aria-hidden="true" />
+          <div><strong>Loading revision…</strong><p>Fetching the live build and proposed edit.</p></div>
+        </div>
+      );
+    }
+    if (revDetailError && !revDetail) {
+      return (
+        <div className="owner-state-card obs-panel is-error" role="alert">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <div>
+            <strong>Could not load this revision</strong>
+            <p>{revDetailError}</p>
+            <div className="owner-state-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setRevDetailNonce((n) => n + 1)}>Retry</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Refresh queue</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (!revDetail) {
+      return (
+        <div className="owner-state-card obs-panel" role="status">
+          <Pencil size={18} aria-hidden="true" />
+          <div><strong>Revision unavailable</strong><p>Refresh Pending edits.</p></div>
+        </div>
+      );
+    }
+
+    const rev = revDetail.revision;
+    const live = revDetail.submission;
+    const status = str(rev.status) || 'pending';
+    const open = isOpenOwnerRevisionStatus(status);
+    const title = str(rev.title) || submissionTitle(live);
+    const liveTitle = submissionTitle(live);
+    const slug = str(live.slug);
+    const ownerLabel = ownerRevisionOwnerLabel(rev) || ownerRevisionOwnerLabel({ submission: live as unknown as OwnerSubmissionSummary });
+    const reasons = Array.isArray(rev.filterReasonCodes)
+      ? rev.filterReasonCodes.filter((code): code is string => typeof code === 'string' && code.length > 0)
+      : [];
+    const tags = (Array.isArray(rev.tags) ? rev.tags : [])
+      .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0);
+    const busy = Boolean(actionBusy);
+    const proposedEra = ERA_LABELS[str(rev.era)] ?? (str(rev.era) || '—');
+    const liveEra = submissionEra(live) || '—';
+    const history = Array.isArray(revDetail.revisionHistory) ? revDetail.revisionHistory : [];
+
+    return (
+      <div className="owner-detail owner-rev-detail">
+        <section className="obs-panel owner-detail-head" aria-label="Pending edit header">
+          <div className="owner-detail-title-row">
+            <div>
+              <div className="eyebrow">Pending edit review</div>
+              <h2 className="owner-detail-title">{title}</h2>
+            </div>
+            <div className="owner-detail-pills">
+              {rev.held ? <Pill tone="red">HELD</Pill> : null}
+              <Pill tone={statusTone(status, rev.held)}>{ownerStatusLabel(status)}</Pill>
+              <Pill tone="neutral">revision v{rev.revisionNumber}</Pill>
+              {!open ? <Pill tone="neutral">closed</Pill> : null}
+            </div>
+          </div>
+          <div className="owner-detail-idline owner-mono">
+            rev: {rev.id} · sub: {live.id}
+            {slug ? ` · slug: ${slug}` : ' · slug: generated on first publish'}
+            {rev.buildHash ? ` · build ${rev.buildHash.slice(0, 16)}…` : ''}
+          </div>
+          <dl className="owner-facts">
+            <div><dt>Live build</dt><dd>{liveTitle} · {ownerStatusLabel(str(live.status))}</dd></div>
+            <div><dt>Proposed author</dt><dd>{str(rev.credit) || '—'}</dd></div>
+            <div><dt>Era</dt><dd>{liveEra} → {proposedEra}</dd></div>
+            <div><dt>Owner</dt><dd>{ownerLabel ? `@${ownerLabel}` : rev.createdByUserId ? rev.createdByUserId : '—'}</dd></div>
+            <div><dt>Submitted</dt><dd>{formatDateTime(rev.createdAt)}</dd></div>
+            <div><dt>Updated</dt><dd>{formatDateTime(rev.updatedAt)}</dd></div>
+            <div><dt>Reviewed</dt><dd>{formatDateTime(rev.reviewedAt)}</dd></div>
+            <div><dt>Approved</dt><dd>{formatDateTime(rev.approvedAt)}</dd></div>
+            {rev.submissionId ? <div><dt>Submission</dt><dd className="owner-mono">{rev.submissionId}</dd></div> : null}
+          </dl>
+          {tags.length > 0 ? (
+            <div className="owner-chips">
+              {tags.map((tag) => <span key={tag} className="owner-chip">{tag}</span>)}
+            </div>
+          ) : null}
+          {rev.reviewerNote ? (
+            <div className="owner-reviewer-note">
+              <span className="owner-admin-label">Reviewer note{rev.reviewer ? ` · ${rev.reviewer}` : ''}</span>
+              <p>{rev.reviewerNote}</p>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="obs-panel owner-admin-box" aria-label="Admin-only revision signals">
+          <div className="owner-section-head">
+            <Pill tone="admin">ADMIN ONLY</Pill>
+            <span className="owner-dim">Revision metadata</span>
+          </div>
+          <dl className="owner-facts">
+            <div><dt>Held for review</dt><dd>{rev.held ? 'Yes · held' : 'No'}</dd></div>
+            <div><dt>Filter reason codes</dt><dd>
+              {reasons.length > 0
+                ? <span className="owner-chips">{reasons.map((code) => <span key={code} className="owner-chip is-reason">{code}</span>)}</span>
+                : 'None'}
+            </dd></div>
+            <div><dt>Owner account id</dt><dd className="owner-mono owner-break">{str(rev.createdByUserId) || '—'}</dd></div>
+            <div><dt>Live votes (backend)</dt><dd className="owner-mono">{voteSummaryText(live)}</dd></div>
+            <div><dt>Live revision</dt><dd>v{typeof live.revisionNumber === 'number' ? live.revisionNumber : 1}</dd></div>
+            <div><dt>Revision build hash</dt><dd className="owner-mono owner-break">{str(rev.buildHash) || '—'}</dd></div>
+            <div><dt>Reviewer</dt><dd>{rev.reviewer || '—'}</dd></div>
+            <div><dt>Archived history</dt><dd>{history.length} entr{history.length === 1 ? 'y' : 'ies'}</dd></div>
+          </dl>
+        </section>
+
+        <section className="obs-panel owner-detail-card owner-rev-diff" aria-label="Changes from live to proposed revision">
+          <div className="owner-section-head">
+            <h3>Changes: live → proposed</h3>
+            <span className="owner-dim owner-mono">
+              {revDiff ? `${revDiff.totalChanges} changed field${revDiff.totalChanges === 1 ? '' : 's'}` : 'Computing…'}
+            </span>
+          </div>
+          {!revDiff || revDiff.identical ? (
+            <p className="owner-dim">No changes between the live build and this revision.</p>
+          ) : (
+            <div className="owner-rev-sections">
+              {revDiff.sections.map((diffSection) => (
+                <section key={diffSection.id} className="owner-rev-section" aria-label={diffSection.label}>
+                  <h4 className="owner-rev-section-title">
+                    {diffSection.label}
+                    <span className="owner-rev-count">{diffSection.entries.length}</span>
+                  </h4>
+                  <ul className="owner-rev-change-list">
+                    {diffSection.entries.map((entry) => (
+                      <li key={entry.id} className="owner-rev-change" data-diff-entry={entry.id}>
+                        <div className="owner-rev-change-label">{entry.label}</div>
+                        <div className="owner-rev-change-grid">
+                          <div className="owner-rev-side is-live">
+                            <span className="owner-rev-side-label">Live</span>
+                            <p>{entry.from}</p>
+                          </div>
+                          <div className="owner-rev-side is-proposed">
+                            <span className="owner-rev-side-label">Proposed</span>
+                            <p>{entry.to}</p>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+          <details className="owner-raw">
+            <summary>Proposed revision JSON</summary>
+            <pre className="owner-mono">{JSON.stringify(revDetail.revision, null, 2)}</pre>
+          </details>
+        </section>
+
+        <section className="obs-panel owner-detail-card" aria-label="Party comparison">
+          <div className="owner-section-head">
+            <h3>Party: live vs proposed</h3>
+          </div>
+          <div className="owner-rev-party-grid">
+            <div>
+              <span className="owner-block-label">Live</span>
+              {renderParty(live, false)}
+            </div>
+            <div>
+              <span className="owner-block-label">Proposed</span>
+              {renderParty(rev as unknown as OwnerSubmissionSummary, false)}
+            </div>
+          </div>
+        </section>
+
+        <section className="obs-panel owner-actions owner-rev-actions" aria-label="Revision review actions">
+          <div className="owner-section-head">
+            <h2 className="owner-actions-title">Review this revision</h2>
+            <span className="owner-dim">
+              {open ? 'Approving updates the live build in place.' : 'This revision is no longer open.'}
+            </span>
+          </div>
+          {actionError ? (
+            <p className="owner-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {actionError}</p>
+          ) : null}
+          {busy ? (
+            <p className="owner-busy" role="status"><RefreshCw size={13} className="spin" aria-hidden="true" /> Working…</p>
+          ) : null}
+          {!open ? (
+            <p className="owner-dim">This revision was already decided ({ownerStatusLabel(status)}). Refresh Pending edits for open revisions.</p>
+          ) : null}
+          <label className="owner-field" htmlFor="owner-rev-reviewer-name">
+            <span className="owner-field-label">Reviewer name (optional)</span>
+            <input
+              id="owner-rev-reviewer-name"
+              className="input"
+              type="text"
+              value={reviewerName}
+              onChange={(event) => setReviewerName(event.target.value)}
+              maxLength={80}
+              autoComplete="off"
+              placeholder="Owner"
+              disabled={busy || !open}
+            />
+          </label>
+          <div className="owner-action-grid">
+            <section className="owner-action-card owner-action-approve" aria-labelledby="owner-rev-approve-heading">
+              <h3 id="owner-rev-approve-heading">Approve revision</h3>
+              <p className="owner-action-desc">
+                Replaces the live build in place — same id, slug and votes. Optional publish note.
+              </p>
+              <label className="owner-field" htmlFor="owner-rev-approve-note">
+                <span className="owner-field-label">Approve note (optional)</span>
+                <textarea
+                  id="owner-rev-approve-note"
+                  className="input"
+                  rows={2}
+                  value={revApproveNote}
+                  onChange={(event) => setRevApproveNote(event.target.value)}
+                  maxLength={1000}
+                  placeholder="Optional note shown on the build"
+                  disabled={busy || !open}
+                />
+              </label>
+              <div className="owner-action-buttons">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onApproveRevision}
+                  disabled={busy || !open}
+                >
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  {actionBusy === 'rev-approve' ? 'Approving…' : 'Approve revision'}
+                </button>
+              </div>
+            </section>
+
+            <section className="owner-action-card" aria-labelledby="owner-rev-feedback-heading">
+              <h3 id="owner-rev-feedback-heading">Revision feedback</h3>
+              <p className="owner-action-desc">Note required. Live build, votes and feeds stay unchanged.</p>
+              <label className="owner-field" htmlFor="owner-rev-note">
+                <span className="owner-field-label">Reviewer note (required)</span>
+                <textarea
+                  id="owner-rev-note"
+                  className="input"
+                  rows={3}
+                  value={revNote}
+                  onChange={(event) => setRevNote(event.target.value)}
+                  maxLength={1000}
+                  placeholder="Explain what to change or why this revision is declined…"
+                  disabled={busy || !open}
+                />
+              </label>
+              <div className="owner-action-buttons">
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => onRevisionDecision('needs_changes')}
+                  disabled={busy || !open}
+                >
+                  <Wrench size={14} aria-hidden="true" />
+                  {actionBusy === 'needs_changes' ? 'Saving…' : 'Request changes'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => onRevisionDecision('declined')}
+                  disabled={busy || !open}
+                >
+                  <XCircle size={14} aria-hidden="true" />
+                  {actionBusy === 'declined' ? 'Declining…' : 'Decline revision'}
+                </button>
+              </div>
+            </section>
+          </div>
+        </section>
+      </div>
+    );
+  };
+
   const queueRows = queue?.submissions ?? [];
   const queueMeta = queue
     ? `${queueRows.length} shown · fetched ${relativeTime(queue.generatedAt)}`
+    : '';
+  const revRows = Array.isArray(revQueue?.revisions) ? revQueue!.revisions : [];
+  const revCounts = revQueue?.counts ?? null;
+  const revQueueMeta = revQueue
+    ? `${revRows.length} open · fetched ${relativeTime(revQueue.generatedAt)}`
     : '';
 
   return (
@@ -1216,6 +1773,32 @@ export function OwnerPage() {
           </div>
         ) : null}
 
+        <nav className="owner-sections" aria-label="Owner console sections">
+          <button
+            type="button"
+            className={`owner-section-tab${section === 'submissions' ? ' is-active' : ''}`}
+            aria-pressed={section === 'submissions'}
+            onClick={() => setSection('submissions')}
+          >
+            <ShieldCheck size={13} aria-hidden="true" /> Submissions
+          </button>
+          <button
+            type="button"
+            className={`owner-section-tab${section === 'edits' ? ' is-active' : ''}`}
+            aria-pressed={section === 'edits'}
+            onClick={() => {
+              setSection('edits');
+              if (!revQueue && token && apiBase) void loadRevisionQueue(token, apiBase);
+            }}
+          >
+            <Pencil size={13} aria-hidden="true" /> Pending edits
+            <span className="owner-tab-count">
+              {revQueue ? formatNumber(ownerRevisionOpenCount(revQueue.counts)) : '·'}
+            </span>
+          </button>
+        </nav>
+
+        {section === 'submissions' ? (
         <main className="owner-workspace">
           <section className="owner-queue-pane" aria-labelledby="owner-queue-title">
             <div className="owner-pane-head">
@@ -1275,6 +1858,78 @@ export function OwnerPage() {
             {renderDetail()}
           </section>
         </main>
+        ) : (
+        <main className="owner-workspace owner-edits-workspace">
+          <section className="owner-queue-pane" aria-labelledby="owner-edits-title">
+            <div className="owner-pane-head">
+              <h2 id="owner-edits-title">Pending edits</h2>
+              <span className="owner-dim owner-mono">{revQueueMeta}</span>
+            </div>
+            <div className="owner-rev-counts" aria-label="Revision counts">
+              {revCounts ? (
+                <>
+                  <span className="owner-chip">Pending {formatNumber(intOrZero(revCounts.pending))}</span>
+                  <span className="owner-chip">In review {formatNumber(intOrZero(revCounts.in_review))}</span>
+                  <span className="owner-chip">Held {formatNumber(intOrZero(revCounts.held))}</span>
+                  <span className="owner-chip">Open {formatNumber(ownerRevisionOpenCount(revCounts))}</span>
+                </>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-sm owner-rev-refresh"
+                onClick={() => { if (token && apiBase) void loadRevisionQueue(token, apiBase); }}
+                disabled={revQueueLoading || Boolean(actionBusy)}
+              >
+                <RefreshCw size={12} className={revQueueLoading ? 'spin' : ''} aria-hidden="true" /> Refresh
+              </button>
+            </div>
+
+            {revQueueError ? (
+              <div className="owner-banner is-error" role="alert">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <span>{revQueueError}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => { if (token && apiBase) void loadRevisionQueue(token, apiBase); }}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+
+            {revQueueLoading && !revQueue ? (
+              <div className="owner-state-card obs-panel" role="status">
+                <Clock3 size={18} aria-hidden="true" />
+                <div><strong>Loading pending edits…</strong><p>Loading revision queue.</p></div>
+              </div>
+            ) : revQueueError && !revQueue ? null : revRows.length === 0 ? (
+              <div className="owner-state-card obs-panel" role="status">
+                <ShieldCheck size={18} aria-hidden="true" />
+                <div>
+                  <strong>No pending edits</strong>
+                  <p>Owner edit revisions awaiting review appear here.</p>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => { if (token && apiBase) void loadRevisionQueue(token, apiBase); }}
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <ul className="owner-queue-list" aria-label="Pending edit revisions">
+                {revRows.map((rev) => renderRevisionCard(rev))}
+              </ul>
+            )}
+          </section>
+
+          <section className="owner-detail-pane" aria-label="Pending edit review">
+            {renderRevisionDetail()}
+          </section>
+        </main>
+        )}
       </div>
 
       <Modal

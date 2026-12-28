@@ -66,6 +66,13 @@
 .submit-status-banner.is-changes > svg { color: #e6c283; }
 .submit-status-banner.is-declined { border-color: rgba(224, 136, 136, 0.42); background: rgba(224, 136, 136, 0.07); }
 .submit-status-banner.is-declined > svg { color: #f4b0aa; }
+.submit-status-banner.is-revision { border-color: rgba(192, 162, 92, 0.48); background: rgba(192, 162, 92, 0.09); color: var(--ink-soft); }
+.submit-status-banner.is-revision > svg { color: var(--gold-bright); }
+.submit-status-banner.is-owned { border-color: rgba(143, 179, 127, 0.42); background: rgba(143, 179, 127, 0.07); }
+.submit-status-banner.is-owned > svg { color: #adc9a1; }
+.submit-status-banner.is-guest { border-color: var(--line); background: var(--panel); color: var(--ink-soft); }
+.submit-status-banner.is-guest > svg { color: var(--muted); }
+.submit-inline-link { color: var(--gold-bright); text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
 .submit-status-actions { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-left: auto; }
 .submit-status-actions .btn { height: 26px; font-size: 11px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; }
 .submit-revise-offer { display: inline-flex; align-items: center; gap: 4px; }
