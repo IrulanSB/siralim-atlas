@@ -76,6 +76,25 @@ npm run owner-console # optional local fallback owner console at http://127.0.0.
 - **Root site** (`https://irulansb.github.io/`) is a separate static root-portfolio repo (compact bento landing with live stat tiles, FE Field Guide/About tiles and the anonymous visit counter); Atlas itself has no analytics.
 - There is no GitHub Actions or CI pipeline. Deployment is a local branch push to `gh-pages` (and a separate root-site Pages deploy); there are no GitHub Releases. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
+## Workflow & checks
+
+`AGENTS.md` is the durable rulebook (locked continuity rules, workflow/knowledge lifecycle, token discipline, delegation and visual-question protocols, release checklist). Workflow: user idea → archived workstream note → plan for approved work → minimal change → verify ladder → release.
+
+| Step | Command |
+| --- | --- |
+| Types | `npm run typecheck` |
+| Fast unit | `npm run test:fast` (excludes slow stage-caps file) |
+| Slow stage caps | `npm run test:slow` |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) |
+| Related only | `npm run test:related -- <changed files>` |
+| Owner console | `npm run test:owner` |
+| Python fast / full | `npm run test:py:fast` / `npm run test:py` (full sets `SIRALUM_SLOW=1`) |
+| Data / version | `npm run validate:data` / `npm run check:version` |
+| Release gate | `npm run test:gate` (unit + owner + full Python + validate + version + build) |
+| Browser (when relevant) | `npm run smoke`, `node scripts/tutorial/verify-tutorial.mjs` |
+
+Never run `npm run data` for verification (network refresh). Measured timings and the full ladder live in `AGENTS.md`; pre-v4 history lives in `CHANGELOG-archive.md`.
+
 ## Documentation
 
 | Guide | What is inside |
@@ -118,8 +137,8 @@ npm run owner-console # optional local fallback owner console at http://127.0.0.
 
 ## Local checks
 
-- `npm test` — Vitest suite across simulator/Effect IR/engine/trace/truth, defaults/Instability/enemy loadout, optimizer presets/scoring/multi-pool/search bounds/legality and signature uniqueness, charts/visuals, Sheet categories/remembered-tab memory, picker preview/cross-slot trait drag & drop/Inspector swap, real gem capacity/class permissions/quick remove, Artifact field order, In-app Acquisition checklist/store, and native-title AST guard, owner page API/token/storage and copy guard, Home/Shared categories/sorting, Codex/Terms/glossary deep links, command palette, build rules, codec/import/export, backup, backend client, icons and animations.
+- `npm run test:unit` (alias `npm test`) — Vitest **131 files / 1,821 tests** (~56 s wall after consolidation; down from 152 files / 1,854 tests / ~205 s) across simulator/Effect IR/engine/trace/truth, defaults/Instability/enemy loadout, optimizer presets/scoring/multi-pool/search bounds/legality and signature uniqueness, charts/visuals, Sheet categories/remembered-tab memory, picker preview/cross-slot trait drag & drop/Inspector swap, real gem capacity/class permissions/quick remove, Artifact field order, In-app Acquisition checklist/store, and native-title AST guard, owner page API/token/storage and copy guard, Home/Shared categories/sorting, Codex/Terms/glossary deep links, command palette, build rules, codec/import/export, backup, backend client, icons and animations.
 - Owner console — **61 Node tests** (`node --test tools/owner-console`): token resolution, Python interpreter resolution and launch diagnostics, validation, argv builders, admin client, Host/Origin/header/body checks, CSP, redaction, concurrency locking and CLI.
-- Python pipeline tests — run `python -m unittest discover -s pipeline -p "test_*.py"` (the local suite passes; `validate_data.py` checks 6,609 records + 0 shared builds + 1,003 scenarios, plus `extract_icons.py --check`, `extract_sprites.py --check` and `extract_animations.py --check`).
-- `npm run smoke` - Playwright browser smoke suite in `scripts/smoke.mjs` (23/23 checks passing locally against a v4.2.3 preview); tutorial verification - `node scripts/tutorial/verify-tutorial.mjs` (209/209 checks passing locally; see [docs/TUTORIAL.md](docs/TUTORIAL.md)); full Vitest 152 files / 1,854 tests; production build - PWA shell/data precache (102 entries). Both scripts assert v4.2.3 (5-tab rail, Sheet categories + remembered category, Acquisition checklist, gem capacity/quick remove, perk-aware advice, Artifact field order, Inspector rail, tooltip hover, advisory Submit blockers/warnings) while the tutorial video, transcript and docs screenshot captures remain v4.1 media until recaptured.
+- Python pipeline tests — `npm run test:py:fast` (~12 s; 119 pass + 12 slow subprocess tests skipped unless `SIRALUM_SLOW=1`) and `npm run test:py` (~78 s full release suite, 131 tests) wrapping `python -m unittest discover -s pipeline -p "test_*.py"` (the local suite passes; `validate_data.py` checks 6,609 records + 0 shared builds + 1,003 scenarios, plus `extract_icons.py --check`, `extract_sprites.py --check` and `extract_animations.py --check`).
+- `npm run smoke` - Playwright browser smoke suite in `scripts/smoke.mjs` (23/23 checks passing locally against a v4.2.3 preview); tutorial verification - `node scripts/tutorial/verify-tutorial.mjs` (209/209 checks passing locally; see [docs/TUTORIAL.md](docs/TUTORIAL.md)); full Vitest 131 files / 1,821 tests (~56 s wall); production build - PWA shell/data precache (102 entries). Both scripts assert v4.2.3 (5-tab rail, Sheet categories + remembered category, Acquisition checklist, gem capacity/quick remove, perk-aware advice, Artifact field order, Inspector rail, tooltip hover, advisory Submit blockers/warnings) while the tutorial video, transcript and docs screenshot captures remain v4.1 media until recaptured.
 - Optional backend `iru-api` — **144 tests** across 4 files in its repository (see [docs/BACKEND.md](docs/BACKEND.md)). There is no GitHub Actions or CI; run these locally before releasing.

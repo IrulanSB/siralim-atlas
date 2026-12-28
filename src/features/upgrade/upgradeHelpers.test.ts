@@ -3,6 +3,9 @@ import type { SharedBuildEvidence } from '../../lib/types';
 import { createEmptyBuild } from '../../lib/build';
 import { testData, testIndex } from '../playbook/playbookTestFixtures';
 import { buildUpgradeDiff } from './upgradeDiff';
+import { compactUnmodeledCosts } from './UpgradePage';
+import { isStageOptimizeRouteState, stageOptimizeRouteState } from './upgradeLinks';
+import { STAGE_ENVELOPES } from '../../lib/stagePresets';
 import {
   assessEvidenceSanity, assessImpactComparison, deltaDirection, diffKindCounts, diffSlotCounts, evidenceMetricValue,
   formatImpactNumber, formatMetricDelta, impactBarWidths, partyBaseStats, statDeltaRows,
@@ -117,5 +120,49 @@ describe('upgrade impact helpers', () => {
     const after = partyBaseStats(target, testIndex);
     expect(after.slots).toBe(before.slots + 1);
     expect(statDeltaRows(before, after).some((row) => row.delta !== 0)).toBe(true);
+  });
+});
+
+describe('Upgrade page unmodeled-cost compaction', () => {
+  it('strips repeated “not modeled” tails and dedupes while keeping real dimensions', () => {
+    expect(compactUnmodeledCosts([
+      'Trait material/Amber cost is not modeled.',
+      'Spell Gem inscription/Crystal cost is not modeled.',
+      'Stat Amber/material cost is not modeled.',
+      'Trick material cost is not modeled.',
+      'Gem property jewel cost is not modeled.',
+      'Spell Gem tier/material cost (Crystal) is not modeled.',
+      'Trait material/Amber cost is not modeled.',
+    ])).toEqual([
+      'Trait material/Amber',
+      'Spell Gem inscription/Crystal',
+      'Stat Amber/material',
+      'Trick material',
+      'Gem property jewel',
+      'Spell Gem tier/material',
+    ]);
+    expect(compactUnmodeledCosts(undefined)).toEqual([]);
+    expect(compactUnmodeledCosts(['Creature acquisition/copy cost is not modeled.'])).toEqual(['Creature acquisition/copy']);
+  });
+});
+
+describe('Optimize route state for stage presets', () => {
+  it('creates a plain JSON payload with stage envelope gear caps and validates it', () => {
+    const state = stageOptimizeRouteState('gate', 'upgrade');
+    expect(state.stageId).toBe('gate');
+    expect(state.from).toBe('upgrade');
+    expect(state.gearCaps).toEqual({ ...STAGE_ENVELOPES.gate });
+    expect(isStageOptimizeRouteState(state)).toBe(true);
+    // Plain JSON round-trip (history state).
+    expect(isStageOptimizeRouteState(JSON.parse(JSON.stringify(state)))).toBe(true);
+    const early = stageOptimizeRouteState('early');
+    expect(early.from).toBe('upgrade');
+    expect('guideId' in early).toBe(false);
+    expect(early.gearCaps).toEqual({ ...STAGE_ENVELOPES.early });
+    // Not confused with OptimizePage's existing gear policy route state.
+    expect(isStageOptimizeRouteState({ preselectGearPolicy: 'upgrade', from: 'compare' })).toBe(false);
+    expect(isStageOptimizeRouteState({ stageId: 'story', gearCaps: {}, from: 'upgrade' })).toBe(false);
+    expect(isStageOptimizeRouteState({ stageId: 'early', gearCaps: {}, from: 'other' })).toBe(false);
+    expect(isStageOptimizeRouteState(null)).toBe(false);
   });
 });

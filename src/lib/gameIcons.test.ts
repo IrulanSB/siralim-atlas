@@ -20,30 +20,23 @@ import {
 } from './gameIcons';
 
 describe('gameIcons manifest', () => {
-  it('exports counts and per-kind maps covering 209 icons', () => {
-    expect(GAME_ICON_COUNTS).toEqual({
-      status: 38,
-      class: 5,
-      stat: 6,
-      resource: 5,
-      spec: 43,
-      relic: 31,
-      minion: 17,
-      emblem: 30,
-      material: 34,
-    });
-    expect(GAME_ICON_TOTAL).toBe(209);
-    expect(Object.keys(STATUS_ICONS)).toHaveLength(38);
-    expect(Object.keys(CLASS_ICONS)).toHaveLength(5);
-    expect(Object.keys(STAT_ICONS)).toHaveLength(6);
-    expect(Object.keys(RESOURCE_ICONS)).toHaveLength(5);
-    expect(Object.keys(SPEC_ICONS)).toHaveLength(43);
-    expect(Object.keys(RELIC_ICONS)).toHaveLength(31);
-    expect(Object.keys(MINION_ICONS)).toHaveLength(17);
-    expect(Object.keys(EMBLEM_ICONS)).toHaveLength(30);
-    expect(Object.keys(MATERIAL_ICONS)).toHaveLength(34);
-    expect(Object.keys(GAME_ICONS)).toHaveLength(9);
+  it('exports self-consistent counts and valid paths for every icon map', () => {
+    const maps = {
+      status: STATUS_ICONS, class: CLASS_ICONS, stat: STAT_ICONS, resource: RESOURCE_ICONS, spec: SPEC_ICONS,
+      relic: RELIC_ICONS, minion: MINION_ICONS, emblem: EMBLEM_ICONS, material: MATERIAL_ICONS,
+    } as const;
+    let derivedTotal = 0;
+    for (const [kind, map] of Object.entries(maps)) {
+      const count = Object.keys(map).length;
+      expect(count, kind).toBeGreaterThan(0);
+      expect(GAME_ICON_COUNTS[kind as keyof typeof GAME_ICON_COUNTS], kind).toBe(count);
+      derivedTotal += count;
+    }
+    expect(GAME_ICON_TOTAL).toBe(derivedTotal);
+    expect(Object.values(GAME_ICON_COUNTS).reduce((a, b) => a + b, 0)).toBe(derivedTotal);
+    expect(Object.keys(GAME_ICONS)).toHaveLength(Object.keys(maps).length);
     const allPaths = Object.values(GAME_ICONS).flatMap((map) => Object.values(map));
+    expect(allPaths.length).toBe(derivedTotal);
     expect(allPaths.every((path) => /^sprites\/icons\/[a-z]+\/[a-z0-9-]+\.png$/.test(path))).toBe(true);
   });
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildGuide } from '../../lib/guide';
+import { buildAcquisitionGuide } from '../../lib/guide';
+import { validateBuild } from '../../lib/build';
+import { defaultPlaybookConfig, normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
+import { buildToMarkdown } from '../plan/export';
+import { ASSUMPTION_LINES } from '../../lib/sim/assumptions';
+import { buildPlaybookAssumptions } from './playbookAssumptions';
 import {
   reconcilePlaybookProgress, loadReconciledPlaybookProgress, readPlaybookProgress, type PlaybookProgress, type StorageLike,
 } from '../../lib/playbookStore';
@@ -9,7 +15,7 @@ import { dataWithShared, makeTestBuild, makeTestSharedRecord, testData, testInde
 import {
   buildGuideKeyIndex, canonicalBuildContent, createPlaybookSnapshotMeta, findNextUnchecked, formatClockTime,
   isSnapshotStale, progressDomId, progressValidity, resolveSharedOrigin, sharedPilotNotes, keyPilotNotes, splitBuildNotes,
-  summarizeProgress,
+  summarizeProgress, buildProvenanceLine,
 } from './playbookModel';
 
 function fakeStorage(): StorageLike {
@@ -265,4 +271,105 @@ describe('snapshot metadata', () => {
     expect(isSnapshotStale(meta, build, { ...config, pageSize: 'letter' })).toBe(true);
     expect(isSnapshotStale(null, build, config)).toBe(false);
   });
+});
+
+function configWith(overrides: Partial<PlaybookConfig>): PlaybookConfig {
+  const base = defaultPlaybookConfig();
+  return normalizePlaybookConfig({ ...overrides, detail: { ...base.detail, ...(overrides.detail ?? {}) } }, base);
+}
+
+describe('Playbook attribution', () => {
+  it('keeps custom and shared provenance while omitting retired guide attribution', () => {
+    const build = makeTestBuild({ name: 'Custom test build' });
+    const origin = buildAcquisitionGuide(build, testData, testIndex).origin;
+    expect(origin.kind).toBe('custom');
+    expect(origin).not.toHaveProperty('guideId');
+    expect(origin).not.toHaveProperty('guideSlug');
+    expect(origin).not.toHaveProperty('evidenceLabel');
+    expect(sharedPilotNotes(origin)).toEqual([]);
+    expect(buildProvenanceLine({
+      build,
+      data: testData,
+      index: testIndex,
+      origin,
+      shared: { record: null, isShared: false, isEdited: false, approved: false, badgeLabel: null },
+    })).toContain('Saved build, using gameplay data');
+
+    const record = makeTestSharedRecord(build, { name: 'Shared test build' });
+    const data = dataWithShared(record);
+    const copy = { ...JSON.parse(JSON.stringify(build)), id: 'build_copy_shared', originSharedId: record.id };
+    const sharedOrigin = buildAcquisitionGuide(copy, data, testIndex).origin;
+    const shared = resolveSharedOrigin(copy, data, sharedOrigin);
+    expect(shared.isShared).toBe(true);
+    expect(buildProvenanceLine({
+      build: copy,
+      data,
+      index: testIndex,
+      origin: sharedOrigin,
+      shared,
+    })).toContain('Shared build "Shared test build" by Test Author');
+  });
+
+  it('does not write retired guide attribution or /guides links in Markdown export', () => {
+    const build = makeTestBuild({ name: 'Custom test build' });
+    const issues = validateBuild(build, testData, testIndex);
+    const md = buildToMarkdown(build, testData, testIndex, issues, {
+      config: configWith({ sections: ['summary', 'commentary', 'notes'] }),
+    });
+    expect(md).not.toMatch(/Atlas build guide|Atlas curated|#\/guides/);
+    expect(md).toContain('### Summary & pilot notes');
+    expect(md).toContain('Custom build, using gameplay data');
+  });
+});
+
+describe('Playbook assumptions sourced from the simulator registry', () => {
+  it('builds a concise 5–7 line summary without the superseded legacy crit line', () => {
+    const result = buildPlaybookAssumptions();
+    expect(result.summary.length).toBeGreaterThanOrEqual(5);
+    expect(result.summary.length).toBeLessThanOrEqual(7);
+    expect(result.summary.some((line) => /Critical chance is 5% base/i.test(line))).toBe(true);
+    expect(result.summary.some((line) => /Critical chance\/damage from Speed has no published formula/i.test(line))).toBe(false);
+    expect(result.summary.some((line) => /not simulated/i.test(line))).toBe(false);
+    for (const line of result.summary) {
+      expect(line.length).toBeGreaterThan(20);
+      expect(line).not.toBe(ASSUMPTION_LINES.find((l) => /has no published formula/i.test(l)));
+    }
+  });
+
+  it('builds a full categorized appendix from every registry entry', () => {
+    const result = buildPlaybookAssumptions();
+    const categories = result.full.map((c) => c.category);
+    expect(categories).toContain('crit');
+    expect(categories).toContain('dodge');
+    expect(categories).toContain('status');
+    expect(categories).toContain('parser');
+    expect(new Set(categories).size).toBe(categories.length);
+    const crit = result.full.find((c) => c.category === 'crit');
+    expect(crit?.entries.some((e) => e.id === 'crit.formula')).toBe(true);
+    expect(crit?.entries.find((e) => e.id === 'crit.formula')?.headline).toMatch(/Critical chance is 5% base/i);
+    expect(result.totalCount).toBeGreaterThan(20);
+    // No legacy contradicting crit line anywhere in the full appendix.
+    const allText = result.full.flatMap((c) => c.entries.map((e) => `${e.headline ?? ''} ${e.text}`)).join('\n');
+    expect(allText).not.toMatch(/Critical chance\/damage from Speed has no published formula/i);
+  });
+
+  it('dedupes engine assumptions and separates scenario warnings/unmodeled notes', () => {
+    const fakeResult = {
+      assumptions: [
+        ASSUMPTION_LINES[0],
+        ASSUMPTION_LINES[0],
+        'Warning: something risky',
+        'Warning: something risky',
+        'Unmodeled: an odd clause',
+        'A custom extra line not in the registry',
+      ],
+    } as unknown as Parameters<typeof buildPlaybookAssumptions>[0];
+    const result = buildPlaybookAssumptions(fakeResult);
+    expect(result.warnings).toEqual(['something risky']);
+    expect(result.unmodeled).toEqual(['an odd clause']);
+    expect(result.extras).toEqual(['A custom extra line not in the registry']);
+    expect(result.summary.filter((x) => x === result.summary[0])).toHaveLength(1);
+    expect(result.totalCount).toBe(result.full.reduce((n, c) => n + c.entries.length, 0) + 1);
+  });
+
 });

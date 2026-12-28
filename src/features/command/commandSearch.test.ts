@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import {
+  PALETTE_RECENTS_KEY, PALETTE_RECENTS_LIMIT, loadRecentIds, parseRecentIds, pushRecentId, rememberRecentId,
+  saveRecentIds, type PaletteHistoryStorage,
+} from './paletteHistory';
+import { checkForUpdates, type ServiceWorkerContainerLike, type ServiceWorkerRegistrationLike } from './updateCheck';
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
@@ -840,3 +845,136 @@ describe('Codex groups, fuzzy fallback, glossary terms and index reuse', () => {
     expect(second.recentItems.map((item) => item.label)).toEqual(['Optimize']);
   });
 });
+
+{
+function makeStorage(seed: Record<string, string> = {}): PaletteHistoryStorage & { data: Record<string, string> } {
+  const data: Record<string, string> = { ...seed };
+  return {
+    data,
+    getItem: (key) => (key in data ? data[key] : null),
+    setItem: (key, value) => { data[key] = String(value); },
+  };
+}
+
+describe('palette recent-use history', () => {
+  it('parses clean, de-duplicated, capped id lists', () => {
+    expect(parseRecentIds(null)).toEqual([]);
+    expect(parseRecentIds('')).toEqual([]);
+    expect(parseRecentIds('not json')).toEqual([]);
+    expect(parseRecentIds('{"id":"x"}')).toEqual([]);
+    expect(parseRecentIds(JSON.stringify(['build:a', 7, '  ', 'tool:optimize', 'build:a', null, 'place:codex']))).toEqual([
+      'build:a', 'tool:optimize', 'place:codex',
+    ]);
+    const many = Array.from({ length: 20 }, (_, i) => `id:${i}`);
+    expect(parseRecentIds(JSON.stringify(many))).toHaveLength(PALETTE_RECENTS_LIMIT);
+    expect(parseRecentIds(JSON.stringify(many))[0]).toBe('id:0');
+  });
+
+  it('pushes to the front, de-duplicates, ignores blanks and caps length', () => {
+    expect(pushRecentId([], 'a')).toEqual(['a']);
+    expect(pushRecentId(['a', 'b'], 'b')).toEqual(['b', 'a']);
+    expect(pushRecentId(['a', 'b'], 'c')).toEqual(['c', 'a', 'b']);
+    expect(pushRecentId(['a'], '   ')).toEqual(['a']);
+    expect(pushRecentId(['a', 'b', 'c'], 'd', 2)).toEqual(['d', 'a']);
+    expect(pushRecentId(['a', 'b', 'c'], 'b', 0)).toEqual(['b']);
+  });
+
+  it('loads, saves and remembers ids through a storage object', () => {
+    const storage = makeStorage();
+    expect(loadRecentIds(storage)).toEqual([]);
+    expect(loadRecentIds(null)).toEqual([]);
+
+    saveRecentIds(['tool:numbers', 'place:codex'], storage);
+    expect(storage.data[PALETTE_RECENTS_KEY]).toBe(JSON.stringify(['tool:numbers', 'place:codex']));
+    expect(loadRecentIds(storage)).toEqual(['tool:numbers', 'place:codex']);
+
+    const next = rememberRecentId('setting:sim', storage);
+    expect(next).toEqual(['setting:sim', 'tool:numbers', 'place:codex']);
+    expect(loadRecentIds(storage)).toEqual(next);
+
+    // Remembering an existing id moves it to the front without duplicating.
+    expect(rememberRecentId('place:codex', storage)).toEqual(['place:codex', 'setting:sim', 'tool:numbers']);
+
+    // Custom limit applies when remembering.
+    expect(rememberRecentId('build:x', storage, 2)).toEqual(['build:x', 'place:codex']);
+  });
+
+  it('stays usable when storage is missing, corrupt or throws', () => {
+    const corrupt = makeStorage({ [PALETTE_RECENTS_KEY]: '{{{' });
+    expect(loadRecentIds(corrupt)).toEqual([]);
+    expect(rememberRecentId('place:data', corrupt)).toEqual(['place:data']);
+    expect(loadRecentIds(corrupt)).toEqual(['place:data']);
+
+    const throwing: PaletteHistoryStorage = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+    };
+    expect(loadRecentIds(throwing)).toEqual([]);
+    expect(() => saveRecentIds(['a'], throwing)).not.toThrow();
+    expect(rememberRecentId('a', throwing)).toEqual(['a']);
+  });
+});
+}
+
+{
+function container(registration: ServiceWorkerRegistrationLike | undefined): ServiceWorkerContainerLike {
+  return { getRegistration: async () => registration };
+}
+
+describe('palette "Check updates" probe', () => {
+  it('reports when service workers are unavailable or not registered', async () => {
+    await expect(checkForUpdates({ serviceWorker: null })).resolves.toEqual({
+      status: 'unavailable',
+      message: 'Updates are not available in this browser.',
+    });
+    await expect(checkForUpdates({ serviceWorker: container(undefined) })).resolves.toEqual({
+      status: 'no-registration',
+      message: 'Offline cache is not active in this session.',
+    });
+  });
+
+  it('reports up-to-date and update-found from the registration state', async () => {
+    let updated = 0;
+    const idle: ServiceWorkerRegistrationLike = { update: async () => { updated += 1; } };
+    await expect(checkForUpdates({ serviceWorker: container(idle) })).resolves.toEqual({
+      status: 'up-to-date',
+      message: 'Up to date.',
+    });
+    expect(updated).toBe(1);
+
+    const waiting: ServiceWorkerRegistrationLike = {
+      update: async () => {},
+      waiting: { state: 'installed' },
+    };
+    await expect(checkForUpdates({ serviceWorker: container(waiting) })).resolves.toEqual({
+      status: 'update-found',
+      message: 'Update found. It installs in the background.',
+    });
+
+    const installing: ServiceWorkerRegistrationLike = {
+      update: async () => {},
+      installing: { state: 'installing' },
+    };
+    await expect(checkForUpdates({ serviceWorker: container(installing) })).resolves.toEqual({
+      status: 'update-found',
+      message: 'Update found. It installs in the background.',
+    });
+  });
+
+  it('reports failures from getRegistration or update as a soft error', async () => {
+    const broken: ServiceWorkerContainerLike = {
+      getRegistration: async () => { throw new Error('nope'); },
+    };
+    await expect(checkForUpdates({ serviceWorker: broken })).resolves.toEqual({
+      status: 'error',
+      message: 'Could not check for updates right now.',
+    });
+
+    const failingUpdate = container({ update: async () => { throw new Error('offline'); } });
+    await expect(checkForUpdates({ serviceWorker: failingUpdate })).resolves.toEqual({
+      status: 'error',
+      message: 'Could not check for updates right now.',
+    });
+  });
+});
+}

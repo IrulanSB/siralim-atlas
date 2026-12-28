@@ -11,6 +11,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -190,6 +191,11 @@ class FakeRunner:
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
 
+SLOW_ENABLED = os.environ.get("SIRALUM_SLOW") == "1"
+SLOW_REASON = "slow subprocess-heavy suite; set SIRALUM_SLOW=1 (npm run test:py) to run"
+
+
+@unittest.skipUnless(SLOW_ENABLED, SLOW_REASON)
 class TestApproveFlow(PublishTestBase):
     def test_issue_approval_end_to_end_evidence_reactions_commit_and_gh(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -536,6 +542,7 @@ class TestStatusFlows(PublishTestBase):
         self.assertEqual(shared_fields.validate_reactions(snap), [])
 
 
+@unittest.skipUnless(SLOW_ENABLED, SLOW_REASON)
 class TestBackendApiApprove(PublishTestBase):
     VOTES = {
         "up": 2, "down": 1, "heart": 1, "laugh": 0, "hooray": 0, "confused": 0,

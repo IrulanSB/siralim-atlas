@@ -731,6 +731,13 @@ class TestShardPipeline(SharedBuildBase):
             self.assertEqual((data_dir / "meta.json").read_bytes(), base_meta)
 
 
+SLOW_ENABLED = os.environ.get("SIRALUM_SLOW") == "1"
+
+
+@unittest.skipUnless(
+    SLOW_ENABLED,
+    "slow subprocess-heavy suite; set SIRALUM_SLOW=1 (npm run test:py) to run",
+)
 class TestValidatorDirectShardEdits(SharedBuildBase):
     """Run a copied validate_data.py against a temp public/data tree with directly edited shards."""
 

@@ -9,7 +9,8 @@ import { buildStandalonePlaybookHtml } from './playbookHtml';
 import { applyPlaybookPreset, defaultPlaybookConfig, normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
 import { DEFAULT_SIM_OPTIONS } from '../../lib/sim/types';
 import { evaluateBuild } from '../../lib/sim/evaluate';
-import { createPlaybookSnapshotMeta } from './playbookModel';
+import { applyPlaybookContentDefaults, createPlaybookSnapshotMeta, snapshotChipLabel } from './playbookModel';
+import { PLAYBOOK_EXPORT_OPTIONS, playbookExportFilename } from './playbookExport';
 import { dataWithShared, makeTestBuild, makeTestSharedRecord, testData, testIndex } from './playbookTestFixtures';
 
 function configWith(overrides: Partial<PlaybookConfig>): PlaybookConfig {
@@ -355,3 +356,72 @@ describe('assumption helper exports', () => {
     expect(assumptions.full.length).toBeGreaterThan(5);
   });
 });
+
+{
+describe('Playbook v4 defaults and export sheet', () => {
+  it('defaults to Compact (22-page preset), not Full', () => {
+    const cfg = defaultPlaybookConfig();
+    expect(cfg.preset).toBe('compact');
+    expect(cfg.detail).toMatchObject({ slots: 'compact', sources: 'index', turnLog: false, coverage: 'brief' });
+    const full = applyPlaybookPreset(cfg, 'full');
+    expect(full.preset).toBe('full');
+    expect(full.detail.sources).toBe('full');
+  });
+
+  it('offers the export sheet options consistently: HTML, Markdown, Build JSON, Playbook bundle', () => {
+    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.id)).toEqual(['html', 'markdown', 'build-json', 'playbook-bundle']);
+    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.label)).toEqual(['HTML', 'Markdown', 'Build JSON', 'Playbook bundle']);
+    expect(PLAYBOOK_EXPORT_OPTIONS.map((o) => o.actionLabel)).toEqual([
+      'Download HTML', 'Download Markdown', 'Download Build JSON', 'Download bundle',
+    ]);
+    expect(playbookExportFilename('my-build', 'html')).toBe('my-build.playbook.html');
+    expect(playbookExportFilename('my-build', 'markdown')).toBe('my-build.playbook.md');
+    expect(playbookExportFilename('my-build', 'build-json')).toBe('my-build.atlas.json');
+    expect(playbookExportFilename('my-build', 'playbook-bundle')).toBe('my-build.playbook.json');
+  });
+
+  it('turns commentary off when empty and turns Notes on when build notes exist', () => {
+    const cfg = defaultPlaybookConfig();
+    expect(cfg.sections).toContain('commentary');
+    expect(cfg.sections).not.toContain('notes');
+
+    const empty = applyPlaybookContentDefaults(cfg, { hasBuildNotes: false, hasPilotNotes: false, isOverride: false });
+    expect(empty.sections).not.toContain('commentary');
+    expect(empty.sections).not.toContain('notes');
+
+    const withNotes = applyPlaybookContentDefaults(cfg, { hasBuildNotes: true, hasPilotNotes: false, isOverride: false });
+    expect(withNotes.sections).toContain('notes');
+    expect(withNotes.sections).not.toContain('commentary');
+    // Inserted before pilot/numbers when they are enabled.
+    const ordered = applyPlaybookContentDefaults(
+      { ...cfg, sections: ['summary', 'slots', 'notes', 'numbers'] },
+      { hasBuildNotes: true, hasPilotNotes: true, isOverride: false },
+    );
+    expect(ordered.sections).toEqual(['summary', 'slots', 'notes', 'numbers']);
+
+    const withPilot = applyPlaybookContentDefaults(
+      { ...cfg, sections: ['summary', 'commentary'] },
+      { hasBuildNotes: false, hasPilotNotes: true, isOverride: false },
+    );
+    expect(withPilot.sections).toEqual(['summary', 'commentary']);
+
+    const override = applyPlaybookContentDefaults(cfg, { hasBuildNotes: true, hasPilotNotes: true, isOverride: true });
+    expect(override.sections).toContain('commentary');
+    expect(override.sections).not.toContain('notes');
+  });
+
+  it('builds a compact snapshot chip label and popover-friendly metadata', () => {
+    const build = makeTestBuild();
+    const config = defaultPlaybookConfig();
+    const meta = createPlaybookSnapshotMeta({
+      build, config, data: testData, simOptions: DEFAULT_SIM_OPTIONS,
+      source: 'share', now: new Date(2026, 11, 22, 18, 13, 0),
+    });
+    expect(snapshotChipLabel(meta, false)).toBe('Snapshot 18:13');
+    expect(snapshotChipLabel(meta, true)).toBe('Snapshot 18:13 · stale');
+    expect(snapshotChipLabel(null, false)).toBe('Snapshot');
+
+
+  });
+});
+}

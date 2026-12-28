@@ -108,15 +108,15 @@ describe('optimizer', () => {
     expect(result.searchedFields.join(' ')).toMatch(/Artifact stat material slots/);
   }, 90000);
 
-  it('scores all 1,362 statted creatures and ignores legacy timeBudgetMs (always full search, no time option)', () => {
+  it('scores every statted creature and ignores legacy timeBudgetMs (always full search, no time option)', () => {
     const build = efreetBuild();
     const req = baseRequest(build);
     req.candidateMode = 'all';
     req.moves = { roster: false, fusions: true, order: false, traits: false, gems: false, artifacts: false, relics: false, perks: false, cards: false };
     req.timeBudgetMs = 1;
     const result = runOptimization(req, data, index);
-    expect(result.evaluatedCreatures).toBe(1362);
-    expect(result.poolSize).toBe(1362);
+    expect(result.evaluatedCreatures).toBe(data.creatures.length);
+    expect(result.poolSize).toBe(data.creatures.length);
     expect(result.judged).toBeGreaterThan(10);
     expect(result.infeasible).toBe(false);
     expect(result.notes.some((n) => /Time budget/i.test(n))).toBe(false);
