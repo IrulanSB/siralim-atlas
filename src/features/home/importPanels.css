@@ -1,0 +1,61 @@
+/* Home import previews: Siralim Planner + macro import. 11px UI floor / 12px body. */
+.imp-planner, .import-macro-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--obs-line-strong, #3a3d2c);
+  background: #0f130f;
+  min-width: 0;
+}
+.imp-planner-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-soft, #c9c7b8);
+  overflow-wrap: anywhere;
+}
+.imp-planner-summary svg { flex: none; margin-top: 2px; color: #adc9a1; }
+.imp-planner-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 4px 8px;
+  margin: 0;
+}
+.imp-planner-facts > div { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.imp-planner-facts dt { font-size: 11px; color: var(--muted, #9aa08e); text-transform: uppercase; letter-spacing: 0.04em; }
+.imp-planner-facts dd { margin: 0; font-size: 12px; color: var(--ink, #e6e4d8); overflow-wrap: anywhere; }
+.imp-planner-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.imp-planner-member {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #111511;
+  min-width: 0;
+}
+.imp-planner-slot { flex: none; font: 600 11px/1.4 var(--font-mono, monospace); color: var(--gold-bright, #e0c88f); }
+.imp-planner-member-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11.5px; line-height: 1.4; color: var(--ink-soft, #c9c7b8); overflow-wrap: anywhere; }
+.imp-planner-member-body strong { font-size: 12px; color: var(--ink, #e6e4d8); }
+.imp-planner-section h4 { margin: 0 0 3px; font-size: 11px; font-weight: 750; color: var(--warning, #d9a95c); text-transform: uppercase; letter-spacing: 0.04em; }
+.imp-planner-unresolved { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.42; color: var(--warning, #d9a95c); overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; }
+.imp-planner-notes { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; line-height: 1.42; color: var(--muted, #9aa08e); }
+.imp-planner-notes svg { flex: none; margin-top: 2px; }
+.imp-planner-notes ul { margin: 0; padding-left: 14px; display: flex; flex-direction: column; gap: 2px; }
+.imp-planner-muted { margin: 0; font-size: 11.5px; color: var(--muted, #9aa08e); }
+.import-macro-target { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.import-macro-target select { width: 100%; min-width: 0; }
+.import-macro-target .row-wrap { gap: 5px; }
+.import-macro-hint { margin: 0; font-size: 11px; line-height: 1.42; color: var(--muted, #9aa08e); overflow-wrap: anywhere; }
+.import-macro-hint a { color: var(--gold-bright, #e0c88f); text-decoration: underline; }
+.import-macro-status { margin: 0; font-size: 11px; line-height: 1.42; color: #adc9a1; overflow-wrap: anywhere; }
+.import-target-name { font-size: 11px; color: var(--muted, #9aa08e); overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .imp-planner-facts { grid-template-columns: minmax(0, 1fr); }
+  .import-macro-target .btn { min-height: 40px; }
+  .import-macro-target select { min-height: 40px; }
+}

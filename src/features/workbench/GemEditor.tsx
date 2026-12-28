@@ -3,6 +3,7 @@ import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue }
 import { propSlotsForTier } from '../../lib/build';
 import { clampManualGemSlotBonus, creatureGemCapacity, MANUAL_GEM_SLOT_CAP, normalizeManualGemSlotBonus } from '../../lib/gems';
 import { formatNumber } from '../../lib/format';
+import { formulaCodexHref } from '../../lib/formulaCodex';
 import { Stepper } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
 import { BulkSweep, GemFacets } from '../../components/Motion';
@@ -471,6 +472,13 @@ export function GemEditor({
       <div className="wb-gems-explain" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Gem size={14} aria-hidden="true" />
         <span><strong>{total} Spell Gem slot{total === 1 ? '' : 's'}</strong> · {parts.join(' ')}</span>
+        <a
+          className="wb-how-link"
+          href={formulaCodexHref('spell-gem-capacity')}
+          aria-label="How Spell Gem slots are counted — open Codex Formulas"
+        >
+          How?
+        </a>
         <span className="wb-gems-manual" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
           <span className="wb-field-label">Manual slots</span>
           <InfoTip

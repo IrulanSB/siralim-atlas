@@ -1,6 +1,6 @@
-# Community planner import, macro text/share, keyword search & formulas (Workstream L core)
+# Community planner import, macro text/share, keyword search & formulas (Workstream L)
 
-This page documents the pure core modules and curated data added for community-planner polish. UI wiring lands separately; nothing here calls the network at runtime, edits the Worker/backend, or changes version metadata.
+This page documents the pure core modules, curated data and UI wiring added for community-planner polish. Nothing here calls the network at runtime, edits the Worker/backend, or changes version metadata.
 
 ## Siralim Planner import (`src/lib/siralimPlannerImport.ts`)
 
@@ -42,3 +42,22 @@ Public API: `importFromSiralimPlanner(input, data)` returns `{ ok, error?, draft
 ## Formula reference (`src/data/formulas.ts`)
 
 Curated formula entries are grouped into **Stats & personality**, **Spell Gem capacity**, and **Damage, critical hits & dodge**. Every entry has an exact honesty label from `Game`, `Wiki`, `Game+Wiki`, `Unknown`, `Simulated`, `Modeled`, `Proxy`, explicit source references (verified against `SIM_CONSTANTS`, the assumption registry, `data.rules`, perks/traits/mods/creatures/statuses, and captured game strings) and worked examples. The Lv 100 Lazy Abomination Brute example uses the actual simulator formula (levels × base × 40%/30%/20% growth): Health 100 × 42 × 0.40 = 1,680; Attack 100 × 22 × 0.20 = 440; the unmodified Level × Base Stat product is 4,200 and neutral 30% growth gives 1,260. Gem capacity shows `3 base + 1 Spell Gem Slots trick + 1 Expanded Mind rank = 5` with the trick-magnitude caveat noted.
+
+## UI wiring (Workstream L)
+
+### Home Import modal & global paste target (`src/features/home/HomePage.tsx`, `ImportPreviewBits.tsx`, `src/lib/importDetect.ts`)
+
+The Home **Import** modal (also opened by `/?import=1` and the command palette **Import build** action) detects pasted input in this order: Siralim Planner link/`?b=` query → SAM1 macro code/link → build JSON → build share code/link → Copy-Macro text → in-game/other text. Existing `SA1…` code/link, `.atlas.json`, drag/drop and `#/import/<code>` flows are unchanged.
+
+- **Siralim Planner preview:** decodes locally with `importFromSiralimPlanner` and previews the spec, anointments, per-member creature/fusion/artifact trait/Nether traits, relic (rank 1, bearer), unresolved items (skipped) and the missing-fields note. **Import as new build** creates a local build named `Planner import — <Spec>` and opens its Workbench; artifact details, gems, cards, guilds and personality stay empty.
+- **Macro preview:** detects `SAM1…` codes, `#/macro/import/SAM1…` links and pasted Copy-Macro text (a macro name line followed by verbatim `If <test group> …, <action>` lines; lines starting with `#` are ignored). Shows per-line OK/unresolved + editable macro names. Choose a local build and **Add to build** (one Undo step) or use **Copy macro** to copy the Copy-Macro text. No local build → guidance; in-game guide text shows a format hint instead of being parsed.
+- **MacroBuilder / MacrosDetail (`MacroBuilder.tsx`):** existing **Copy Macro** stays. **Share macro** exposes the SAM1 code, share link, **Copy text** and **Download .txt**; **Import macro** opens an inline editable preview (paste text or SAM1 code/link → per-line OK/unresolved, editable names, cap messages) and **Add to build** respects the 24-macro / 20-line / 60-character caps as one Undo step.
+- **`#/macro/import/SAM1…` route (`MacroImportPage.tsx`):** standalone route (also `/build/:id/macro/import/SAM1…` or `?build=<id>`) decodes and previews the macro, lets the user pick a local build (or preselects the route/query build) and adds it with Undo-friendly save. Invalid/truncated codes show the decoder error; no local builds shows guidance. **Download .txt** is also available from MacroBuilder; backups/Playbook/JSON exports are unchanged.
+
+### In-context keyword search overlay (`src/features/search/`, `src/lib/keywordSearchUi.ts`)
+
+A modal keyword overlay (dense, 390px-safe, `Esc` closes, focus restored) searches traits, spells, perks, glossary terms/statuses and artifact/Gem/realm properties via `searchKeywords`, grouped with source chips, highlighted verbatim excerpts and Codex deep links. Open it from the **Keywords** button in the DockPicker header (picker mode), the Workbench header keyword button (browse), the command palette **Keyword search** action, or a MacroBuilder trait/spell/buff/debuff parameter **Keywords** button (insert mode). In picker mode **Filter this picker** applies the query to the open picker's search in place; in parameter mode **Insert** fills the parameter with the matching trait/spell/status id (trait, spell, buff and debuff params only).
+
+### Codex Formulas category + How? links (`src/features/codex/CodexFormulas.tsx`, `src/lib/formulaCodex.ts`)
+
+The Codex adds a **Formulas** category (tab `formulas`) rendering `FORMULA_GROUPS` as worked-example cards with exact honesty label chips. Entries use `formula:<id>` detail ids resolved through the shared Codex rail (`CodexDetail`, `codexEntries`, `codexDocs`, `codexUrl`): deep links like `#/codex?tab=formulas&entry=formula%3Aspell-gem-capacity` open the entry, Codex search matches formulas, and resolvable formula references (creatures, traits, perks, artifact properties, statuses) cross-link into their Codex entries. Concise **How?** links jump to the matching formula entry from the Numbers Coverage formula/assumption panel (attack damage, crit chance/bonus, expected crit multiplier, dodge), the Spell Gems capacity breakdown (`spell-gem-capacity`) and the Inspector personality selector / InfoTip area (`stat-level-growth`).

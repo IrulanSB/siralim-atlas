@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Anvil, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Crown, Database, Dna, FlaskConical,
+  Anvil, BookOpen, Calculator, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Crown, Database, Dna, FlaskConical,
   Gem, Landmark, Layers, Map as MapIcon, Medal, RotateCcw, Search, SearchX, SlidersHorizontal, Sparkles,
   Star, Swords, X,
 } from 'lucide-react';
@@ -30,6 +30,9 @@ import {
 } from './CodexResults';
 import { IngredientResults, ScenarioResults } from './CodexCollectionResults';
 import { CodexDataTab } from './CodexDataTab';
+import { CodexFormulas } from './CodexFormulas';
+import { ALL_FORMULAS, type FormulaEntry } from '../../data/formulas';
+import { formulaEntryId } from '../../lib/formulaCodex';
 import {
   CODEX_CATEGORIES, CREATURE_SORTS, CREATURE_SORT_LABELS, MATERIAL_FILTERS, PAGE_SIZE,
   REALM_BANDS, REALM_BAND_LABELS, artifactModGroup, categoryForCodexTab, categoryTabs, clampPage,
@@ -134,6 +137,10 @@ const TAB_META: Record<CodexTab, TabMeta> = {
     label: 'Terms', icon: BookOpen,
     placeholder: 'Search terms: statuses, stats, mechanics, currencies (e.g., Confused, Stardust)…',
   },
+  formulas: {
+    label: 'Formulas', icon: Calculator,
+    placeholder: 'Search formulas: stats, personality, Spell Gem slots, damage, crit, dodge…',
+  },
   data: {
     label: 'Data', icon: Database,
     placeholder: 'Data',
@@ -142,13 +149,14 @@ const TAB_META: Record<CodexTab, TabMeta> = {
 
 const TAB_ORDER: readonly CodexTab[] = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'materials', 'scenarios', 'reference', 'terms', 'data',
+  'materials', 'scenarios', 'reference', 'terms', 'formulas', 'data',
 ];
 
 const CATEGORY_ICONS: Record<CodexCategory, LucideIcon> = {
   creatures: Swords,
   equipment: Anvil,
   world: MapIcon,
+  formulas: Calculator,
   data: Database,
 };
 
@@ -156,7 +164,7 @@ const CLASS_ICON_FILTERS: ReadonlySet<ClassFilter> = new Set<ClassFilter>([
   'Chaos', 'Death', 'Life', 'Nature', 'Sorcery',
 ]);
 
-const NOUNS: Record<Exclude<CodexTab, 'reference' | 'terms' | 'data'>, readonly [string, string]> = {
+const NOUNS: Record<Exclude<CodexTab, 'reference' | 'terms' | 'formulas' | 'data'>, readonly [string, string]> = {
   creatures: ['creature', 'creatures'],
   traits: ['trait', 'traits'],
   spells: ['spell', 'spells'],
@@ -351,6 +359,7 @@ function orderedItemsForTab(
       return orderByRelevance(tabData.scenarios, searching, (a, b) => compareScenarioName(a, b, scenarioSort));
     case 'reference':
     case 'terms':
+    case 'formulas':
     case 'data':
       return [];
   }
@@ -474,6 +483,7 @@ export function CodexPage() {
     scenarios: data.scenarios.scenarios.length,
     reference: allReferenceEntries.length,
     terms: GLOSSARY_ENTRIES.length,
+    formulas: ALL_FORMULAS.length,
     data: indexedTotal,
   }), [data, indexedTotal, allReferenceEntries]);
 
@@ -513,9 +523,34 @@ export function CodexPage() {
       scenarios: count('scenarios', docs.scenarios),
       reference: 0,
       terms: 0,
+      formulas: count('formulas', docs.formulas),
       data: 0,
     };
   }, [favoriteSets, docs]);
+
+  /* Formulas category: grouped worked-example cards filtered by the shared query/view state. */
+  const formulaMatches = useMemo<FormulaEntry[]>(() => {
+    const inView = (id: string): boolean => {
+      if (view === 'favorites') return favoriteSets.formulas?.has(id) ?? false;
+      if (view === 'recents') return recentsByTab.formulas?.rank.has(id) ?? false;
+      return true;
+    };
+    const rows: Array<{ entry: FormulaEntry; score: number; order: number }> = [];
+    ALL_FORMULAS.forEach((entry, order) => {
+      const id = formulaEntryId(entry.id);
+      if (!inView(id)) return;
+      if (!matcher.active) {
+        rows.push({ entry, score: 0, order });
+        return;
+      }
+      const doc = docs.formulas.get(id);
+      const score = doc ? matcher.score(doc) : Number.POSITIVE_INFINITY;
+      if (!Number.isFinite(score)) return;
+      rows.push({ entry, score, order });
+    });
+    if (matcher.active) rows.sort((a, b) => a.score - b.score || a.order - b.order);
+    return rows.map((row) => row.entry);
+  }, [docs, matcher, view, favoriteSets, recentsByTab]);
 
   /* ---------------- URL state helpers ---------------- */
 
@@ -1066,8 +1101,9 @@ export function CodexPage() {
     scenarios: tabData.scenarios.length,
     reference: tabData.reference.length,
     terms: termMatches.length,
+    formulas: formulaMatches.length,
     data: indexedTotal,
-  }), [tabData, indexedTotal, termMatches]);
+  }), [tabData, indexedTotal, termMatches, formulaMatches]);
 
   /* ---------------- animated tab glider ---------------- */
 
@@ -1124,6 +1160,7 @@ export function CodexPage() {
 
   const isReference = tab === 'reference';
   const isTerms = tab === 'terms';
+  const isFormulas = tab === 'formulas';
   const isData = tab === 'data';
   const includeStatless = searching || view === 'recents' || statlessOpen;
 
@@ -1349,6 +1386,10 @@ export function CodexPage() {
       const list = tab === 'reference' ? tabData.reference : allReferenceEntries;
       return list.map((entry) => entry.id);
     }
+    if (detail.tab === 'formulas') {
+      const list = tab === 'formulas' ? formulaMatches : ALL_FORMULAS;
+      return list.map((entry) => formulaEntryId(entry.id));
+    }
     const detailCodexTab = codexTabForDetailTab(detail.tab);
     let list: unknown[];
     if (detailCodexTab === tab) {
@@ -1360,7 +1401,7 @@ export function CodexPage() {
       }
     }
     return (list as Array<{ id: string }>).map((item) => item.id);
-  }, [detail, tab, activeItemsView, tabData, allReferenceEntries, sort, searching, view, recentsByTab, spellSort, scenarioSort, statlessOpen, termMatches]);
+  }, [detail, tab, activeItemsView, tabData, allReferenceEntries, sort, searching, view, recentsByTab, spellSort, scenarioSort, statlessOpen, termMatches, formulaMatches]);
 
   const detailIndex = detail && detailOrderedIds ? detailOrderedIds.indexOf(detail.id) : -1;
   const canPrev = detailIndex > 0;
@@ -2142,6 +2183,7 @@ export function CodexPage() {
         );
       case 'reference':
       case 'terms':
+      case 'formulas':
       case 'data':
         return null;
     }
@@ -2153,7 +2195,7 @@ export function CodexPage() {
   };
 
   const renderPagination = (): ReactNode => {
-    if (isReference || isTerms || isData || totalCount === 0) return null;
+    if (isReference || isTerms || isFormulas || isData || totalCount === 0) return null;
     const noun = NOUNS[tab];
     if (totalPages <= 1) {
       return (
@@ -2245,7 +2287,9 @@ export function CodexPage() {
         />
       );
     }
-    const noun = tab === 'reference' || tab === 'terms' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab];
+    const noun = tab === 'formulas'
+      ? (['formula', 'formulas'] as const)
+      : (tab === 'reference' || tab === 'terms' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab]);
     return (
       <EmptyDiorama
         compact
@@ -2268,17 +2312,27 @@ export function CodexPage() {
 
   const meta = TAB_META[tab];
   const referenceMatched = tabData.reference.length;
-  const searchCount = isReference ? referenceMatched : isTerms ? termMatches.length : totalCount;
+  const searchCount = isReference
+    ? referenceMatched
+    : isTerms
+      ? termMatches.length
+      : isFormulas
+        ? formulaMatches.length
+        : totalCount;
   const searchCountWord = isReference
     ? 'rows'
     : isTerms
       ? (searchCount === 1 ? 'term' : 'terms')
-      : (searchCount === 1 ? 'result' : 'results');
+      : isFormulas
+        ? (searchCount === 1 ? 'formula' : 'formulas')
+        : (searchCount === 1 ? 'result' : 'results');
   const archiveTotal = archiveCounts[tab];
-  const noun = tab === 'reference' || tab === 'terms' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab];
+  const noun = tab === 'formulas'
+    ? (['formula', 'formulas'] as const)
+    : (tab === 'reference' || tab === 'terms' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab]);
   const showAzRail = tab === 'creatures' && (sort === 'name' || sort === 'name-desc') && !searching && view !== 'recents' && azLetters.length > 1;
   const compactFamily = tab === 'creatures' && (sort === 'family' || sort === 'family-desc') && !searching && view !== 'recents';
-  const resultsKey = isReference || isTerms || isData ? tab : [
+  const resultsKey = isReference || isTerms || isFormulas || isData ? tab : [
     tab, safePage, sort, spellSort, view, creatureClass, creatureNewOnly ? '1' : '0',
     creatureFamily, creatureRace, realmBand, creatureSource,
     traitClass, traitNoStack ? '1' : '0', traitArtifactOnly ? '1' : '0',
@@ -2438,7 +2492,7 @@ export function CodexPage() {
           ) : (
             <div className="codex-master">
               <section className="codex-browse-pane" aria-label={`${meta.label} browse`}>
-                {!isReference && !isTerms && (
+                {!isReference && !isTerms && !isFormulas && (
                   <section
                     className={`codex-shelf${filtersOpen ? ' is-open' : ''}`}
                     aria-label={`${meta.label} filters and result summary`}
@@ -2563,6 +2617,16 @@ export function CodexPage() {
                       onOpen={openDetail}
                       onClearSearch={clearQuery}
                     />
+                  ) : isFormulas ? (
+                    formulaMatches.length === 0 ? renderEmptyState() : (
+                      <CodexFormulas
+                        entries={formulaMatches}
+                        tokens={tokens}
+                        favorites={favoriteSetFor('formulas')}
+                        onOpen={openDetail}
+                        selectedId={detail?.tab === 'formulas' ? detail.id : null}
+                      />
+                    )
                   ) : totalCount === 0 ? (
                     renderEmptyState()
                   ) : (

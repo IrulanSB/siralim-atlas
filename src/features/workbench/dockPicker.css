@@ -913,6 +913,18 @@
 }
 .dp-back:hover { border-color: #6a623c; background: #1c231c; }
 .dp-back:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: 1px; }
+.dp-keywords-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.dp-keywords-btn:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: 1px; }
 
 .wb-dock-picker .dp-body { flex: none; display: block; overflow: visible; min-height: 0; }
 .wb-dock-picker .dp-list {

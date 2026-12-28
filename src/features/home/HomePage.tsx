@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -18,9 +18,18 @@ import {
 } from '../../lib/sharedBuilds';
 import { buildsShareLoadout } from '../../lib/stagePresets';
 import {
-  loadReceipts, removeReceipt, saveReceipts, sharedBuildsList, sharedBuildRef,
+  copyTextToClipboard, loadReceipts, removeReceipt, saveReceipts, sharedBuildsList, sharedBuildRef,
   submissionStatusForSavedBuild, type SubmissionReceipt,
 } from '../../lib/submissions';
+import { detectImportInput, plannerImportBuildName } from '../../lib/importDetect';
+import { importFromSiralimPlanner } from '../../lib/siralimPlannerImport';
+import {
+  appendMacrosToBuild, parseMacroImport, previewMacrosWithNames,
+} from '../../lib/macroImport';
+import { formatMacroText } from '../../lib/macroText';
+import { PlannerImportPreviewPanel } from './ImportPreviewBits';
+import { MacroImportPanel } from '../workbench/MacroImportBits';
+import './importPanels.css';
 import {
   fetchAtlasApprovedSubmissions, fetchAtlasPending, fetchAtlasVotes, fetchAtlasVotesByIds, fetchLiveSharedBuilds,
   getIruApiBaseUrl, mergeSharedBuilds, readAtlasPendingCache,
@@ -624,7 +633,7 @@ function CompactEmpty({ icon, title, line }: { icon: ReactNode; title: string; l
 
 export function HomePage() {
   const { data, index } = useAppData();
-  const { builds, createBuild, importBuild, deleteBuild, duplicateBuild, patchBuild } = useBuilds();
+  const { builds, createBuild, importBuild, updateBuild, deleteBuild, duplicateBuild, patchBuild } = useBuilds();
   const navigate = useNavigate();
   const { code } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -667,6 +676,10 @@ export function HomePage() {
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importResetProgress, setImportResetProgress] = useState(false);
+  const [importNames, setImportNames] = useState<Record<number, string>>({});
+  const [macroTargetBuildId, setMacroTargetBuildId] = useState('');
+  const [macroCopyStatus, setMacroCopyStatus] = useState<string | null>(null);
+  const [macroImportError, setMacroImportError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Build | null>(null);
   const [shareTarget, setShareTarget] = useState<Build | null>(null);
@@ -695,9 +708,40 @@ export function HomePage() {
     setImportOpen(false);
     setImportError(null);
     setImportResetProgress(false);
+    setImportNames({});
+    setMacroCopyStatus(null);
+    setMacroImportError(null);
     setDragActive(false);
     dragDepth.current = 0;
   };
+
+  const deferredImportText = useDeferredValue(importText);
+  const importDetection = useMemo(() => detectImportInput(deferredImportText), [deferredImportText]);
+  const importKind = detectImportInput(importText).kind;
+  const isMacroImport = importKind === 'macro-share' || importKind === 'macro-text';
+  const isPlannerImport = importKind === 'planner';
+  const plannerPreview = useMemo(
+    () => (importDetection.kind === 'planner' ? importFromSiralimPlanner(deferredImportText, data) : null),
+    [importDetection.kind, deferredImportText, data],
+  );
+  const macroPreview = useMemo(
+    () => (importDetection.kind === 'macro-share' || importDetection.kind === 'macro-text'
+      ? parseMacroImport(deferredImportText, { data, index })
+      : null),
+    [importDetection.kind, deferredImportText, data, index],
+  );
+  const macroPreviewMacros = useMemo(
+    () => (macroPreview ? previewMacrosWithNames(macroPreview, importNames) : []),
+    [macroPreview, importNames],
+  );
+  const resolvedMacroTargetId = builds.some((b) => b.id === macroTargetBuildId)
+    ? macroTargetBuildId
+    : (builds[0]?.id ?? '');
+
+  useEffect(() => {
+    if (!importOpen) return;
+    setMacroTargetBuildId((current) => (current && builds.some((b) => b.id === current) ? current : (builds[0]?.id ?? '')));
+  }, [importOpen, builds]);
   const openImport = () => { setImportError(null); setDragActive(false); dragDepth.current = 0; setImportOpen(true); };
   const closeImport = () => {
     resetImportState();
@@ -779,6 +823,24 @@ export function HomePage() {
   };
 
   const tryImport = (raw: string) => {
+    const detection = detectImportInput(raw);
+    if (detection.kind === 'planner') {
+      const res = importFromSiralimPlanner(raw, data);
+      if (!res.ok || !res.draft) { setImportError(res.error ?? 'Could not read that Siralim Planner link.'); return; }
+      const created = importBuild({ ...res.draft, name: plannerImportBuildName(res.preview) });
+      resetImportState();
+      setImportText('');
+      navigate(`/build/${created.id}`);
+      return;
+    }
+    if (detection.kind === 'in-game-text') {
+      setImportError('That looks like pasted game text, not a build or Copy-Macro. Paste a build share code/link, a Siralim Planner link, or Copy-Macro text (macro name line, then lines starting with “If ”).');
+      return;
+    }
+    if (detection.kind === 'macro-share' || detection.kind === 'macro-text') {
+      setImportError(null);
+      return;
+    }
     const res = decodeBuild(raw, data, index);
     if (!res.build) { setImportError(res.error ?? 'Could not read that build.'); return; }
     const imported = importResetProgress ? clearAcquisitionDone(res.build) : res.build;
@@ -786,6 +848,40 @@ export function HomePage() {
     resetImportState();
     setImportText('');
     navigate(`/build/${created.id}`);
+  };
+
+  const tryAddImportMacro = () => {
+    const target = builds.find((b) => b.id === resolvedMacroTargetId);
+    if (!target) { setMacroImportError('Choose a local build first, or use Copy macro.'); return; }
+    const freshPreview = parseMacroImport(importText, { data, index });
+    const freshMacros = previewMacrosWithNames(freshPreview, importNames);
+    if (freshMacros.length === 0) {
+      setMacroImportError(freshPreview.error ?? 'No resolved macro lines to import.');
+      return;
+    }
+    const result = appendMacrosToBuild(target, freshMacros);
+    if (result.added.length === 0) {
+      setMacroImportError(result.error ?? 'No macros could be added.');
+      return;
+    }
+    updateBuild(target.id, () => result.build);
+    resetImportState();
+    setImportText('');
+    navigate(`/build/${target.id}`);
+  };
+
+  const copyImportMacroText = async () => {
+    const freshPreview = parseMacroImport(importText, { data, index });
+    const freshMacros = previewMacrosWithNames(freshPreview, importNames);
+    if (freshMacros.length === 0) {
+      setMacroImportError(freshPreview.error ?? 'Nothing to copy.');
+      return;
+    }
+    const ok = await copyTextToClipboard(formatMacroText(freshMacros, { data, index }));
+    setMacroImportError(null);
+    setMacroCopyStatus(ok
+      ? 'Copied Copy-Macro text (name + complete lines). Paste it in a build’s Macro builder → Import macro.'
+      : 'Clipboard blocked — copy the macro text manually from the preview.');
   };
 
   useEffect(() => {
@@ -2056,8 +2152,8 @@ export function HomePage() {
       <Modal
         open={importOpen}
         onClose={closeImport}
-        title="Import build"
-        subtitle="Paste a share code, a full share link, or an exported .atlas.json file."
+        title="Import"
+        subtitle="Build code/link, .atlas.json, Siralim Planner link, or macro text/SAM1 code."
         size="md"
       >
         <div className="stack">
@@ -2104,29 +2200,98 @@ export function HomePage() {
           <textarea
             className="input import-textarea obs-field"
             rows={6}
-            placeholder="Paste SA1… code, https://…/#/import/SA1… link, or JSON…"
+            placeholder="Paste SA1… build code/link, Siralim Planner link, SAM1… macro code/link, Copy-Macro text, or JSON…"
             value={importText}
-            onChange={(e) => { setImportText(e.target.value); setImportError(null); }}
+            onChange={(e) => {
+              setImportText(e.target.value);
+              setImportError(null);
+              setImportNames({});
+              setMacroCopyStatus(null);
+              setMacroImportError(null);
+            }}
             spellCheck={false}
-            aria-label="Build code, share link, or JSON"
+            aria-label="Build code, share link, Siralim Planner link, macro text or SAM1 code, or JSON"
           />
           {importError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {importError}</div>}
-          <label className="import-reset-option">
-            <input
-              type="checkbox"
-              checked={importResetProgress}
-              onChange={(e) => setImportResetProgress(e.target.checked)}
-            />
-            <span>Reset acquisition progress after import</span>
-          </label>
-          <p className="import-reset-hint">
-            Off by default: checklist ticks saved in the imported build are kept. Tick this to start the checklist fresh.
-          </p>
+          {isPlannerImport && plannerPreview ? (
+            <PlannerImportPreviewPanel result={plannerPreview} />
+          ) : null}
+          {isMacroImport ? (
+            <div className="import-macro-preview" data-home-macro-import>
+              {macroPreview ? (
+                <MacroImportPanel
+                  preview={macroPreview}
+                  nameOverrides={importNames}
+                  onNameChange={(blockIndex, name) => setImportNames((prev) => ({ ...prev, [blockIndex]: name }))}
+                  ariaLabel="Macro import preview"
+                />
+              ) : null}
+              {builds.length > 0 ? (
+                <div className="import-macro-target">
+                  <label className="wbm-field-label" htmlFor="home-macro-target">Add to local build</label>
+                  <select
+                    id="home-macro-target"
+                    className="select"
+                    value={resolvedMacroTargetId}
+                    onChange={(e) => { setMacroTargetBuildId(e.target.value); setMacroImportError(null); }}
+                    aria-label="Local build to receive the imported macro"
+                  >
+                    {builds.map((build) => <option key={build.id} value={build.id}>{build.name}</option>)}
+                  </select>
+                </div>
+              ) : (
+                <p className="import-macro-hint">
+                  No local builds yet. Create a build first to add macros, or use Copy macro to copy the text.
+                </p>
+              )}
+              {macroImportError && <div className="form-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {macroImportError}</div>}
+              {macroCopyStatus ? <p className="import-macro-status" role="status">{macroCopyStatus}</p> : null}
+              <p className="import-macro-hint">
+                Macros are added to the chosen build as one Undo step; the 24-macro and 20-line caps apply. In-game Copy Macro text needs a macro name line followed by lines starting with “If ”.
+              </p>
+            </div>
+          ) : null}
+          {isPlannerImport && plannerPreview?.ok && plannerPreview.draft ? (
+            <p className="import-target-name">
+              New local build: <strong>{plannerImportBuildName(plannerPreview.preview)}</strong> · artifact details, gems, cards, guilds and personality stay empty.
+            </p>
+          ) : null}
+          {!isMacroImport && !isPlannerImport ? (
+            <>
+              <label className="import-reset-option">
+                <input
+                  type="checkbox"
+                  checked={importResetProgress}
+                  onChange={(e) => setImportResetProgress(e.target.checked)}
+                />
+                <span>Reset acquisition progress after import</span>
+              </label>
+              <p className="import-reset-hint">
+                Off by default: checklist ticks saved in the imported build are kept. Tick this to start the checklist fresh.
+              </p>
+            </>
+          ) : null}
           <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-ghost" onClick={closeImport}>Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={() => tryImport(importText)} disabled={!importText.trim()}>
-              <Upload size={13} aria-hidden="true" /> Import build
-            </button>
+            {isMacroImport ? (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={() => void copyImportMacroText()} disabled={!importText.trim()}>
+                  <Copy size={13} aria-hidden="true" /> Copy macro
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={tryAddImportMacro}
+                  disabled={!importText.trim() || macroPreviewMacros.length === 0 || !resolvedMacroTargetId}
+                >
+                  <Upload size={13} aria-hidden="true" /> Add to build
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={() => tryImport(importText)} disabled={!importText.trim()}>
+                <Upload size={13} aria-hidden="true" /> {isPlannerImport ? 'Import as new build' : 'Import build'}
+              </button>
+            )}
           </div>
         </div>
       </Modal>

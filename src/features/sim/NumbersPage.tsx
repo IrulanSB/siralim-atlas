@@ -18,6 +18,7 @@ import { loadSimOptions } from '../../lib/sim/settings';
 import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { buildComparePath } from '../../lib/compareShare';
+import { formulaCodexHref } from '../../lib/formulaCodex';
 import {
   COMPARE_SCENARIO_SET_VERSION, classifyCurrentScenario, pickKeyOf, type CompareScenarioPickSpec,
 } from '../../lib/sim/compareScenarios';
@@ -2271,6 +2272,15 @@ function NumbersCockpit({ id }: { id?: string }) {
                 )}
                 <details className="numbers-details numbers-formula-panel">
                   <summary>Modeled formulas &amp; assumptions ({formulaAssumptions.length})</summary>
+                  <div className="numbers-formula-how" aria-label="Formula reference in Codex">
+                    <span className="numbers-formula-how-label">How?</span>
+                    <a href={formulaCodexHref('attack-damage')}>Attack damage</a>
+                    <a href={formulaCodexHref('crit-chance')}>Critical hit chance</a>
+                    <a href={formulaCodexHref('crit-bonus')}>Critical damage bonus</a>
+                    <a href={formulaCodexHref('crit-expected-multiplier')}>Expected crit multiplier</a>
+                    <a href={formulaCodexHref('dodge-chance')}>Dodge chance</a>
+                    <a href="#/codex?tab=formulas">All formulas</a>
+                  </div>
                   {formulaAssumptions.length === 0 ? (
                     <p className="sim-muted">No extra formula assumptions recorded.</p>
                   ) : (

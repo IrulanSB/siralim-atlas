@@ -2,6 +2,8 @@
 import type { AppData, DataIndexes } from '../../lib/types';
 import { neutralizeWording } from '../../lib/sourceLabels';
 import { gemPropertyDescription } from '../../data/propertyDescriptions';
+import { ALL_FORMULAS, FORMULA_GROUPS } from '../../data/formulas';
+import { formulaEntryId } from '../../lib/formulaCodex';
 import { prepareDoc, type PreparedDoc } from './codexSearch';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, claimsText, humanizeTag, orderedSlots,
@@ -23,6 +25,7 @@ export interface CodexDocs {
   cards: Map<string, PreparedDoc>;
   materials: Map<string, PreparedDoc>;
   scenarios: Map<string, PreparedDoc>;
+  formulas: Map<string, PreparedDoc>;
 }
 
 function tagWords(tags: Record<string, string[]> | null | undefined): string[] {
@@ -236,7 +239,26 @@ export function buildCodexDocs(data: AppData, index: DataIndexes): CodexDocs {
     }));
   }
 
+  /* Formula reference entries (keyed by `formula:<id>` Codex detail id). */
+  const formulas = new Map<string, PreparedDoc>();
+  for (const entry of ALL_FORMULAS) {
+    const group = FORMULA_GROUPS.find((item) => item.entries.some((candidate) => candidate.id === entry.id));
+    formulas.set(formulaEntryId(entry.id), prepareDoc({
+      title: entry.title,
+      body: [
+        entry.formula,
+        entry.explanation,
+        ...(entry.breakdown ?? []),
+        ...entry.examples.flatMap((example) => [
+          example.label, example.calculation, example.outcome, example.note ?? '',
+        ]),
+        ...(entry.caveats ?? []),
+      ],
+      meta: [entry.label, group?.title ?? '', 'formula', entry.id],
+    }));
+  }
+
   return {
-    creatures, traits, spells, artifacts, gems, relics, specs, perks, cards, materials, scenarios,
+    creatures, traits, spells, artifacts, gems, relics, specs, perks, cards, materials, scenarios, formulas,
   };
 }

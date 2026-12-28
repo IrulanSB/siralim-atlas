@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Download, FileQuestion,
-  MoreHorizontal, Pencil, Share2, Send, Sparkles, Trash2, Undo2, X,
+  MoreHorizontal, Pencil, Search, Share2, Send, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
+import { useKeywordSearch } from '../search/KeywordSearchContext';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
 import { buildSemanticFingerprint } from '../../lib/buildFingerprint';
@@ -556,6 +557,7 @@ export function WorkbenchPage() {
   const {
     updateBuild, patchBuild, duplicateBuild, deleteBuild, undoBuild, redoBuild, canUndo, canRedo,
   } = useBuilds();
+  const { openKeywordSearch } = useKeywordSearch();
   const buildRef = useRef<Build | null>(null);
   const build = useBuild(id);
   buildRef.current = build;
@@ -2592,6 +2594,15 @@ export function WorkbenchPage() {
               <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
               <span className="sr-only">{saveStatusTitle}</span>
             </div>
+
+            <button
+              type="button"
+              className="icon-btn wb-head-keywords"
+              onClick={() => openKeywordSearch({ mode: 'browse' })}
+              aria-label="Search keywords: traits, spells, perks, terms, statuses and properties"
+            >
+              <Search size={14} aria-hidden="true" />
+            </button>
 
             <div className="wb-head-more" ref={actionsRef}>
               <button

@@ -4,6 +4,7 @@
 import type { AppData, DataIndexes } from '../../lib/types';
 import { resolveGlossaryEntry } from '../../data/glossary';
 import { referenceEntryById } from '../../lib/referenceEntries';
+import { formulaByDetailId, formulaGroupFor } from '../../lib/formulaCodex';
 import { codexTabForDetailTab, type DetailRef, type DetailTab } from './codexUtils';
 
 export interface CodexEntrySummary {
@@ -72,6 +73,11 @@ export function resolveCodexEntrySummary(
     case 'reference': {
       const entry = referenceEntryById(data.reference, ref.id);
       return entry ? { ...base, title: entry.name, subtitle: entry.sectionLabel } : null;
+    }
+    case 'formulas': {
+      const entry = formulaByDetailId(ref.id);
+      const group = entry ? formulaGroupFor(entry.id) : null;
+      return entry ? { ...base, title: entry.title, subtitle: `Formula · ${group?.title ?? 'Formulas'}` } : null;
     }
     default:
       return null;

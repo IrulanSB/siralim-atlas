@@ -170,6 +170,7 @@ export function inferDetailTabFromId(id: string | null | undefined): DetailTab |
     case 'spec': return 'specs';
     case 'perk': return 'perks';
     case 'cardset': return 'cards';
+    case 'formula': return 'formulas';
     case 'material': return 'ingredients';
     case 'scenario':
     case 'realm':

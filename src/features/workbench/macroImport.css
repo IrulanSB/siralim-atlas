@@ -1,0 +1,72 @@
+/* Standalone macro import route (`#/macro/import/SAM1…`). 11px UI floor / 12px body. */
+.macro-import-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  padding-bottom: 24px;
+  min-width: 0;
+}
+.macro-import-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.macro-import-back { flex: none; }
+.macro-import-title-wrap { min-width: 0; flex: 1 1 240px; display: flex; flex-direction: column; gap: 2px; }
+.macro-import-title {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--ink, #e6e4d8);
+}
+.macro-import-sub { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted, #9ea7b7); overflow-wrap: anywhere; }
+.macro-import-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--obs-line-strong, #3a3d2c);
+  background: var(--panel, #111511);
+  max-width: 760px;
+  min-width: 0;
+}
+.macro-import-target { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.macro-import-target-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.macro-import-target-row .select { flex: 1 1 180px; min-width: 0; }
+.macro-import-add { flex: none; min-height: 32px; }
+.macro-import-guidance {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #14180f;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft, #c9c7b8);
+  overflow-wrap: anywhere;
+}
+.macro-import-guidance svg { flex: none; margin-top: 2px; color: var(--gold-bright, #e0c88f); }
+.macro-import-guidance a { color: var(--gold-bright, #e0c88f); text-decoration: underline; }
+.macro-import-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #adc9a1;
+  overflow-wrap: anywhere;
+}
+.macro-import-status.is-warn { color: var(--warning, #d9a95c); }
+.macro-import-status svg { flex: none; margin-top: 2px; }
+.macro-import-open { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 520px) {
+  .macro-import-title { font-size: 16px; }
+  .macro-import-target-row .select, .macro-import-add { min-height: 40px; width: 100%; flex-basis: 100%; }
+}

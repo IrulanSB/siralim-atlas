@@ -38,6 +38,7 @@ import {
   ContextMenu, menuItem, menuSeparator, useContextMenu, type ContextMenuEntry,
 } from '../../components/ContextMenu';
 import { isPickerNavKey, pickerNavTarget } from '../../lib/pickerKeys';
+import { useKeywordSearch } from '../search/KeywordSearchContext';
 
 export interface DockPickerProps {
   request: PickerRequest;
@@ -863,7 +864,7 @@ function FilterPanel({
 }
 
 function CreaturePickerBody({
-  view, request, build, index, creatureIndex, scrollRootRef, onSelect, onClear, onUseNext, onPreviewChange,
+  view, request, build, index, creatureIndex, scrollRootRef, onSelect, onClear, onUseNext, onPreviewChange, keywordFilterRef,
 }: {
   view: PickerView;
   request: PickerRequest;
@@ -875,6 +876,7 @@ function CreaturePickerBody({
   onClear: () => void;
   onUseNext?: (id: string) => void;
   onPreviewChange: (entry: CreatureSearchEntry | null) => void;
+  keywordFilterRef: React.MutableRefObject<((query: string) => void) | null>;
 }) {
   const kind = view.creatureKind ?? 'creature';
   const slotIndex = request.slotIndex;
@@ -1003,6 +1005,19 @@ function CreaturePickerBody({
     if (key === 'query') setQuery(String(value));
     setCursor(0);
   }, []);
+
+  // In-context keyword overlay: "Filter this picker" applies the query to this picker's search.
+  useEffect(() => {
+    const apply = (next: string) => {
+      setQuery(next);
+      setFilter('query', next);
+      setCursor(0);
+    };
+    keywordFilterRef.current = apply;
+    return () => {
+      if (keywordFilterRef.current === apply) keywordFilterRef.current = null;
+    };
+  }, [keywordFilterRef, setFilter]);
 
   const onHover = useCallback((idx: number | null, el: HTMLElement | null) => {
     if (idx == null || !el) {
@@ -1512,7 +1527,7 @@ function GenericRow({
 }
 
 function GenericPickerBody({
-  view, requestKind, buildId, kicker, scrollRootRef, onSelect, onClear, onUseNext, onPreviewChange,
+  view, requestKind, buildId, kicker, scrollRootRef, onSelect, onClear, onUseNext, onPreviewChange, keywordFilterRef,
 }: {
   view: PickerView;
   requestKind: PickerRequest['kind'];
@@ -1523,6 +1538,7 @@ function GenericPickerBody({
   onClear: () => void;
   onUseNext?: (id: string) => void;
   onPreviewChange: (item: PickerItem | null) => void;
+  keywordFilterRef: React.MutableRefObject<((query: string) => void) | null>;
 }) {
   const { items } = view;
   const baseId = useId();
@@ -1566,6 +1582,18 @@ function GenericPickerBody({
     const t = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 20);
     return () => window.clearTimeout(t);
   }, []);
+
+  // In-context keyword overlay: "Filter this picker" applies the query to this picker's search.
+  useEffect(() => {
+    const apply = (next: string) => {
+      setQuery(next);
+      setCursor(0);
+    };
+    keywordFilterRef.current = apply;
+    return () => {
+      if (keywordFilterRef.current === apply) keywordFilterRef.current = null;
+    };
+  }, [keywordFilterRef]);
 
   const multiQuick = view.quickMode === 'multi';
   const terms = useMemo(() => tokenizeQuery(deferredQuery), [deferredQuery]);
@@ -2255,6 +2283,8 @@ export function DockPicker({
   }, [kind]);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const keywordFilterRef = useRef<((query: string) => void) | null>(null);
+  const { openKeywordSearch } = useKeywordSearch();
 
   // Esc returns to the Inspector unless a popup/modal already consumed it or the body cleared a filter.
   useEffect(() => {
@@ -2289,6 +2319,18 @@ export function DockPicker({
           <span className="dp-kicker">{pickerKickerLabel(request)}</span>
           <h2 className="dp-title">{heading}</h2>
         </div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm dp-keywords-btn"
+          onClick={() => openKeywordSearch({
+            mode: 'filter-picker',
+            contextLabel: view.title || heading,
+            onFilterPicker: (query) => { keywordFilterRef.current?.(query); },
+          })}
+          aria-label="Search keywords and filter this picker"
+        >
+          <Search size={12} aria-hidden="true" /> Keywords
+        </button>
       </header>
       {banner ? <div className="dp-banner">{banner}</div> : null}
       <div className="dp-preview-wrap" aria-live="polite">
@@ -2319,6 +2361,7 @@ export function DockPicker({
           onClear={onClear}
           onUseNext={onUseNext}
           onPreviewChange={handleCreaturePreview}
+          keywordFilterRef={keywordFilterRef}
         />
       ) : (
         <GenericPickerBody
@@ -2332,6 +2375,7 @@ export function DockPicker({
           onClear={onClear}
           onUseNext={onUseNext}
           onPreviewChange={handleGenericPreview}
+          keywordFilterRef={keywordFilterRef}
         />
       )}
     </div>

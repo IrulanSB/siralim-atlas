@@ -392,52 +392,60 @@ describe('preference helpers', () => {
 });
 
 describe('Stage 3B Codex tabs and URL state', () => {
-  it('groups the 13 content tabs into 3 categories and folds Data in as the final section', () => {
+  it('groups the 14 content tabs into 4 categories and folds Data in as the final section', () => {
     expect(CODEX_CATEGORIES.map((c) => [c.id, c.label])).toEqual([
       ['creatures', 'Creatures'],
       ['equipment', 'Equipment'],
       ['world', 'World'],
+      ['formulas', 'Formulas'],
       ['data', 'Data'],
     ]);
     expect(CODEX_CATEGORIES.map((c) => [...c.tabs])).toEqual([
       ['creatures', 'traits', 'spells', 'relics', 'specs', 'perks'],
       ['artifacts', 'gems', 'cards', 'materials'],
       ['scenarios', 'reference', 'terms'],
+      ['formulas'],
       [],
     ]);
     const covered = CODEX_CATEGORIES.flatMap((c) => [...c.tabs]);
     expect(new Set(covered).size).toBe(covered.length);
     expect([...covered].sort()).toEqual(CODEX_TABS.filter((tab) => tab !== 'data').sort());
     expect(isCodexCategory('equipment')).toBe(true);
+    expect(isCodexCategory('formulas')).toBe(true);
     expect(isCodexCategory('data')).toBe(true);
     expect(categoryForCodexTab('creatures')).toBe('creatures');
     expect(categoryForCodexTab('materials')).toBe('equipment');
     expect(categoryForCodexTab('reference')).toBe('world');
     expect(categoryForCodexTab('terms')).toBe('world');
+    expect(categoryForCodexTab('formulas')).toBe('formulas');
     expect(categoryForCodexTab('data')).toBe('data');
     expect(categoryTabs('equipment')).toEqual(['artifacts', 'gems', 'cards', 'materials']);
+    expect(categoryTabs('formulas')).toEqual(['formulas']);
     expect(categoryTabs('data')).toEqual([]);
     expect(firstTabForCategory('creatures')).toBe('creatures');
     expect(firstTabForCategory('equipment')).toBe('artifacts');
     expect(firstTabForCategory('world')).toBe('scenarios');
+    expect(firstTabForCategory('formulas')).toBe('formulas');
     expect(firstTabForCategory('data')).toBe('data');
   });
 
-  it('has 14 tabs including Materials, Scenarios, Terms and Data with artifacts under its own id', () => {
-    expect(CODEX_TABS).toHaveLength(14);
+  it('has 15 tabs including Materials, Scenarios, Terms, Formulas and Data with artifacts under its own id', () => {
+    expect(CODEX_TABS).toHaveLength(15);
     expect(CODEX_TABS).toEqual([
       'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-      'materials', 'scenarios', 'reference', 'terms', 'data',
+      'materials', 'scenarios', 'reference', 'terms', 'formulas', 'data',
     ]);
     expect(isCodexTab('materials')).toBe(true);
     expect(isCodexTab('scenarios')).toBe(true);
     expect(isCodexTab('terms')).toBe(true);
+    expect(isCodexTab('formulas')).toBe(true);
     expect(isCodexTab('data')).toBe(true);
     expect(isCodexTab('artifacts')).toBe(true);
     expect(isCodexTab('nope')).toBe(false);
     expect(isDetailTab('artifacts')).toBe(true);
     expect(isDetailTab('scenarios')).toBe(true);
     expect(isDetailTab('terms')).toBe(true);
+    expect(isDetailTab('formulas')).toBe(true);
     expect(isDetailTab('reference')).toBe(true);
     expect(isDetailTab('ingredients')).toBe(true);
     expect(isDetailTab('materials')).toBe(false);
@@ -449,12 +457,14 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(detailTabForCodexTab('materials')).toBe('ingredients');
     expect(detailTabForCodexTab('scenarios')).toBe('scenarios');
     expect(detailTabForCodexTab('terms')).toBe('terms');
+    expect(detailTabForCodexTab('formulas')).toBe('formulas');
     expect(detailTabForCodexTab('reference')).toBe('reference');
     expect(detailTabForCodexTab('data')).toBeNull();
     expect(codexTabForDetailTab('ingredients')).toBe('materials');
     expect(codexTabForDetailTab('artifacts')).toBe('artifacts');
     expect(codexTabForDetailTab('scenarios')).toBe('scenarios');
     expect(codexTabForDetailTab('terms')).toBe('terms');
+    expect(codexTabForDetailTab('formulas')).toBe('formulas');
     expect(codexTabForDetailTab('reference')).toBe('reference');
     expect(tabForDetailTab('ingredients')).toBe('materials');
     expect(normalizeDetailTab('materials', 'artmod:attackdamage')).toBe('artifacts');
@@ -494,6 +504,13 @@ describe('Stage 3B Codex tabs and URL state', () => {
     const reference = parseCodexUrl(new URLSearchParams('entry=god%3Aaeolian'));
     expect(reference.tab).toBe('reference');
     expect(reference.entry).toEqual({ tab: 'reference', id: 'god:aeolian' });
+
+    const formula = parseCodexUrl(new URLSearchParams('tab=formulas&entry=formula%3Aspell-gem-capacity'));
+    expect(formula.tab).toBe('formulas');
+    expect(formula.entry).toEqual({ tab: 'formulas', id: 'formula:spell-gem-capacity' });
+    const formulaShort = parseCodexUrl(new URLSearchParams('entry=formula%3Aattack-damage'));
+    expect(formulaShort.tab).toBe('formulas');
+    expect(formulaShort.entry).toEqual({ tab: 'formulas', id: 'formula:attack-damage' });
 
     const filters = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=both&mAcq=godShop'));
     expect(filters.materialSource).toBe('both');

@@ -15,6 +15,7 @@ import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
 import { CloudSyncProvider } from './features/account/CloudSyncProvider';
 import { AccountMenu } from './features/account/AccountMenu';
 import { RiddleSolverModal } from './features/riddles/RiddleSolverModal';
+import { KeywordSearchProvider } from './features/search/KeywordSearchContext';
 import { compareRedirectSearch } from './features/home/homeTabs';
 import { dataRedirectTarget } from './features/data/dataSections';
 
@@ -37,6 +38,7 @@ const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').the
 const ReplayPage = lazy(() => import('./features/sim/replay').then((m) => ({ default: m.ReplayPage })));
 const OwnerPage = lazy(() => import('./features/owner/OwnerPage').then((m) => ({ default: m.OwnerPage })));
 const AccountPage = lazy(() => import('./features/account/AccountPage').then((m) => ({ default: m.AccountPage })));
+const MacroImportPage = lazy(() => import('./features/workbench/MacroImportPage').then((m) => ({ default: m.MacroImportPage })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -473,6 +475,8 @@ function RoutedApp() {
               <Route path="/account" element={<Navigate to="/profile" replace />} />
               <Route path="/shared/:slug" element={<SharedBuildPage />} />
               <Route path="/owner" element={<OwnerPage />} />
+              <Route path="/macro/import/:code" element={<MacroImportPage />} />
+              <Route path="/build/:id/macro/import/:code" element={<MacroImportPage />} />
               <Route path="/import/:code" element={<HomePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -497,11 +501,13 @@ export default function App() {
     <DataProvider>
       <BuildsProvider>
         <HashRouter>
-          <OptimizeJobsProvider>
-            <CloudSyncProvider>
-              <RoutedApp />
-            </CloudSyncProvider>
-          </OptimizeJobsProvider>
+          <KeywordSearchProvider>
+            <OptimizeJobsProvider>
+              <CloudSyncProvider>
+                <RoutedApp />
+              </CloudSyncProvider>
+            </OptimizeJobsProvider>
+          </KeywordSearchProvider>
         </HashRouter>
       </BuildsProvider>
     </DataProvider>

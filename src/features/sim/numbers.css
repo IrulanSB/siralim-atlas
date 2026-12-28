@@ -992,6 +992,20 @@
   .numbers-party-dmg-track { flex: 1 1 auto; }
   .numbers-party-dmg em { flex: none; }
 }
+.numbers-formula-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 4px 0 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.numbers-formula-how-label { font-weight: 700; color: var(--gold-bright, #e0c88f); }
+.numbers-formula-how a { color: var(--gold-bright, #e0c88f); text-decoration: underline; text-underline-offset: 2px; }
+.numbers-formula-how a:hover { color: #fff0c8; }
+.numbers-formula-how a:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: 1px; }
 @media (max-width: 520px) {
   .numbers-viz-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -136,6 +136,20 @@
 .wb-head-maximize .mxm-trigger { height: 24px; padding: 0 6px; font-size: 11px; }
 .wb-head-more { position: relative; flex: none; }
 .wb-head-more-btn { width: 24px; height: 24px; }
+.wb-head-keywords { width: 24px; height: 24px; flex: none; }
+.wb-how-link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--gold-bright, #e0c88f);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.wb-how-link:hover { color: #fff0c8; }
+.wb-how-link:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: 1px; }
+.wb-insp-personality-label-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .wb-head-more-pop {
   position: absolute;
   top: calc(100% + 4px);

@@ -5,7 +5,7 @@ import type { ArtifactMod, Creature, DataIndexes, Perk, ReferenceData, SourceCla
 
 export const CODEX_TABS = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'materials', 'scenarios', 'reference', 'terms', 'data',
+  'materials', 'scenarios', 'reference', 'terms', 'formulas', 'data',
 ] as const;
 export type CodexTab = (typeof CODEX_TABS)[number];
 
@@ -29,6 +29,11 @@ export const CODEX_CATEGORIES = [
     id: 'world',
     label: 'World',
     tabs: ['scenarios', 'reference', 'terms'],
+  },
+  {
+    id: 'formulas',
+    label: 'Formulas',
+    tabs: ['formulas'],
   },
   {
     id: 'data',
@@ -118,7 +123,7 @@ export type CodexEntryTab = Exclude<CodexTab, 'data' | 'materials'>;
 export type DetailTab = CodexEntryTab | 'ingredients';
 export const DETAIL_TABS: readonly DetailTab[] = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'ingredients', 'scenarios', 'reference', 'terms',
+  'ingredients', 'scenarios', 'reference', 'terms', 'formulas',
 ];
 
 export function isDetailTab(value: string | null | undefined): value is DetailTab {

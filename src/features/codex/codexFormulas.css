@@ -1,0 +1,177 @@
+/* Codex Formulas category + formula detail. 11px UI floor / 12px body. */
+.codex-honesty-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--obs-line-strong, rgba(255, 255, 255, 0.14));
+  border-radius: 99px;
+  background: rgba(13, 17, 26, 0.72);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  line-height: 1.4;
+  color: var(--ink-soft, #c7cfdc);
+  white-space: nowrap;
+}
+.codex-honesty-chip.is-game { border-color: rgba(111, 207, 151, 0.4); background: rgba(111, 207, 151, 0.1); color: #a9e8c1; }
+.codex-honesty-chip.is-wiki { border-color: rgba(125, 184, 232, 0.4); background: rgba(125, 184, 232, 0.1); color: #b4d8f5; }
+.codex-honesty-chip.is-both { border-color: rgba(246, 215, 146, 0.45); background: rgba(217, 181, 106, 0.12); color: var(--gold-bright, #f6d792); }
+.codex-honesty-chip.is-unknown { color: var(--muted, #9ea7b7); }
+.codex-honesty-chip.is-modeled { border-color: rgba(196, 148, 232, 0.45); background: rgba(150, 110, 200, 0.12); color: #d9c2f0; }
+.codex-honesty-chip.is-simulated { border-color: rgba(232, 150, 148, 0.45); background: rgba(200, 110, 110, 0.12); color: #f0c2be; }
+.codex-honesty-chip.is-proxy { border-color: rgba(217, 169, 92, 0.45); background: rgba(217, 169, 92, 0.12); color: #e8c88f; }
+
+.codex-formulas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.codex-formula-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.codex-formula-group-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.codex-formula-group-title {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.25;
+  color: var(--gold-bright, #e0c88f);
+}
+.codex-formula-group-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted, #9aa08e);
+  overflow-wrap: anywhere;
+}
+.codex-formula-cards { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.codex-formula-card {
+  border: 1px solid var(--obs-line, #2b3026);
+  border-left: 2px solid #3a3d2c;
+  background: #0f130f;
+  min-width: 0;
+}
+.codex-formula-card.is-selected { border-color: var(--gold-bright, #e0c88f); border-left-color: var(--gold-bright, #e0c88f); background: #141914; }
+.codex-formula-open {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.codex-formula-open:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: -2px; }
+.codex-formula-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.codex-formula-card-title {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ink, #e6e4d8);
+  overflow-wrap: anywhere;
+}
+.codex-formula-fav { color: var(--gold-bright, #e0c88f); flex: none; }
+.codex-formula-open-icon { margin-left: auto; color: var(--muted, #9aa08e); flex: none; }
+.codex-formula-code {
+  display: block;
+  padding: 5px 7px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #0b0f0b;
+  color: var(--gold-bright, #f0e0b8);
+  font: 600 11.5px/1.5 var(--font-mono, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.codex-formula-explanation {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft, #c9c7b8);
+  overflow-wrap: anywhere;
+}
+.codex-formula-examples { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.codex-formula-example {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 4px 6px;
+  border-left: 2px solid #3a3d2c;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted, #9aa08e);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.codex-formula-example-label { font-weight: 700; color: var(--ink-soft, #c9c7b8); }
+.codex-formula-example-calc { font-family: var(--font-mono, monospace); font-size: 11px; }
+.codex-formula-example-outcome { color: #adc9a1; font-weight: 600; }
+.codex-formula-more { font-size: 11px; color: var(--muted, #9aa08e); }
+
+/* Formula detail rail */
+.codex-formula-detail .codex-formula-detail-code {
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #0b0f0b;
+  color: var(--gold-bright, #f0e0b8);
+  font: 600 12px/1.5 var(--font-mono, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.codex-formula-detail-list { margin: 4px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.45; color: var(--ink-soft, #c9c7b8); overflow-wrap: anywhere; }
+.codex-formula-detail-examples { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.codex-formula-detail-example {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border: 1px solid var(--obs-line, #2b3026);
+  border-left: 2px solid var(--gold, #d9b56a);
+  background: #0f130f;
+  font-size: 12px;
+  line-height: 1.45;
+  min-width: 0;
+}
+.codex-formula-detail-example strong { font-size: 12px; color: var(--ink, #e6e4d8); overflow-wrap: anywhere; }
+.codex-formula-detail-example code { font: 11.5px/1.5 var(--font-mono, monospace); color: var(--gold-bright, #f0e0b8); white-space: pre-wrap; overflow-wrap: anywhere; }
+.codex-formula-detail-example-outcome { color: #adc9a1; font-weight: 650; overflow-wrap: anywhere; }
+.codex-formula-detail-example-note { font-size: 11px; color: var(--muted, #9aa08e); overflow-wrap: anywhere; }
+.codex-formula-detail-caveats { margin: 4px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; line-height: 1.45; color: var(--warning, #d9a95c); overflow-wrap: anywhere; }
+.codex-formula-refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.codex-formula-ref {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #0f130f;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted, #9aa08e);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.codex-formula-ref code { font-family: var(--font-mono, monospace); color: var(--ink-soft, #c9c7b8); }
+button.codex-formula-ref { cursor: pointer; color: var(--gold-bright, #e0c88f); }
+button.codex-formula-ref:hover { border-color: var(--gold-bright, #e0c88f); }
+button.codex-formula-ref:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: 1px; }
+
+@media (max-width: 520px) {
+  .codex-formula-open { padding: 9px 8px; }
+  .codex-formula-card-title { font-size: 12px; }
+}

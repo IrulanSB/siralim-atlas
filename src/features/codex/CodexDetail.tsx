@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronLeft, ChevronRight, Copy, Crown, ExternalLink,
+  ArrowLeft, ArrowUpRight, BookOpen, Calculator, Check, ChevronLeft, ChevronRight, Copy, Crown, ExternalLink,
   Gem, Info, MapPin, Medal, ScrollText, SearchX, Sparkles, Star, X,
 } from 'lucide-react';
 import { CodexGameIcon } from './CodexBits';
@@ -44,6 +44,11 @@ import { entryShareUrl } from './codexUrl';
 import { gemPropertyDescription } from '../../data/propertyDescriptions';
 import { referenceEntryById, type ReferenceEntry, type ReferenceRelated } from '../../lib/referenceEntries';
 import { resolveClaimEvidenceUrl } from '../../lib/wikiLinks';
+import type { FormulaEntry } from '../../data/formulas';
+import {
+  formulaByDetailId, formulaEntryId, formulaGroupFor, formulaReferenceKindLabel, formulaReferenceLink,
+} from '../../lib/formulaCodex';
+import { formulaHonestyChipClass } from './CodexFormulas';
 
 type FollowFn = (ref: DetailRef) => void;
 
@@ -364,6 +369,10 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
     case 'reference': {
       const entry = referenceEntryById(data.reference, ref.id);
       return entry ? buildReference(entry, data, index, onFollow) : null;
+    }
+    case 'formulas': {
+      const entry = formulaByDetailId(ref.id);
+      return entry ? buildFormula(entry, data, index, onFollow) : null;
     }
   }
 }
@@ -1541,6 +1550,98 @@ function buildScenario(s: ScenarioDef, index: DataIndexes, onFollow: FollowFn, b
     title: s.name,
     subtitle: `Scenario · ${scenarioCategoryLabel(s.category)}`,
     copyText: s.name,
+    identity,
+    body,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Formula reference entries (Codex Formulas category)                  */
+/* ------------------------------------------------------------------ */
+
+function buildFormula(entry: FormulaEntry, data: AppData, index: DataIndexes, onFollow: FollowFn): ResolvedDetail {
+  const group = formulaGroupFor(entry.id);
+  const identity = identityItems([
+    { key: 'group', label: 'Group', value: group?.title ?? 'Formulas' },
+    { key: 'honesty', label: 'Honesty', value: <span className={formulaHonestyChipClass(entry.label)}>{entry.label}</span> },
+    { key: 'examples', label: 'Worked examples', value: String(entry.examples.length) },
+    { key: 'refs', label: 'References', value: String(entry.references.length) },
+  ]);
+  const body = (
+    <div className="codex-detail codex-formula-detail" data-formula-detail={entry.id}>
+      <div className="codex-badges codex-badges-lead">
+        <span className={formulaHonestyChipClass(entry.label)}>{entry.label}</span>
+        {group ? <span className="mini-tag">{group.title}</span> : null}
+      </div>
+
+      <section className="codex-detail-section">
+        <DetailLabel icon={<Calculator size={14} aria-hidden="true" />}>Formula</DetailLabel>
+        <pre className="codex-formula-detail-code">{entry.formula}</pre>
+        <p className="codex-reading">{entry.explanation}</p>
+        {entry.breakdown && entry.breakdown.length > 0 ? (
+          <ul className="codex-formula-detail-list">
+            {entry.breakdown.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        ) : null}
+      </section>
+
+      {entry.examples.length > 0 ? (
+        <section className="codex-detail-section">
+          <DetailLabel>Worked examples</DetailLabel>
+          <div className="codex-formula-detail-examples">
+            {entry.examples.map((example, i) => (
+              <article key={i} className="codex-formula-detail-example">
+                <strong>{example.label}</strong>
+                <code>{example.calculation}</code>
+                <span className="codex-formula-detail-example-outcome">= {example.outcome}</span>
+                {example.note ? <span className="codex-formula-detail-example-note">{example.note}</span> : null}
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {entry.caveats && entry.caveats.length > 0 ? (
+        <section className="codex-detail-section">
+          <DetailLabel>Caveats</DetailLabel>
+          <ul className="codex-formula-detail-caveats">
+            {entry.caveats.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="codex-detail-section">
+        <DetailLabel>References</DetailLabel>
+        <div className="codex-formula-refs">
+          {entry.references.map((ref, i) => {
+            const link = formulaReferenceLink(ref, data, index);
+            const label = formulaReferenceKindLabel(ref.kind);
+            return link ? (
+              <button
+                key={`${ref.kind}:${ref.id}:${i}`}
+                type="button"
+                className="codex-formula-ref"
+                onClick={() => onFollow(link)}
+                aria-label={`Open ${label} ${ref.id}`}
+              >
+                <span>{label}</span><code>{ref.id}</code> <ArrowUpRight size={10} aria-hidden="true" />
+              </button>
+            ) : (
+              <span key={`${ref.kind}:${ref.id}:${i}`} className="codex-formula-ref">
+                <span>{label}</span><code>{ref.id}</code>
+              </span>
+            );
+          })}
+        </div>
+      </section>
+
+      <RecordLine id={formulaEntryId(entry.id)} />
+    </div>
+  );
+  return {
+    title: entry.title,
+    subtitle: `Formula · ${group?.title ?? 'Formulas'}`,
+    copyText: `${entry.title} — ${entry.formula}`,
     identity,
     body,
   };

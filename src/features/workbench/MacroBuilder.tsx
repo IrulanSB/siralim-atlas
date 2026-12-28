@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
-  ArrowDown, ArrowUp, ChevronDown, Copy, Plus, ScrollText, Trash2,
+  ArrowDown, ArrowUp, ChevronDown, Copy, Download, FileUp, Plus, ScrollText, Search, Trash2, X,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, MacroDef, MacroLineDef } from '../../lib/types';
 import type { BoxFocus } from './types';
@@ -16,6 +17,14 @@ import {
   renderMacroLine, replaceMacroLine,
 } from '../../lib/macros';
 import { copyTextToClipboard } from '../../lib/submissions';
+import { formatMacroText } from '../../lib/macroText';
+import { buildMacroShareUrl, encodeMacroShare } from '../../lib/macroShare';
+import {
+  appendMacrosToBuild, downloadTextFile, macroImportFilename, parseMacroImport, previewMacrosWithNames,
+} from '../../lib/macroImport';
+import { keywordInsertTypes } from '../../lib/keywordSearchUi';
+import { useKeywordSearch } from '../search/KeywordSearchContext';
+import { MacroImportPanel } from './MacroImportBits';
 import './macroBuilder.css';
 
 const NUMERIC_KINDS = new Set<MacroParamKindId>(['percent', 'count', 'turn', 'rank']);
@@ -85,12 +94,13 @@ function NumericParamControl({ kind, value, onChange, ariaLabel }: {
 interface OptionRow { value: string; label: string }
 
 /** Select control for small captured vocabularies (slot numbers, classes, statuses, minions, targets). */
-function SimpleSelectControl({ kind, value, onChange, ariaLabel, data }: {
+function SimpleSelectControl({ kind, value, onChange, ariaLabel, data, action }: {
   kind: 'slot' | 'class' | 'buff' | 'debuff' | 'minion' | 'target';
   value: string | undefined;
   onChange: (value: string | undefined) => void;
   ariaLabel: string;
   data: AppData;
+  action?: ReactNode;
 }) {
   const options = useMemo<OptionRow[]>(() => {
     switch (kind) {
@@ -131,17 +141,19 @@ function SimpleSelectControl({ kind, value, onChange, ariaLabel, data }: {
         <option value="">{`Choose ${paramFieldLabel(kind).toLowerCase()}…`}</option>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
+      {action}
     </div>
   );
 }
 
 /** Searchable select for the large captured vocabularies (traits, spells). */
-function SearchSelectControl({ kind, value, onChange, ariaLabel, data }: {
+function SearchSelectControl({ kind, value, onChange, ariaLabel, data, action }: {
   kind: 'trait' | 'spell';
   value: string | undefined;
   onChange: (value: string | undefined) => void;
   ariaLabel: string;
   data: AppData;
+  action?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
   const all = useMemo(() => {
@@ -184,6 +196,7 @@ function SearchSelectControl({ kind, value, onChange, ariaLabel, data }: {
         {shown.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </select>
       <span className="wbm-param-hint">{countText}</span>
+      {action}
     </div>
   );
 }
@@ -195,8 +208,25 @@ function MacroParamControl({ kind, value, onChange, ariaLabel, data }: {
   ariaLabel: string;
   data: AppData;
 }) {
+  const keywordSearch = useKeywordSearch();
+  const canInsert = keywordInsertTypes(kind) !== null;
+  const keywordAction = canInsert ? (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm wbm-kw-btn"
+      onClick={() => keywordSearch.openKeywordSearch({
+        mode: 'insert',
+        insertKind: kind,
+        contextLabel: ariaLabel,
+        onInsert: (next) => onChange(next),
+      })}
+      aria-label={`Search keywords to insert into ${ariaLabel}`}
+    >
+      <Search size={11} aria-hidden="true" /> Keywords
+    </button>
+  ) : undefined;
   if (kind === 'trait' || kind === 'spell') {
-    return <SearchSelectControl kind={kind} value={value} onChange={onChange} ariaLabel={ariaLabel} data={data} />;
+    return <SearchSelectControl kind={kind} value={value} onChange={onChange} ariaLabel={ariaLabel} data={data} action={keywordAction} />;
   }
   if (NUMERIC_KINDS.has(kind)) {
     return <NumericParamControl kind={kind as 'percent' | 'count' | 'turn' | 'rank'} value={value} onChange={onChange} ariaLabel={ariaLabel} />;
@@ -208,6 +238,7 @@ function MacroParamControl({ kind, value, onChange, ariaLabel, data }: {
       onChange={onChange}
       ariaLabel={ariaLabel}
       data={data}
+      action={keywordAction}
     />
   );
 }
@@ -383,12 +414,19 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
   });
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState<'idle' | 'code' | 'link' | 'text' | 'fail'>('idle');
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSource, setImportSource] = useState('');
+  const [importNames, setImportNames] = useState<Record<number, string>>({});
+  const [importStatus, setImportStatus] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   // Follow explicit item focus (e.g. "Add macro" in the box created a new macro id).
   useEffect(() => {
     if (focusId && macros.some((m) => m.id === focusId)) {
       setSelectedId(focusId);
       setCopied('idle');
+      setShareCopied('idle');
       setConfirmId(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -407,17 +445,67 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
     setSelectedId(id);
     setConfirmId(null);
     setCopied('idle');
+    setShareCopied('idle');
+    setImportNotice(null);
   };
 
   const handleRemove = (macroId: string) => {
     onUpdate((b) => removeMacro(b, macroId), 'Removed macro.');
     setConfirmId(null);
     setCopied('idle');
+    setShareCopied('idle');
   };
 
   const selectedMacro = selected;
-  const ctx = { data, index };
+  const ctx = useMemo(() => ({ data, index }), [data, index]);
   const plainText = selectedMacro ? macroToText(selectedMacro, ctx) : '';
+  const shareCode = useMemo(() => {
+    if (!selectedMacro) return '';
+    try { return encodeMacroShare(selectedMacro); } catch { return ''; }
+  }, [selectedMacro]);
+  const shareLink = useMemo(() => {
+    if (!selectedMacro || !shareCode) return '';
+    try { return buildMacroShareUrl(selectedMacro); } catch { return ''; }
+  }, [selectedMacro, shareCode]);
+  const deferredImportSource = useDeferredValue(importSource);
+  const importPreview = useMemo(() => parseMacroImport(deferredImportSource, ctx), [deferredImportSource, ctx]);
+  const importMacros = useMemo(() => previewMacrosWithNames(importPreview, importNames), [importPreview, importNames]);
+  const remainingSlots = Math.max(0, MACRO_MAX_COUNT - macros.length);
+
+  const handleShareCopy = async (kind: 'code' | 'link' | 'text', text: string) => {
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    setShareCopied(ok ? kind : 'fail');
+  };
+
+  const handleDownload = () => {
+    if (!selectedMacro) return;
+    downloadTextFile(macroImportFilename(selectedMacro.name), formatMacroText([selectedMacro], ctx));
+  };
+
+  const handleImportAdd = () => {
+    const freshPreview = parseMacroImport(importSource, ctx);
+    const freshMacros = previewMacrosWithNames(freshPreview, importNames);
+    if (freshMacros.length === 0) {
+      setImportStatus({ tone: 'warn', text: freshPreview.error ?? 'No resolved macro lines to import.' });
+      return;
+    }
+    const result = appendMacrosToBuild(build, freshMacros);
+    if (result.added.length === 0) {
+      setImportStatus({ tone: 'warn', text: result.error ?? 'No macros could be added.' });
+      return;
+    }
+    onUpdate(() => result.build, result.added.length === 1 ? 'Imported macro.' : `Imported ${result.added.length} macros.`);
+    setSelectedId(result.added[0]!.id);
+    setImportOpen(false);
+    setImportSource('');
+    setImportNames({});
+    setImportStatus(null);
+    setImportNotice(
+      `Imported ${result.added.length} macro${result.added.length === 1 ? '' : 's'} to this build.`
+      + (result.skipped > 0 ? ` ${result.skipped} skipped (${MACRO_MAX_COUNT}-macro cap).` : ''),
+    );
+  };
 
   return (
     <div className="wbxd-stack wbm" data-macros-detail>
@@ -449,6 +537,15 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
           <div className="wbxd-toolbar-actions">
             <button
               type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => { setImportOpen((open) => !open); setImportStatus(null); setImportNotice(null); }}
+              aria-expanded={importOpen}
+              aria-label="Import macro from text or SAM1 code or link"
+            >
+              <FileUp size={13} aria-hidden="true" /> Import macro
+            </button>
+            <button
+              type="button"
               className="btn btn-primary btn-sm"
               onClick={handleAddMacro}
               disabled={macros.length >= MACRO_MAX_COUNT}
@@ -470,7 +567,7 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
                   type="button"
                   className={`wbm-macro-row${active ? ' is-active' : ''}`}
                   aria-pressed={active}
-                  onClick={() => { setSelectedId(macro.id); setConfirmId(null); setCopied('idle'); }}
+                  onClick={() => { setSelectedId(macro.id); setConfirmId(null); setCopied('idle'); setShareCopied('idle'); }}
                 >
                   <span className="wbm-macro-row-name">{macro.name.trim() || 'Macro'}</span>
                   <span className="wbm-macro-row-meta">{macro.lines.length} / {MACRO_MAX_LINES} lines</span>
@@ -480,6 +577,53 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
           </div>
         )}
       </div>
+
+      {importOpen ? (
+        <div className="wbm-import-panel" data-macro-import-panel>
+          <div className="wbm-import-head">
+            <span className="wbxd-kicker">Import macro</span>
+            <button
+              type="button"
+              className="icon-btn wbm-import-close"
+              onClick={() => setImportOpen(false)}
+              aria-label="Close macro import"
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
+          <MacroImportPanel
+            preview={importPreview}
+            value={importSource}
+            onValueChange={(next) => { setImportSource(next); setImportNames({}); setImportStatus(null); }}
+            nameOverrides={importNames}
+            onNameChange={(blockIndex, name) => setImportNames((prev) => ({ ...prev, [blockIndex]: name }))}
+            ariaLabel="Paste macro text, SAM1 code or link"
+          />
+          <div className="wbm-import-actions">
+            <span className="wbm-param-hint">
+              {remainingSlots} of {MACRO_MAX_COUNT} macro slots free · up to {MACRO_MAX_LINES} lines each
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleImportAdd}
+              disabled={importPreview.kind === 'empty' || importMacros.length === 0 || remainingSlots === 0}
+              aria-label="Add imported macros to this build"
+            >
+              <Plus size={12} aria-hidden="true" /> Add to build
+            </button>
+          </div>
+          {remainingSlots === 0 ? (
+            <p className="wbm-status is-warn" role="status">
+              This build already has {MACRO_MAX_COUNT} macros (the maximum). Delete one before importing.
+            </p>
+          ) : null}
+          {importStatus ? (
+            <p className={`wbm-status${importStatus.tone === 'warn' ? ' is-warn' : ''}`} role="status">{importStatus.text}</p>
+          ) : null}
+        </div>
+      ) : null}
+      {importNotice ? <p className="wbm-status" role="status">{importNotice}</p> : null}
 
       {selectedMacro ? (
         <div className="wbm-editor" data-macro-editor={selectedMacro.id}>
@@ -591,6 +735,87 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
           </div>
           {copied === 'ok' ? <p className="wbm-status" role="status">Copied macro text (name + complete lines).</p> : null}
           {copied === 'fail' ? <p className="wbm-status is-warn" role="status">Clipboard blocked — open Plain text and copy it manually.</p> : null}
+
+          <details className="teamw-details teamw-rules wbm-share" data-macro-share>
+            <summary><ChevronDown size={12} aria-hidden="true" /> Share macro (SAM1 code, link, .txt)</summary>
+            <div className="wbm-share-body">
+              <label className="wbm-field-label" htmlFor={`wbm-share-code-${selectedMacro.id}`}>SAM1 share code</label>
+              <div className="wbm-share-row">
+                <input
+                  id={`wbm-share-code-${selectedMacro.id}`}
+                  className="input wbm-share-input"
+                  type="text"
+                  readOnly
+                  value={shareCode}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label="Macro share code"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleShareCopy('code', shareCode)}
+                  disabled={!shareCode}
+                  aria-label="Copy SAM1 macro share code"
+                >
+                  <Copy size={12} aria-hidden="true" /> Code
+                </button>
+              </div>
+              <span className="wbm-field-label">Share link</span>
+              <div className="wbm-share-row">
+                <input
+                  className="input wbm-share-input"
+                  type="text"
+                  readOnly
+                  value={shareLink}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label="Macro share link"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleShareCopy('link', shareLink)}
+                  disabled={!shareLink}
+                  aria-label="Copy macro share link"
+                >
+                  <Copy size={12} aria-hidden="true" /> Link
+                </button>
+              </div>
+              <div className="wbm-editor-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleShareCopy('text', formatMacroText([selectedMacro], ctx))}
+                  aria-label="Copy macro as Copy-Macro text"
+                >
+                  <Copy size={12} aria-hidden="true" /> Copy text
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleDownload}
+                  aria-label="Download macro as .txt file"
+                >
+                  <Download size={12} aria-hidden="true" /> Download .txt
+                </button>
+              </div>
+              {shareCopied !== 'idle' ? (
+                <p className={`wbm-status${shareCopied === 'fail' ? ' is-warn' : ''}`} role="status">
+                  {shareCopied === 'code'
+                    ? 'Copied SAM1 share code.'
+                    : shareCopied === 'link'
+                      ? 'Copied share link.'
+                      : shareCopied === 'text'
+                        ? 'Copied Copy-Macro text.'
+                        : 'Clipboard blocked — select the field and copy it manually.'}
+                </p>
+              ) : null}
+              <p className="wbm-param-hint">
+                Share links open the import preview; the same code or text can be pasted in Home Import.
+              </p>
+            </div>
+          </details>
 
           {confirmId === selectedMacro.id ? (
             <div className="wbm-confirm" role="alertdialog" aria-label="Confirm delete macro">

@@ -87,7 +87,8 @@ export type LucideIconName =
   | 'chart'
   | 'star'
   | 'layers'
-  | 'swords';
+  | 'swords'
+  | 'search';
 
 export type PaletteIcon =
   | { type: 'lucide'; name: LucideIconName }
@@ -102,6 +103,7 @@ export type PaletteAction =
   | { type: 'export-backup' }
   | { type: 'check-updates' }
   | { type: 'open-riddle' }
+  | { type: 'open-keywords' }
   | { type: 'build-tool'; tool: BuildToolId; buildId: string | null }
   | { type: 'show-type'; resultType: CommandType };
 
@@ -361,6 +363,14 @@ const ACTION_DEFS: readonly ActionDef[] = [
     action: { type: 'open-riddle' },
     shortcut: ['Alt', 'R'],
     keywords: 'riddle solver stoyakoff dwarf creature spell class god realm lookup quiz',
+  },
+  {
+    id: 'open-keywords',
+    label: 'Keyword search',
+    sublabel: 'Search traits, spells, perks, terms, statuses and properties in context',
+    icon: 'search',
+    action: { type: 'open-keywords' },
+    keywords: 'keyword search lookup traits spells perks terms statuses properties silenced dodge filter codex',
   },
   {
     id: 'export-backup',

@@ -12,6 +12,7 @@ import { InfoTip } from '../../components/InfoTip';
 import { GameIcon } from '../../components/GameIcon';
 import { GlossaryText } from './glossary';
 import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
+import { formulaCodexHref } from '../../lib/formulaCodex';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { AdvisorPanelView } from './AdvisorPanel';
 import { ChecksBody, SourcesBody } from './SourcesAside';
@@ -375,14 +376,23 @@ const InspectorBody = React.memo(function InspectorBody({
         )}
         <div className="wb-insp-personality">
           <div className="wb-insp-personality-head">
-            <label className="wb-insp-personality-label" htmlFor={`wb-personality-${slotIndex}`}>
-              Personality
-              <InfoTip
-                content="Explicit personalities use the Game Codex growth rates: +40% to the boost stat, 20% to the penalty stat and 30% to the other stats. An explicit personality overrides the simulator Personality baseline toggle for this slot only; unset slots keep the toggle. Fusion inherits the primary creature's personality."
-                label="About personality"
-                placement="top"
-              />
-            </label>
+            <span className="wb-insp-personality-label-wrap">
+              <label className="wb-insp-personality-label" htmlFor={`wb-personality-${slotIndex}`}>
+                Personality
+                <InfoTip
+                  content="Explicit personalities use the Game Codex growth rates: +40% to the boost stat, 20% to the penalty stat and 30% to the other stats. An explicit personality overrides the simulator Personality baseline toggle for this slot only; unset slots keep the toggle. Fusion inherits the primary creature's personality."
+                  label="About personality"
+                  placement="top"
+                />
+              </label>
+              <a
+                className="wb-how-link"
+                href={formulaCodexHref('stat-level-growth')}
+                aria-label="How personalities change stat growth — open Codex Formulas"
+              >
+                How?
+              </a>
+            </span>
             <select
               id={`wb-personality-${slotIndex}`}
               className="wb-insp-personality-select"
