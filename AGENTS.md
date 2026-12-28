@@ -6,17 +6,17 @@ workstream notes and plans are shorter-lived pointers that never override these 
 ## Project map & data flow
 
 - `src/` — React + TypeScript PWA. `features/` owns pages/workflows (workbench, sim/replay,
-  optimize, codex, playbook, home/shared, submit, owner, upgrade, settings, tutorial, command);
+  optimize, codex, playbook, home/shared, submit, owner, upgrade, settings, command);
   `lib/` owns build rules, simulator/optimizer, data loading (`buildIndexes`), codec/backup,
   submissions and shared helpers; `components/` owns shared UI (InfoTip, Picker, Obsidian).
 - `pipeline/` — Python stdlib data pipeline: snapshot/refresh (`wiki_refresh`, `build_scenarios`,
   `build_shared_library`), extraction, validation (`validate_data.py`), owner approval/publish.
 - `public/data/` — committed JSON shards + `meta.json` (counts, version, coverage, gaps) plus
-  `sprites/`, `icons/`, `anim/`, tutorial media. Loaded by `src/lib/data.ts` at runtime.
+  `sprites/`, `icons/` and `anim/`. Loaded by `src/lib/data.ts` at runtime.
 - `tools/owner-console/` — local-only Node fallback operator console (never deployed);
   `tools/owner-console/README.md` is its source of truth.
-- `scripts/` — release/smoke/tutorial/social scripts plus `check-version.mjs` and
-  `py-tests.mjs` (Python test wrapper). Root `docs/` holds long-form guides; `README.md` is
+- `scripts/` — release/smoke/social scripts plus `check-version.mjs`, `py-tests.mjs` (Python
+  test wrapper) and `lib/seed.mjs`. Root `docs/` holds long-form guides; `README.md` is
   the landing page; `CHANGELOG.md` is current v4.x history; `CHANGELOG-archive.md` is pre-v4.
 - Separate repositories: Worker backend `iru-api` lives at
   `C:\Windows\Temp\opencode\iru-api`; the root-site portfolio repo is also separate. Do not
@@ -49,14 +49,41 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `packages[""].version`), `APP_VERSION` in `src/lib/backup.ts` and `public/data/meta.json`
   (`version` only). Run `npm run check:version`. Backup schema stays `BACKUP_VERSION = 1`.
   Never bump a version or deploy unless asked.
+- **Shell, Builds landing & removed Tutorial:** `/` and `/builds` are the **Builds** landing —
+  no Home nav link/route. Topbar is 36px icon-only with InfoTips/aria labels: left brand →
+  Builds, Codex, Search (`Ctrl/⌘+K` hint only), shortcuts (`?`), Riddle (`Alt+R`); right Jobs
+  (icon + count/progress badge), Account, Settings; no snapshot pill or word labels. Mobile
+  bottom nav is icon-only Builds/Codex; footer is **GitHub + Owner only** (no Changelog/Wiki,
+  tagline, disclaimer or snapshot line). **Tutorial stays removed** (no route/page/links/media/
+  scripts/tests; `/tutorial` redirects to Builds). This rulebook and docs must not mention
+  tutorial verification or media as current.
+- **Sharing, imports & approved-only Shared:** build Share is **share link + Submit build only**
+  (no share-code box, no build JSON export); no Export JSON in More/Build actions, Playbook
+  Export (HTML/Markdown/Playbook bundle only), Optimize results or Upgrade Paste. Existing
+  `#/import/SA1…` share links keep working; Home Import accepts share link/code, Planner link,
+  SAM1 macro, Copy-Macro text and Siralim in-game export, and rejects raw build JSON. **Shared is
+  approved-only** (no status segments, pending/declined fetches or pending rows; local receipts
+  live on the Shared toolbar + Profile). Builds/Shared use master list + collapsible remembered
+  **visual preview rail**; Codex and Compare right rails are collapsible and remembered; Compare
+  Scenarios & base settings is inline (no drawer).
+- **Workbench visual boxes & gem properties:** grouped boxes are visual summaries (real tiles/
+  chips/icons/sprites, no helper lines or bottom Open in Inspector label); the whole box button
+  opens its Inspector editor. Spell Gem properties use the inline searchable family-grouped
+  combobox (multi-add, dupes/capacity disabled, verbatim effects, one Undo per pick). Lean copy
+  pass stays lean: no reintroduced helper paragraphs/status strips; game text verbatim and
+  honesty labels exact.
 - **Shipped behavior that must stay verified (no regressions):** cross-slot trait drag &
   drop, Alt+Arrow swap, single-step Undo; InfoTip hover persistence, nested glossary and
   Codex deep links; native per-panel mobile scroll with no horizontal overflow; signature
   creatures max 1 across primary/fusion slots; real Spell Gem capacity + quick remove;
   submissions allowed with blockers/warnings (advisory, reviewer decides); Sheet categories
-  + remembered category; Acquisition checklist; no GitHub Releases links.
+  + remembered category; Acquisition checklist; Codex all 5 class chips + collapsible rail;
+  Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
+  no GitHub Releases links. Worker 6a08371 must be deployed before the v4.4 frontend.
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
-  `/guides` / `/releases` links, rating/reaction-via-GitHub flows).
+  `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
+  route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
+  Export JSON menu items, Compare/detail drawers, bottom Open in Inspector box labels).
 
 ## Workflow
 
@@ -88,8 +115,8 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Redirect noisy test runs to a temp file (e.g. `C:\Windows\Temp\opencode\...`) and surface
   only the last 10–15 lines. Vitest uses `--reporter=dot`.
 - Do not rerun the full suite after every edit; use `test:related` / targeted files first.
-- Do not run the network pipeline (`npm run data`) unless explicitly asked. Smoke,
-  tutorial verification and Playwright only when relevant to the change.
+- Do not run the network pipeline (`npm run data`) unless explicitly asked. Smoke/Playwright
+  only when relevant to the change.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
@@ -100,16 +127,16 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 46 files / 693 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 46 files / 703 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 47 files / 697 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 47 files / 707 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
 | Data validation | `npm run validate:data` | ~2s |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` / `node scripts/tutorial/verify-tutorial.mjs` (preview, only when relevant) | ~1–2min |
+| UI/browser | `npm run smoke` (Playwright preview suite, 23 sections; only when relevant) | ~3–5min |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -118,7 +145,10 @@ with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow
 The Vitest suite is consolidated into behavior-focused domain suites (47 files; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
-brand/copy, mobile scroll). Never run `npm run data` for verification.
+brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
+optional `SMOKE_ONLY`) covers v4.4 shell/Builds landing, approved-only Shared + live voting/Turnstile, master-detail
+rails, Codex chips/rail, Workbench visual boxes + gem-property combobox, Compare inline setup/rail, Playbook 3-format
+export, import flows, Settings/Shell, mobile/tablet/PWA/guards with external API mocked. Never run `npm run data` for verification.
 
 ## Delegation protocol
 
@@ -147,10 +177,10 @@ brand/copy, mobile scroll). Never run `npm run data` for verification.
   release checklist; `docs/DATA.md` counts/validation/snapshot layout; the Worker repo's
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
-  `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/TUTORIAL.md` for their domains.
+  `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;
   `npm run test:unit`; `npm run test:owner`; `npm run test:py`; `npm run validate:data`;
-  `npm run build`; smoke/tutorial checks against a fresh preview if UI/media/routes changed;
+  `npm run build`; smoke checks against a fresh preview if UI/routes changed;
   CHANGELOG + docs updated; deploy only when the user asks (`npm run deploy`). No CI.

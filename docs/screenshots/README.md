@@ -1,18 +1,18 @@
 # Screenshots
 
-Documentation captures for **v4.1.0 — Siralim Atlas (feedback update)**; **these screenshots predate v4.2.0 and v4.2.1 (and v4.2.3 and v4.3.0)** and have not yet been recaptured, so they can show stale copy/navigation (older 6-tab **Sheet · Team** or Edit-tab workspaces, Team → Gear/Spec & Perks panes, Party synergy matrix, footer Tutorial link, pre-v4.2 presets/charts, old Optimize theatre/job strip, untrimmed Owner copy, the local owner console instead of the in-app `#/owner` page, and no Sheet categories panel, header/category Acquisition checklist, 5-tab rail, gem quick-remove or Artifact ordering). The current v4.3.0 UI uses the Home/Builds/Codex nav, Builds/Shared/Compare tabs, six-tab workspace (**Sheet · Numbers · Optimize · Upgrade · Playbook · Acquisition**) and grouped boxes + Inspector editors; recapture every screenshot and tutorial visual in a media pass before presenting them as current. Every PNG was captured from the real app (local Vite dev/preview server) with the four seeded demo Saved builds from [`scripts/tutorial/seed.mjs`](../../scripts/tutorial/seed.mjs) — Hell Knight Endgame, Animator Endgame, Pyromancer Endgame and Hell Knight Mid 4/6 — and the 2026-12-19 / build 20548371 snapshot.
+Documentation captures for **v4.1.0 — Siralim Atlas (feedback update)**; **these screenshots predate v4.2.0 through v4.4** and have not yet been recaptured, so they show stale copy/navigation/layout (Home/Builds/Codex text nav, old footer, 6-tab Sheet/Team or Edit-tab workspaces, drawers/segments/menus, pre-v4.2 charts, old Optimize theatre/job strip, untrimmed Owner copy, local owner console instead of in-app `#/owner`, no visual boxes/gem-property combobox/master-detail rails). The current v4.3.0-versioned v4.4 UI uses the **Builds landing** (`#/` and `#/builds`, icon-only Builds/Codex topbar, minimal GitHub+Owner footer), Builds/Shared/Compare tabs with master-detail preview rails, approved-only Shared, six-tab workspace (**Sheet · Numbers · Optimize · Upgrade · Playbook · Acquisition**) with visual grouped boxes + Inspector editors, collapsible Codex/Compare rails and lean copy. Recapture in a media pass before presenting screenshots as current. The **Tutorial page, walkthrough media, step visuals, `tutorial.png`/`tutorial-steps.png` and the `scripts/tutorial/` capture/verify pipeline were removed in v4.4**; the remaining 39 PNGs were captured from the real app (local Vite dev/preview server) with the four seeded demo Saved builds from [`scripts/lib/seed.mjs`](../../scripts/lib/seed.mjs) — Hell Knight Endgame, Animator Endgame, Pyromancer Endgame and Hell Knight Mid 4/6 — and the 2026-12-19 / build 20548371 snapshot.
 
 - Desktop captures are **1440×900 at 1x**; phone captures are **390×844 at 2x** (780×1688 PNG): `mobile-home.png`, `optimize-mobile.png`, `playbook-mobile.png` and `playbook-mobile-options.png`.
 - Every PNG is **at or under 300 kB** (captures over budget are palette-quantized with Pillow).
-- **Shared screenshots use deterministic fixtures.** `shared.png`, `shared-inreview.png` and the Shared capture in the tutorial video use Playwright route interception (`scripts/tutorial/fixtures.mjs`) to return sample approved/in-review records and vote totals built from the seeded demo builds. They exist to show the real UI states; nothing is written to the live backend (`iru-api.iru-api.workers.dev`) and no test data is left in any database. Everywhere else the Shared tab, Home pending badge and backend reads use honest empty responses (fixtures are blocked during capture).
-- **`owner-console.png` is the real local PC-only owner console** (`tools/owner-console`, bound to `127.0.0.1`) captured from a read-only queue/detail view of the local backend (GET requests + selecting a queue row; no owner action is clicked and no token reaches the browser). If the console is not running, that capture is skipped with a warning.
-- The **tutorial video** is `public/media/tutorial/tutorial-walkthrough-1080p.mp4` (plus 720p, poster, VTT/SRT, `transcript.md`) — see [`public/media/tutorial/transcript.md`](../../public/media/tutorial/transcript.md).
+- **Shared screenshots used deterministic fixtures** via Playwright route interception (the old `scripts/tutorial/fixtures.mjs` was removed in v4.4) to show sample approved/in-review records built from the seeded demo builds. They exist to show real UI states; nothing is written to the live backend and no test data is left in any database. v4.4 Shared is approved-only (no in-review/status segments), so `shared-inreview.png` shows removed UI.
+- **`owner-console.png` is the real local PC-only owner console** (`tools/owner-console`, bound to `127.0.0.1`) captured from a read-only queue/detail view of the local backend (GET requests + selecting a queue row; no owner action is clicked and no token reaches the browser).
+- Tutorial video/transcript (`public/media/tutorial/**`) and step JPEGs were deleted in v4.4; no tutorial capture/verify script remains.
 
 ## Files
 
 | File | View |
 | --- | --- |
-| `home.png` | Home **Builds** command center: Builds \| Shared segments, Tutorial / Import / New build toolbar, search/sort/filters and the compact saved table (4 seeded builds) with Open + row actions menu |
+| `home.png` | v4.1 Home **Builds** capture: Builds \| Shared segments, Tutorial / Import / New build toolbar, search/sort/filters and compact saved table (4 seeded builds) — stale since v4.4 Builds landing/approved-only Shared/master-detail rail |
 | `command-palette.png` | **Ctrl+K command center** open on Home with query `compare`: Go / Builds / Codex / Actions scopes, typed result tabs and grouped Places, Build tools, Settings and Data tools results |
 | `workbench.png` | Workbench **Sheet** view: six-slot party roster with Innate / Fused / Artifact trait slots, markers and the Inspector dock for Slot 01 (no inline gear panel; gear lives in Team → Gear) |
 | `setup-perks.png` | Workbench **Team → Spec & Perks**: searchable 43-specialization list with category filters, spec detail panel with role tags/mechanics and the inline perk editor with ranks, Anointments and quick actions (no Recommended picks) |
@@ -34,7 +34,7 @@ Documentation captures for **v4.1.0 — Siralim Atlas (feedback update)**; **the
 | `upgrade-paste.png` | Upgrade target combobox on the **Paste** tab with a real share code pasted: Legal badge, change counts and Load target preview |
 | `upgrade-reached.png` | **Upgrade target-reached** panel after applying the full target: “Applied 212 actions — now on target.”, Target reached headline, Legal badge, 0 differences proof, next-step actions (Run Optimize / Compare with target / Choose another target / Save as new build) and the expanded collapsed-diff **121 changed fields** list |
 | `playbook.png` | **Playbook** Compact sheet (22 pages): sticky sheet-options rail (progress, Paper & print, Detail levels, Sections & order, Defaults), toolbar (Snapshot, Share, Export, Print / Save PDF), pager and parchment cover |
-| `playbook-export.png` | Playbook **Export Playbook** dialog: HTML, Markdown with Preview, build JSON (.atlas.json) and Playbook bundle (.playbook.json) options |
+| `playbook-export.png` | v4.1 Playbook **Export Playbook** dialog: HTML, Markdown with Preview, old build JSON (.atlas.json) and Playbook bundle (.playbook.json) options — stale since v4.4 dropped Build JSON (3 formats remain) |
 | `playbook-mobile.png` | **Playbook mobile** (390×844 @2x): compact sticky toolbar (Options · Print / PDF · More), 44px Prev/Next pager with page title and stacked **At a glance** overview cards |
 | `playbook-mobile-options.png` | Playbook mobile **Options sheet**: Sheet options dialog with 22 A4 pages count, Preset (Compact / Full), Jump to section list, checklist progress and Paper & print / Detail levels groups |
 | `codex.png` | **Codex** Creatures tab: search row, category tabs (Creatures / Equipment / World), creature stat grid with class chips, bars, totals and trait/material columns |
@@ -45,58 +45,18 @@ Documentation captures for **v4.1.0 — Siralim Atlas (feedback update)**; **the
 | `scenarios.png` | Codex **Scenarios** list (World → Scenarios): Gate of the Gods entries with PROXY readiness badges, realm/depth/enemy summary lines and Simulate / detail actions |
 | `settings-hub.png` | **Settings** full-page hub (default Storage & backup): grouped Play / Data / App rail, search, local data summary tiles, Export / Import backup and local data by group table |
 | `settings-sim.png` | Settings **Sim & replay** section (`#/settings?section=sim`): ally level, turns, gear assumed, default scenario, realm depth, dummy HP/defense, baselines, replay speed and Restore defaults |
-| `shared.png` | Home **Shared → Approved** tab with sample fixture records (2 approved + 2 in review): submitter, party sprites, reaction vote badges, stage/depth/tags and Open / Save a copy actions |
-| `shared-inreview.png` | Home **Shared → In review** tab with sample pending fixture submissions: In review badges, spec/submitter byline, party, votes, stage/tags and Open action |
+| `shared.png` | v4.1 Home **Shared → Approved** capture (old status segments; v4.4 Shared is approved-only with master-detail preview rail) |
+| `shared-inreview.png` | v4.1 Home **Shared → In review** capture — removed UI in v4.4 (public Shared no longer fetches or shows pending/in-review rows) |
 | `submit.png` | Build-context **Submit** (`#/build/demo_hk_end/submit`) step 1 Describe: build summary with party lineup, title/credit/era/summary/strategy fields, revision selector and Live preview rail |
 | `submit-preview.png` | Submit step 2 **Preview** with filled demo metadata: public card, Readiness rail (fields / errors), Simulated evidence tiles (dummy damage, TTK, survivability, consistency), model coverage and Checks |
-| `tutorial.png` | **Tutorial** page top: single walkthrough video player (poster + play + chapter rail + 12 chapter links), Now playing row, download / captions chips, Quick start grid and step-by-step guides |
-| `tutorial-steps.png` | Tutorial page **Step-by-step tutorials** below the video: visual guide cards with real screenshots, numbered concise steps and route buttons |
-| `mobile-home.png` | Phone Home (390×844 @2x): compact Builds rows, Builds \| Shared segments, toolbar, search/sort/filters, footer links and the three-tab bottom navigation (Builds / Compare / Codex) |
+| `mobile-home.png` | v4.1 Phone Home (390×844 @2x) capture: Builds rows, old Shared segments, footer links and old bottom navigation — stale since v4.4 icon-only Builds/Codex bottom nav |
 | `owner-console.png` | **Owner console** (local PC only, `127.0.0.1`): read-only queue and selected submission detail with stat strip, status tabs, local-only badge and ADMIN ONLY review fields; real local backend data, no action triggered |
 
 New in the feedback update: `sheet-artifact-picker.png`, `codex-hover.png`, `upgrade-reached.png`, `optimize-mobile.png`, `playbook-mobile.png`, `playbook-mobile-options.png` and `owner-console.png`.
 
-## Tutorial step visuals derived from these captures
-
-`capture-docs-screenshots.mjs` resizes 12 fresh captures into the 640×400 JPEG visuals in `public/media/tutorial/`:
-
-| Step visual | Derived from |
-| --- | --- |
-| `step-home.jpg` | `home.png` |
-| `step-setup.jpg` | `setup-perks.png` |
-| `step-workbench.jpg` | `inline-gear.png` (Team → Gear party strip + fixed editor) |
-| `step-numbers.jpg` | `numbers.png` |
-| `step-compare.jpg` | `compare.png` |
-| `step-optimize.jpg` | `optimize-live.png` |
-| `step-upgrade.jpg` | `upgrade.png` |
-| `step-playbook.jpg` | `playbook.png` |
-| `step-codex.jpg` | `codex.png` |
-| `step-settings.jpg` | `settings-hub.png` |
-| `step-shared.jpg` | `shared.png` |
-| `step-submit.jpg` | `submit-preview.png` |
-
 ## Regenerate
 
-Start a dev or preview server and point the capture script at it. The script defaults to `http://127.0.0.1:4342/`; use `--base=` or `BASE_URL` for another port (e.g. a preview server on `4195`). For `owner-console.png`, start the local owner console (`node tools/owner-console/server.mjs --port 8788`, default `http://127.0.0.1:8788/`) or pass `--owner-url=`; without it that one shot is skipped.
-
-```bash
-# Vite dev server (default base)
-node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4342 --strictPort
-
-# Local owner console in another terminal (optional, for owner-console.png)
-node tools/owner-console/server.mjs --port 8788
-
-node scripts/tutorial/capture-docs-screenshots.mjs
-
-# Or a production preview (build first so the Tutorial page + step JPEGs are current)
-npx vite build
-node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4195 --strictPort
-node scripts/tutorial/capture-docs-screenshots.mjs --base=http://127.0.0.1:4195/
-```
-
-The script captures every desktop/mobile screenshot, derives the 640×400 JPEG step visuals, and finally captures the two Tutorial page screenshots. If you capture with `--only=tutorial` against a preview build, run `npx vite build` first so `dist/` contains the current `step-*.jpg` files.
-
-Flags: `--only=home,codex` (comma-separated ids), `--out=<directory>`, `--base=<url>`, `--owner-url=<url>`, `--skip-visuals`, `--visuals-only`. Requirements: Node with Playwright Chromium and Python + Pillow (used to quantize PNGs over 300 kB and to resize JPEG step visuals). Screenshots are not part of the production build (`docs/` is not copied into `dist/`); the step JPEGs are and stay small (~0.35 MB total).
+The old capture/verify pipeline (`scripts/tutorial/capture-docs-screenshots.mjs`, `capture-kit.mjs`, `fixtures.mjs`, `capture-tutorial.mjs`, `verify-tutorial.mjs`, video/music/overlay scripts) was **removed in v4.4** together with the Tutorial page and media. A fresh screenshot capture script/pass will need to be created for the v4.4 UI; `scripts/lib/seed.mjs` remains for seeding demo builds, and `scripts/smoke.mjs` covers current UI behavior (not screenshots). Screenshots are not part of the production build (`docs/` is not copied into `dist/`).
 
 ## Root-site assets
 
@@ -110,8 +70,6 @@ The root portfolio landing page (`irulansb.github.io`, cloned separately) keeps 
 | `atlas-numbers.png` | `numbers.png` |
 | `atlas-playbook.png` | `playbook.png` |
 
-## Related tutorial assets
+## Related assets
 
-- `public/media/tutorial/tutorial-walkthrough-1080p.mp4` — 1:35 walkthrough (H.264 High / AAC), with `tutorial-walkthrough-720p.mp4`, `poster-walkthrough.jpg`, `tutorial-walkthrough.en.vtt`, `tutorial-walkthrough.en.srt` and `transcript.md`.
-- `scripts/tutorial/README.md` — capture/build/verify pipeline for the video and tutorial page.
-- `scripts/tutorial/verify-tutorial.mjs` — ffprobe/asset checks plus Playwright checks of `#/tutorial` and every linked route.
+Tutorial assets and the entire `scripts/tutorial/` directory were removed in v4.4 (no walkthrough video, poster, captions, transcript, step visuals or tutorial route remain). The root-site portfolio repo (separate) still has its own tutorial CTA to update there.
