@@ -9,7 +9,6 @@ import { BuildsProvider } from './lib/store';
 import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
 import { InfoTip } from './components/InfoTip';
-import { Kbd } from './components/obsidian';
 import { EXTERNAL_LINKS } from './lib/externalLinks';
 import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
 import { CloudSyncProvider } from './features/account/CloudSyncProvider';
@@ -263,19 +262,6 @@ function Topbar({
               onClick={onOpenPalette}
             >
               <Search size={15} aria-hidden="true" />
-              <span className="cmdk-trigger-hint" aria-hidden="true"><Kbd>{modKey}</Kbd><Kbd>K</Kbd></span>
-            </button>
-          </InfoTip>
-          <InfoTip asChild content="Keyboard shortcuts (?)" placement="bottom">
-            <button
-              type="button"
-              className="topbar-tool topbar-shortcuts"
-              aria-label="Keyboard shortcuts (?)"
-              aria-keyshortcuts="?"
-              aria-haspopup="dialog"
-              onClick={onOpenShortcuts}
-            >
-              <Keyboard size={15} aria-hidden="true" />
             </button>
           </InfoTip>
           <InfoTip asChild content="Riddle solver (Alt+R)" placement="bottom">
@@ -294,6 +280,18 @@ function Topbar({
         <div className="topbar-tools topbar-tools-right">
           <TopbarJobs />
           <AccountMenu />
+          <InfoTip asChild content="Keyboard shortcuts (?)" placement="bottom">
+            <button
+              type="button"
+              className="topbar-tool topbar-shortcuts"
+              aria-label="Keyboard shortcuts (?)"
+              aria-keyshortcuts="?"
+              aria-haspopup="dialog"
+              onClick={onOpenShortcuts}
+            >
+              <Keyboard size={15} aria-hidden="true" />
+            </button>
+          </InfoTip>
           <InfoTip asChild content={settingsShortcutLabel === '⌘,' ? 'Settings (⌘,)' : 'Settings (Ctrl+,)'} placement="bottom">
             <button
               type="button"

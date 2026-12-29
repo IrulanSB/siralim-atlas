@@ -146,8 +146,8 @@
     width 160ms var(--obs-ease-out),
     opacity 100ms ease;
 }
-/* Topbar tools: left = Search + OS-aware Ctrl/⌘ K, shortcuts, Riddle;
-   right = Jobs, Account and Settings. Icon-only with InfoTip + aria-label. */
+/* Topbar tools: left = Search + Riddle; right = Jobs, Account, Shortcuts, Settings.
+   All icon-only with InfoTip + aria-label. */
 .topbar-tools { display: flex; align-items: center; gap: 3px; flex: none; }
 .topbar-tools-left { margin-left: 4px; }
 .topbar-tools-right { margin-left: auto; }
@@ -173,37 +173,15 @@
 .topbar-tools .topbar-tool:hover { background: #1b211c; border-color: var(--obs-gold-line); color: var(--gold-bright); }
 .topbar-tools .topbar-tool:active { background: #202720; }
 .topbar-tools .topbar-tool:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
-.topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px 0 7px; }
+.topbar-tools .topbar-tool.cmdk-trigger,
 .topbar-tools .topbar-tool.topbar-settings,
-.topbar-tools .topbar-tool.topbar-shortcuts { width: 28px; padding: 0; }
+.topbar-tools .topbar-tool.topbar-shortcuts,
+.topbar-tools .topbar-tool.riddle-trigger { width: 28px; padding: 0; }
 .topbar-tools .topbar-tool.topbar-settings.is-active {
   color: var(--gold-bright);
   background: #1b211c;
   border-color: var(--obs-gold-line-strong);
 }
-/* Riddle solver toolbar trigger is icon-only at every width. */
-.topbar-tools .topbar-tool.riddle-trigger { width: 28px; padding: 0; }
-.topbar-tools .cmdk-trigger-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 1px;
-}
-.topbar-tools .cmdk-trigger-hint .kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  min-width: 18px;
-  padding: 0 4px;
-  border-radius: var(--radius-sm);
-  border: 1px solid #3a3d2c;
-  background: #151915;
-  color: var(--muted);
-  font: 600 11px/1 var(--font-mono);
-  letter-spacing: 0;
-}
-.topbar-tools .topbar-tool:hover .cmdk-trigger-hint .kbd { color: var(--gold-bright); border-color: var(--obs-gold-line-strong); }
 
 /* --- Main + route stage ---------------------------------------------------- */
 .app-main { flex: 1 0 auto; position: relative; min-width: 0; }
@@ -309,9 +287,7 @@
   .topbar-tools-right { margin-left: auto; }
   .topbar-tools .topbar-tool { height: 40px; min-width: 40px; padding: 0; }
   .topbar-tools .topbar-tool svg { width: 17px; height: 17px; }
-  .topbar-tools .topbar-tool.cmdk-trigger { width: 40px; padding: 0; gap: 5px; }
-  /* Touch topbars do not show keyboard shortcut hints; keeps room for jobs/search/settings. */
-  .topbar-tools .cmdk-trigger-hint { display: none; }
+  .topbar-tools .topbar-tool.cmdk-trigger { width: 40px; padding: 0; }
   .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
   .topbar-tools .topbar-tool.riddle-trigger { width: 40px; padding: 0; }
   .topbar-tools .topbar-tool.topbar-shortcuts { width: 40px; padding: 0; }
@@ -396,7 +372,6 @@
     padding-left: max(8px, var(--shell-safe-left));
     padding-right: max(8px, var(--shell-safe-right));
   }
-  .topbar-tools .topbar-tool.cmdk-trigger { gap: 4px; }
 }
 
 /* --- Shared layout primitives (v4.2) ---------------------------------------
