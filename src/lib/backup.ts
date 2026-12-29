@@ -28,7 +28,7 @@ import {
   CORRUPT_BUILDS_BACKUP_KEY, IRU_NAMESPACE_PREFIX, LEGACY_OPTIMIZE_RESULT_PREFIX,
 } from './storageKeys';
 
-export const APP_VERSION = '4.5.0';
+export const APP_VERSION = '4.6.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;

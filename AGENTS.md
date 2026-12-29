@@ -115,7 +115,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
   no GitHub Releases links. Worker ≥6a08371 is required for the v4.4+ frontend (deployed
   2026-12-28 as version `de6fa98b-6499-4e07-a668-10284f4ec0df`, unchanged for the
-  frontend-only v4.5.0 release published 2026-12-29).
+  frontend-only v4.5.0 and v4.6.0 releases published 2026-12-29).
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
@@ -185,7 +185,7 @@ The Vitest suite is consolidated into behavior-focused domain suites (48 files; 
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
+optional `SMOKE_ONLY`) covers v4.5/v4.6 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
 approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats
 formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
 combobox, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
