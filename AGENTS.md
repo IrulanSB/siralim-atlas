@@ -71,6 +71,23 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   live on the Shared toolbar + Profile). Builds/Shared use master list + collapsible remembered
   **visual preview rail**; Codex and Compare right rails are collapsible and remembered; Compare
   Scenarios & base settings is inline (no drawer).
+- **Storage, backups & quota:** saved builds live in localStorage `siralim-atlas.builds.v1` (+
+  `.corrupt-backup`, never auto-deleted by cleanup/quota/boot, excluded from backups; explicit
+  Settings row Clear is allowed). Optimize results/pins are **session-only** (never persisted;
+  legacy `atlas.optimize.result.*` keys are cleaned at boot; reload starts empty). Regenerable
+  caches live in IndexedDB `siralim-atlas-cache` / `kv`: API response caches (pending, votes,
+  subvotes, submission detail), slim optimizer job metadata (no result payloads) and receipt
+  snapshots (newest 12, `receipt:<id>`); IndexedDB unavailable/blocked falls back to memory,
+  NEVER localStorage. Ballots, auth and cloudSync stay in localStorage; receipt metadata stays
+  in localStorage (100 cap) + snapshots in IndexedDB. Quota failure auto-frees only regenerable/
+  orphan/picker-memory keys, retries once and shows a GlobalToast; the error banner appears only
+  if the retry fails and the pending library stays queued for a later retry. Never touch builds,
+  receipts, drafts, notes, ballots, auth, cloudSync or corrupt backup in cleanup/quota paths.
+  Settings has the 16-row storage table (incl. `corruptBackup`, non-clearable `account`),
+  estimated usage meter (~5,242,880 chars), **Free space safely** and **Clear optimizer data**.
+  Slim safe backups allowlist essential prefs and exclude optimizer results/jobs, API caches,
+  corrupt backup, receipts, drafts/submission edits, owner token, picker memory and account
+  state; importing old backups filters those excluded keys. BACKUP_VERSION stays 1.
 - **Workbench visual boxes, notes, actions & scoped peeks:** Workbench has no party-roster
   header bar/footer, no slot-row header, no group headings and no box title bars. Nine
   header-free visual boxes render in two groups — **Loadout** (Artifact, Netherstone, Spell
@@ -149,30 +166,32 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 46 files / 709 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 47 files / 721 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 47 files / 713 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 48 files / 725 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
 | Data validation | `npm run validate:data` | ~2s |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 23 sections; only when relevant) | ~3–5min |
+| UI/browser | `npm run smoke` (Playwright preview suite, 24 sections; only when relevant) | ~3–5min |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (47 files; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (48 files; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
 optional `SMOKE_ONLY`) covers v4.5 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
 approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats
 formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
-combobox, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/Shell,
-mobile/tablet/PWA/guards with external API mocked. Never run `npm run data` for verification.
+combobox, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
+storage (16-row table, usage meter, Free space safely, Clear optimizer data, slim backup + old-backup filtering),
+session-only Optimize results/slim IDB job metadata, IndexedDB API caches + receipt snapshots, boot cleanup,
+quota auto-free/retry + GlobalToast + pending kept, Shell, mobile/tablet/PWA/guards with external API mocked. Never run `npm run data` for verification.
 
 ## Delegation protocol
 

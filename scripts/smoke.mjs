@@ -1,14 +1,17 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.5.0:
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.6 (version stays 4.5.0):
 // Builds landing (no Home nav; icon-only Builds/Codex topbar with pure Search icon + right Jobs/Account/Shortcuts/Settings; GitHub+Owner footer;
 // Builds/Shared/Compare tabs; Builds & Shared master-detail list + collapsible visual preview rail; approved-only Shared + local submissions receipts),
 // Workbench (6-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
 // whole-box Inspector focus, scoped hover cards, Slot/build/box notes + actions in Inspector, roster row ContextMenu,
 // inline gem-property combobox, gem capacity/quick remove, perk-aware advice, Artifact order, picker flow, context-menu swap),
-// Numbers (4 hero tiles + Run overrides, lean stat copy), Replay route, Optimize (config/All jobs/stage), Playbook (Compact default + 3-format Export sheet),
+// Numbers (4 hero tiles + Run overrides, lean stat copy), Replay route, Optimize (config/session results, IDB job metadata, live-only stage),
+// Playbook (Compact default + 3-format Export sheet),
 // Submit (3 steps + direct backend + interaction-only Turnstile), Compare arena/inline Scenarios & base settings + collapsible Details rail
 // (legacy /compare → Builds Compare tab), Codex (class chips + collapsible rail, 5 categories incl Formulas + Data, Fusion glossary/formula),
 // Upgrade (Paste + Non-destructive), Import flows (share link/planner/macro/in-game export), Share modal (link + Submit only),
-// full-page Settings hub + Storage table, responsive layouts, PWA offline and 11px/copy guards.
+// full-page Settings hub + Storage table (usage meter/Free space safely/Clear optimizer data/slim backup + old-backup filtering),
+// v4.6 storage (IndexedDB caches/receipt snapshots/job metadata, session-only results, boot cleanup, quota auto-free + retry + GlobalToast, pending save kept),
+// responsive layouts, PWA offline and 11px/copy guards.
 //
 // Start the production preview first:
 //   npm run build && node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort
@@ -38,6 +41,12 @@ const PLAYBOOK_CONFIG_GLOBAL_KEY = 'atlas.playbook.config.global.v2';
 const OPTIMIZE_CONFIG_GLOBAL_KEY = 'atlas.optimize.config.global.v1';
 const OPTIMIZE_PRESETS_KEY = 'atlas.optimize.presets.v1';
 const ADVISOR_PREFS_KEY = 'atlas.advisor.prefs.v1';
+const OPTIMIZE_JOBS_KEY = 'atlas.optimize.jobs.v1';
+const CORRUPT_BACKUP_KEY = 'siralim-atlas.builds.v1.corrupt-backup';
+const PICKER_MEMORY_PREFIX = 'siralim.atlas.picker.memory.v1.';
+const IRU_BALLOT_PREFIX = 'siralim-atlas.iru.ballots.v1:';
+const IDB_CACHE_DB = 'siralim-atlas-cache';
+const IDB_CACHE_STORE = 'kv';
 
 // ---------------------------------------------------------------------------
 // Fixtures derived from the committed data shards
@@ -90,6 +99,14 @@ const SET_C = [
   'creature:aen-rift-dancer',
   'creature:aegis-angel',
 ];
+
+function validAuthSeed(token = 'auth-keep') {
+  return {
+    token,
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    user: { id: 'user_smoke', username: 'smoke', displayName: 'Smoke', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' },
+  };
+}
 
 function emptyGem() {
   return { spellId: null, tier: 1, propertyIds: [null, null, null] };
@@ -806,6 +823,79 @@ async function readStorageJson(page, key) {
 async function readStoredBuild(page, id) {
   const list = await readStorageJson(page, STORE_KEY);
   return Array.isArray(list) ? list.find((b) => b.id === id) : null;
+}
+async function readIdbEntries(page) {
+  return page.evaluate(({ dbName, storeName }) => new Promise((resolve) => {
+    let req;
+    try { req = indexedDB.open(dbName, 1); } catch { resolve({}); return; }
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName);
+    };
+    req.onerror = () => resolve({});
+    req.onsuccess = () => {
+      const db = req.result;
+      try {
+        if (!db.objectStoreNames.contains(storeName)) { db.close(); resolve({}); return; }
+        const out = {};
+        const tx = db.transaction(storeName, 'readonly');
+        const cur = tx.objectStore(storeName).openCursor();
+        cur.onsuccess = () => {
+          const c = cur.result;
+          if (!c) { db.close(); resolve(out); return; }
+          out[String(c.key)] = String(c.value);
+          c.continue();
+        };
+        cur.onerror = () => { db.close(); resolve(out); };
+        tx.onerror = () => { db.close(); resolve(out); };
+      } catch {
+        try { db.close(); } catch { /* ignore */ }
+        resolve({});
+      }
+    };
+  }), { dbName: IDB_CACHE_DB, storeName: IDB_CACHE_STORE });
+}
+async function writeIdbEntries(page, entries) {
+  await page.evaluate(({ dbName, storeName, pairs }) => new Promise((resolve, reject) => {
+    const req = indexedDB.open(dbName, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName);
+    };
+    req.onerror = () => reject(new Error('IndexedDB open failed'));
+    req.onsuccess = () => {
+      const db = req.result;
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        for (const [key, value] of pairs) store.put(String(value), String(key));
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { db.close(); reject(new Error('IndexedDB write failed')); };
+        tx.onabort = () => { db.close(); reject(new Error('IndexedDB write aborted')); };
+      } catch (err) {
+        try { db.close(); } catch { /* ignore */ }
+        reject(err);
+      }
+    };
+  }), { dbName: IDB_CACHE_DB, storeName: IDB_CACHE_STORE, pairs: entries });
+}
+async function waitForIdbValue(page, key, timeout = 6000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const entries = await readIdbEntries(page);
+    if (Object.prototype.hasOwnProperty.call(entries, key)) return entries[key];
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`IndexedDB key not found: ${key}`);
+}
+async function waitForIdbPrefixCleared(page, prefix, timeout = 6000) {
+  const deadline = Date.now() + timeout;
+  let leftover = [];
+  while (Date.now() < deadline) {
+    const entries = await readIdbEntries(page);
+    leftover = Object.keys(entries).filter((k) => k.startsWith(prefix));
+    if (leftover.length === 0) return;
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`IndexedDB prefix not cleared: ${prefix} (${leftover.join(', ')})`);
 }
 async function waitStored(page, id, expr, timeout = 5000) {
   await page.waitForFunction(({ id: buildId, expr: code }) => {
@@ -1832,7 +1922,13 @@ try {
     assert(/Net \+13/.test(norm(await voteBar2.innerText())), `vote updates net to +13: ${norm(await voteBar2.innerText()).slice(0, 180)}`);
     assert(api.calls.some((c) => c === 'POST /v1/atlas/submissions/sub_smokeapproved0001/vote'), `vote POST called: ${api.calls.join(' | ')}`);
     const ballotRaw = await page.evaluate(() => localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_smokeapproved0001'));
-    assert(ballotRaw && JSON.parse(ballotRaw).token === 'ballot_smoke_1', 'ballot token persisted under iru api cache prefix');
+    assert(ballotRaw && JSON.parse(ballotRaw).token === 'ballot_smoke_1', 'ballot token persisted in localStorage (persistent account/ballot key, not cache)');
+    const lsIruScan = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('siralim-atlas.iru.')));
+    assert(lsIruScan.length > 0 && lsIruScan.every((k) => k === 'siralim-atlas.iru.ballots.v1:sub_smokeapproved0001'), `only persistent ballot key stays in localStorage; API response caches are not localStorage: ${lsIruScan.join(', ')}`);
+    await waitForIdbValue(page, 'siralim-atlas.iru.subvotes.v1:sub_smokeapproved0001');
+    await waitForIdbValue(page, 'siralim-atlas.iru.submission.v1:sub_smokeapproved0001');
+    const idbIruScan = Object.keys(await readIdbEntries(page)).filter((k) => k.startsWith('siralim-atlas.iru.'));
+    assert(idbIruScan.includes('siralim-atlas.iru.subvotes.v1:sub_smokeapproved0001') && idbIruScan.includes('siralim-atlas.iru.submission.v1:sub_smokeapproved0001'), `API response caches (votes + submission detail) live in IndexedDB siralim-atlas-cache/kv: ${idbIruScan.join(', ')}`);
     assert(api.voteRequests?.[0]?.body?.turnstileToken === 'smoke-turnstile-token', 'vote request carried Turnstile token');
     await page.waitForTimeout(200);
     const turnstileAfterVote = await page.evaluate(() => ({ renders: window.__turnstileRenders, resets: window.__turnstileResets, removes: window.__turnstileRemoves }));
@@ -1842,7 +1938,7 @@ try {
     await assertNoNativeTitles(page, 'Shared API page');
     await assertFontFloor(page, 'Shared API page');
     await shot(page, '01e-shared-live-api', false);
-    ok('Shared mocked API (approved-only): live approved feed + id-based votes (no pending/status fetches, no segments/pending rows), stale marker, rail live votes, in-review id shows Build not found, approved page VotingBar enabled + interaction-only Turnstile from config key (single render, hidden after ballot token), vote POST updates net +13 + ballot token persistence');
+    ok('Shared mocked API (approved-only): live approved feed + id-based votes (no pending/status fetches, no segments/pending rows), stale marker, rail live votes, in-review id shows Build not found, approved page VotingBar enabled + interaction-only Turnstile from config key (single render, hidden after ballot token), vote POST updates net +13 + ballot token persisted in localStorage while API response caches (votes/detail) live in IndexedDB kv (no cache keys in localStorage)');
     await context.close();
   }
 
@@ -3031,8 +3127,13 @@ try {
     assert(lastSubmit.turnstileToken === 'smoke-turnstile-token', 'backend POST carries Turnstile token');
     assert(Array.isArray(lastSubmit.build?.party) && lastSubmit.build.party.filter((s) => !!s.creatureId).length === 6, 'backend POST carries canonical 6-creature build');
     assert(api.calls.some((c) => c === 'POST /v1/atlas/submissions'), 'submit called backend POST /v1/atlas/submissions');
-    const storedReceipts = await readStorageJson(page, RECEIPTS_KEY);
+    const storedReceiptsRaw = await page.evaluate((key) => window.localStorage.getItem(key), RECEIPTS_KEY);
+    const storedReceipts = storedReceiptsRaw ? JSON.parse(storedReceiptsRaw) : null;
     assert(Array.isArray(storedReceipts) && storedReceipts.length === 1 && storedReceipts[0].id === 'sub_smokecreated01' && storedReceipts[0].buildId === MAIN_BUILD.id && /^[a-f0-9]{16}$/.test(storedReceipts[0].buildHash || ''), `receipt saved with buildId + buildHash: ${JSON.stringify(storedReceipts?.[0])?.slice(0, 220)}`);
+    assert(storedReceipts[0].snapshot === undefined && !/"snapshot"/.test(storedReceiptsRaw), 'receipt metadata in localStorage has no snapshot payload');
+    const receiptSnapRaw = await waitForIdbValue(page, 'receipt:sub_smokecreated01');
+    const receiptSnap = JSON.parse(receiptSnapRaw);
+    assert(receiptSnap && receiptSnap.build && Array.isArray(receiptSnap.build.party) && receiptSnap.meta && receiptSnap.meta.title === 'Smoke Evoker Submission' && receiptSnap.meta.credit === 'Smoke Submitter', `receipt detail snapshot stored in IndexedDB: ${receiptSnapRaw.slice(0, 160)}`);
     await assertNoStaleCopy(page, 'Submit confirmation');
     await assertFontFloor(page, 'Submit confirmation');
     await shot(page, '30b-submit-confirmation', false);
@@ -3051,7 +3152,7 @@ try {
     await assertFontFloor(page, 'Submit');
     await assertNoStaleCopy(page, 'Submit');
     await assertNoNativeTitles(page, 'Submit');
-    ok('Submit v4.2: home row Submit -> 3-step Describe/Preview/Submit with 6-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt buildId/buildHash persisted, Home In review chip + Submissions panel, 0 native titles');
+    ok('Submit v4.2/v4.6: home row Submit -> 3-step Describe/Preview/Submit with 6-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt metadata buildId/buildHash persisted in localStorage (no snapshot) + receipt detail snapshot in IndexedDB kv, Home In review chip + Submissions panel, 0 native titles');
     await context.close();
   }
 
@@ -3294,6 +3395,15 @@ try {
 
   // ---------------------------------------------------------------- Settings v4 full-page hub, sections, storage table, backup, deep links
   if (want('settings')) {
+    const legacyOptimizerResultGlobal = 'atlas.optimize.result.global.v1';
+    const legacyOptimizerResultBuild = `atlas.optimize.result.build.${MAIN_BUILD.id}.v1`;
+    const optimizeConfigBuildKey = `atlas.optimize.config.build.${MAIN_BUILD.id}.v1`;
+    const pickerMemoryKey = `${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`;
+    const accountKeys = [
+      'siralim-atlas.iru.auth.v1',
+      'siralim-atlas.iru.cloudSync.v1',
+      'siralim-atlas.iru.ballots.v1:sub_settings_receipt1',
+    ];
     const seedStorage = {
       [SIM_OPTIONS_KEY]: { ...DEFAULT_SIM_OPTIONS, horizon: 6, gearMode: 'max' },
       [RECEIPTS_KEY]: [
@@ -3301,9 +3411,20 @@ try {
       ],
       'siralim-atlas.submit-draft.v1': { title: 'Single draft' },
       'siralim-atlas.submit-drafts.v2': { [MAIN_BUILD.id]: { title: 'Per-build draft' } },
+      [LAST_EXPORT_KEY]: '2026-12-22T09:30:00.000Z',
+      [CORRUPT_BACKUP_KEY]: '[{"broken":',
+      'siralim-atlas.owner.token.v1': 'owner-smoke-secret',
+      'siralim-atlas.iru.auth.v1': validAuthSeed(),
+      'siralim-atlas.iru.cloudSync.v1': { enabled: true },
+      'siralim-atlas.iru.ballots.v1:sub_settings_receipt1': { token: 'ballot-keep' },
+      [pickerMemoryKey]: { query: 'angel' },
+      [optimizeConfigBuildKey]: { version: 1, goals: {}, moves: {}, constraints: {} },
+      // Seeded legacy keys: boot cleanup must remove these without touching protected data.
+      [legacyOptimizerResultGlobal]: { snapshot: { result: {} }, pins: [] },
+      [legacyOptimizerResultBuild]: { snapshot: { result: {} }, pins: [] },
+      [OPTIMIZE_JOBS_KEY]: { version: 1, jobs: [] },
       'siralim-atlas.iru.votes.v1:4101': { savedAt: 1, data: {} },
       'siralim-atlas.iru.pending.v1': { savedAt: 1, data: { pending: [] } },
-      [LAST_EXPORT_KEY]: '2026-12-22T09:30:00.000Z',
     };
     const { context, page } = await newPage(
       { width: 1440, height: 1000 },
@@ -3312,6 +3433,41 @@ try {
     await gotoRoute(page, '/settings');
     await page.waitForSelector('.settings-page');
     await page.waitForTimeout(450);
+
+    // Boot cleanup removed legacy optimizer results/jobs + legacy API cache keys while keeping protected data.
+    const bootScan = await page.evaluate(() => ({
+      keys: Object.keys(localStorage),
+      corrupt: localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup'),
+      owner: localStorage.getItem('siralim-atlas.owner.token.v1'),
+      auth: localStorage.getItem('siralim-atlas.iru.auth.v1'),
+      cloud: localStorage.getItem('siralim-atlas.iru.cloudSync.v1'),
+      ballot: localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_settings_receipt1'),
+      picker: localStorage.getItem('siralim.atlas.picker.memory.v1.build_smoke_main.creature'),
+      optConfig: localStorage.getItem('atlas.optimize.config.build.build_smoke_main.v1'),
+    }));
+    const bootForbidden = bootScan.keys.filter((k) => k.startsWith('atlas.optimize.result.') || k === 'atlas.optimize.jobs.v1' || k === 'siralim-atlas.iru.votes.v1:4101' || k === 'siralim-atlas.iru.pending.v1');
+    assert(bootForbidden.length === 0, `boot cleanup removes legacy optimizer result/jobs + legacy API cache keys: ${bootForbidden.join(', ')}`);
+    assert(bootScan.corrupt != null && bootScan.owner === 'owner-smoke-secret' && bootScan.auth != null && bootScan.cloud != null && bootScan.ballot != null && bootScan.picker != null && bootScan.optConfig != null, 'boot cleanup keeps builds/corrupt backup/receipts/drafts/owner token/account/picker memory/optimizer config');
+
+    // Seed IndexedDB cache entries (fresh API cache, receipt snapshot, paused job metadata) then reload.
+    const nowSeed = Date.now();
+    await writeIdbEntries(page, [
+      ['siralim-atlas.iru.votes.v1:4101', JSON.stringify({ savedAt: nowSeed, data: { issueNumber: 4101, up: 1, down: 0, heart: 0, laugh: 0, hooray: 0, confused: 0, rocket: 0, eyes: 0, total: 1, net: 1, capturedAt: new Date(nowSeed).toISOString(), stale: false } })],
+      ['siralim-atlas.iru.pending.v1', JSON.stringify({ savedAt: nowSeed, data: { pending: [], generatedAt: '', stale: false, repo: 'IrulanSB/siralim-atlas' } })],
+      ['receipt:sub_settings_receipt1', JSON.stringify({ build: MAIN_BUILD, meta: { title: 'Settings Receipt', credit: 'Smoke Author', era: 'story', summary: 'Settings receipt snapshot.', strategy: 'Keep it.' } })],
+      [OPTIMIZE_JOBS_KEY, JSON.stringify({
+        version: 1, savedAt: nowSeed,
+        jobs: [{
+          id: 'optjob-smoke', buildId: MAIN_BUILD.id, buildName: MAIN_BUILD.name, requestKey: 'smoke-key', request: {},
+          presetLabel: 'Balanced', movesSummary: '', poolLabel: 'Current build', status: 'paused', createdAt: nowSeed,
+          progress: { phase: 'Paused', pct: 0 },
+        }],
+      })],
+    ]);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.settings-page');
+    await page.waitForTimeout(500);
+
     // Default landing storage, normalized URL, rail groups.
     assert(/\/settings\?section=storage$/.test(page.url()), `Settings canonicalizes to ?section=storage default: ${page.url()}`);
     const railLabels = (await page.locator('.settings-rail-btn').allInnerTexts()).map(norm);
@@ -3320,15 +3476,31 @@ try {
     assert(groupLabels.join('|') === 'play|data|app', `Settings rail groups Play/Data/App: ${groupLabels.join(' | ')}`);
     assert((await page.locator('.settings-rail-btn.is-active').innerText()).trim() === 'Storage & backup', 'Storage & backup active by default');
 
-    // Storage & backup: summary, table rows, backup export, invalid import, preview cancel, clear groups.
+    // Storage & backup: summary, usage meter, 16-row table, backup export, Free space safely, Clear optimizer data.
     const storageSec = page.locator('#settings-sec-storage');
     const summaryText = norm(await storageSec.locator('.settings-storage-summary').innerText());
     assert(/Saved builds 3/i.test(summaryText) && /Total size/i.test(summaryText) && /Last export/i.test(summaryText), `Storage summary shows 3 builds/size/last export: ${summaryText}`);
+    const usageText = norm(await storageSec.locator('.settings-usage').innerText());
+    const usageNow = Number(await storageSec.locator('.settings-usage [role="progressbar"][aria-label="Estimated localStorage usage"]').getAttribute('aria-valuenow'));
+    assert(/estimated localstorage usage/i.test(usageText) && /of ~10\.0 MB \(\d+(\.\d+)?%\)/.test(usageText) && /~5,242,880 chars/.test(usageText) && /10\.5 MB/.test(usageText) && /IndexedDB caches/.test(usageText), `usage meter shows estimated localStorage quota/usage: ${usageText.slice(0, 260)}`);
+    assert(Number.isFinite(usageNow) && usageNow > 0 && usageNow <= 100, `usage meter progressbar value is a real percent: ${usageNow}`);
+    assert((await storageSec.locator('.settings-usage .info-tip button').count()) === 1, 'usage meter exposes InfoTip trigger');
+    await page.waitForFunction(() => {
+      const rowText = (id) => document.querySelector(`tr[data-storage-group="${id}"]`)?.textContent || '';
+      return /2 entries/.test(rowText('optimizer')) && /2 entries/.test(rowText('apiCache')) && /4 entries/.test(rowText('submissions'));
+    }, null, { timeout: 5000 });
     const tableRows = await storageSec.locator('.settings-data-table tbody tr[data-storage-group]').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-storage-group'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() })));
     const rowIds = tableRows.map((r) => r.id);
-    assert(rowIds.join(',') === 'builds,sim,optimizer,playbook,advisor,compare,codex,picker,submissions,other,apiCache,session,sprites,appShell', `Storage table 14 groups: ${rowIds.join(', ')}`);
+    assert(rowIds.join(',') === 'builds,sim,optimizer,playbook,advisor,compare,codex,picker,submissions,corruptBackup,account,other,apiCache,session,sprites,appShell', `Storage table 16 groups: ${rowIds.join(', ')}`);
     const rowOf = (id) => tableRows.find((r) => r.id === id)?.text || '';
-    assert(/3 entries/.test(rowOf('submissions')) && /2 entries/.test(rowOf('apiCache')), `submissions row counts drafts+receipts (3) and API cache row counts 2: submissions="${rowOf('submissions')}" apiCache="${rowOf('apiCache')}"`);
+    assert(/4 entries/.test(rowOf('submissions')), `submissions row counts drafts+receipt metadata (3 local) + IndexedDB receipt snapshot (1): "${rowOf('submissions')}"`);
+    assert(/2 entries/.test(rowOf('apiCache')), `API cache row counts 2 IndexedDB cache entries: "${rowOf('apiCache')}"`);
+    assert(/2 entries/.test(rowOf('optimizer')), `optimizer row counts per-build config + IndexedDB job metadata: "${rowOf('optimizer')}"`);
+    const corruptRowEl = storageSec.locator('tr[data-storage-group="corruptBackup"]');
+    assert(/1 entry/.test(rowOf('corruptBackup')) && /never auto-deleted or backed up/i.test(norm(await corruptRowEl.innerText())) && (await corruptRowEl.locator('button', { hasText: 'Clear' }).count()) === 1, `corrupt backup row lists the preserved payload with explicit Clear: "${rowOf('corruptBackup')}"`);
+    const accountRowEl = storageSec.locator('tr[data-storage-group="account"]');
+    assert(/3 entries/.test(rowOf('account')) && /Kept/.test(norm(await accountRowEl.innerText())) && (await accountRowEl.locator('button').count()) === 0, `account row lists auth/cloudSync/ballot keys as Kept (non-clearable): "${rowOf('account')}"`);
+    assert(await page.evaluate((keys) => keys.every((k) => localStorage.getItem(k) != null), accountKeys), 'account keys remain in localStorage after boot cleanup');
     const [backupDownload] = await Promise.all([
       page.waitForEvent('download', { timeout: 10000 }),
       storageSec.locator('button', { hasText: 'Export backup' }).click(),
@@ -3338,9 +3510,65 @@ try {
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
     assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.5.0', `backup format/version/appVersion 4.5.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
-    assert(backupJson.prefs && typeof backupJson.prefs === 'object' && 'siralim-atlas.submit-drafts.v2' in backupJson.prefs && !('siralim-atlas.iru.pending.v1' in backupJson.prefs), 'backup includes submission drafts and excludes API cache');
+    const backupPrefKeys = Object.keys(backupJson.prefs || {});
+    assert(backupJson.prefs && typeof backupJson.prefs === 'object' && backupPrefKeys.includes(SIM_OPTIONS_KEY) && backupPrefKeys.includes(optimizeConfigBuildKey), `slim backup includes essential preferences (sim options + optimizer config): ${backupPrefKeys.join(', ')}`);
+    const excludedBackupKeys = [
+      'siralim-atlas.submit-drafts.v2', 'siralim-atlas.submit-draft.v1', 'siralim-atlas.submissions.v1',
+      'siralim-atlas.submissions.edits.v1', 'siralim-atlas.owner.token.v1', CORRUPT_BACKUP_KEY,
+      legacyOptimizerResultGlobal, legacyOptimizerResultBuild, OPTIMIZE_JOBS_KEY,
+    ];
+    const leakedBackupPrefs = backupPrefKeys.filter((k) => excludedBackupKeys.includes(k) || k.startsWith('atlas.optimize.result.') || k.startsWith('siralim-atlas.iru.') || k.startsWith(PICKER_MEMORY_PREFIX));
+    assert(leakedBackupPrefs.length === 0, `slim backup excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory: ${leakedBackupPrefs.join(', ')}`);
     await page.waitForSelector('#settings-sec-storage .settings-status');
     assert(/Backup exported: 3 builds/.test(norm(await storageSec.locator('.settings-status').first().innerText())), 'backup export status confirms 3 builds');
+
+    // Free space safely: removes picker memory/orphan/expired IDB cache only; keeps builds/receipts/etc.
+    const orphanPerBuildKey = 'atlas.playbook.progress.orphan-smoke.v1';
+    const injectedPickerKey = `${PICKER_MEMORY_PREFIX}${ALPHA_BUILD.id}.spell`;
+    await page.evaluate(({ pickerKey, orphanKey }) => {
+      window.localStorage.setItem(pickerKey, JSON.stringify({ query: 'fire' }));
+      window.localStorage.setItem(orphanKey, JSON.stringify({ steps: [] }));
+    }, { pickerKey: injectedPickerKey, orphanKey: orphanPerBuildKey });
+    await writeIdbEntries(page, [['siralim-atlas.iru.votes.v1:9999', JSON.stringify({ savedAt: 1, data: {} })]]);
+    await storageSec.locator('button', { hasText: 'Free space safely' }).click();
+    await storageSec.locator('.settings-status').filter({ hasText: /Freed .* safely; builds and receipts kept\./ }).waitFor({ timeout: 5000 });
+    const freeScan = await page.evaluate(({ pickerPrefix, orphanKey }) => ({
+      pickerKeys: Object.keys(localStorage).filter((k) => k.startsWith(pickerPrefix)),
+      orphan: localStorage.getItem(orphanKey),
+      corrupt: localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup'),
+      owner: localStorage.getItem('siralim-atlas.owner.token.v1'),
+      receipts: localStorage.getItem('siralim-atlas.submissions.v1'),
+      drafts: localStorage.getItem('siralim-atlas.submit-drafts.v2'),
+      builds: JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]').length,
+      accountCount: ['siralim-atlas.iru.auth.v1', 'siralim-atlas.iru.cloudSync.v1', 'siralim-atlas.iru.ballots.v1:sub_settings_receipt1'].filter((k) => localStorage.getItem(k) != null).length,
+      optConfig: localStorage.getItem('atlas.optimize.config.build.build_smoke_main.v1'),
+    }), { pickerPrefix: PICKER_MEMORY_PREFIX, orphanKey: orphanPerBuildKey });
+    assert(freeScan.pickerKeys.length === 0 && freeScan.orphan === null, `Free space safely removes picker memory + orphan per-build keys: ${freeScan.pickerKeys.join(', ')}`);
+    assert(freeScan.corrupt != null && freeScan.owner === 'owner-smoke-secret' && freeScan.receipts != null && freeScan.drafts != null && freeScan.builds === 3 && freeScan.accountCount === 3 && freeScan.optConfig != null, `Free space safely keeps builds/receipts/drafts/corrupt backup/owner token/account/optimizer config: ${JSON.stringify({ ...freeScan, receipts: !!freeScan.receipts, drafts: !!freeScan.drafts, corrupt: !!freeScan.corrupt, optConfig: !!freeScan.optConfig })}`);
+    const idbAfterFree = await readIdbEntries(page);
+    assert(!Object.prototype.hasOwnProperty.call(idbAfterFree, 'siralim-atlas.iru.votes.v1:9999'), 'Free space safely prunes expired IndexedDB API cache entries');
+    assert(Object.prototype.hasOwnProperty.call(idbAfterFree, 'siralim-atlas.iru.votes.v1:4101') && Object.prototype.hasOwnProperty.call(idbAfterFree, 'siralim-atlas.iru.pending.v1') && Object.prototype.hasOwnProperty.call(idbAfterFree, 'receipt:sub_settings_receipt1') && Object.prototype.hasOwnProperty.call(idbAfterFree, OPTIMIZE_JOBS_KEY), 'Free space safely keeps fresh API cache, receipt snapshot and paused job metadata');
+    await page.waitForTimeout(350);
+
+    // Clear optimizer data: clears optimizer configs/jobs/results in localStorage + IndexedDB; keeps other data.
+    await storageSec.locator('button', { hasText: 'Clear optimizer data' }).click();
+    await storageSec.locator('.settings-status').filter({ hasText: /Optimizer data and results cleared\./ }).waitFor({ timeout: 5000 });
+    const optClearScan = await page.evaluate(() => ({
+      optimizeKeys: Object.keys(localStorage).filter((k) => k.includes('optimize')),
+      optConfig: localStorage.getItem('atlas.optimize.config.build.build_smoke_main.v1'),
+      corrupt: localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup'),
+      owner: localStorage.getItem('siralim-atlas.owner.token.v1'),
+      receipts: localStorage.getItem('siralim-atlas.submissions.v1'),
+      builds: JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]').length,
+      auth: localStorage.getItem('siralim-atlas.iru.auth.v1'),
+    }));
+    assert(optClearScan.optimizeKeys.length === 0 && optClearScan.optConfig === null, `Clear optimizer data removes optimizer localStorage keys: ${optClearScan.optimizeKeys.join(', ')}`);
+    assert(optClearScan.corrupt != null && optClearScan.owner === 'owner-smoke-secret' && optClearScan.receipts != null && optClearScan.builds === 3 && optClearScan.auth != null, 'Clear optimizer data keeps builds/receipts/corrupt backup/owner token/account');
+    const idbAfterOptClear = await readIdbEntries(page);
+    assert(!Object.prototype.hasOwnProperty.call(idbAfterOptClear, OPTIMIZE_JOBS_KEY), 'Clear optimizer data removes IndexedDB optimizer job metadata');
+    assert(Object.prototype.hasOwnProperty.call(idbAfterOptClear, 'receipt:sub_settings_receipt1') && Object.prototype.hasOwnProperty.call(idbAfterOptClear, 'siralim-atlas.iru.votes.v1:4101'), 'Clear optimizer data keeps receipt snapshot + API cache');
+    await page.waitForTimeout(300);
+
     const fileInput = storageSec.locator('input[type="file"]');
     await fileInput.setInputFiles({ name: 'bad-backup.json', mimeType: 'application/json', buffer: Buffer.from('{oops') });
     await storageSec.locator('.settings-error').waitFor();
@@ -3364,9 +3592,17 @@ try {
       await page.waitForTimeout(300);
     };
     await clearGroup('submissions');
+    await waitForIdbPrefixCleared(page, 'receipt:');
     assert((await readStorageJson(page, RECEIPTS_KEY)) == null && (await readStorageJson(page, 'siralim-atlas.submit-draft.v1')) == null && (await readStorageJson(page, 'siralim-atlas.submit-drafts.v2')) == null, 'clearing submissions row removes drafts + receipts keys');
+    const idbAfterClearSubs = await readIdbEntries(page);
+    assert(Object.keys(idbAfterClearSubs).every((k) => !k.startsWith('receipt:')), 'clearing submissions row removes IndexedDB receipt snapshots');
+    assert(await page.evaluate(() => localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup') != null && localStorage.getItem('siralim-atlas.owner.token.v1') === 'owner-smoke-secret' && localStorage.getItem('siralim-atlas.iru.auth.v1') != null), 'clearing submissions keeps corrupt backup/owner token/account keys');
     await clearGroup('apiCache');
-    assert((await readStorageJson(page, 'siralim-atlas.iru.votes.v1:4101')) == null && (await readStorageJson(page, 'siralim-atlas.iru.pending.v1')) == null, 'clearing API cache row removes iru cache keys');
+    await waitForIdbPrefixCleared(page, 'siralim-atlas.iru.');
+    const idbAfterClearApi = await readIdbEntries(page);
+    assert(Object.keys(idbAfterClearApi).every((k) => !k.startsWith('siralim-atlas.iru.')), `clearing API cache row removes IndexedDB API cache entries: ${Object.keys(idbAfterClearApi).join(', ')}`);
+    assert((await readStorageJson(page, 'siralim-atlas.iru.votes.v1:4101')) == null && (await readStorageJson(page, 'siralim-atlas.iru.pending.v1')) == null, 'no legacy API cache keys in localStorage');
+    assert(await page.evaluate((keys) => keys.every((k) => localStorage.getItem(k) != null), accountKeys), 'clearing API cache keeps account/auth/ballot keys');
     assert((await readStorageJson(page, STORE_KEY))?.length === 3, 'clearing groups leaves saved builds intact');
     const danger = storageSec.locator('.settings-danger-zone');
     await danger.locator('summary').click();
@@ -3501,8 +3737,252 @@ try {
     await assertNoStaleCopy(page, 'Settings');
     await assertNoNativeTitles(page, 'Settings');
     await assertFontFloor(page, 'Settings');
-    ok('Settings v4.5.0 (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.5.0 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v4.5.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
+
+    // Older backup import filters excluded keys (never refills caches/results/receipts/drafts/owner token/corrupt backup/account).
+    const legacyBackupPrefs = {
+      [SIM_OPTIONS_KEY]: JSON.stringify({ ...DEFAULT_SIM_OPTIONS, horizon: 9 }),
+      'siralim-atlas.submissions.v1': JSON.stringify([{ id: 'sub_legacy_import', title: 'Legacy Receipt', slugHint: 'legacy', createdAt: '2026-12-01T00:00:00.000Z' }]),
+      'siralim-atlas.submit-draft.v1': JSON.stringify({ title: 'legacy draft' }),
+      'siralim-atlas.submit-drafts.v2': JSON.stringify({ [MAIN_BUILD.id]: { title: 'legacy per-build draft' } }),
+      'siralim-atlas.submissions.edits.v1': JSON.stringify({ sub_legacy_import: { buildId: MAIN_BUILD.id } }),
+      'siralim-atlas.owner.token.v1': 'legacy-stolen-token',
+      [CORRUPT_BACKUP_KEY]: 'legacy-corrupt',
+      [legacyOptimizerResultGlobal]: JSON.stringify({ snapshot: { result: {} }, pins: [] }),
+      [`atlas.optimize.result.build.${MAIN_BUILD.id}.v1`]: JSON.stringify({ snapshot: { result: {} }, pins: [] }),
+      [OPTIMIZE_JOBS_KEY]: JSON.stringify({ version: 1, jobs: [] }),
+      [`${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`]: JSON.stringify({ query: 'legacy' }),
+      'siralim-atlas.iru.auth.v1': JSON.stringify({ token: 'legacy-auth' }),
+      'siralim-atlas.iru.cloudSync.v1': JSON.stringify({ enabled: true }),
+      'siralim-atlas.iru.ballots.v1:sub_legacy_import': JSON.stringify({ token: 'legacy-ballot' }),
+      'siralim-atlas.iru.votes.v1:4101': JSON.stringify({ savedAt: 1, data: {} }),
+    };
+    const legacyBackup = {
+      format: 'siralim-atlas-backup', version: 1, exportedAt: '2026-12-20T00:00:00.000Z', appVersion: '4.5.0',
+      builds: [ALPHA_BUILD],
+      prefs: legacyBackupPrefs,
+    };
+    // Use a fresh context (no re-seeding init script) so old target/imported keys cannot be re-added.
+    {
+      const { context: impCtx, page: impPage } = await newPage({ width: 1440, height: 1000 }, { apiMock: { enabled: false } });
+      await gotoRoute(impPage, '/settings?section=storage');
+      await impPage.waitForSelector('#settings-sec-storage');
+      await impPage.waitForTimeout(300);
+      await impPage.evaluate((corruptKey) => {
+        localStorage.setItem('siralim-atlas.submissions.v1', JSON.stringify([{ id: 'sub_old_target', title: 'Old target receipt', createdAt: '2026-12-01T00:00:00.000Z' }]));
+        localStorage.setItem('siralim-atlas.submit-drafts.v2', JSON.stringify({ old_target: { title: 'old target draft' } }));
+        localStorage.setItem('siralim-atlas.owner.token.v1', 'old-target-token');
+        localStorage.setItem(corruptKey, 'old-target-corrupt');
+        localStorage.setItem('siralim-atlas.iru.auth.v1', JSON.stringify({ token: 'old-target-auth' }));
+        localStorage.setItem('siralim-atlas.iru.cloudSync.v1', JSON.stringify({ enabled: true }));
+      }, CORRUPT_BACKUP_KEY);
+      const legacyFileInput = impPage.locator('#settings-sec-storage input[type="file"]');
+      await legacyFileInput.setInputFiles({
+        name: 'old-backup-v45.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(legacyBackup)),
+      });
+      await impPage.waitForSelector('.settings-preview');
+      const legacyPreview = norm(await impPage.locator('.settings-preview').innerText());
+      assert(/old-backup-v45\.json/.test(legacyPreview) && /1 build/.test(legacyPreview) && /14 excluded entries from an older backup will be ignored/i.test(legacyPreview), `old-backup preview reports ignored excluded entries: ${legacyPreview.slice(0, 280)}`);
+      await impPage.locator('.settings-preview button', { hasText: 'Replace local data' }).click();
+      await impPage.waitForSelector('.home', { timeout: 10000 });
+      await impPage.waitForTimeout(400);
+      const excludedLegacyKeys = Object.keys(legacyBackupPrefs).filter((k) => k !== SIM_OPTIONS_KEY);
+      const importScan = await impPage.evaluate((keys) => ({
+        store: localStorage.getItem('siralim-atlas.builds.v1'),
+        sim: localStorage.getItem('atlas.sim.options.v3'),
+        loadedExcluded: Object.fromEntries(keys.filter((k) => localStorage.getItem(k) != null).map((k) => [k, String(localStorage.getItem(k)).slice(0, 80)])),
+      }), excludedLegacyKeys);
+      const importedBuilds = JSON.parse(importScan.store || '[]');
+      const importedSim = JSON.parse(importScan.sim || '{}');
+      assert(importedBuilds.length === 1 && importedBuilds[0].id === ALPHA_BUILD.id && importedSim.horizon === 9, `old backup import replaces builds with its 1 build and applies allowed prefs: ${JSON.stringify({ builds: importedBuilds.map((b) => b.id), horizon: importedSim.horizon })}`);
+      assert(Object.keys(importScan.loadedExcluded).length === 0, `old backup import writes none of the excluded pref keys (nor keeps old target excluded keys): ${JSON.stringify(importScan.loadedExcluded)}`);
+      const importForbiddenScan = await impPage.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('atlas.optimize.result.') || k.startsWith('siralim-atlas.iru.') || k.startsWith('siralim.atlas.picker.memory.') || ['siralim-atlas.submissions.v1', 'siralim-atlas.submit-draft.v1', 'siralim-atlas.submit-drafts.v2', 'siralim-atlas.owner.token.v1', 'siralim-atlas.builds.v1.corrupt-backup'].includes(k)));
+      assert(importForbiddenScan.length === 0, `imported old backup leaves no excluded keys in localStorage: ${importForbiddenScan.join(', ')}`);
+      await impCtx.close();
+    }
+
+    ok('Settings v4.6 (version 4.5.0, lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats, usage meter (~10.5 MB / ~5,242,880 chars) + InfoTip, slim backup export v4.5.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds/receipts/caches, boot cleanup removes legacy keys, clear groups + Delete everything modal, old-backup import filters excluded keys, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v4.5.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
+  }
+
+  // ---------------------------------------------------------------- v4.6 storage recovery (boot cleanup, session-only results, quota auto-free/retry/toast, pending kept)
+  if (want('storage-v46')) {
+    // 1) Quota auto-free on edit: removes regenerable picker memory + orphan keys, retries once, toasts,
+    //    and never touches builds/receipts/drafts/corrupt-backup/owner token/account keys.
+    {
+      const protectedReceipts = [{ id: 'sub_quota_keep', title: 'Quota Receipt', createdAt: '2026-12-10T10:00:00.000Z' }];
+      const recInitScript = () => {
+        const proto = Object.getPrototypeOf(window.localStorage);
+        const origSet = proto.setItem;
+        const origRemove = proto.removeItem;
+        let freed = false;
+        proto.removeItem = function (key) {
+          const res = origRemove.apply(this, arguments);
+          try {
+            if (this === window.localStorage && String(key).startsWith('siralim.atlas.picker.memory.v1.')) freed = true;
+          } catch { /* ignore */ }
+          return res;
+        };
+        proto.setItem = function (key, value) {
+          if (this === window.localStorage && key === 'siralim-atlas.builds.v1' && !freed) {
+            throw new DOMException('Simulated quota exceeded', 'QuotaExceededError');
+          }
+          return origSet.apply(this, arguments);
+        };
+      };
+      const { context, page } = await newPage(
+        { width: 1440, height: 1000 },
+        {
+          seedBuilds: [MAIN_BUILD],
+          seedStorage: {
+            [`${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`]: { query: 'angel' },
+            [`${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.spell`]: { query: 'fire' },
+            [RECEIPTS_KEY]: protectedReceipts,
+            'siralim-atlas.submit-drafts.v2': { [MAIN_BUILD.id]: { title: 'Keep draft' } },
+            [CORRUPT_BACKUP_KEY]: 'corrupt-keep-recovery',
+            'siralim-atlas.owner.token.v1': 'owner-keep-recovery',
+            'siralim-atlas.iru.auth.v1': validAuthSeed('auth-keep-recovery'),
+            'siralim-atlas.iru.cloudSync.v1': { enabled: true },
+            'siralim-atlas.iru.ballots.v1:sub_quota_keep': { token: 'ballot-keep-recovery' },
+          },
+          initScript: recInitScript,
+          apiMock: { enabled: false },
+        },
+      );
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await page.waitForSelector('.wb-saved.is-saved', { timeout: 5000 });
+      const orphanRecoveryKey = 'atlas.playbook.progress.orphan-smoke.v1';
+      await page.evaluate((key) => { localStorage.setItem(key, '{"steps":[]}'); }, orphanRecoveryKey);
+      await page.locator('.wb-name-input').fill('Smoke Recovered Name');
+      await page.waitForSelector('.global-toast', { timeout: 5000 });
+      const recToastText = norm(await page.locator('.global-toast').innerText());
+      assert(/^Storage was full .+ freed .+ and saved\.$/.test(recToastText) && !/\.\./.test(recToastText), `quota recovery GlobalToast copy has single punctuation: ${recToastText}`);
+      assert((await page.locator('.global-toast').getAttribute('role')) === 'status' && (await page.locator('.global-toast').getAttribute('aria-live')) === 'polite' && (await page.locator('.global-toast.is-error').count()) === 0 && (await page.locator('.global-toast [title]').count()) === 0, 'recovery GlobalToast is a polite status with no native titles');
+      await waitStored(page, MAIN_BUILD.id, `b.name === ${JSON.stringify('Smoke Recovered Name')}`);
+      assert((await page.locator('.wb-save-banner').count()) === 0 && await page.locator('.wb-saved.is-saved').isVisible(), 'quota recovery saves with no error banner');
+      const recScan = await page.evaluate(({ pickerPrefix }) => ({
+        pickerKeys: Object.keys(localStorage).filter((k) => k.startsWith(pickerPrefix)),
+        orphan: localStorage.getItem('atlas.playbook.progress.orphan-smoke.v1'),
+        builds: JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]'),
+        receipts: localStorage.getItem('siralim-atlas.submissions.v1'),
+        drafts: localStorage.getItem('siralim-atlas.submit-drafts.v2'),
+        corrupt: localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup'),
+        owner: localStorage.getItem('siralim-atlas.owner.token.v1'),
+        auth: localStorage.getItem('siralim-atlas.iru.auth.v1'),
+        cloud: localStorage.getItem('siralim-atlas.iru.cloudSync.v1'),
+        ballot: localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_quota_keep'),
+      }), { pickerPrefix: PICKER_MEMORY_PREFIX });
+      assert(recScan.pickerKeys.length === 0 && recScan.orphan === null, `quota auto-free removes picker memory + orphan per-build keys: ${recScan.pickerKeys.join(', ')}`);
+      assert(recScan.builds.length === 1 && recScan.builds[0].name === 'Smoke Recovered Name', 'quota retry saved the edited build library');
+      assert(recScan.receipts != null && recScan.drafts != null && recScan.corrupt === 'corrupt-keep-recovery' && recScan.owner === 'owner-keep-recovery' && recScan.auth != null && recScan.cloud != null && recScan.ballot != null && JSON.parse(recScan.ballot).token === 'ballot-keep-recovery', 'quota auto-free protects builds/receipts/drafts/corrupt backup/owner token/account/ballot keys');
+      await context.close();
+    }
+
+    // 2) Unrecoverable quota failure: banner + error toast (no double period), pending kept, later flush retries and saves.
+    {
+      const failInitScript = () => {
+        const proto = Object.getPrototypeOf(window.localStorage);
+        const origSet = proto.setItem;
+        window.__smokeQuotaBlocked = true;
+        proto.setItem = function (key, value) {
+          if (this === window.localStorage && key === 'siralim-atlas.builds.v1' && window.__smokeQuotaBlocked) {
+            throw new DOMException('Simulated quota exceeded', 'QuotaExceededError');
+          }
+          return origSet.apply(this, arguments);
+        };
+      };
+      const { context, page } = await newPage(
+        { width: 1440, height: 1000 },
+        {
+          seedBuilds: [MAIN_BUILD],
+          seedStorage: {
+            [`${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`]: { query: 'angel' },
+            [RECEIPTS_KEY]: [{ id: 'sub_quota_fail_keep', title: 'Fail Receipt', createdAt: '2026-12-10T10:00:00.000Z' }],
+            [CORRUPT_BACKUP_KEY]: 'corrupt-keep-failure',
+          },
+          initScript: failInitScript,
+          apiMock: { enabled: false },
+        },
+      );
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await page.waitForSelector('.wb-saved.is-saved', { timeout: 5000 });
+      await page.locator('.wb-name-input').fill('Smoke Blocked Name');
+      await page.waitForSelector('.wb-save-banner', { timeout: 5000 });
+      const bannerText = norm(await page.locator('.wb-save-banner').innerText());
+      assert(bannerText === "Save failed. Changes aren't saved (Local storage is full)." && !/\.\./.test(bannerText), `save-failure banner has single punctuation: ${bannerText}`);
+      await page.waitForSelector('.global-toast.is-error', { timeout: 3000 });
+      const failToastText = norm(await page.locator('.global-toast').innerText());
+      assert(failToastText === "Save failed. Changes aren't saved (Local storage is full)." && !/\.\./.test(failToastText), `save-failure GlobalToast copy has single punctuation: ${failToastText}`);
+      assert((await page.locator('.global-toast').getAttribute('role')) === 'status' && (await page.locator('.global-toast').getAttribute('aria-live')) === 'assertive' && (await page.locator('.global-toast [title]').count()) === 0, 'error GlobalToast is assertive status with no native titles');
+      assert((await readStoredBuild(page, MAIN_BUILD.id))?.name === MAIN_BUILD.name, 'failed save leaves the old stored build copy intact');
+      assert(await page.evaluate((prefix) => Object.keys(localStorage).every((k) => !k.startsWith(prefix)), PICKER_MEMORY_PREFIX), 'auto-free still removes regenerable picker memory even when the retry fails');
+      // Unblock and trigger the store flush (pagehide): the pending failed edit is retried without a new edit.
+      await page.evaluate(() => {
+        window.__smokeQuotaBlocked = false;
+        window.dispatchEvent(new Event('pagehide'));
+      });
+      await page.waitForSelector('.wb-save-banner', { state: 'detached', timeout: 5000 });
+      await waitStored(page, MAIN_BUILD.id, `b.name === ${JSON.stringify('Smoke Blocked Name')}`);
+      const failScan = await page.evaluate(() => ({
+        name: JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]')[0]?.name,
+        receipts: localStorage.getItem('siralim-atlas.submissions.v1'),
+        corrupt: localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup'),
+      }));
+      assert(failScan.name === 'Smoke Blocked Name' && failScan.receipts != null && failScan.corrupt === 'corrupt-keep-failure', 'pending save is retried and succeeds on later flush; receipts/corrupt backup intact');
+      assert(await page.locator('.wb-saved.is-saved').isVisible() && (await page.locator('.wb-save-banner').count()) === 0, 'saved status returns after pending retry succeeds');
+      await context.close();
+    }
+
+    // 3) Boot cleanup: legacy optimizer results/jobs + legacy API caches + orphan per-build keys removed;
+    //    builds/notes/receipts/drafts/corrupt backup/owner token/account/ballots/picker memory survive.
+    {
+      const legacyBootGlobalKey = 'atlas.optimize.result.global.v1';
+      const bootInit = {
+        seedBuilds: [MAIN_BUILD],
+        seedStorage: {
+          [legacyBootGlobalKey]: { snapshot: { result: {} }, pins: [] },
+          [`atlas.optimize.result.build.${MAIN_BUILD.id}.v1`]: { snapshot: { result: {} }, pins: [] },
+          [OPTIMIZE_JOBS_KEY]: { version: 1, jobs: [] },
+          'siralim-atlas.iru.votes.v1:4101': { savedAt: 1, data: {} },
+          'siralim-atlas.iru.pending.v1': { savedAt: 1, data: { pending: [] } },
+          'atlas.optimize.config.build.ghost-build-smoke.v1': { version: 1 },
+          'atlas.playbook.progress.ghost-build-smoke.v1': { steps: [] },
+          [`${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`]: { query: 'angel' },
+          [`atlas.optimize.config.build.${MAIN_BUILD.id}.v1`]: { version: 1, goals: {}, moves: {}, constraints: {} },
+          [RECEIPTS_KEY]: [{ id: 'sub_boot_keep', title: 'Boot Receipt', createdAt: '2026-12-10T10:00:00.000Z' }],
+          'siralim-atlas.submit-drafts.v2': { [MAIN_BUILD.id]: { title: 'Keep boot draft' } },
+          [CORRUPT_BACKUP_KEY]: 'corrupt-keep-boot',
+          'siralim-atlas.owner.token.v1': 'owner-keep-boot',
+          'siralim-atlas.iru.auth.v1': validAuthSeed('auth-keep-boot'),
+          'siralim-atlas.iru.cloudSync.v1': { enabled: true },
+          'siralim-atlas.iru.ballots.v1:sub_boot_keep': { token: 'ballot-keep-boot' },
+        },
+        apiMock: { enabled: false },
+      };
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, bootInit);
+      await gotoHome(page);
+      await page.waitForTimeout(300);
+      const bootCleanScan = await page.evaluate(({ pickerKey, mainConfigKey }) => ({
+        keys: Object.keys(localStorage),
+        picker: localStorage.getItem(pickerKey),
+        mainConfig: localStorage.getItem(mainConfigKey),
+        receipts: localStorage.getItem('siralim-atlas.submissions.v1'),
+        drafts: localStorage.getItem('siralim-atlas.submit-drafts.v2'),
+        corrupt: localStorage.getItem('siralim-atlas.builds.v1.corrupt-backup'),
+        owner: localStorage.getItem('siralim-atlas.owner.token.v1'),
+        auth: localStorage.getItem('siralim-atlas.iru.auth.v1'),
+        cloud: localStorage.getItem('siralim-atlas.iru.cloudSync.v1'),
+        ballot: localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_boot_keep'),
+      }), { pickerKey: `${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`, mainConfigKey: `atlas.optimize.config.build.${MAIN_BUILD.id}.v1` });
+      const leftover = bootCleanScan.keys.filter((k) => k.startsWith('atlas.optimize.result.') || k === OPTIMIZE_JOBS_KEY || k === 'siralim-atlas.iru.votes.v1:4101' || k === 'siralim-atlas.iru.pending.v1' || k.includes('ghost-build-smoke'));
+      assert(leftover.length === 0, `boot cleanup removes legacy optimizer results/jobs/API cache + orphan per-build keys: ${leftover.join(', ')}`);
+      assert(bootCleanScan.picker != null && bootCleanScan.mainConfig != null && bootCleanScan.receipts != null && bootCleanScan.drafts != null && bootCleanScan.corrupt === 'corrupt-keep-boot' && bootCleanScan.owner === 'owner-keep-boot' && bootCleanScan.auth != null && bootCleanScan.cloud != null && bootCleanScan.ballot != null && JSON.parse(bootCleanScan.ballot).token === 'ballot-keep-boot', 'boot cleanup keeps picker memory + per-build configs + builds/receipts/drafts/corrupt backup/owner token/account/ballots');
+      await context.close();
+    }
+
+    ok('Storage v4.6: boot cleanup removes legacy atlas.optimize.result.*/jobs + legacy localStorage API cache + orphan per-build keys while keeping builds/receipts/drafts/corrupt backup/owner token/account/ballots/picker memory; quota failure auto-frees regenerable picker/orphan keys, retries once, saves and shows a single-punctuation polite GlobalToast (no native titles, no banner); unrecoverable quota shows single-punctuation error banner + assertive GlobalToast, keeps the old stored copy and pending edit, then a later flush retries and saves; never touches builds/receipts/drafts/notes/corrupt backup/owner token/account');
   }
 
   // ---------------------------------------------------------------- Shell: palette tabs/counts/settings jumps, redirects, workspace bar, footer pinned
@@ -4031,7 +4511,8 @@ try {
     await page.waitForTimeout(250);
     assert(await advanced.evaluate((el) => el.open), 'Advanced setup opens from its summary');
     const advText = norm(await advanced.innerText());
-    assert(/Simulation snapshot/i.test(advText) && /Artifact, Nether & gems policy/i.test(advText) && /Stage preset & caps/i.test(advText) && /Config & saved results/i.test(advText), 'Advanced setup exposes snapshot/loadout/stage/config sections');
+    assert(/Simulation snapshot/i.test(advText) && /Artifact, Nether & gems policy/i.test(advText) && /Stage preset & caps/i.test(advText) && /Config & session results/i.test(advText), 'Advanced setup exposes snapshot/loadout/stage/config sections');
+    assert(!/saved results/i.test(advText) && /Clear results & pins/.test(advText) && /results last for this tab session only/i.test(advText), `Advanced setup describes session-only results + Clear results & pins: ${advText.slice(-220)}`);
     assert((await advanced.locator('input[aria-label="Turn horizon"]').inputValue()) === '20', 'Optimize local snapshot starts at default 20 turns');
     const stagePreset = page.locator('select[aria-label="Stage preset"]');
     assert((await stagePreset.count()) === 1 && (await stagePreset.inputValue()) === '', 'Stage preset defaults to None (uncapped)');
@@ -4194,6 +4675,36 @@ try {
     await assertFontFloor(page, 'Optimize');
     await shot(page, '15-optimize-desktop', false);
 
+    // v4.6 session-only results: no atlas.optimize.result.* keys in localStorage/IndexedDB,
+    // jobs metadata (slim, no result payload) lives in IndexedDB, SPA navigation keeps the result,
+    // and a full reload never restores it.
+    const optLocalResultKeys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('atlas.optimize.result.') || k === 'atlas.optimize.jobs.v1'));
+    assert(optLocalResultKeys.length === 0, `Optimize writes no result/jobs keys to localStorage: ${optLocalResultKeys.join(', ')}`);
+    const jobsMetaRaw = await waitForIdbValue(page, OPTIMIZE_JOBS_KEY);
+    const jobsMetaParsed = JSON.parse(jobsMetaRaw);
+    const jobsMetaList = Array.isArray(jobsMetaParsed) ? jobsMetaParsed : jobsMetaParsed.jobs;
+    assert(Array.isArray(jobsMetaList) && jobsMetaList.some((j) => j && j.buildId === ALPHA_BUILD.id && j.status === 'done'), `IndexedDB optimizer jobs metadata records finished job: ${jobsMetaRaw.slice(0, 200)}`);
+    assert(jobsMetaList.every((j) => j && !('result' in j)), 'IndexedDB optimizer job records are slim metadata only (no result payload)');
+    const optIdbResultKeys = Object.keys(await readIdbEntries(page)).filter((k) => k.startsWith('atlas.optimize.result.'));
+    assert(optIdbResultKeys.length === 0, `IndexedDB has no optimizer result keys: ${optIdbResultKeys.join(', ')}`);
+
+    await page.evaluate((id) => { window.location.hash = `#/build/${id}`; }, ALPHA_BUILD.id);
+    await page.waitForSelector('.wb-head');
+    await page.waitForTimeout(250);
+    await page.evaluate((id) => { window.location.hash = `#/build/${id}/optimize`; }, ALPHA_BUILD.id);
+    await page.waitForSelector('.optimize-page');
+    await page.waitForSelector('.opt-result-head', { timeout: 5000 });
+    assert((await page.locator('.opt-result-head').count()) === 1, 'Optimize result stays visible across in-SPA navigation (session-only)');
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.optimize-page');
+    await page.waitForTimeout(700);
+    assert((await page.locator('.opt-result-head').count()) === 0, 'full reload does not restore Optimize results (session-only)');
+    const optReloadScan = await page.evaluate(() => ({
+      keys: Object.keys(localStorage).filter((k) => k.startsWith('atlas.optimize.result.') || k === 'atlas.optimize.jobs.v1'),
+    }));
+    assert(optReloadScan.keys.length === 0, `no legacy optimizer result/jobs localStorage keys after reload: ${optReloadScan.keys.join(', ')}`);
+
     // Animator/Animatus: live source party shows Animatus once and the accepted result stays legal (no duplicate frames).
     await gotoRoute(page, `/build/${ANIM_BUILD.id}/optimize`);
     await page.waitForSelector('.optimize-page');
@@ -4219,16 +4730,33 @@ try {
     await page.waitForSelector('.opt-result-head', { timeout: 90000 });
     await page.waitForSelector('.opt-progress', { state: 'detached', timeout: 10000 });
     await page.waitForTimeout(350);
-    const animStored = await page.evaluate((id) => {
-      const raw = localStorage.getItem(`atlas.optimize.result.build.${id}.v1`);
-      const parsed = raw ? JSON.parse(raw) : null;
-      const rr = parsed?.snapshot?.result ?? parsed?.result ?? null;
-      const best = rr?.best ?? null;
-      const party = best?.build?.party || best?.benchmarks?.dummy?.build?.party || [];
-      const partyIds = party.map((s) => s?.creatureId).filter(Boolean);
-      return { rank: best?.rank ?? null, score: best?.score ?? null, partyIds, animatusCount: partyIds.filter((c) => c === 'creature:animatus').length };
-    }, ANIM_BUILD.id);
-    assert(animStored.rank === 1 && Number.isFinite(animStored.score) && animStored.animatusCount <= 1, `Animator accepted result is legal with at most one Animatus: ${JSON.stringify(animStored)}`);
+    const animResult = await page.evaluate(() => {
+      const heading = document.querySelector('.opt-outcome-block h2')?.textContent || '';
+      const rankMatch = heading.match(/optimized #(\d+)/i);
+      const names = Array.from(document.querySelectorAll('.opt-party-slot'))
+        .map((el) => (el.querySelector('.opt-party-info strong')?.textContent || '').trim())
+        .filter(Boolean);
+      const scoreText = (document.querySelector('.opt-fact-value')?.textContent || '').trim();
+      return {
+        heading,
+        rank: rankMatch ? Number(rankMatch[1]) : null,
+        scoreText,
+        names,
+        animatusCount: names.filter((n) => /Animatus/i.test(n)).length,
+      };
+    });
+    assert(animResult.rank === 1 && /^\d+(\.\d+)?$/.test(animResult.scoreText) && animResult.names.length === 6 && animResult.animatusCount <= 1, `Animator accepted result from session UI is legal (#1, numeric score, at most one Animatus): ${JSON.stringify(animResult)}`);
+    const animAdvanced = page.locator('details.opt-advanced');
+    await animAdvanced.locator('summary').click();
+    await page.waitForTimeout(200);
+    await animAdvanced.locator('button', { hasText: 'Clear results & pins' }).click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('.opt-result-head').count()) === 0, 'Clear results & pins removes the session result from the page');
+    const animStored = await page.evaluate((id) => ({
+      localResult: localStorage.getItem(`atlas.optimize.result.build.${id}.v1`),
+      localGlobal: localStorage.getItem('atlas.optimize.result.global.v1'),
+    }), ANIM_BUILD.id);
+    assert(animStored.localResult === null && animStored.localGlobal === null, `Animator clear leaves no legacy result keys: ${JSON.stringify(animStored)}`);
     await assertNoNativeTitles(page, 'Optimize Animator');
     await assertFontFloor(page, 'Optimize Animator');
 
@@ -4279,7 +4807,7 @@ try {
       assert((await mp.locator('.opt-progress, .opt-replay-strip, .opt-jobstrip').count()) === 0 && await mp.locator('.opt-result-head').isVisible(), 'phone Optimize settles on results with no playback replay strip');
       await mctx.close();
     }
-    ok('Optimize v4.2.2: left config rail + main showcase/results, 10 presets (Balanced/Never die No-loss), 0/9 moves -> All, Advanced setup (20-turn snapshot/gear policy/stage caps per-build), live-only stage (real 6-tile source party, 4 lanes, no playback controls, Cancel only) + global topbar Jobs chip/popover (active cancel, finished Open results/Dismiss), fast current-pool run settles on results (3 actions Save copy/Save & Compare/Pin candidate, no Export, anatomy, outcome chart, inline done toast, no replay strip), Animator source/results show Animatus once and stay legal, phone stacked live-only stage -> results, 0 native titles, 11px floor');
+    ok('Optimize v4.6 (v4.2.2 layout): left config rail + main showcase/results, 10 presets (Balanced/Never die No-loss), 0/9 moves -> All, Advanced setup (20-turn snapshot/gear policy/stage caps per-build, Config & session results, Clear results & pins copy/action), live-only stage (real 6-tile source party, 4 lanes, no playback controls, Cancel only) + global topbar Jobs chip/popover (active cancel, finished Open results/Dismiss), fast current-pool run settles on results (3 actions Save copy/Save & Compare/Pin candidate, no Export, anatomy, outcome chart, inline done toast, no replay strip), session-only result visible across SPA navigation + no atlas.optimize.result.* keys in localStorage/IDB + slim IndexedDB job metadata (no result payload) + reload shows no restored result, Animator source/results show Animatus once and stay legal, phone stacked live-only stage -> results, 0 native titles, 11px floor');
     await context.close();
   }
 
