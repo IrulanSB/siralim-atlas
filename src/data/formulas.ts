@@ -69,7 +69,7 @@ export const FORMULA_GROUPS: readonly FormulaGroup[] = [
   {
     id: 'stats-personality',
     title: 'Stats & personality',
-    description: 'Level scaling and the in-game personality growth rates, including a worked Abomination Brute example.',
+    description: 'Level scaling, the in-game personality growth rates and fused base stats, including worked Abomination Brute examples.',
     entries: [
       {
         id: 'stat-level-growth',
@@ -134,6 +134,35 @@ export const FORMULA_GROUPS: readonly FormulaGroup[] = [
           { kind: 'constant', id: 'personalityNeutral' },
           { kind: 'constant', id: 'personalityBoost' },
           { kind: 'constant', id: 'personalityPenalty' },
+        ],
+      },
+      {
+        id: 'fusion-base-stats',
+        title: 'Fusion base stats',
+        label: 'Game',
+        formula: 'Fused stat = floor((primary stat + fusion partner stat) / 2); Total = Health + Attack + Intelligence + Defense + Speed; class = fusion partner\'s class',
+        explanation:
+          'Fusing averages each base stat with the fusion partner and rounds down. Total is the sum of the five rounded-down stats; the offspring keeps both parents\' traits and takes its class from the fusion partner.',
+        breakdown: [
+          'Health, Attack, Intelligence, Defense and Speed are each averaged separately, then rounded down (floor).',
+          'Total = the sum of the five rounded-down stats, not the average of the parents\' totals.',
+          'Class comes from the fusion partner (secondary parent); race comes from the primary parent.',
+          'Without a fusion partner the primary creature\'s stats are used unchanged; if only the partner has stats, the partner\'s stats are used.',
+        ],
+        examples: [
+          {
+            label: 'Abomination Brute + Aegis Angel',
+            calculation:
+              'Health floor((42 + 31) / 2) = 36; Attack floor((22 + 21) / 2) = 21; Intelligence floor((12 + 16) / 2) = 14; Defense floor((17 + 17) / 2) = 17; Speed floor((17 + 22) / 2) = 19.',
+            outcome: 'Health 36 · Attack 21 · Intelligence 14 · Defense 17 · Speed 19 (Total 107) · Life class from Aegis Angel.',
+            note: 'Total 107 is the sum of the rounded-down stats, not the 108.5 average of the parents\' totals (110 and 107).',
+          },
+        ],
+        references: [
+          { kind: 'gameText', id: 'L_CODD_CREATURES_FUSION' },
+          { kind: 'creature', id: 'creature:abomination-brute' },
+          { kind: 'creature', id: 'creature:aegis-angel' },
+          { kind: 'source', id: 'src/lib/build.ts · effectiveBaseStats / effectiveCreatureClass' },
         ],
       },
     ],

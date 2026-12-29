@@ -117,7 +117,7 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
         <span>
           Ally level
           <InfoTip
-            content="Your party's creature level (1–100000): ally stats = level × base stat × personality. Gate of the Gods fixes allies at Lv 100; library scenarios with their own enemy level keep it, otherwise enemies match this level."
+            content="Party creature level (1–100000). Gate of the Gods fixes allies at Lv 100; library scenarios keep their own enemy level; otherwise enemies match this level."
             label="About ally level"
             placement="bottom"
           />
@@ -183,7 +183,7 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
       <label className="sim-field">
         <span>
           Turn horizon
-          <InfoTip content="How many turns to simulate (1–20). Default 20 lets DoT, attrition and ramp strategies resolve." label="About turn horizon" placement="bottom" />
+          <InfoTip content="Turns to simulate (1–20)." label="About turn horizon" placement="bottom" />
         </span>
         <DraftNumberInput
           className="input sim-num"
@@ -200,8 +200,8 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
           Gear assumed
           <InfoTip
             content={options.gearMode === 'max'
-              ? 'Max gear assumes everything in Benchmark plus the post-tier-50 extra upgrade (Nether Stone slot), rank-100 Relics and card/Guild optimisation in Optimize. Numbers/Compare simulate the build actual equipped gear.'
-              : 'Benchmark gear assumes: artifact at max normal tier 50 with all 3 stat slots and both trick slots filled with max materials, Spell Gem slots filled at tier 15, no Relics, no cards, no Guilds and no Nether Stone (Nether slot off). Optimizer fills/scorers to this assumption; Numbers/Compare simulate the build actual equipped gear.'}
+              ? 'Max gear: Benchmark gear plus post-T50 extra upgrade, rank-100 Relics, cards and Guilds.'
+              : 'Benchmark gear: T50 Artifact with max stat/trick slots, max Spell Gems; no Relics, cards, Guilds or Nether Stone.'}
             label="About gear assumed"
             placement="bottom"
           />
@@ -297,28 +297,28 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
           <input type="checkbox" checked={options.baseline.personality} onChange={(e) => setBaseline({ personality: e.target.checked })} />
           <span>
             Optimal personality
-            <InfoTip content="Assumes the creature's personality was changed: +40% class primary stat, 20% lowest other stat instead of 30% all stats (on by default)." label="About personality baseline" placement="bottom" />
+            <InfoTip content="Assumes the optimal personality: +40% / 20% growth instead of 30% (on by default)." label="About personality baseline" placement="bottom" />
           </span>
         </label>
         <label className="sim-check">
           <input type="checkbox" checked={options.baseline.knowledge} onChange={(e) => setBaseline({ knowledge: e.target.checked })} />
           <span>
             Codex knowledge rank C
-            <InfoTip content="Rank-C Codex knowledge vs all enemies: +15% damage dealt and -15% damage taken. Off by default because it is farmed per species." label="About Knowledge baseline" placement="bottom" />
+            <InfoTip content="Rank-C Codex knowledge: +15% damage dealt, -15% damage taken." label="About Knowledge baseline" placement="bottom" />
           </span>
         </label>
         <label className="sim-check">
           <input type="checkbox" checked={options.baseline.guildBonuses} onChange={(e) => setBaseline({ guildBonuses: e.target.checked })} />
           <span>
             Guild bonuses
-            <InfoTip content="Assumes rank-50 Guild bonuses. Guilds are a late-game system; off by default." label="About Guild baseline" placement="bottom" />
+            <InfoTip content="Assumes rank-50 Guild bonuses." label="About Guild baseline" placement="bottom" />
           </span>
         </label>
         <label className="sim-check">
           <input type="checkbox" checked={options.baseline.mastery} onChange={(e) => setBaseline({ mastery: e.target.checked })} />
           <span>
             Mastery (max 50)
-            <InfoTip content="Assumes maxed 50 Mastery for all races. Mastery is a late-game system; off by default." label="About Mastery baseline" placement="bottom" />
+            <InfoTip content="Assumes maxed 50 Mastery for all races." label="About Mastery baseline" placement="bottom" />
           </span>
         </label>
       </div>

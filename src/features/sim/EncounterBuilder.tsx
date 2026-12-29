@@ -700,7 +700,7 @@ function EnemyEditor({
           <span className="enb-field-label">
             Artifact tier override
             <InfoTip
-              content="Optional enemy artifact tier (1-50). Blank uses the modeled depth-scaled tier (reaches T50 with all stat/trick slots at RD 240+)."
+              content="Optional enemy artifact tier (1-50). Blank uses the modeled default."
               label="About enemy artifact tier override"
               placement="bottom"
             />
@@ -760,7 +760,7 @@ function EnemyEditor({
             </button>
           )}
         </div>
-        {gems.length === 0 && <p className="enb-note">No explicit Spell Gems: the enemy automatically receives up to 3 class-legal damaging tier-15 property-less Spell Gems (modeled fair enemy loadout). Gems left without a spell are ignored on Apply.</p>}
+        {gems.length === 0 && <p className="enb-note">No explicit Spell Gems; the enemy uses the modeled default loadout.</p>}
         {gems.map((gem, gi) => {
           const propIds = gem.propertyIds ?? [];
           const propChoices = propOptions.filter((p) => !propIds.includes(p.id));

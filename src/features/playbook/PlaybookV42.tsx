@@ -172,7 +172,7 @@ export function OptimizerPresetGrid({ presets, defaultId }: { presets: readonly 
     <div className="pb-v42-presets" data-preset-count={presets.length}>
       <div className="pb-v42-presets-head">
         <span className="pb-v42-cap">Optimizer goal presets</span>
-        <span className="pb-v42-note">Each preset rewrites scoring weights · default: {presets.find((p) => p.id === defaultId)?.label ?? defaultId}</span>
+        <span className="pb-v42-note">Default: {presets.find((p) => p.id === defaultId)?.label ?? defaultId}</span>
       </div>
       <div className="pb-v42-preset-grid">
         {presets.map((preset) => (
@@ -262,11 +262,6 @@ export function BenchmarkAssumptionStrip({
   return (
     <div className="pb-v42-assume">
       <span className="pb-v42-chip is-gear">{isBenchmark ? 'Benchmark gear' : 'Max gear'}</span>
-      <span className="pb-v42-assume-text">
-        {isBenchmark
-          ? 'Benchmark gear = max normal Artifact (T50) with all stat/trick slots, max Spell Gems, no Relics, cards, Guilds or Nether Stones.'
-          : 'Max gear includes maximum gear assumptions; compare to Benchmark gear for a normalized reading.'}
-      </span>
       <span className="pb-v42-assume-meta">Lv {level} · {horizon} turns · {baselines.join(', ')} · {difficultyLabel}</span>
     </div>
   );

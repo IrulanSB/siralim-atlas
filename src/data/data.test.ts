@@ -92,7 +92,7 @@ describe('curated formulas data', () => {
     expect(ALL_FORMULAS.length).toBeGreaterThanOrEqual(7);
     expect(new Set(ALL_FORMULAS.map((entry) => entry.id)).size).toBe(ALL_FORMULAS.length);
     expect(ALL_FORMULAS.map((entry) => entry.id)).toEqual(expect.arrayContaining([
-      'stat-level-growth', 'personality-rates', 'spell-gem-capacity',
+      'stat-level-growth', 'personality-rates', 'fusion-base-stats', 'spell-gem-capacity',
       'attack-damage', 'crit-chance', 'crit-bonus', 'crit-expected-multiplier', 'dodge-chance',
     ]));
     for (const group of FORMULA_GROUPS) {
@@ -121,6 +121,7 @@ describe('curated formulas data', () => {
     expect(formulaById('attack-damage')?.label).toBe('Wiki');
     expect(formulaById('crit-expected-multiplier')?.label).toBe('Simulated');
     expect(formulaById('stat-level-growth')?.label).toBe('Game');
+    expect(formulaById('fusion-base-stats')?.label).toBe('Game');
     expect(formulaById('spell-gem-capacity')?.label).toBe('Game');
     expect(formulaById('missing')).toBeNull();
   });
@@ -152,6 +153,24 @@ describe('curated formulas data', () => {
     expect(growthText).toContain('4,200');
     expect(growthText).not.toContain('5,880');
     expect(growthText).toContain('1,260');
+
+    // Fusion base stats: average per stat, rounded down, Total = sum, class from the partner.
+    const angel = data.creatures.find((creature) => creature.id === 'creature:aegis-angel')!;
+    expect(brute.baseStats).toMatchObject({ health: 42, attack: 22, intelligence: 12, defense: 17, speed: 17 });
+    expect(angel.baseStats).toMatchObject({ health: 31, attack: 21, intelligence: 16, defense: 17, speed: 22 });
+    const fused = {
+      health: Math.floor((brute.baseStats!.health + angel.baseStats!.health) / 2),
+      attack: Math.floor((brute.baseStats!.attack + angel.baseStats!.attack) / 2),
+      intelligence: Math.floor((brute.baseStats!.intelligence + angel.baseStats!.intelligence) / 2),
+      defense: Math.floor((brute.baseStats!.defense + angel.baseStats!.defense) / 2),
+      speed: Math.floor((brute.baseStats!.speed + angel.baseStats!.speed) / 2),
+    };
+    expect(fused).toEqual({ health: 36, attack: 21, intelligence: 14, defense: 17, speed: 19 });
+    expect(fused.health + fused.attack + fused.intelligence + fused.defense + fused.speed).toBe(107);
+    const fusionEntry = formulaById('fusion-base-stats')!;
+    const fusionText = `${fusionEntry.formula} ${fusionEntry.explanation} ${fusionEntry.breakdown?.join(' ') ?? ''} ${fusionEntry.examples.map((e) => `${e.calculation} ${e.outcome} ${e.note ?? ''}`).join(' ')}`;
+    for (const text of ['floor', '36', '21', '14', '17', '19', '107', 'Life class']) expect(fusionText).toContain(text);
+    expect(fusionEntry.references.some((ref) => ref.kind === 'gameText' && ref.id === 'L_CODD_CREATURES_FUSION')).toBe(true);
 
     // Spell Gem capacity breakdown.
     const gemEntry = formulaById('spell-gem-capacity')!;

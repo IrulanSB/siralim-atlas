@@ -381,9 +381,6 @@ export function TopbarJobsMenu({
               <h2 className="opt-jobs-pop-title">
                 Background jobs <span className="opt-jobs-pop-count">{jobs.length}</span>
               </h2>
-              <span className="opt-jobs-pop-sub">
-                Auto workers {workerLimit} of 4 · 4 search variants per job · one job runs at a time
-              </span>
             </div>
             <button type="button" className="icon-btn opt-jobs-pop-close" aria-label="Close jobs" onClick={close}>
               <X size={16} aria-hidden="true" />
@@ -403,7 +400,6 @@ export function TopbarJobsMenu({
             />
           </div>
           <div className="opt-jobs-pop-foot">
-            <span className="opt-jobs-panel-note">Runs continue while you navigate.</span>
             <button type="button" className="btn btn-sm" onClick={close}>Close</button>
           </div>
         </div>

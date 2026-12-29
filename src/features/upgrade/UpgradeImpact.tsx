@@ -214,7 +214,7 @@ export function UpgradeImpact({
           <div
             className="up-impact-score-track"
             role="img"
-            aria-label={`Benchmark score ${formatMetricValue('score', scoreBefore)} before, ${formatMetricValue('score', scoreAfter)} after${scoreTarget != null ? `, target ${formatMetricValue('score', scoreTarget)}` : ''}. Normalized 0–100 benchmark using optimizer weights.`}
+            aria-label={`Benchmark score ${formatMetricValue('score', scoreBefore)} before, ${formatMetricValue('score', scoreAfter)} after${scoreTarget != null ? `, target ${formatMetricValue('score', scoreTarget)}` : ''}. Normalized 0–100 benchmark.`}
           >
             <span className="up-impact-score-fill" style={{ width: `${scoreBars.after}%` }} />
             <span className="up-impact-score-before" style={{ left: `${scoreBars.before}%` }} />
@@ -224,7 +224,7 @@ export function UpgradeImpact({
             <span><i className="is-before" aria-hidden="true" /> Current {formatMetricValue('score', scoreBefore)}</span>
             <span><i className="is-after" aria-hidden="true" /> Projected {formatMetricValue('score', scoreAfter)}</span>
             {scoreTarget != null && <span><i className="is-target" aria-hidden="true" /> Target {formatMetricValue('score', scoreTarget)}</span>}
-            <span className="up-impact-muted">0–100 weighted benchmark · coverage not scored</span>
+            <span className="up-impact-muted">0–100 weighted benchmark</span>
           </div>
         </div>
 

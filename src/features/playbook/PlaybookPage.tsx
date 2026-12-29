@@ -1086,7 +1086,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       </div>
     ));
     addBlock(notesSection, { kind: 'atomic', id: 'notes-editor', units: 1.8 }, () => (
-      <InlineNotesEditor notes={build.notes} onSave={args.onSaveNotes} readOnlyHint="Saved with the build — shared with Workbench and exports." />
+      <InlineNotesEditor notes={build.notes} onSave={args.onSaveNotes} readOnlyHint="Saved with the build." />
     ));
     if (notesSplit.localParagraphs.length > 0) {
       addBlock(
@@ -1187,7 +1187,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
     }
     if (!selected.has('notes')) {
       addBlock(pilotSection, { kind: 'atomic', id: 'pilot-editor', units: 1.8 }, () => (
-        <InlineNotesEditor notes={build.notes} onSave={args.onSaveNotes} readOnlyHint="Uses the build's Notes field — shared with Workbench, Notes and exports." />
+        <InlineNotesEditor notes={build.notes} onSave={args.onSaveNotes} readOnlyHint="Uses the build's Notes field." />
       ));
     } else {
       addBlock(pilotSection, { kind: 'atomic', id: 'pilot-notes-link', units: 1.0 }, () => (
@@ -1347,14 +1347,9 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
               </>
             )}
             <div><span>Team HP left</span><strong>{e.teamHpRemainingPct}%</strong><em>took {formatDamage(e.damageTaken)} · {e.deaths} deaths</em></div>
-            <div><span>Consistency</span><strong>{Math.round((simResult.worst.totalDamage / Math.max(1, e.totalDamage)) * 100)}%</strong><em>floor vs expected</em></div>
+            <div><span>Consistency</span><strong>{Math.round((simResult.worst.totalDamage / Math.max(1, e.totalDamage)) * 100)}%</strong></div>
             <div><span>Modeled coverage</span><strong>{simResult.coverage?.pct ?? 0}%</strong><em>{simResult.coverage?.modeled ?? 0}/{simResult.coverage?.total ?? 0} effects</em></div>
           </div>
-          {isClear && (
-            <p className="pb-cov-note">
-              Fights end when all {wavesTotal} wave{wavesTotal === 1 ? '' : 's'} are cleared; unused turns count as zero and damage credit is capped at enemy HP.
-            </p>
-          )}
         </>
       ));
 
@@ -3099,7 +3094,6 @@ export function PlaybookPage() {
               Back to Export
             </button>
           </div>
-          <p className="pb-cov-note">Shared links and exported files never include local check-off progress.</p>
         </div>
       </Modal>
 

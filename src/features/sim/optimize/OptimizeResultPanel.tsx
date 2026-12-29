@@ -226,7 +226,6 @@ function OutcomeDashboard({
       <div className="opt-chart" aria-label="Before and after comparison chart">
         <div className="opt-chart-head">
           <h3>Before → after</h3>
-          <span>Scaled per metric.</span>
         </div>
         <div className="opt-chart-rows">
           {chartRows.map((row) => (
@@ -475,9 +474,6 @@ function AlternativesPanel({
           {rows.length} ranked · top {Math.min(RESULT_ALTERNATIVES_PREVIEW, rows.length)} shown
         </span>
       </div>
-      <p className="opt-block-sub">
-        Ranked by weighted score. <span className="opt-pareto-key"><i aria-hidden="true" />Pareto</span> = not dominated on any modeled metric.
-      </p>
       <div className="opt-alt-list">
         {visibleRows.map((r, idx) => {
           const selected = r === view;
@@ -651,9 +647,6 @@ function MadeCompareBlock({
             <span><strong>Verdict:</strong> {madeComparison.verdict.text}</span>
             <span className="sim-muted">Leads {madeComparison.verdict.candidateLeads}–{madeComparison.verdict.madeLeads} · {madeComparison.verdict.ties} tied</span>
           </div>
-          <p className="sim-panel-note">
-            Same snapshot benchmarks; weights are not applied to made builds.
-          </p>
           <div className="opt-made-grid">
             <MadeBenchmarkTable bench={madeComparison.dummy} />
             <MadeBenchmarkTable bench={madeComparison.enemy} />
@@ -690,8 +683,8 @@ function BenchmarkDetails({
             <div><dt>Expected damage</dt><dd>{formatDamage(d.expectedDamage)} <em>current {formatDamage(bd.expectedDamage)}</em></dd></div>
             <div><dt>Range (worst–best)</dt><dd>{formatDamage(d.worstDamage)}–{formatDamage(d.bestDamage)}</dd></div>
             <div><dt>TTK</dt><dd>{turnText(d.ttkTurns, `No kill in ${horizonText}`)} <em>current {turnText(bd.ttkTurns, 'no kill')}</em></dd></div>
-            <div><dt>Speed score</dt><dd>{d.speedScore.toFixed(1)} <em>current {bd.speedScore.toFixed(1)} · party Speed + first actor</em></dd></div>
-            <div><dt>Consistency</dt><dd>{fmtPct(d.consistencyPct)}% <em>current {fmtPct(bd.consistencyPct)}% · worst-case floor vs expected</em></dd></div>
+            <div><dt>Speed score</dt><dd>{d.speedScore.toFixed(1)} <em>current {bd.speedScore.toFixed(1)}</em></dd></div>
+            <div><dt>Consistency</dt><dd>{fmtPct(d.consistencyPct)}% <em>current {fmtPct(bd.consistencyPct)}%</em></dd></div>
           </dl>
         </div>
         <div className="opt-bench-detail-card">
@@ -709,7 +702,7 @@ function BenchmarkDetails({
               </div>
             )}
             <div><dt>Control quality</dt><dd>{e.controlQuality.toFixed(2)} <em>{e.debuffsApplied} debuffs · {e.dodges} dodge{e.dodges === 1 ? '' : 's'} · {e.triggersFired} trigger{e.triggersFired === 1 ? '' : 's'}</em></dd></div>
-            <div><dt>Reliability</dt><dd>{fmtPct(e.consistencyPct)}% <em>current {fmtPct(be.consistencyPct)}% · worst/expected floor</em></dd></div>
+            <div><dt>Reliability</dt><dd>{fmtPct(e.consistencyPct)}% <em>current {fmtPct(be.consistencyPct)}%</em></dd></div>
             <div>
               <dt>{e.clearTurns != null ? 'Enemy TTK' : 'Enemy HP left'}</dt>
               <dd>
@@ -1155,7 +1148,6 @@ export function OptimizeResultPanel({
                 <span className="opt-fact-hint">{policyLabel} · partner pool {partnerScopeLabel}</span>
               </div>
             </div>
-            <p className="sim-panel-note">Objective = weighted quality on both benchmarks + optional build cost; coverage is never scored.</p>
             <div className="sim-table-wrap opt-table-scroll">
               <table className="sim-table opt-score-table">
                 <thead>
@@ -1175,19 +1167,19 @@ export function OptimizeResultPanel({
                   <tr>
                     <td colSpan={4}><strong>Objective score</strong></td>
                     <td className="num"><strong>{fmtScore(objectiveScore)}</strong></td>
-                    <td className="sim-muted">coverage is not a component</td>
+                    <td />
                   </tr>
                   {policyAdjusted && (
                     <tr>
                       <td colSpan={4}>Fusion policy adjustment ({policyLabel})</td>
                       <td className="num">{fmtScore(view.score - objectiveScore)}</td>
-                      <td className="sim-muted">policy terms added after objective</td>
+                      <td />
                     </tr>
                   )}
                   <tr>
                     <td colSpan={4}><strong>Weighted score</strong></td>
                     <td className="num"><strong>{fmtScore(view.score)}</strong></td>
-                    <td className="sim-muted">objective + fusion policy</td>
+                    <td />
                   </tr>
                 </tbody>
               </table>
@@ -1195,7 +1187,7 @@ export function OptimizeResultPanel({
           </div>
 
           <div className="opt-trust-block">
-            <h3>Coverage — clause-level exact / approx / unmodeled</h3>
+            <h3>Coverage</h3>
             <p className="sim-panel-note">
               Player clauses: exact <strong>{coverageTiers.exact}</strong>, approx <strong>{coverageTiers.approx}</strong>, unmodeled <strong>{coverageTiers.unmodeled}</strong> ({fmtPct(coverageTiers.exactPct)}% exact, {fmtPct(coverageTiers.modeledPct)}% modeled).
             </p>

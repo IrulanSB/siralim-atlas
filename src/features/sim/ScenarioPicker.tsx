@@ -689,7 +689,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
               plain
               placement="top"
               label="About Realm Instability"
-              content="0 = off, 1–5 after the RD 33 story boss. Approx 15% fusion chance per level for eligible non-boss enemies; Realm Properties counted, not simulated."
+              content="0 = off; 1–5 after the RD 33 story boss."
             />
           </span>
           <select
@@ -947,7 +947,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
               Build from real creatures and bosses.
               <InfoTip
                 plain
-                content="Context comes from the row above. Enemies use the simulator enemy level unless overridden; unset Spell Gems get the modeled fair loadout (class artifact scaled by depth + up to 3 class-legal tier-15 gems)."
+                content="Context comes from the row above. Unset Spell Gems use the modeled default loadout."
                 label="Custom encounter rules"
               />
             </p>

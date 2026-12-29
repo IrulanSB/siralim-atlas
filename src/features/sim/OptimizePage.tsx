@@ -1208,11 +1208,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 <div className="opt-sec-head-row">
                   <h2>Scoring</h2>
                   <span className="opt-sec-badge">{presetLabel}</span>
-                  <InfoTip
-                    content="Σ weight × quality on both benchmarks + optional build cost; coverage is never scored."
-                    label="About scoring"
-                    placement="bottom"
-                  />
                 </div>
                 <div className="opt-weight-summary" aria-label="Current goal weights">
                   {weightEntries.map((entry) => (
@@ -1429,9 +1424,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                         />
                       </label>
                     )}
-                    <p className="sim-panel-note">
-                      Hard RD filters unlocks; cost cap limits estimated build cost.
-                    </p>
                   </div>
 
                   {specMode === 'choose' && (
@@ -1697,8 +1689,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
         result={replayOpen?.result}
         title={replayOpen?.title ?? 'Battle replay'}
         subtitle={replayOpen
-          ? `${replayOpen.scenarioLabel} · ${replayOpen.buildName} — on-demand full simulation, computed locally; nothing is saved.`
-          : 'On-demand full simulation from the deterministic combat simulator.'}
+          ? `${replayOpen.scenarioLabel} · ${replayOpen.buildName}`
+          : 'On-demand full simulation.'}
         scenarioLabel={replayOpen?.scenarioLabel}
         buildName={replayOpen?.buildName}
         showRngSwitch

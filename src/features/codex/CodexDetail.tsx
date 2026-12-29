@@ -541,10 +541,7 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
       <section className="codex-detail-section">
         <DetailLabel>Base stats</DetailLabel>
         {stats ? (
-          <>
-            <StatGrid stats={stats} averages={classAvg} accent={c.klass ? classColor(c.klass) : 'var(--gold)'} averageLabel={averageLabel} />
-            <p className="codex-stat-note">Bars compare against the {averageLabel.replace(/ avg$/, '')} average, shown at the 50% mark.</p>
-          </>
+          <StatGrid stats={stats} averages={classAvg} accent={c.klass ? classColor(c.klass) : 'var(--gold)'} averageLabel={averageLabel} />
         ) : (
           <p className="codex-nostat">
             <Info size={15} aria-hidden="true" />
@@ -600,9 +597,8 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
       <section className="codex-detail-section codex-usage-section">
         <DetailLabel>Usage</DetailLabel>
         <p className="codex-reading is-tight">
-          Innate trait of {c.name}.{' '}
           {trait && trait.slots.length > 0
-            ? 'The trait can also be used through the slots below.'
+            ? `Innate trait of ${c.name}.`
             : 'No additional trait slots are documented for this entry.'}
         </p>
         {trait && trait.slots.length > 0 && <SlotTags slots={trait.slots} long />}

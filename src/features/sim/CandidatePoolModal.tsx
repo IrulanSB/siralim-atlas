@@ -266,7 +266,6 @@ function CandidatePoolModalInner({
   const activeEligible = activePool.eligibleCount;
   const activeDef = selectedModes.length === 1 ? BUILTIN_POOLS.find((p) => p.id === selectedModes[0]) : undefined;
   const activeLabel = activePool.poolLabel || (selectedModes.length === 1 && selectedModes[0] === 'custom' ? 'Custom pool' : selectedModes.join(' + '));
-  const activeIsTheme = selectedModes.length > 0 && selectedModes.every((m) => themeForMode(m) != null);
   const activeArchetype = selectedModes.map((m) => (m.startsWith('theme:') ? m.slice('theme:'.length) : null)).find((x): x is ArchetypeId => !!x && (ARCHETYPE_IDS as readonly string[]).includes(x)) ?? null;
   const activeArchetypeReady = activeArchetype ? readinessById.get(activeArchetype) : null;
   const filtersActive = selection.classes.length > 0 || selection.families.length > 0 || selection.origins.length > 0;
@@ -569,7 +568,7 @@ function CandidatePoolModalInner({
       open
       onClose={onClose}
       title="Creature pool, locks & rules"
-      subtitle="Pool scope, rules and locks; changes apply immediately."
+      subtitle="Pool scope, rules and locks."
       size="xl"
       className="cnp-modal"
       bodyClassName="cnp-body"
@@ -637,12 +636,6 @@ function CandidatePoolModalInner({
                 )}
               </span>
             </div>
-            <p className="cnp-note">
-              {activeIsTheme
-                ? 'Theme pools: tag-driven; trait pool scoped.'
-                : 'Multi-select = OR.'}
-            </p>
-
             <div className="cnp-active-filters" role="group" aria-label="Fine-grained pool filters" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
               <span className="cnp-group-title" style={{ margin: 0 }}>Filters</span>
               <span className="chip-row" role="group" aria-label="Filter by class">
@@ -932,10 +925,6 @@ function CandidatePoolModalInner({
 
         {tab === 'constraints' && (
           <>
-            <p className="cnp-note">
-              Required or banned (exclusive).
-            </p>
-
             <div className="cnp-active-groups">
               {CONSTRAINT_GROUPS.map(({ field, title, kind }) => {
                 const list = constraintsFor(field);

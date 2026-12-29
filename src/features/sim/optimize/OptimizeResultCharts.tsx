@@ -130,7 +130,6 @@ export function ScoreAnatomy({ result, view, rows, onSelect }: ScoreAnatomyProps
         <div className="opt-anatomy-chart" aria-label="Objective breakdown for the selected candidate">
           <div className="opt-anatomy-head">
             <h3>Objective breakdown</h3>
-            <span>weight × quality = contribution</span>
           </div>
           {weightTotal > 0 && (
             <div className="opt-share" aria-label="Scoring weight share by benchmark">
@@ -192,10 +191,7 @@ export function ScoreAnatomy({ result, view, rows, onSelect }: ScoreAnatomyProps
           </div>
         </div>
       </div>
-      <p className="opt-anatomy-note">
-        Real dual-benchmark scores; coverage is never scored.
-        {result.infeasible ? ' This run was infeasible.' : ''}
-      </p>
+      {result.infeasible ? <p className="opt-anatomy-note">This run was infeasible.</p> : null}
     </section>
   );
 }

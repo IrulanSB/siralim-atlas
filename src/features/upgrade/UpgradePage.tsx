@@ -1015,9 +1015,6 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                           </div>
                         </div>
                       )}
-                      {!pasteInput.trim() && (
-                        <p className="up-paste-hint">Accepts share code, share link, or .playbook.json.</p>
-                      )}
                     </div>
                   )}
                 </div>

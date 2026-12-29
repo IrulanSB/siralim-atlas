@@ -531,9 +531,6 @@ function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListPr
               </span>
             )}
             <span className="codex-card-text"><Highlight text={mod.text} tokens={tokens} /></span>
-            {group === 'slot' && (
-              <span className="codex-slot-note">Artifact slot rule — open for how this slot works</span>
-            )}
             {mod.stats.length > 0 && (
               <span className="codex-inline-tags">
                 {mod.stats.map((stat) => (

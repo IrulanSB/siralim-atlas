@@ -1315,7 +1315,7 @@ function NumbersCockpit({ id }: { id?: string }) {
     addWarning('Difficulty is Gate D1–D10 only; ignored for this non-Gate scenario.');
   }
   if ((options.instability ?? 0) > 0) {
-    addWarning(`${describeInstability(options.instability)} — Realm Property effects are not simulated; no flat stat/level multiplier.`);
+    addWarning(`${describeInstability(options.instability)} — Realm Properties are not simulated.`);
   }
 
   const eventCounts = e ? eventCountsOf(e, replayPlanLike) : null;
@@ -1608,7 +1608,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                   label={(
                     <InfoTip
                       plain
-                      content={`Credited ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)}${credit.hasOverkill ? ` (${formatDamage(credit.overkill)} overkill)` : ''}. Credited damage is capped at remaining enemy HP for clear scoring.`}
+                      content={`Credited ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)}${credit.hasOverkill ? ` (${formatDamage(credit.overkill)} overkill)` : ''}.`}
                       label="Damage to clear details"
                     >
                       Damage to clear
@@ -1643,15 +1643,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                 className={`numbers-hero-tile${clearTurns === 1 ? ' is-strong' : clearTurns == null && isClear ? ' is-weak' : ''}`}
                 tone={clearTurns === 1 ? 'success' : isClear && clearTurns == null ? 'danger' : undefined}
                 icon={<Timer size={12} aria-hidden="true" />}
-                label={(
-                  <InfoTip
-                    plain
-                    content={isClear ? 'Turns used to clear every wave in this scenario.' : 'First turn the training dummy reaches zero HP.'}
-                    label={isClear ? 'Turns to clear details' : 'Time to kill details'}
-                  >
-                    {isClear ? 'Turns to clear' : 'Time to kill'}
-                  </InfoTip>
-                )}
+                label={isClear ? 'Turns to clear' : 'Time to kill'}
                 value={isClear
                   ? (clearTurns != null ? <CountUp value={clearTurns} format={(n) => `${fmtInt(n)} turn${Math.round(n) === 1 ? '' : 's'}`} /> : 'Not cleared')
                   : (e.ttkTurns != null ? `${fmtInt(e.ttkTurns)} turn${e.ttkTurns === 1 ? '' : 's'}` : '—')}
@@ -1683,15 +1675,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                 className="numbers-hero-tile"
                 tone={sharedMetrics ? consistencyToneOf(sharedMetrics.consistency) : undefined}
                 icon={<Activity size={12} aria-hidden="true" />}
-                label={(
-                  <InfoTip
-                    plain
-                    content="Worst-case floor divided by expected damage, capped 0–100%."
-                    label="Consistency details"
-                  >
-                    Consistency
-                  </InfoTip>
-                )}
+                label="Consistency"
                 value={<CountUp value={sharedMetrics?.consistency.pct ?? 0} format={(n) => `${fmtInt(n)}%`} />}
                 delta={`floor · worst ${formatDamage(result.worst.totalDamage)}`}
                 animateKey={`${heroAnimKey}-cons`}
@@ -1838,11 +1822,11 @@ function NumbersCockpit({ id }: { id?: string }) {
                           </tbody>
                         </table>
                       </div>
-                      <p className="numbers-detail-note">
-                        {isClear
-                          ? `Enemy HP: ${formatDamage(e.targetHp)} target / ${formatDamage(encounterHp)} total; clear credit caps at remaining HP, unused turns count as zero.`
-                          : 'Dummy keeps absorbing after defeat; time-to-kill is recorded at first zero HP.'}
-                      </p>
+                      {isClear && (
+                        <p className="numbers-detail-note">
+                          Enemy HP: {formatDamage(e.targetHp)} target / {formatDamage(encounterHp)} total
+                        </p>
+                      )}
                     </details>
                   </section>
 
