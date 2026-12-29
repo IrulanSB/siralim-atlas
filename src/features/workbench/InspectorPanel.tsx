@@ -8,7 +8,8 @@ import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
 import { CreatureSprite } from '../../components/ui';
 import { Chip, TraitBlock } from '../../components/obsidian';
-import { InfoTip } from '../../components/InfoTip';
+import { NoteField } from '../../components/NoteField';
+import { getItemNote, slotNoteKey } from '../../lib/itemNotes';
 import { GameIcon } from '../../components/GameIcon';
 import { GlossaryText } from './glossary';
 import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
@@ -46,6 +47,8 @@ export interface InspectorPanelProps {
   tab: AsideTab;
   onTabChange: (tab: AsideTab) => void;
   onOpenPicker: (req: PickerRequest) => void;
+  /** Coalesced item-note write (Slot note field in the creature Inspector). */
+  onItemNoteChange?: (key: string, value: string) => void;
   /** Patch the active slot (personality selector). Optional for SSR/pure callers. */
   patchSlot?: (slotIndex: number, updater: (slot: PartySlot) => PartySlot) => void;
   issues: ValidationIssue[];
@@ -183,7 +186,7 @@ function resolveTraitInfo(
   };
 }
 
-function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; fused: boolean; primaryTotal: number | null }) {
+function StatGrid({ stats, fused }: { stats: EffectiveBaseStats; fused: boolean }) {
   const rows: { label: string; key: keyof EffectiveBaseStats; icon?: string }[] = [
     { label: 'Health', key: 'health', icon: 'health' },
     { label: 'Attack', key: 'attack', icon: 'attack' },
@@ -193,24 +196,17 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
     { label: 'Total', key: 'total' },
   ];
   return (
-    <>
-      <div className="wb-insp-stats" role="list" aria-label={fused ? 'Effective fused base stats' : 'Base stats'}>
-        {rows.map(({ label, key, icon }) => (
-          <div key={key} role="listitem" className={`wb-insp-stat${key === 'total' ? ' is-total' : ''}`}>
-            <span className="wb-insp-stat-k">
-              {icon ? <GameIcon kind="stat" id={icon} size={11} decorative /> : <Sparkles size={11} aria-hidden="true" />}
-              {label}
-            </span>
-            <span className="wb-insp-stat-v">{stats[key].toLocaleString('en-US')}</span>
-          </div>
-        ))}
-      </div>
-      <p className="wb-insp-stat-note">
-        {fused
-          ? `Averaged with the fusion partner, rounded down${primaryTotal != null ? ` · base total ${primaryTotal.toLocaleString('en-US')} → ${stats.total.toLocaleString('en-US')}` : ''}.`
-          : 'Base stats before fusion.'}
-      </p>
-    </>
+    <div className="wb-insp-stats" role="list" aria-label={fused ? 'Effective fused base stats' : 'Base stats'}>
+      {rows.map(({ label, key, icon }) => (
+        <div key={key} role="listitem" className={`wb-insp-stat${key === 'total' ? ' is-total' : ''}`}>
+          <span className="wb-insp-stat-k">
+            {icon ? <GameIcon kind="stat" id={icon} size={11} decorative /> : <Sparkles size={11} aria-hidden="true" />}
+            {label}
+          </span>
+          <span className="wb-insp-stat-v">{stats[key].toLocaleString('en-US')}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -267,10 +263,34 @@ function TraitInfoBlock({
   );
 }
 
+function SlotNoteEditor({ build, slotIndex, number, onNoteChange }: {
+  build: Build;
+  slotIndex: number;
+  number: string;
+  onNoteChange?: (key: string, value: string) => void;
+}) {
+  const key = slotNoteKey('slot', slotIndex);
+  const value = getItemNote(build, key);
+  return (
+    <section className="wb-insp-sec wb-insp-slot-note" aria-label="Slot note">
+      <NoteField
+        label={`Slot ${number} note`}
+        value={value}
+        rows={6}
+        maxLength={500}
+        onChange={(next) => onNoteChange?.(key, next)}
+        placeholder="Why this creature is here, swap reminders, off-class gem intent…"
+        hint="Playbook + Submit."
+      />
+    </section>
+  );
+}
+
 const InspectorBody = React.memo(function InspectorBody({
-  slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index,
-  onOpenPicker, onOpenSources, onPersonalityChange, onChooseSpec, hasSpec,
+  build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index,
+  onOpenPicker, onOpenSources, onItemNoteChange, onPersonalityChange, onChooseSpec, hasSpec,
 }: {
+  build: Build;
   slot: PartySlot;
   slotIndex: number;
   activeTrait: TraitSlotKind;
@@ -280,6 +300,7 @@ const InspectorBody = React.memo(function InspectorBody({
   index: DataIndexes;
   onOpenPicker: (req: PickerRequest) => void;
   onOpenSources: (focus: SourceFocus) => void;
+  onItemNoteChange?: (key: string, value: string) => void;
   onPersonalityChange?: (value: string | null) => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
@@ -290,7 +311,6 @@ const InspectorBody = React.memo(function InspectorBody({
   const hasFusion = !!creature && !!fusion && fusion.id !== creature.id;
   const effectiveKlass = creature ? effectiveCreatureClass(slot, index) ?? creature.klass ?? '' : '';
   const effectiveStats = effectiveBaseStats(slot, index);
-  const creatureStats = creature && creature.hasStats ? creature.baseStats : null;
   const personalityRule = personalityRuleOf(data, slot.personality);
   const personalityOptions = data.rules.personalities ?? [];
 
@@ -326,6 +346,7 @@ const InspectorBody = React.memo(function InspectorBody({
           <div><span className="wb-tslot-kicker">Fused</span><span>Partner’s innate trait · sets class</span></div>
           <div><span className="wb-tslot-kicker">Artifact</span><span>Artifact Trait Slot trait</span></div>
         </div>
+        <SlotNoteEditor build={build} slotIndex={slotIndex} number={number} onNoteChange={onItemNoteChange} />
       </div>
     );
   }
@@ -370,20 +391,15 @@ const InspectorBody = React.memo(function InspectorBody({
           <span className="wb-insp-sec-meta">{hasFusion && fusion ? `averaged with ${fusion.name}` : 'unfused'}</span>
         </div>
         {effectiveStats ? (
-          <StatGrid stats={effectiveStats} fused={hasFusion} primaryTotal={creatureStats?.total ?? null} />
+          <StatGrid stats={effectiveStats} fused={hasFusion} />
         ) : (
-          <p className="wb-insp-note"><Info size={12} aria-hidden="true" /> Base stats are not documented for this creature.</p>
+          <p className="wb-insp-note"><Info size={12} aria-hidden="true" /> Base stats not documented.</p>
         )}
         <div className="wb-insp-personality">
           <div className="wb-insp-personality-head">
             <span className="wb-insp-personality-label-wrap">
               <label className="wb-insp-personality-label" htmlFor={`wb-personality-${slotIndex}`}>
                 Personality
-                <InfoTip
-                  content="Explicit personalities use the Game Codex growth rates: +40% to the boost stat, 20% to the penalty stat and 30% to the other stats. An explicit personality overrides the simulator Personality baseline toggle for this slot only; unset slots keep the toggle. Fusion inherits the primary creature's personality."
-                  label="About personality"
-                  placement="top"
-                />
               </label>
               <a
                 className="wb-how-link"
@@ -406,11 +422,11 @@ const InspectorBody = React.memo(function InspectorBody({
               ))}
             </select>
           </div>
-          <p className="wb-insp-personality-note">
-            {personalityRule
-              ? `${personalityRule.name}: ${personalityEffectText(personalityRule)} · Game Codex (overrides baseline toggle for this slot).`
-              : 'No explicit personality — this slot keeps the simulator Personality baseline toggle.'}
-          </p>
+          {personalityRule ? (
+            <p className="wb-insp-personality-note">
+              {personalityRule.name}: {personalityEffectText(personalityRule)}
+            </p>
+          ) : null}
         </div>
       </section>
 
@@ -479,6 +495,8 @@ const InspectorBody = React.memo(function InspectorBody({
           <span><BookOpen size={12} aria-hidden="true" /> {buildSlotSourceEntries(slot, data, index).length} sources</span>
         </div>
       </section>
+
+      <SlotNoteEditor build={build} slotIndex={slotIndex} number={number} onNoteChange={onItemNoteChange} />
     </div>
   );
 });
@@ -532,7 +550,7 @@ function areInspectorPanelPropsEqual(prev: InspectorPanelProps, next: InspectorP
 }
 
 function InspectorPanelComponent({
-  build, data, index, activeSlot, activeTrait, hoverTrait: hoverTraitProp, hoverStore, tab, onTabChange, onOpenPicker, patchSlot,
+  build, data, index, activeSlot, activeTrait, hoverTrait: hoverTraitProp, hoverStore, tab, onTabChange, onOpenPicker, onItemNoteChange, patchSlot,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
@@ -676,6 +694,7 @@ function InspectorPanelComponent({
         ) : null}
         {activeTab === 'inspector' && !(boxFocus && boxDetail) && slot ? (
           <InspectorBody
+            build={build}
             slot={slot}
             slotIndex={safeSlotIndex}
             activeTrait={activeTrait}
@@ -685,6 +704,7 @@ function InspectorPanelComponent({
             index={index}
             onOpenPicker={onOpenPicker}
             onOpenSources={onOpenSources}
+            onItemNoteChange={onItemNoteChange}
             onPersonalityChange={onPersonalityChange}
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}

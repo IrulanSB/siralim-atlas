@@ -3,7 +3,6 @@ import type { CSSProperties } from 'react';
 import { Check, Minus, Plus, Search, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, Perk, Spec } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
-import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
 import { GlossaryText } from './glossary';
 import {
@@ -415,15 +414,11 @@ export function SetupWorkspace({
                 <div><dt>Anointment cap</dt><dd>{cap}</dd></div>
                 <div><dt>Points spent</dt><dd>{pointsSpent}</dd></div>
               </dl>
-              {selectedSpec.description.length > 0 ? (
-                <p className="setup-hint">Existing saved perk ranks for every specialization are kept when you switch.</p>
-              ) : null}
             </div>
           ) : (
             <div className="setup-detail-empty">
               <Seal spec={data.specs[0]} size={44} />
               <h3>Select a specialization</h3>
-              <p>Pick from the list to read its roles and edit its perks.</p>
               <button type="button" className="btn btn-ghost btn-sm" onClick={isFirstRun ? discardDraft : requestDiscard}>
                 {isFirstRun ? 'Skip for now' : 'Discard changes'}
               </button>
@@ -473,17 +468,11 @@ export function SetupWorkspace({
                   />
                   <span className="setup-asc-box" aria-hidden="true"><Check size={12} /></span>
                   <span>Include Ascension</span>
-                  <span className="sr-only"> — Royal Highborn counts all specs as ascended (+5 instead of +3 Anointment cap); Max also fills Ascension perks</span>
                 </label>
-                <InfoTip
-                  label="About Include Ascension"
-                  content="Royal Highborn counts all specs as ascended (+5 instead of +3 Anointment cap); Max also fills Ascension perks."
-                  placement="top"
-                />
               </div>
 
               {perks.length === 0 ? (
-                <p className="setup-perks-empty">No perks are listed for this specialization in the data snapshot.</p>
+                <p className="setup-perks-empty">No perks in this snapshot.</p>
               ) : (
                 <ul className="setup-perk-list">
                   {perks.map((perk, i) => {
@@ -508,15 +497,9 @@ export function SetupWorkspace({
                             {perk.ascension ? <span className="setup-tag is-asc">Ascension</span> : null}
                             {isAnointed ? <span className="setup-tag is-anoint">Anointed</span> : null}
                           </span>
-                          <InfoTip
-                            plain
-                            placement="top"
-                            triggerClassName="setup-perk-cost"
-                            label={`How ${perk.name} point cost works`}
-                            content={`Each rank costs ${perk.costPerRank} point${perk.costPerRank === 1 ? '' : 's'}. Rank changes here stay a draft — lowering a rank frees those points before you confirm.`}
-                          >
+                          <span className="setup-perk-cost">
                             {subtotal > 0 ? `${subtotal} pts` : `${perk.costPerRank} pts/rank`} · max {maxTotal}
-                          </InfoTip>
+                          </span>
                         </div>
                         <p className="setup-perk-text"><GlossaryText text={perk.text} iconSize={12} /></p>
                         <div className="setup-perk-controls">

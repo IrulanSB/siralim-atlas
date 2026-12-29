@@ -28,6 +28,7 @@ import {
   specSearchHaystack, specTags,
 } from './specChooserHelpers';
 import { Roster } from './Roster';
+import { buildPeekCardModel } from './peekModel';
 import { SlotMore } from './SlotMore';
 import type { SlotTools } from './SlotMore';
 import { NetherEditor } from './NetherEditor';
@@ -862,8 +863,12 @@ describe('Roster SSR flows', () => {
       build, data, index, issues: [], activeSlot: 0, activeTrait: 'fused', flash: null, hoverTrait: null,
       onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
     })));
-    expect(html).toContain('Party roster');
-    expect(html).toContain('2/6 creatures');
+    expect(html).not.toContain('>Party roster<');
+    expect(html).not.toContain('wb-roster-head');
+    expect(html).not.toContain('wb-roster-title');
+    expect(html).not.toContain('wb-roster-count');
+    expect(html).not.toContain('2/6 creatures');
+    expect(html).not.toContain('wb-insp-open');
     expect((html.match(/data-slot-index="/g) ?? []).length).toBe(6);
     for (const kind of ['innate', 'fused', 'artifact']) {
       expect((html.match(new RegExp(`data-trait-slot="${kind}"`, 'g')) ?? []).length, kind).toBe(6);
@@ -964,23 +969,50 @@ describe('Roster SSR flows', () => {
     expect(marked).toContain('wb-marker is-notes');
     expect(marked).not.toContain('wb-row-markers is-');
   });
+
+  it('keeps rows and mobile Inspector access independent of the removed roster header', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Roster no header');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id, { notes: 'Peek note' });
+    const html = render(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate', flash: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(html).toContain('class="wb-roster"');
+    expect(html).toContain('class="wb-row');
+    expect((html.match(/data-slot-index="/g) ?? []).length).toBe(6);
+    expect(html).not.toContain('wb-roster-head');
+    expect(html).not.toContain('>Party roster<');
+    expect(html).not.toContain('Open Inspector panel');
+    expect(html).not.toContain('wb-insp-open');
+  });
 });
 
 describe('TeamWorkspace boxes + BoxInspector', () => {
-  it('renders grouped boxes with compact summaries, inline notes, selection and macro summaries', () => {
+  it('renders header-free grouped boxes with click-to-open visual summaries and leaves notes out of boxes', () => {
     const build = richBuild();
+    build.party[0].notes = 'Slot note text';
     const html = render(inRouter(createElement(TeamWorkspace, teamProps(build, { selectedBox: { box: 'macros', slotIndex: 0 } }))));
-    for (const heading of ['Creature &amp; Spec', 'Loadout', 'Build-wide']) expect(html).toContain(heading);
+    for (const chrome of [
+      'teamw-group-head', 'teamw-box-head', 'teamw-box-head-main', 'teamw-group-count',
+      'teamw-box-actions', 'wb-box-head', 'wb-box-title', 'wb-box-meta', 'wb-box-acq',
+      'wb-box-extra', 'class="wb-box-note"', 'wb-box-inline-actions',
+    ]) expect(html, chrome).not.toContain(chrome);
+    expect(html).not.toContain('Creature &amp; Spec');
+    expect(html).not.toContain('>Loadout<');
+    expect(html).not.toContain('>Build-wide<');
+    expect(html).not.toContain('2 boxes');
+    expect(html).not.toContain('3 boxes');
+    expect(html).not.toContain('5 boxes');
     expect(html).not.toMatch(/role="tab"/);
     expect(html).not.toContain('teamw-tabs');
     expect(html).not.toContain('teamw-panel');
     expect(html).not.toContain('<details');
-    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes']) {
-      expect(html).toContain(`data-box="${box}"`);
-    }
+    const boxOrder = [...html.matchAll(/data-box="([^"]+)"/g)].map((m) => m[1]);
+    expect(boxOrder).toEqual(['artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes', 'spec']);
+    expect(html).not.toContain('data-box="slot"');
     expect(html).toContain('data-selected-box="macros"');
     expect(html).toMatch(/wb-box is-macros is-selected/);
-    expect(html).toContain('Rarity 600');
+    expect(html).not.toContain('Rarity 600');
     expect(html).toContain('2 traits · 2 spells');
     expect(html).toContain(TRAIT_1.name);
     expect(html).toContain(FIREBALL.name);
@@ -990,24 +1022,30 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(html).not.toContain('Rarity budget');
     expect(html).not.toContain('Match rarity');
     expect(html).not.toContain('How Nether Stones work');
-    for (const note of ['Slot note text', 'Artifact note text', 'Nether note text', 'Gems note text', 'Relic note text', 'Card note text', 'Guild note text', 'Build notes strategy']) {
-      expect(html).toContain(note);
+    expect(html).toContain('Build notes strategy');
+    for (const note of ['Artifact note text', 'Nether note text', 'Gems note text', 'Relic note text', 'Card note text', 'Guild note text']) {
+      expect(html, note).not.toContain(note);
     }
-    expect((html.match(/class="notefield/g) ?? []).length).toBeGreaterThanOrEqual(8);
+    expect(html).not.toContain('class="notefield');
+    expect(html).not.toContain('Slot note text');
     for (const label of ['Relics', 'Netherstone', 'Artifact', 'Spell Gems', 'Cards', 'Guilds', 'Macros', 'Build notes', 'Spec &amp; Perks']) {
       expect(html).toContain(`aria-label="${label} — open in Inspector"`);
     }
-    for (const title of ['Spec &amp; Perks', 'Slot note', 'Netherstone', 'Spell Gems', 'Relics', 'Cards', 'Guilds', 'Build notes', 'Artifact note', 'Netherstone note', 'Spell Gems note']) {
-      expect(html).toContain(title);
-    }
-    expect(html).toContain('2 saved');
+    expect(html).not.toContain('aria-label="Slot note — open in Inspector"');
+    expect((html.match(/class="wb-box-main"/g) ?? []).length).toBe(9);
     expect(html).toContain('2 macros saved');
     expect(html).toContain('Healing Triage');
     expect(html).toContain('Trait Watch');
     expect(html).toContain(`2 / 20 lines · If any ally has &lt; 20% Health, cast ${HEALING.name} on that creature`);
     expect(html).toContain(`1 / 20 lines · If any enemy trait: ${TRAIT_1.name}, defend`);
-    expect(html).toContain('aria-label="Add macro — start a new macro in the Inspector"');
-    expect(html).toContain('5 boxes');
+    expect(html).not.toContain('Add macro');
+    expect(html).not.toContain('Choose relic');
+    expect(html).not.toContain('+ Add card set');
+    expect(html).not.toContain('Copy gear');
+    expect(html).not.toContain('Paste gear');
+    expect(html).not.toContain('wb-slot-menu');
+    expect(html).not.toContain('SLOT 01');
+    expect(html).not.toContain('5 boxes');
     expect(html).not.toContain('Relics · Cards · Guilds · Macros · Build notes');
     expect(html).not.toContain('3 groups · boxes visible');
     expect(html).not.toContain('wb-box-foot');
@@ -1018,12 +1056,8 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(html).not.toContain('data-team-tab="acquisition"');
     expect(html).not.toMatch(/>Acquisition</);
     expect(html).not.toContain('role="dialog"');
-    expect(html).toContain('Copy gear');
-    expect(html).toContain('Paste gear');
-    expect(html).not.toContain('wb-slot-menu-targets');
     expect(html).toContain('data-icon-kind="spec"');
     expect(html).toContain('data-icon-kind="class"');
-    expect(html).toContain('notefield');
 
     const specsBuild = createEmptyBuild(data.meta.snapshot, 'Spec Box');
     specsBuild.specializationId = SPEC.id;
@@ -1039,10 +1073,10 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     delete emptyMacros.macros;
     const emptyMacroHtml = render(inRouter(createElement(TeamWorkspace, teamProps(emptyMacros, { selectedBox: { box: 'macros', slotIndex: 0 } }))));
     expect(emptyMacroHtml).toContain('No macros saved');
-    expect(emptyMacroHtml).toContain('0 saved');
-    expect(emptyMacroHtml).toContain('Add macro');
+    expect(emptyMacroHtml).not.toContain('2 saved');
+    expect(emptyMacroHtml).not.toContain('Add macro');
 
-    for (const box of ['spec', 'slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes'] as BoxKind[]) {
+    for (const box of ['spec', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes'] as BoxKind[]) {
       const selected = render(inRouter(createElement(TeamWorkspace, teamProps(build, { selectedBox: { box, slotIndex: 0 } }))));
       expect(selected).toContain(`data-selected-box="${box}"`);
       expect(selected).toMatch(new RegExp(`wb-box is-${box} is-selected`));
@@ -1059,9 +1093,11 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     });
     slotBuild.party[0] = slotWith(AEGIS.id, null);
     const slotHtml = render(inRouter(createElement(TeamWorkspace, teamProps(slotBuild, { activeSlot: 2 }))));
-    expect(slotHtml).toContain('SLOT 03 · Smoke Devil');
+    expect(slotHtml).not.toContain('SLOT 03');
     expect(slotHtml).toContain(FIREBALL.name);
-    expect(slotHtml).toContain('wb-slot-menu-btn');
+    expect(slotHtml).not.toContain('wb-slot-menu-btn');
+    expect(slotHtml).not.toContain('Copy gear');
+    expect(slotHtml).not.toContain('Paste gear');
     expect(slotHtml).not.toContain('wb-gear-panel');
     expect(slotHtml).not.toContain('data-gear-tab=');
     expect(slotHtml).not.toContain('wb-row-more');
@@ -1077,7 +1113,7 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(render(inRouter(createElement(TeamWorkspace, teamProps(relicBuild))))).toContain('Invalid slot (9)');
   });
 
-  it('renders visual box summaries with lean empty states, inline notes and inner add controls', () => {
+  it('renders pure visual box summaries with lean empty states and no inline notes or add controls', () => {
     const emptyBuild = createEmptyBuild(data.meta.snapshot, 'Empty Boxes');
     const emptyHtml = render(inRouter(createElement(TeamWorkspace, teamProps(emptyBuild))));
     for (const statusLine of [
@@ -1097,34 +1133,33 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
       'Creature &amp; slot commentary',
       'No slot note yet.',
       'wb-box-foot', 'wb-box-open', 'teamw-group-hint', 'teamw-box-groups-meta',
+      'wb-box-head', 'wb-box-extra', 'class="wb-box-note"', 'notefield',
+      'Choose relic', '+ Add card set', 'Add macro',
     ]) expect(emptyHtml, helper).not.toContain(helper);
-    expect(emptyHtml).toContain('Choose relic');
-    expect(emptyHtml).toContain('+ Add card set');
-    expect(emptyHtml).toContain('Add macro');
+    expect((emptyHtml.match(/class="wb-box-main"/g) ?? []).length).toBe(9);
 
     const rich = richBuild();
     const richHtml = render(inRouter(createElement(TeamWorkspace, teamProps(rich))));
     for (const visual of [
-      'wb-box-tiles', 'wb-box-tile-ico', 'wb-box-sprites', 'wb-box-rankbar',
+      'wb-box-tiles', 'wb-box-tile-ico', 'wb-box-rankbar',
       'wb-box-tier-chips', 'wb-box-arttype', 'wb-box-note-preview', 'wb-box-rank-pill',
     ]) expect(richHtml, visual).toContain(visual);
     expect(richHtml).toContain('sprites/');
-    expect((richHtml.match(/class="wb-box-main"/g) ?? []).length).toBe(10);
+    expect((richHtml.match(/class="wb-box-main"/g) ?? []).length).toBe(9);
     expect(richHtml).not.toContain('wb-box-foot');
-    // Inner controls live outside the clickable summary button; notes stay inline.
-    const extras = richHtml.match(/class="wb-box-extra"[\s\S]*?<\/div>/g) ?? [];
-    expect(extras.join(' ')).toContain('Choose relic');
-    expect(extras.join(' ')).toContain('+ Add card set');
-    expect(extras.join(' ')).toContain('Add macro');
-    expect((richHtml.match(/class="wb-box-note"/g) ?? []).length).toBe(8);
-    expect((richHtml.match(/class="notefield/g) ?? []).length).toBeGreaterThanOrEqual(8);
+    expect(richHtml).not.toContain('wb-box-extra');
+    expect(richHtml).not.toContain('class="wb-box-note"');
+    expect(richHtml).not.toContain('notefield');
+    expect(richHtml).not.toContain('Choose relic');
+    expect(richHtml).not.toContain('+ Add card set');
+    expect(richHtml).not.toContain('Add macro');
+    expect(richHtml).toContain('Build notes strategy');
   });
 
   it('maps every box focus to Inspector content, headers and nether/relic detail states', () => {
     const build = richBuild();
     const cases: { box: BoxKind; text: string[] }[] = [
       { box: 'spec', text: ['setup-body', 'Spec &amp; Perks', 'Max normal', 'Include Ascension'] },
-      { box: 'slot', text: ['Slot note text', 'Slot 01 note', 'creature &amp; slot notes'] },
       { box: 'artifact', text: ['Artifact type', 'Artifact tier', 'Artifact note text', ART_STAT.name] },
       { box: 'nether', text: ['Nether Stone', 'Rarity budget', 'Trait 1', 'Spell 1', 'Extra Spell Gem slots', 'Nether note text'] },
       { box: 'gems', text: ['Spell Gems', 'All gems → T15', 'Manual slots', 'Gems note text', FIREBALL.name] },
@@ -1153,12 +1188,28 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
       expect(html).toContain('Back to Slot 01 · Aegis Angel creature');
       for (const tab of ['inspector', 'advisor', 'checks', 'sources']) expect(html).toContain(`wb-tab-${tab}`);
     }
-    for (const box of ['slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes', 'spec'] as BoxKind[]) {
+    for (const box of ['artifact', 'nether', 'gems', 'relics', 'cards', 'guilds', 'macros', 'notes', 'spec'] as BoxKind[]) {
       const header = boxFocusHeader({ box, slotIndex: 0 }, build, index);
-      const expected = box === 'nether' ? 'netherstone' : box === 'slot' ? 'slot note' : box === 'notes' ? 'build notes' : box;
+      const expected = box === 'nether' ? 'netherstone' : box === 'notes' ? 'build notes' : box;
       expect(header.kicker.toLowerCase()).toContain(expected);
       expect(header.backLabel).toBe('Back to Slot 01 · Aegis Angel creature');
     }
+
+    // Slot notes live in the Inspector creature view (when no box is focused).
+    const slotNoteHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build, activeSlot: 0, boxFocus: null, onItemNoteChange: () => {},
+    }))));
+    for (const needle of [
+      'Slot 01 note', 'Slot note text', 'Why this creature is here, swap reminders, off-class gem intent…',
+      'Playbook + Submit.', 'maxLength="500"', 'class="notefield',
+    ]) expect(slotNoteHtml, needle).toContain(needle);
+    expect(slotNoteHtml).not.toContain('Slot 02 note');
+    const otherSlotHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build, activeSlot: 1, boxFocus: null, onItemNoteChange: () => {},
+    }))));
+    expect(otherSlotHtml).toContain('Slot 02 note');
+    expect(otherSlotHtml).not.toContain('Slot note text');
+    expect(renderInspectorWithBox(build, { box: 'slot', slotIndex: 0 })).not.toContain('Slot note text');
 
     const nether = renderInspectorWithBox(build, { box: 'nether', slotIndex: 0 });
     for (const needle of [
@@ -1167,6 +1218,9 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
       'Extra gem slots → 8', 'Netherstone note', 'Nether note text', 'How Nether Stones work', 'Plan a Nether Stone',
       'Change trait', 'Change spell', 'Sources',
     ]) expect(nether, needle).toContain(needle);
+    for (const banned of ['Budget guide, not a guarantee', 'not a guarantee.', 'Each extra slot adds', 'legacy Nether blueprint note', 'Each rank costs']) {
+      expect(nether, banned).not.toContain(banned);
+    }
 
     const off = richBuild();
     off.party[0].nether = { ...off.party[0].nether, enabled: false };
@@ -1216,6 +1270,126 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(draftHtml).toContain('wbm-guide-page');
     expect((draftHtml.match(/data-guide-page=/g) ?? []).length).toBe(5);
     expect(draftHtml).not.toMatch(/\stitle="/);
+  });
+});
+
+describe('scoped roster peek card models', () => {
+  const sectionTypes = (model: ReturnType<typeof buildPeekCardModel>) => model.sections.map((s) => s.type);
+  const peekBuild = () => {
+    const build = richBuild();
+    build.party[0].notes = 'Peek note';
+    build.party[0].personality = 'personality:lazy';
+    return build;
+  };
+
+  it('full slot card includes every slot section with captions trimmed', () => {
+    const build = peekBuild();
+    const model = buildPeekCardModel(build.party[0], 0, null, data, index);
+    expect(model.kicker).toBe('Slot 01');
+    expect(model.name).toBe(AEGIS.name);
+    expect(model.meta).toContain('Angel');
+    expect(model.meta).toContain('RD 25');
+    expect(sectionTypes(model)).toEqual(['stats', 'personality', 'trait', 'trait', 'artifact', 'nether', 'gems', 'notes']);
+    const personality = model.sections.find((s) => s.type === 'personality');
+    expect(personality).toMatchObject({ name: 'Lazy' });
+    if (personality?.type === 'personality') {
+      expect(personality.effect).toContain('+40% Health growth');
+      expect(personality.effect).not.toContain('Game Codex');
+      expect(personality.effect).not.toContain('baseline toggle');
+    }
+    const traits = model.sections.filter((s) => s.type === 'trait');
+    expect(traits.map((t) => (t.type === 'trait' ? t.kicker : ''))).toEqual([
+      'Innate trait', `Fused trait · via ${SMOKE.name}`,
+    ]);
+    const artifact = model.sections.find((s) => s.type === 'artifact');
+    if (artifact?.type === 'artifact') {
+      expect(artifact.name).toContain(ART_TYPE.name);
+      expect(artifact.name).toContain('Tier 50');
+      expect(artifact.name).toContain('post-50');
+      expect(artifact.trait?.name).toBe(TRAIT_1.name);
+      expect(artifact.spell).toBe(FIREBALL.name);
+    }
+    const nether = model.sections.find((s) => s.type === 'nether');
+    if (nether?.type === 'nether') expect(nether.name).toContain('rarity 600');
+    expect(model.sections.find((s) => s.type === 'notes')).toMatchObject({ text: 'Peek note' });
+    expect(model.sections.find((s) => s.type === 'gems')).toMatchObject({ lines: expect.any(Array) });
+  });
+
+  it('innate tile card shows only creature stats, personality and innate trait', () => {
+    const build = peekBuild();
+    const model = buildPeekCardModel(build.party[0], 0, 'innate', data, index);
+    expect(model.kicker).toBe('Slot 01');
+    expect(model.name).toBe(AEGIS.name);
+    expect(sectionTypes(model)).toEqual(['stats', 'personality', 'trait']);
+    const trait = model.sections.find((s) => s.type === 'trait');
+    expect(trait).toMatchObject({ kicker: 'Innate trait', name: AEGIS_TRAIT.name, text: AEGIS_TRAIT.text });
+    expect(JSON.stringify(model)).not.toContain('Nether stone');
+    expect(JSON.stringify(model)).not.toContain('Spell Gems');
+    expect(JSON.stringify(model)).not.toContain('Peek note');
+    expect(JSON.stringify(model)).not.toContain('Artifact');
+    expect(sectionTypes(model)).not.toContain('artifact');
+    expect(sectionTypes(model)).not.toContain('nether');
+    expect(sectionTypes(model)).not.toContain('gems');
+    expect(sectionTypes(model)).not.toContain('notes');
+
+    const unsetBuild = richBuild();
+    const unsetModel = buildPeekCardModel(unsetBuild.party[0], 0, 'innate', data, index);
+    const unsetPersonality = unsetModel.sections.find((s) => s.type === 'personality');
+    expect(unsetPersonality).toMatchObject({ name: 'Unset', effect: null });
+    const emptyModel = buildPeekCardModel(slotWith(null), 4, 'innate', data, index);
+    expect(emptyModel).toMatchObject({ kicker: 'Slot 05', name: 'No creature', sections: [] });
+  });
+
+  it('fused tile card shows only the partner creature stats and fused trait', () => {
+    const build = peekBuild();
+    const model = buildPeekCardModel(build.party[0], 0, 'fused', data, index);
+    expect(model.kicker).toBe('Fused creature');
+    expect(model.name).toBe(SMOKE.name);
+    expect(model.meta).toBe('Chaos · Devil · RD 75');
+    expect(sectionTypes(model)).toEqual(['stats', 'trait']);
+    const stats = model.sections.find((s) => s.type === 'stats');
+    if (stats?.type === 'stats') {
+      expect(stats.stats.find((r) => r.key === 'health')?.value).toBe(SMOKE.baseStats!.health);
+      expect(stats.stats.find((r) => r.key === 'total')?.value).toBe(SMOKE.baseStats!.total);
+    }
+    const trait = model.sections.find((s) => s.type === 'trait');
+    expect(trait).toMatchObject({ kicker: 'Fused trait', name: SMOKE_TRAIT.name, text: SMOKE_TRAIT.text });
+    expect(model.name).not.toContain(AEGIS.name);
+    expect(sectionTypes(model)).not.toContain('personality');
+    expect(sectionTypes(model)).not.toContain('artifact');
+    expect(sectionTypes(model)).not.toContain('nether');
+    expect(sectionTypes(model)).not.toContain('gems');
+    expect(sectionTypes(model)).not.toContain('notes');
+
+    const noPartner = buildPeekCardModel(slotWith(AEGIS.id), 0, 'fused', data, index);
+    expect(noPartner).toMatchObject({ kicker: 'Fused creature', name: 'No fusion partner', sections: [] });
+  });
+
+  it('artifact tile card shows only the artifact plan and honest empty state', () => {
+    const build = peekBuild();
+    const model = buildPeekCardModel(build.party[0], 0, 'artifact', data, index);
+    expect(model.kicker).toBe('Artifact · Slot 01');
+    expect(model.name).toBe(`${ART_TYPE.name} · Tier 50 + post-50`);
+    expect(model.meta).toBe(AEGIS.name);
+    expect(sectionTypes(model)).toEqual(['artifact']);
+    const section = model.sections[0];
+    if (section?.type === 'artifact') {
+      expect(section.kicker).toBeNull();
+      expect(section.statMods[0]).toContain(ART_STAT.name);
+      expect(section.trickMods[0]).toContain(ART_TRICK.name);
+      expect(section.trait).toMatchObject({ name: TRAIT_1.name, text: TRAIT_1.text });
+      expect(section.spell).toBe(FIREBALL.name);
+    }
+    expect(JSON.stringify(model)).not.toContain(SMOKE.name);
+    expect(sectionTypes(model)).not.toContain('stats');
+    expect(sectionTypes(model)).not.toContain('personality');
+    expect(sectionTypes(model)).not.toContain('trait');
+    expect(sectionTypes(model)).not.toContain('nether');
+    expect(sectionTypes(model)).not.toContain('gems');
+    expect(sectionTypes(model)).not.toContain('notes');
+
+    const noArtifact = buildPeekCardModel(slotWith(AEGIS.id), 0, 'artifact', data, index);
+    expect(noArtifact).toMatchObject({ kicker: 'Artifact · Slot 01', name: 'No Artifact planned', sections: [] });
   });
 });
 
@@ -1430,6 +1604,33 @@ describe('SlotMore + editors', () => {
   });
 });
 
+describe('trimmed workbench prose', () => {
+  it('keeps values/labels while removing stat, cost and capacity explanations', () => {
+    const build = richBuild();
+    const slot = build.party[0];
+    const artifactHtml = renderToStaticMarkup(createElement(ArtifactEditor, {
+      slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onRequestMax: () => {},
+    }));
+    expect(artifactHtml).toContain('Total Brimstone');
+    for (const banned of ['step-priced', 'Blacksmith', 'Chaos Guild currency']) expect(artifactHtml, banned).not.toContain(banned);
+
+    const gemHtml = renderToStaticMarkup(createElement(GemEditor, {
+      build, slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+    }));
+    expect(gemHtml).toContain('Manual slots');
+    for (const banned of ['Optional manual override for temporary', 'Ethereal/temporary gems are never counted automatically']) {
+      expect(gemHtml, banned).not.toContain(banned);
+    }
+
+    const pickerHtml = render(inRouter(createElement(DockPicker, {
+      request: { kind: 'creature', slotIndex: 0 }, view: describePicker({ kind: 'creature', slotIndex: 0 }, build, data, index, buildPickerItemSets(data, index))!,
+      build, data, index, creatureIndex: buildCreatureSearchIndex(data, index),
+      onSelect: () => {}, onClear: () => {}, onClose: () => {}, onUseNext: () => {},
+    })));
+    expect(pickerHtml).not.toContain('Select a row to preview it here — Use adds it to the slot.');
+  });
+});
+
 describe('InspectorPanel + Sources + Checks', () => {
   it('shows dock tabs, stacked traits, fusion pair, personality selector and no warning surfaces', () => {
     const html = render(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'fused', onCollapse: () => {}, patchSlot: () => {} }))));
@@ -1441,6 +1642,11 @@ describe('InspectorPanel + Sources + Checks', () => {
       SMOKE_TRAIT.name, SMOKE_TRAIT.text.split(' ').slice(0, 8).join(' '), '100% more damage to creatures', 'Does not stack',
       'Fusion pair', 'Smoke Devil', 'Change partner', 'averaged with Smoke Devil',
     ]) expect(html, needle).toContain(needle);
+    for (const banned of [
+      'Averaged with the fusion partner', 'rounded down', 'Base stats before fusion',
+      'About personality', 'Explicit personalities use the Game Codex', 'Game Codex (overrides baseline toggle',
+      'No explicit personality', 'keeps the simulator Personality baseline toggle',
+    ]) expect(html, banned).not.toContain(banned);
     expect(html).not.toContain('wb-insp-trait-tabs');
     expect(html).not.toMatch(/wb-insp-trait-tab[" ]/);
     expect(html).not.toContain('clamp-2');
@@ -1460,16 +1666,19 @@ describe('InspectorPanel + Sources + Checks', () => {
     lazy.party[0] = slotWith(AEGIS.id, null, { personality: 'personality:lazy' });
     const lazyHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: lazy, patchSlot: () => {} }))));
     for (const needle of [
-      'wb-insp-personality', 'About personality', '<option value="personality:lazy" selected="">Lazy</option>',
-      'Lazy: +40% Health growth / 20% Attack growth',
+      'wb-insp-personality', '<option value="personality:lazy" selected="">Lazy</option>',
+      'Lazy: +40% Health growth / 20% Attack growth', 'How?',
     ]) expect(lazyHtml, needle).toContain(needle);
     expect((lazyHtml.match(/<option /g) ?? []).length).toBe(21);
     expect(lazyHtml).not.toContain('title="');
+    expect(lazyHtml).not.toContain('About personality');
+    expect(lazyHtml).not.toContain('Game Codex (overrides baseline toggle');
     const unset = createEmptyBuild(data.meta.snapshot, 'Personality unset');
     unset.party[0] = slotWith(AEGIS.id, null);
     const unsetHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: unset, patchSlot: () => {} }))));
     expect(unsetHtml).toMatch(/<option value="" selected="">Unset \(sim baseline\)<\/option>/);
-    expect(unsetHtml).toContain('keeps the simulator Personality baseline toggle');
+    expect(unsetHtml).not.toContain('keeps the simulator Personality baseline toggle');
+    expect(unsetHtml).not.toContain('No explicit personality');
   });
 
   it('previews hovered traits and renders empty-slot/artifact CTAs', () => {
@@ -1599,11 +1808,23 @@ describe('InspectorPanel + Sources + Checks', () => {
     const notesDetail = renderInspectorWithBox(emptyBuild, { box: 'notes', slotIndex: 0 });
     expect(notesDetail).toContain('Playbook + Submit.');
     expect(notesDetail).not.toContain('Each box has its own inline NoteField');
-    const slotDetail = renderInspectorWithBox(emptyBuild, { box: 'slot', slotIndex: 0 });
-    expect(slotDetail).toContain('Playbook + Submit.');
+    expect(notesDetail).not.toContain('>Slot notes<');
+    const slotNoteView = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build: emptyBuild, activeSlot: 0, boxFocus: null, onItemNoteChange: () => {},
+    }))));
+    expect(slotNoteView).toContain('Playbook + Submit.');
+    expect(slotNoteView).toContain('Slot 01 note');
     const cardsDetail = renderInspectorWithBox(emptyBuild, { box: 'cards', slotIndex: 0 });
     expect(cardsDetail).toContain('No card sets targeted.');
     expect(cardsDetail).not.toContain('Add a family to choose its tier');
+    const relicsDetail = renderInspectorWithBox(emptyBuild, { box: 'relics', slotIndex: 0 });
+    expect(relicsDetail).toContain('Add Relic');
+    expect(relicsDetail).toContain('No Relics planned.');
+    const cardsAdd = renderInspectorWithBox(emptyBuild, { box: 'cards', slotIndex: 0 });
+    expect(cardsAdd).toContain('Add Card');
+    const macrosAdd = renderInspectorWithBox(emptyBuild, { box: 'macros', slotIndex: 0 });
+    expect(macrosAdd).toContain('Add macro');
+    expect(macrosAdd).toContain('aria-label="Add macro to this build"');
   });
 });
 
@@ -1652,10 +1873,16 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     for (const needle of [
       'aria-label="Fusion candidate preview"', 'is-compact', DIAMOND.name, SMOKE.name, 'Effective class', 'Chaos',
       'Does not stack', 'Fused trait', SMOKE_TRAIT.name, SMOKE_TRAIT.text.split(' ').slice(0, 4).join(' '),
-      'Averaged base stats', 'Averaged with the fusion partner, rounded down (floor).', 'Total',
+      'Averaged base stats', 'Total',
       `Spell Gem off-class: ${HEALING.name}`, `No-stack conflict: ${diamondTraitName}`, 'Copy usage',
       'in current build', 'in roster',
     ]) expect(html, needle).toContain(needle);
+    for (const banned of [
+      'Averaged with the fusion partner', 'rounded down', 'Primary base stats before fusion',
+      'Only one parent has documented stats', 'Class changes with the fusion partner',
+      'Class comes from the fusion partner', 'Same class as the primary',
+      'Add a fusion partner to make its innate trait',
+    ]) expect(html, banned).not.toContain(banned);
     expect(html).not.toContain('<details');
 
     const custom = renderToStaticMarkup(createElement(FusionCandidatePreview, {
@@ -1689,6 +1916,10 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     expect(html).not.toContain('setup-back');
     expect(html).not.toContain('setup-close');
     expect(html).not.toContain('Recommended picks');
+    for (const banned of [
+      'Existing saved perk ranks', 'Pick from the list to read its roles',
+      'Royal Highborn counts all specs as ascended', 'Each rank costs',
+    ]) expect(html, banned).not.toContain(banned);
     expect(data.specs.length).toBe(43);
     expect((html.match(/data-spec-id="/g) ?? []).length).toBe(data.specs.length);
     expect((html.match(/data-perk-id="/g) ?? []).length).toBeGreaterThan(5);

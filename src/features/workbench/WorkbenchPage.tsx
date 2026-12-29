@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, FileQuestion,
-  MoreHorizontal, Pencil, Search, Share2, Send, Sparkles, Trash2, Undo2, X,
+  MoreHorizontal, PanelRightOpen, Pencil, Search, Share2, Send, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
 import { useKeywordSearch } from '../search/KeywordSearchContext';
 import { useAppData } from '../../lib/data';
@@ -25,6 +25,7 @@ import type {
   AppData, ArtifactPlan, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, PickerItem, RelicPlan, ValidationIssue,
 } from '../../lib/types';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
+import { InfoTip } from '../../components/InfoTip';
 import { EmptyState, Modal } from '../../components/ui';
 import { InkSaveSigil } from '../../components/Motion';
 import { GameIcon } from '../../components/GameIcon';
@@ -586,7 +587,7 @@ export function WorkbenchPage() {
   // Last selected visual box is remembered across creature selection, reloads and builds (localStorage).
   const [boxFocus, setBoxFocusState] = useState<BoxFocus | null>(() => {
     const remembered = readRememberedBox();
-    return remembered ? { box: remembered, slotIndex: 0 } : null;
+    return remembered && remembered !== 'slot' ? { box: remembered, slotIndex: 0 } : null;
   });
   const setBoxFocus = useCallback((next: BoxFocus | null) => {
     setBoxFocusState(next);
@@ -607,7 +608,7 @@ export function WorkbenchPage() {
   const [slotClipboard, setSlotClipboardState] = useState<SlotClipboard | null>(() => loadSlotClipboard());
   const [setupFirstRun, setSetupFirstRun] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [clearSlotConfirm, setClearSlotConfirm] = useState<number | null>(null);
+  const [slotConfirm, setSlotConfirm] = useState<{ op: 'slot' | 'gear' | 'gems'; slotIndex: number } | null>(null);
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
   const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
   const [specSealKey, setSpecSealKey] = useState(0);
@@ -816,13 +817,13 @@ export function WorkbenchPage() {
     setAsideTab('inspector');
     setSourceFocus(null);
     const remembered = readRememberedBox();
-    setBoxFocusState(remembered ? { box: remembered, slotIndex: 0 } : null);
+    setBoxFocusState(remembered && remembered !== 'slot' ? { box: remembered, slotIndex: 0 } : null);
     setPicker(null);
     setShareOpen(false);
     setActionsOpen(false);
     setNotice(null);
     setDeleteOpen(false);
-    setClearSlotConfirm(null);
+    setSlotConfirm(null);
     setSetupFirstRun(false);
     setMaxConfirm(null);
     setBulkPulse(null);
@@ -965,7 +966,14 @@ export function WorkbenchPage() {
   /** Open a visual box's detail/editor in the right-rail Inspector (item-focus mode). */
   const focusBox = useCallback((box: BoxKind, itemId: string | null = null, slotIndexOverride?: number) => {
     const slotIndex = Math.max(0, Math.min(Math.max(0, (buildRef.current?.party.length ?? 1) - 1), slotIndexOverride ?? activeSlotRef.current));
-    setBoxFocus({ box, slotIndex, itemId });
+    // Legacy slot-note links now land on the creature Inspector, where Slot note lives.
+    if (box === 'slot') {
+      lastSlotRef.current = slotIndex;
+      setActiveSlot(slotIndex);
+      setBoxFocus(null);
+    } else {
+      setBoxFocus({ box, slotIndex, itemId });
+    }
     setAsideTab('inspector');
     setSourceFocus(null);
     setPicker(null);
@@ -1783,7 +1791,13 @@ export function WorkbenchPage() {
       case 'paste-gear': pasteGear(action.slotIndex); break;
       case 'copy-gear-to': copyGearToSlot(action.from, action.to); break;
       case 'swap-gear': swapGear(action.from, action.to); break;
-      case 'clear-slot': setClearSlotConfirm(action.slotIndex); break;
+      case 'duplicate-slot': duplicateSlot(action.from, action.to); break;
+      case 'move-slot': moveSlot(action.from, action.to); break;
+      case 'swap-slot': swapSlots(action.from, action.to); break;
+      case 'apply-artifact-empty': applyArtifactToEmpty(action.slotIndex); break;
+      case 'reset-gems': setSlotConfirm({ op: 'gems', slotIndex: action.slotIndex }); break;
+      case 'clear-gear': setSlotConfirm({ op: 'gear', slotIndex: action.slotIndex }); break;
+      case 'clear-slot': setSlotConfirm({ op: 'slot', slotIndex: action.slotIndex }); break;
       case 'clear-trait': clearTrait(action.slotIndex, action.kind); break;
       default: break;
     }
@@ -1791,11 +1805,13 @@ export function WorkbenchPage() {
   const handleRosterAction = useCallback((action: RosterContextAction) => {
     rosterActionRef.current(action);
   }, []);
-  const confirmClearSlot = () => {
-    if (clearSlotConfirm == null) return;
-    const idx = clearSlotConfirm;
-    setClearSlotConfirm(null);
-    clearSlot(idx);
+  const confirmSlotOp = () => {
+    if (!slotConfirm) return;
+    const { op, slotIndex } = slotConfirm;
+    setSlotConfirm(null);
+    if (op === 'slot') clearSlot(slotIndex);
+    else if (op === 'gear') clearGear(slotIndex);
+    else resetGems(slotIndex);
   };
 
   const applyArtifactToEmpty = (from: number) => {
@@ -2359,7 +2375,7 @@ export function WorkbenchPage() {
   useEffect(() => {
     if (!buildId) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (picker || shareOpen || maxConfirm || deleteOpen || clearSlotConfirm != null) return;
+      if (picker || shareOpen || maxConfirm || deleteOpen || slotConfirm != null) return;
       if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
       const shortcut = matchWorkbenchShortcut(ev);
       if (!shortcut) return;
@@ -2393,7 +2409,7 @@ export function WorkbenchPage() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [
-    buildId, picker, shareOpen, maxConfirm, deleteOpen, clearSlotConfirm, build, slotClipboard,
+    buildId, picker, shareOpen, maxConfirm, deleteOpen, slotConfirm, build, slotClipboard,
     undoAvailable, redoAvailable, undoBuild, redoBuild, selectSlot, selectGearSlot, copyGear, pasteGear, showNotice,
   ]);
 
@@ -2524,6 +2540,33 @@ export function WorkbenchPage() {
     : undefined;
 
   const pickerSupportsUseNext = !!picker && pickerView?.useNext === true && supportsUseNext(picker.kind);
+  const slotConfirmCopy = slotConfirm
+    ? (() => {
+      const slotLabel = `Slot ${pad2(slotConfirm.slotIndex + 1)}`;
+      if (slotConfirm.op === 'slot') {
+        return {
+          title: 'Clear whole slot?',
+          summary: `${slotLabel}: clears the creature, fusion partner, gear and notes in this slot.`,
+          note: 'Bound Relics become unattuned. Undo restores the slot.',
+          confirm: 'Clear slot',
+        };
+      }
+      if (slotConfirm.op === 'gear') {
+        return {
+          title: 'Clear gear?',
+          summary: `${slotLabel}: clears the Artifact, Artifact trait, Nether blueprint and Spell Gems.`,
+          note: 'Creature and notes stay. Undo restores the gear.',
+          confirm: 'Clear gear',
+        };
+      }
+      return {
+        title: 'Reset Spell Gems?',
+        summary: `${slotLabel}: every Spell Gem returns to empty.`,
+        note: 'Spell, tier and properties are cleared. Undo restores them.',
+        confirm: 'Reset gems',
+      };
+    })()
+    : null;
   const dockPanelLabel = picker && pickerView
     ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Picker')
     : 'Inspector';
@@ -2588,6 +2631,19 @@ export function WorkbenchPage() {
               <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
               <span className="sr-only">{saveStatusTitle}</span>
             </div>
+
+            {dockCollapsed || narrowViewport ? (
+              <InfoTip asChild content="Open inspector" placement="bottom">
+                <button
+                  type="button"
+                  className="icon-btn wb-insp-open"
+                  onClick={openInspector}
+                  aria-label="Open inspector"
+                >
+                  <PanelRightOpen size={14} aria-hidden="true" />
+                </button>
+              </InfoTip>
+            ) : null}
 
             <button
               type="button"
@@ -2676,8 +2732,6 @@ export function WorkbenchPage() {
               canSwapTrait={canSwapTraits}
               onChooseSpec={openTeamSpec}
               hasSpec={!!spec}
-              onOpenInspector={openInspector}
-              inspectorCollapsed={dockCollapsed}
               onRosterAction={handleRosterAction}
               clipboard={{ slot: slotClipboard?.kind === 'slot', gear: !!slotClipboard }}
             />
@@ -2696,8 +2750,6 @@ export function WorkbenchPage() {
                 activeSlot={safeSlotIndex}
                 selectedBox={boxFocus}
                 onFocusBox={(box, itemId) => focusBox(box, itemId)}
-                onItemNoteChange={handleItemNoteChange}
-                onBuildNotesChange={handleBuildNotesChange}
                 onRunMax={(actionId, slotIndex) => runMaxAction(actionId, slotIndex)}
                 maxPulse={bulkPulse}
               />
@@ -2759,6 +2811,7 @@ export function WorkbenchPage() {
                 tab={asideTab}
                 onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
                 onOpenPicker={handleOpenPicker}
+                onItemNoteChange={handleItemNoteChange}
                 patchSlot={patchSlot}
                 issues={issues}
                 slotIssues={slotIssues}
@@ -2845,24 +2898,22 @@ export function WorkbenchPage() {
       </Modal>
 
       <Modal
-        open={clearSlotConfirm != null}
-        onClose={() => setClearSlotConfirm(null)}
-        title="Clear whole slot?"
+        open={slotConfirm != null}
+        onClose={() => setSlotConfirm(null)}
+        title={slotConfirmCopy?.title ?? 'Confirm slot operation'}
         size="sm"
         footer={(
           <div className="wb-confirm-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setClearSlotConfirm(null)}>Cancel</button>
-            <button type="button" className="btn btn-danger" onClick={confirmClearSlot}>
-              <Trash2 size={13} aria-hidden="true" /> Clear slot
+            <button type="button" className="btn btn-ghost" onClick={() => setSlotConfirm(null)}>Cancel</button>
+            <button type="button" className="btn btn-danger" onClick={confirmSlotOp}>
+              <Trash2 size={13} aria-hidden="true" /> {slotConfirmCopy?.confirm ?? 'Confirm'}
             </button>
           </div>
         )}
       >
         <div className="wb-confirm-body">
-          <p className="wb-confirm-summary">
-            Slot {clearSlotConfirm != null ? pad2(clearSlotConfirm + 1) : '01'}: clears the creature, fusion partner, gear and notes in this slot.
-          </p>
-          <p className="wb-confirm-note">Bound Relics become unattuned. Undo restores the slot.</p>
+          <p className="wb-confirm-summary">{slotConfirmCopy?.summary}</p>
+          <p className="wb-confirm-note">{slotConfirmCopy?.note}</p>
         </div>
       </Modal>
 

@@ -143,7 +143,7 @@ export function NetherstoneBuilder({
               <span className="wbn-sec-title">Rarity budget</span>
               <InfoTip
                 label="About the Nether Stone rarity budget"
-                content="Rarity is the budget for random rolls on a Nether Stone. Use Match rarity to estimate as a planning guide — it is not a guarantee of the rolled result."
+                content="Roll budget; estimates are guides, not guarantees."
                 placement="top"
               />
               <span className="wbn-sec-meta">0–9,999 · est. {formatNumber(rarityEstimate)}</span>
@@ -180,16 +180,12 @@ export function NetherstoneBuilder({
                 Match rarity{rarityEstimate > 0 ? ` (${formatNumber(rarityEstimate)})` : ''}
               </button>
             </div>
-            <p className="wbn-estimate">
-              {listCost > 0 ? (
-                <>
-                  Estimated rarity cost: <strong>{formatNumber(listCost)}</strong>{' '}
-                  ({chosenTraits} trait × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell × {formatNumber(rules.spellRarityCost)}). Budget guide, not a guarantee.
-                </>
-              ) : (
-                <>Rarity is the budget for random rolls — an estimate, not a guarantee.</>
-              )}
-            </p>
+            {listCost > 0 ? (
+              <p className="wbn-estimate">
+                Estimated rarity cost: <strong>{formatNumber(listCost)}</strong>{' '}
+                ({chosenTraits} trait × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell × {formatNumber(rules.spellRarityCost)})
+              </p>
+            ) : null}
           </section>
 
           <section className="wbn-sec" aria-label="Nether Stone traits">
@@ -197,7 +193,7 @@ export function NetherstoneBuilder({
               <span className="wbn-sec-title">Traits</span>
               <InfoTip
                 label="About Nether Stone traits"
-                content="A Nether Stone rolls up to three random traits. Pick the traits you are rolling for; the result is random, so this is a blueprint and not a guarantee."
+                content="Up to three random traits."
                 placement="top"
               />
               <span className="wbn-sec-meta">{chosenTraits}/{maxTraits} listed · random rolls</span>
@@ -210,11 +206,6 @@ export function NetherstoneBuilder({
                   <div className={`wbn-tile${valueId ? ' has-value' : ''}`} key={`trait-${i}`}>
                     <div className="wbn-tile-head">
                       <span className="wbn-tile-label">Trait {i + 1}</span>
-                      <InfoTip
-                        label={`About Nether Stone trait slot ${i + 1}`}
-                        content="Random roll: a Nether Stone grants a random trait when rolled. Recording a target here lists what you want and feeds the rarity estimate."
-                        placement="top"
-                      />
                     </div>
                     {valueId && trait ? (
                       <>
@@ -271,7 +262,7 @@ export function NetherstoneBuilder({
               <span className="wbn-sec-title">Spells</span>
               <InfoTip
                 label="About Nether Stone spells"
-                content="A Nether Stone rolls up to three random-trigger spells. List the spells you are rolling for; the trigger is random and not guaranteed."
+                content="Up to three random-trigger spells."
                 placement="top"
               />
               <span className="wbn-sec-meta">{chosenSpells}/{maxSpells} listed · random trigger</span>
@@ -284,11 +275,6 @@ export function NetherstoneBuilder({
                   <div className={`wbn-tile${valueId ? ' has-value' : ''}`} key={`spell-${i}`}>
                     <div className="wbn-tile-head">
                       <span className="wbn-tile-label">Spell {i + 1}</span>
-                      <InfoTip
-                        label={`About Nether Stone spell slot ${i + 1}`}
-                        content="Random trigger: a Nether Stone casts its spells on a random trigger when rolled. Record the spells you want here."
-                        placement="top"
-                      />
                     </div>
                     {valueId && spell ? (
                       <>
@@ -370,7 +356,6 @@ export function NetherstoneBuilder({
                 Extra gem slots → {extraSlotsMax}
               </button>
             </div>
-            <p className="wbn-estimate">Each extra slot adds one Spell Gem slot (0–{maxExtra}).</p>
           </section>
 
           <section className="wbn-sec" aria-label="Nether Stone note">
@@ -381,7 +366,6 @@ export function NetherstoneBuilder({
               maxLength={500}
               onChange={onNoteChange}
               placeholder="e.g. two defensive traits and one extra gem slot"
-              hint="Stored with the build's inline notes and mirrored to the legacy Nether blueprint note."
             />
           </section>
         </>

@@ -33,7 +33,7 @@ export function FusionClassDelta({ preview }: { preview: FusionPreview }) {
   if (!primaryClass && !effectiveClass) {
     return (
       <div className="fb-pv-class-row">
-        <span className="fb-pv-class-tag">Class is not documented in this snapshot.</span>
+        <span className="fb-class-unknown">Class not documented.</span>
       </div>
     );
   }
@@ -45,18 +45,12 @@ export function FusionClassDelta({ preview }: { preview: FusionPreview }) {
         </span>
         <ArrowRight size={13} aria-hidden="true" className="fb-class-arrow" />
         {effectiveClass ? <ClassChip klass={effectiveClass} /> : <span className="fb-class-unknown">Unknown</span>}
-        <span className="fb-pv-class-tag">
-          {primaryClass ? 'Class changes with the fusion partner.' : 'Class comes from the fusion partner.'}
-        </span>
       </div>
     );
   }
   return (
     <div className="fb-pv-class-row">
       <ClassChip klass={effectiveClass ?? primaryClass} />
-      <span className="fb-pv-class-tag">
-        {preview.partnerId ? 'Same class as the primary.' : 'No partner — class is unchanged.'}
-      </span>
     </div>
   );
 }
@@ -69,11 +63,7 @@ export interface FusionTraitBlockProps {
 
 export function FusionTraitBlock({ preview }: FusionTraitBlockProps) {
   if (!preview.partnerId) {
-    return (
-      <p className="fb-pv-note">
-        Add a fusion partner to make its innate trait this creature&apos;s Fused trait.
-      </p>
-    );
+    return <p className="fb-pv-note">No fusion partner.</p>;
   }
   const trait = preview.fusedTrait;
   const name = trait.name ?? 'Trait not documented';
@@ -105,7 +95,7 @@ export function FusionTraitBlock({ preview }: FusionTraitBlockProps) {
 export function FusionStatsTable({ preview }: { preview: FusionPreview }) {
   const stats = preview.baseStats;
   if (!stats) {
-    return <p className="fb-pv-note">No documented base stats for this creature.</p>;
+    return <p className="fb-pv-note">No documented base stats.</p>;
   }
   const primaryStats = preview.primaryBaseStats;
   const deltas = preview.statDeltas;
@@ -117,11 +107,6 @@ export function FusionStatsTable({ preview }: { preview: FusionPreview }) {
     { key: 'defense', label: 'Defense' },
     { key: 'speed', label: 'Speed' },
   ];
-  const note = !preview.partnerId
-    ? 'Primary base stats before fusion.'
-    : showDelta
-      ? 'Averaged with the fusion partner, rounded down (floor).'
-      : 'Only one parent has documented stats — that stat line is kept.';
   return (
     <div className="fb-stats-wrap">
       <table className="fb-stats">
@@ -160,7 +145,6 @@ export function FusionStatsTable({ preview }: { preview: FusionPreview }) {
           </tr>
         </tfoot>
       </table>
-      <p className="fb-stats-note">{note}</p>
     </div>
   );
 }

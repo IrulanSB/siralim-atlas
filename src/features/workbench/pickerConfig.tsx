@@ -168,7 +168,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
               <strong>Artifact Trait Slot</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${tierRules.artifactTraitTier}`}
               {' '}· selected: <strong>{slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId)?.name ?? 'Unknown trait' : 'none'}</strong>
             </span>
-            <span className="wb-pick-context-note">The socketed trait material adds one extra trait. Planning ahead is allowed; Checks flags a locked choice.</span>
+            <span className="wb-pick-context-note">Adds one extra trait.</span>
           </div>
         ),
       };
@@ -199,7 +199,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>{rule?.label ?? `Stat Slot ${ROMAN[req.index] ?? req.index + 1}`}</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${rule?.tier ?? tierRules.statSlotTiers[req.index] ?? 3}`}</span>
-            <span className="wb-pick-context-note">Stat Amber materials slot into Stat Slots; the same material can appear in more than one slot.</span>
+            <span className="wb-pick-context-note">Same material may appear in multiple slots.</span>
           </div>
         ),
       };
@@ -293,7 +293,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
             <span>
               <strong>Artifact Spell Slot</strong> · {artType ? `${artType.proc}% chance to cast after ${artType.trigger.toLowerCase()}` : 'choose an Artifact type to define the trigger'}
             </span>
-            <span className="wb-pick-context-note">Class and duplicate badges are informational only — this slot ignores class, gem tier and gem properties.</span>
+            <span className="wb-pick-context-note">Ignores class, tier and properties.</span>
           </div>
         ),
       };
@@ -369,7 +369,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
               {swapped ? ` (Class Swap → ${swapped})` : fusion ? ` (from ${fusion.name})` : creature ? ` (${creature.name})` : ''}
             </span>
             <span className="wb-pick-context-note">
-              {effectiveKlass ? `Spells of class ${effectiveKlass} are a clean match. ` : ''}Off-class and duplicate picks are saved and flagged in Checks.
+              Off-class and duplicate picks are flagged in Checks.
             </span>
           </div>
         ),
@@ -410,7 +410,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
               <strong>P{req.propIndex + 1} of Gem {req.gemIndex + 1}</strong> ·{' '}
               {req.propIndex < openProps ? 'Open' : `Locked — opens at gem tier ${unlockTier}`} · grouped by property family
             </span>
-            <span className="wb-pick-context-note">Effect text is the base roll and scales with gem tier; jewel and god are shown on every row. The same property cannot be chosen twice in one gem.</span>
+            <span className="wb-pick-context-note">Base roll, scales with tier; one per gem.</span>
           </div>
         ),
       };
@@ -449,7 +449,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>Nether Stone trait roll {req.index + 1}</strong> · random target, not a guarantee</span>
-            <span className="wb-pick-context-note">Trait rolls can duplicate; flags in Checks cover no-stack duplicates with the creature’s other traits while the blueprint is on.</span>
+            <span className="wb-pick-context-note">Rolls can duplicate; Checks flags no-stack conflicts.</span>
           </div>
         ),
       };
@@ -495,7 +495,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>Nether Stone spell roll {req.index + 1}</strong> · random trigger — not a guaranteed pick</span>
-            <span className="wb-pick-context-note">The bearer is treated as the caster; class restrictions are not checked for Nether Stone spells.</span>
+            <span className="wb-pick-context-note">Bearer is the caster; class restrictions not checked.</span>
           </div>
         ),
       };

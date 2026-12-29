@@ -432,9 +432,7 @@ const CreaturePreview = React.memo(function CreaturePreview({
     return (
       <section className="dp-preview is-empty" aria-label="Preview">
         <p className="dp-preview-note">
-          {kind === 'fusion'
-            ? 'Select a fusion partner to preview the fused trait and averaged stats.'
-            : 'Select a creature to preview its trait and base stats.'}
+          {kind === 'fusion' ? 'Select a fusion partner.' : 'Select a creature.'}
         </p>
       </section>
     );
@@ -531,7 +529,7 @@ function GenericPreview({ item }: { item: PickerItem | null }) {
   if (!item) {
     return (
       <section className="dp-preview is-empty" aria-label="Preview">
-        <p className="dp-preview-note">Select a row to preview it here — Use adds it to the slot.</p>
+        <p className="dp-preview-note">Select a row to preview it here.</p>
       </section>
     );
   }

@@ -534,7 +534,7 @@ export function GemEditor({
           <span className="wb-field-label">Manual slots</span>
           <InfoTip
             label="Manual Spell Gem slots"
-            content="Optional manual override for temporary or extra Spell Gem capacity sources the app does not model automatically (for example situational effects or Ethereal/temporary in-battle gems). Adds 0–8 slots to this creature only. Ethereal/temporary gems are never counted automatically."
+            content="Manual override for extra or temporary Spell Gem slots (0–8)."
           />
           <Stepper
             value={manualSlots}
@@ -558,7 +558,7 @@ export function GemEditor({
       {gems.length > total ? (
         <div className="wb-hint is-warn wb-gem-overflow" role="status">
           <AlertTriangle size={13} aria-hidden="true" />
-          <span>This slot lists {gems.length} gems, but only {total} Spell Gem slots are open. Checks reports the overflow.</span>
+          <span>{gems.length} gems listed · {total} slots open.</span>
           {onRemoveExtraGems ? (
             <button
               type="button"

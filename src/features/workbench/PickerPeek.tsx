@@ -55,7 +55,7 @@ function CreaturePeek({ kind, entry, index, label }: { kind: 'creature' | 'fusio
           <span>SPD <b>{formatNumber(stats.speed)}</b></span>
           <span>TOT <b>{formatNumber(stats.total)}</b></span>
         </div>
-      ) : <span className="wb-pick-peek-note">Base stats are not documented for this creature.</span>}
+      ) : <span className="wb-pick-peek-note">Stats not documented.</span>}
       <div className="wb-pick-peek-trait">
         <span className="wb-pick-peek-trait-k">
           {kind === 'fusion' ? 'Innate · becomes the fused trait' : 'Innate trait'}

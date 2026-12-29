@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowLeftRight, ChevronDown, ChevronUp, ClipboardPaste, Copy, Eye, FileText, GripVertical, PanelRightOpen, Pencil, Plus, Sparkles, Trash2,
+  ArrowLeftRight, ChevronDown, ChevronUp, ClipboardPaste, Copy, CopyPlus, Eraser, Eye, FileText, GripVertical, MoveRight,
+  Pencil, Plus, RotateCcw, Sparkles, Trash2,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import { effectiveCreatureClass } from '../../lib/build';
@@ -17,6 +18,7 @@ import {
 import { prefersReducedMotionNow } from './animManifest';
 import type { PickerRequest, TraitSlotKind } from './types';
 import type { TraitSlotRef } from './workbenchHelpers';
+import { buildPeekCardModel } from './peekModel';
 import { GlossaryText } from './glossary';
 import {
   menuItem, menuSeparator, menuSubmenu, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
@@ -33,6 +35,12 @@ export type RosterContextAction =
   | { type: 'paste-gear'; slotIndex: number }
   | { type: 'copy-gear-to'; from: number; to: number }
   | { type: 'swap-gear'; from: number; to: number }
+  | { type: 'duplicate-slot'; from: number; to: number }
+  | { type: 'move-slot'; from: number; to: number }
+  | { type: 'swap-slot'; from: number; to: number }
+  | { type: 'apply-artifact-empty'; slotIndex: number }
+  | { type: 'reset-gems'; slotIndex: number }
+  | { type: 'clear-gear'; slotIndex: number }
   | { type: 'clear-slot'; slotIndex: number }
   | { type: 'clear-trait'; slotIndex: number; kind: TraitSlotKind };
 
@@ -62,10 +70,6 @@ export interface RosterProps {
   canSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => boolean;
   onChooseSpec?: () => void;
   hasSpec: boolean;
-  /** Narrow viewports: open the Inspector bottom sheet; desktop: re-open a collapsed dock. */
-  onOpenInspector?: () => void;
-  /** Desktop collapse state: show the in-flow re-open button in the roster header when collapsed. */
-  inspectorCollapsed?: boolean;
   /** Select the slot and show it in Inspector (never opens the creature replace picker). */
   onInspectCreature?: (slotIndex: number) => void;
   /** Select the slot, open Inspector and target this trait block (never opens a picker). */
@@ -206,10 +210,11 @@ function compareKeepElements(cmp: PeekState, peekPop: HTMLElement | null): HTMLE
 }
 
 function PeekCard({
-  slot, slotIndex, data, index, layout, popRef, onPointerEnter, onPointerLeave,
+  slot, slotIndex, kind, data, index, layout, popRef, onPointerEnter, onPointerLeave,
 }: {
   slot: PartySlot;
   slotIndex: number;
+  kind: TraitSlotKind | null;
   data: AppData;
   index: DataIndexes;
   layout: TipLayout | null;
@@ -217,29 +222,7 @@ function PeekCard({
   onPointerEnter: (event: React.PointerEvent<HTMLDivElement>) => void;
   onPointerLeave: (event: React.PointerEvent<HTMLDivElement>) => void;
 }) {
-  const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-  const hasFusion = !!creature && !!fusion && fusion.id !== creature.id;
-  const innate = creature ? index.traitById.get(creature.traitId) ?? null : null;
-  const fused = hasFusion && fusion ? index.traitById.get(fusion.traitId) ?? null : null;
-  const artTrait = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
-  const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
-  const statMods = slot.artifact.statSlots
-    .map((id, i) => (id ? `Stat ${i + 1}: ${index.artModById.get(id)?.name ?? id}` : null))
-    .filter(Boolean) as string[];
-  const trickMods = slot.artifact.trickSlots
-    .map((id, i) => (id ? `Trick ${i + 1}: ${index.artModById.get(id)?.name ?? id}` : null))
-    .filter(Boolean) as string[];
-  const artSpell = slot.artifact.spellSlotId ? index.spellById.get(slot.artifact.spellSlotId) ?? null : null;
-  const gemLines = slot.gems.map((g) => {
-    const spell = g.spellId ? index.spellById.get(g.spellId) ?? null : null;
-    const props = g.propertyIds.filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? pid).join(', ');
-    return { spell: spell?.name ?? null, tier: g.tier, props };
-  }).filter((g) => g.spell);
-  const netherTraitNames = slot.nether.traitIds.filter(Boolean).map((id) => index.traitById.get(id!)?.name ?? 'Unknown trait');
-  const netherSpellNames = slot.nether.spellIds.filter(Boolean).map((id) => index.spellById.get(id!)?.name ?? 'Unknown spell');
-  const stats = creature?.baseStats ?? null;
-  const personalityRule = personalityRuleOf(data, slot.personality);
+  const model = buildPeekCardModel(slot, slotIndex, kind, data, index);
   const style: React.CSSProperties = layout
     ? ({
       top: layout.pos.top,
@@ -249,114 +232,102 @@ function PeekCard({
     } as React.CSSProperties)
     : { visibility: 'hidden' };
 
-  const netherTraits = netherTraitNames.length > 0;
-  const netherSpells = netherSpellNames.length > 0;
-  const netherNote = slot.nether.note?.trim() ?? '';
-  const showNether = slot.nether.enabled || netherTraits || netherSpells || !!netherNote;
-  const showArtifact = !!(artType || artTrait || statMods.length > 0 || trickMods.length > 0 || artSpell);
   return (
     <div
       ref={popRef}
       className="info-tip-pop is-rich wb-peek"
       role="tooltip"
       data-peek-slot={slotIndex}
+      data-peek-kind={kind ?? 'full'}
       style={style}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
       <div className="wb-peek-head">
-        <span className="wb-peek-idx">Slot {pad2(slotIndex + 1)}</span>
-        <strong>{creature?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty slot')}</strong>
-        {creature ? (
-          <span className="wb-peek-meta">
-            {creature.klass} · {creature.family}{creature.race !== creature.family ? ` · ${creature.race}` : ''}
-            {creature.realmDepth != null ? ` · RD ${creature.realmDepth}` : ''}
-          </span>
-        ) : null}
+        <span className="wb-peek-idx">{model.kicker}</span>
+        <strong>{model.name}</strong>
+        {model.meta ? <span className="wb-peek-meta">{model.meta}</span> : null}
       </div>
-      {stats ? (
-        <div className="wb-peek-stats" aria-label="Base stats">
-          <span>HP <b>{formatNumber(stats.health)}</b></span>
-          <span>ATK <b>{formatNumber(stats.attack)}</b></span>
-          <span>INT <b>{formatNumber(stats.intelligence)}</b></span>
-          <span>DEF <b>{formatNumber(stats.defense)}</b></span>
-          <span>SPD <b>{formatNumber(stats.speed)}</b></span>
-          <span>Total <b>{formatNumber(stats.total)}</b></span>
-        </div>
-      ) : null}
-      {creature ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Personality</span>
-          <b>{personalityRule ? personalityRule.name : 'Unset'}</b>
-          <p>
-            {personalityRule
-              ? `${personalityEffectText(personalityRule)} · Game Codex. Overrides the simulator Personality baseline toggle for this slot.`
-              : 'Keeps the simulator Personality baseline toggle for this slot.'}
-          </p>
-        </div>
-      ) : null}
-      {creature ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Innate trait</span>
-          <b>{innate?.name ?? creature.traitName}{innate?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}</b>
-          <p><GlossaryText text={innate?.text || 'Trait text is not documented in this snapshot.'}  iconSize={11} /></p>
-        </div>
-      ) : null}
-      {hasFusion && fusion ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Fused trait · via {fusion.name}</span>
-          <b>{fused?.name ?? fusion.traitName}{fused?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}</b>
-          <p><GlossaryText text={fused?.text || 'Trait text is not documented in this snapshot.'}  iconSize={11} /></p>
-        </div>
-      ) : null}
-      {showArtifact ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Artifact</span>
-          <b>{artType ? `${artType.name} · Tier ${slot.artifact.tier}${slot.artifact.extraUpgrade ? ' + post-50' : ''}` : 'Artifact'}</b>
-          {statMods.length > 0 ? <p>{statMods.join(' · ')}</p> : null}
-          {trickMods.length > 0 ? <p>{trickMods.join(' · ')}</p> : null}
-          {artTrait ? (
-            <>
-              <p><strong>Trait:</strong> {artTrait.name}{artTrait.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}</p>
-              <p><GlossaryText text={artTrait.text || 'Trait text is not documented in this snapshot.'} iconSize={11} /></p>
-            </>
-          ) : null}
-          {artSpell ? <p>Spell: {artSpell.name}</p> : null}
-        </div>
-      ) : null}
-      {showNether ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Nether stone</span>
-          <b>
-            {slot.nether.enabled
-              ? `On · rarity ${formatNumber(slot.nether.rarity)} · +${slot.nether.extraGemSlots} gem slot${slot.nether.extraGemSlots === 1 ? '' : 's'}`
-              : 'Off · planned entries kept'}
-          </b>
-          {netherTraits || netherSpells ? (
-            <p>
-              {netherTraits ? `Traits: ${netherTraitNames.join(', ')}` : ''}
-              {netherSpells ? `${netherTraits ? ' · ' : ''}Spells: ${netherSpellNames.join(', ')}` : ''}
-            </p>
-          ) : null}
-          {netherNote ? <p>Note: {netherNote}</p> : null}
-        </div>
-      ) : null}
-      {gemLines.length > 0 ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Spell Gems</span>
-          <ul className="wb-peek-gems">
-            {gemLines.map((g, i) => (
-              <li key={i}><b>{g.spell}</b> T{g.tier}{g.props ? ` · ${g.props}` : ''}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {slot.notes.trim() ? (
-        <div className="wb-peek-row">
-          <span className="wb-peek-k">Slot notes</span>
-          <p>{slot.notes.trim()}</p>
-        </div>
-      ) : null}
+      {model.sections.map((section, sectionIndex) => {
+        if (section.type === 'stats') {
+          return (
+            <div className="wb-peek-stats" aria-label="Base stats" key={`stats-${sectionIndex}`}>
+              {section.stats.map((row) => (
+                <span key={row.key}>{row.label} <b>{formatNumber(row.value)}</b></span>
+              ))}
+            </div>
+          );
+        }
+        if (section.type === 'personality') {
+          return (
+            <div className="wb-peek-row" key={`personality-${sectionIndex}`}>
+              <span className="wb-peek-k">{section.kicker}</span>
+              <b>{section.name}</b>
+              {section.effect ? <p>{section.effect}</p> : null}
+            </div>
+          );
+        }
+        if (section.type === 'trait') {
+          return (
+            <div className="wb-peek-row" key={`trait-${sectionIndex}`}>
+              <span className="wb-peek-k">{section.kicker}</span>
+              <b>
+                {section.name}
+                {section.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}
+              </b>
+              <p><GlossaryText text={section.text} iconSize={11} /></p>
+            </div>
+          );
+        }
+        if (section.type === 'artifact') {
+          return (
+            <div className="wb-peek-row" key={`artifact-${sectionIndex}`}>
+              {section.kicker ? <span className="wb-peek-k">{section.kicker}</span> : null}
+              {section.name ? <b>{section.name}</b> : null}
+              {section.statMods.length > 0 ? <p>{section.statMods.join(' · ')}</p> : null}
+              {section.trickMods.length > 0 ? <p>{section.trickMods.join(' · ')}</p> : null}
+              {section.trait ? (
+                <>
+                  <p>
+                    <strong>Trait:</strong> {section.trait.name}
+                    {section.trait.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}
+                  </p>
+                  <p><GlossaryText text={section.trait.text} iconSize={11} /></p>
+                </>
+              ) : null}
+              {section.spell ? <p>Spell: {section.spell}</p> : null}
+            </div>
+          );
+        }
+        if (section.type === 'nether') {
+          return (
+            <div className="wb-peek-row" key={`nether-${sectionIndex}`}>
+              <span className="wb-peek-k">{section.kicker}</span>
+              <b>{section.name}</b>
+              {section.lines.map((line, lineIndex) => <p key={lineIndex}>{line}</p>)}
+              {section.note ? <p>Note: {section.note}</p> : null}
+            </div>
+          );
+        }
+        if (section.type === 'gems') {
+          return (
+            <div className="wb-peek-row" key={`gems-${sectionIndex}`}>
+              <span className="wb-peek-k">{section.kicker}</span>
+              <ul className="wb-peek-gems">
+                {section.lines.map((g, i) => (
+                  <li key={i}><b>{g.spell}</b> T{g.tier}{g.props ? ` · ${g.props}` : ''}</li>
+                ))}
+              </ul>
+            </div>
+          );
+        }
+        return (
+          <div className="wb-peek-row" key={`notes-${sectionIndex}`}>
+            <span className="wb-peek-k">{section.kicker}</span>
+            <p>{section.text}</p>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -643,12 +614,23 @@ const RosterRow = React.memo(function RosterRow({
       menuItem('paste-slot', 'Paste slot', () => onRosterAction?.({ type: 'paste-slot', slotIndex }), {
         icon: <ClipboardPaste size={12} />, disabled: !clipboardSlot,
       }),
-      menuItem('copy-gear', 'Copy gear', () => onRosterAction?.({ type: 'copy-gear', slotIndex }), { icon: <Copy size={12} /> }),
+      menuItem('copy-gear', 'Copy gear', () => onRosterAction?.({ type: 'copy-gear', slotIndex }), { icon: <Copy size={12} />, shortcut: 'Alt+C' }),
       menuItem('paste-gear', 'Paste gear', () => onRosterAction?.({ type: 'paste-gear', slotIndex }), {
-        icon: <ClipboardPaste size={12} />, disabled: !clipboardGear,
+        icon: <ClipboardPaste size={12} />, disabled: !clipboardGear, shortcut: 'Alt+V',
       }),
     ];
     if (others.length > 0) {
+      items.push(menuSubmenu('slot-to', 'Move/Swap slot to', others.flatMap((to) => [
+        menuItem(`duplicate-slot-${to}`, `Duplicate to Slot ${pad2(to + 1)}`, () => onRosterAction?.({ type: 'duplicate-slot', from: slotIndex, to }), {
+          icon: <CopyPlus size={12} />,
+        }),
+        menuItem(`move-slot-${to}`, `Move to Slot ${pad2(to + 1)}`, () => onRosterAction?.({ type: 'move-slot', from: slotIndex, to }), {
+          icon: <MoveRight size={12} />,
+        }),
+        menuItem(`swap-slot-${to}`, `Swap with Slot ${pad2(to + 1)}`, () => onRosterAction?.({ type: 'swap-slot', from: slotIndex, to }), {
+          icon: <ArrowLeftRight size={12} />,
+        }),
+      ])));
       items.push(menuSubmenu('gear-to', 'Move/Swap gear to slot', others.flatMap((to) => [
         menuItem(`copy-gear-${to}`, `Copy gear to Slot ${pad2(to + 1)}`, () => onRosterAction?.({ type: 'copy-gear-to', from: slotIndex, to }), {
           icon: <Copy size={12} />,
@@ -659,6 +641,16 @@ const RosterRow = React.memo(function RosterRow({
       ])));
     }
     items.push(
+      menuSeparator(),
+      menuItem('apply-artifact', 'Apply artifact to empty slots', () => onRosterAction?.({ type: 'apply-artifact-empty', slotIndex }), {
+        icon: <Sparkles size={12} />,
+      }),
+      menuItem('reset-gems', 'Reset Spell Gems…', () => onRosterAction?.({ type: 'reset-gems', slotIndex }), {
+        danger: true, icon: <RotateCcw size={12} />,
+      }),
+      menuItem('clear-gear', 'Clear gear…', () => onRosterAction?.({ type: 'clear-gear', slotIndex }), {
+        danger: true, icon: <Eraser size={12} />,
+      }),
       menuSeparator(),
       menuItem('clear-slot', 'Clear slot…', () => onRosterAction?.({ type: 'clear-slot', slotIndex }), { danger: true, icon: <Trash2 size={12} /> }),
     );
@@ -981,14 +973,13 @@ function areRosterPropsEqual(prev: RosterProps, next: RosterProps): boolean {
   if (prev.data !== next.data || prev.index !== next.index || prev.issues !== next.issues) return false;
   if (prev.activeSlot !== next.activeSlot || prev.activeTrait !== next.activeTrait) return false;
   if (!sameFlash(prev.flash, next.flash)) return false;
-  if (prev.hasSpec !== next.hasSpec || prev.inspectorCollapsed !== next.inspectorCollapsed) return false;
+  if (prev.hasSpec !== next.hasSpec) return false;
   if ((prev.onInspectCreature != null) !== (next.onInspectCreature != null)) return false;
   if ((prev.onInspectTrait != null) !== (next.onInspectTrait != null)) return false;
-  if ((prev.onOpenInspector != null) !== (next.onOpenInspector != null)) return false;
   if (prev.onSelectSlot !== next.onSelectSlot || prev.onHoverTrait !== next.onHoverTrait) return false;
   if (prev.onOpenPicker !== next.onOpenPicker || prev.onReorderSlot !== next.onReorderSlot) return false;
   if (prev.onSwapTrait !== next.onSwapTrait || prev.canSwapTrait !== next.canSwapTrait) return false;
-  if (prev.onChooseSpec !== next.onChooseSpec || prev.onOpenInspector !== next.onOpenInspector) return false;
+  if (prev.onChooseSpec !== next.onChooseSpec) return false;
   if (prev.onRosterAction !== next.onRosterAction) return false;
   if ((prev.clipboard?.slot ?? false) !== (next.clipboard?.slot ?? false)) return false;
   if ((prev.clipboard?.gear ?? false) !== (next.clipboard?.gear ?? false)) return false;
@@ -999,7 +990,7 @@ function areRosterPropsEqual(prev: RosterProps, next: RosterProps): boolean {
 function RosterComponent({
   build, data, index, issues, activeSlot, activeTrait, flash,
   onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, canSwapTrait, onChooseSpec, hasSpec,
-  onOpenInspector, inspectorCollapsed = false, onInspectCreature, onInspectTrait, onRosterAction, clipboard,
+  onInspectCreature, onInspectTrait, onRosterAction, clipboard,
 }: RosterProps) {
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -1141,11 +1132,6 @@ function RosterComponent({
 
   const counts = useMemo(() => slotIssueCountsMap(build.party, issues), [build.party, issues]);
   const cue = useMemo(() => nextStepCue(build), [build.party]); // eslint-disable-line react-hooks/exhaustive-deps
-  const filled = useMemo(() => build.party.filter((s) => !!s.creatureId).length, [build.party]);
-  const fusedCount = useMemo(
-    () => build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.fusionId !== s.creatureId).length,
-    [build.party],
-  );
 
   // One-shot flat equip highlight when a slot's creature changes (not on first render).
   // At most two flashes run at once; reduced motion triggers none (shared motion CSS hides any).
@@ -1485,26 +1471,6 @@ function RosterComponent({
 
   return (
     <section className="wb-roster" aria-label="Party roster">
-      <header className="wb-roster-head">
-        <div className="wb-roster-title-wrap">
-          <span className="obs-section-rune" aria-hidden="true" />
-          <h2 className="wb-roster-title">Party roster</h2>
-        </div>
-        <span className="wb-roster-count">
-          {filled}/{build.party.length} creatures · {fusedCount}/{build.party.length} fused
-        </span>
-        {onOpenInspector ? (
-          <button
-            type="button"
-            className={`wb-insp-open${inspectorCollapsed ? ' is-collapsed' : ''}`}
-            onClick={onOpenInspector}
-            aria-label="Open Inspector panel"
-          >
-            <PanelRightOpen size={13} aria-hidden="true" /> Inspector
-          </button>
-        ) : null}
-      </header>
-
       {!hasSpec && onChooseSpec ? (
         <button type="button" className="wb-roster-spec-cue" onClick={onChooseSpec}>
           <Sparkles size={13} aria-hidden="true" />
@@ -1571,6 +1537,7 @@ function RosterComponent({
           <PeekCard
             slot={peekSlot}
             slotIndex={peek.slotIndex}
+            kind={peek.kind}
             data={data}
             index={index}
             layout={peekLayout}

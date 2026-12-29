@@ -11,8 +11,9 @@ export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
 
 /**
  * Visual gear-box ids in the Sheet's grouped bottom panel (no tab strip):
- * Creature & Spec (Spec & Perks, Slot note) · Loadout (Artifact, Netherstone, Spell Gems) ·
- * Build-wide (Relics, Cards, Guilds, Macros, Build notes). Clicking a box opens its detail in Inspector.
+ * Loadout (Artifact, Netherstone, Spell Gems) · Build-wide (Relics, Cards, Guilds, Macros,
+ * Build notes, Spec & Perks). `slot` stays for legacy remembered-tab compatibility only.
+ * Clicking a box opens its detail in Inspector.
  */
 export type BoxKind =
   | 'spec'

@@ -70,38 +70,6 @@ function DetailSection({ kicker, title, meta, children }: {
   );
 }
 
-function SlotNoteDetail({ build, index, slotIndex, onNote }: {
-  build: Build; index: DataIndexes; slotIndex: number; onNote: (key: string, value: string) => void;
-}) {
-  const slot = build.party[slotIndex];
-  const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-  const key = slotNoteKey('slot', slotIndex);
-  const note = getItemNote(build, key);
-  return (
-    <div className="wbxd">
-      <div className="wbxd-entity">
-        {creature ? (
-          <span className="wbxd-entity-ico" aria-hidden="true">
-            <GameIcon kind="class" id={creature.klass || 'unknown'} size={20} />
-          </span>
-        ) : null}
-        <span className="wbxd-entity-id">
-          <span className="wbxd-entity-name">{creature?.name ?? (slot?.creatureId ? 'Unknown creature' : 'Empty slot')}</span>
-          <span className="wbxd-entity-sub">Slot {pad2(slotIndex + 1)} · creature &amp; slot notes</span>
-        </span>
-      </div>
-      <NoteField
-        label={`Slot ${pad2(slotIndex + 1)} note`}
-        value={note}
-        rows={8}
-        onChange={(next) => onNote(key, next)}
-        placeholder="Why this creature is here, swap reminders, off-class gem intent…"
-        hint="Playbook + Submit."
-      />
-    </div>
-  );
-}
-
 function ArtifactDetail({ build, data, index, slotIndex, issues, patchSlot, openPicker, openSources, onOpenChecks, onRunMax, maxPulse, onItemNoteChange, onFocusBox }: {
   build: Build; data: AppData; index: DataIndexes; slotIndex: number; issues: ValidationIssue[];
   patchSlot: PatchSlot; openPicker: OpenPicker; openSources: OpenSources; onOpenChecks: () => void;
@@ -609,9 +577,9 @@ function BuildNotesDetail({ build, onBuildNotes, onFocusBox }: {
       <div className="wbxd-shortcuts" aria-label="Item note boxes">
         <span className="wbxd-kicker">Item notes</span>
         <div className="wbxd-shortcut-row">
-          {(['slot', 'artifact', 'nether', 'gems', 'relics', 'cards', 'guilds'] as BoxKind[]).map((box) => (
+          {(['artifact', 'nether', 'gems', 'relics', 'cards', 'guilds'] as BoxKind[]).map((box) => (
             <button key={box} type="button" className="chip dp-chip-sm" onClick={() => onFocusBox?.(box)}>
-              {box === 'slot' ? 'Slot notes' : box === 'relics' ? 'Relics' : box === 'cards' ? 'Cards' : box === 'guilds' ? 'Guilds' : box[0].toUpperCase() + box.slice(1)}
+              {box === 'relics' ? 'Relics' : box === 'cards' ? 'Cards' : box === 'guilds' ? 'Guilds' : box[0].toUpperCase() + box.slice(1)}
             </button>
           ))}
         </div>
@@ -661,8 +629,6 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
           />
         </div>
       );
-    case 'slot':
-      return <SlotNoteDetail build={build} index={index} slotIndex={slotIndex} onNote={onItemNoteChange} />;
     case 'artifact':
       return (
         <ArtifactDetail

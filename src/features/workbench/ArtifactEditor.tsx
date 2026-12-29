@@ -46,10 +46,10 @@ function artifactStatSlotExplanation(data: AppData): string {
     .map((rule) => rule.tier)
     .sort((a, b) => a - b);
   if (tiers.length > 0 && ar.statSlotsSocketable != null && ar.statSlotsTotal != null) {
-    return `Innate stat + ${ar.statSlotsSocketable} socketed Stat Slots (tiers ${tiers.join(', ')}); Codex total ${ar.statSlotsTotal} includes the innate stat.`;
+    return `Innate stat + ${ar.statSlotsSocketable} socketed Stat Slots (tiers ${tiers.join(', ')}) · Codex total ${ar.statSlotsTotal}`;
   }
   return ar.statSlotExplanation?.trim()
-    || 'Innate stat plus socketed Stat Slots; the Codex total includes the innate stat.';
+    || 'Innate stat + socketed Stat Slots';
 }
 
 // ---------------------------------------------------------------------------
@@ -525,16 +525,13 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           hoverOpen
           placement="top"
           triggerClassName="wb-cost-pill"
-          label={`Artifact cost: ${formatNumber(cost.total)} Brimstone — how the cost works and where Brimstone comes from`}
+          label={`Artifact cost: ${formatNumber(cost.total)} Brimstone`}
           title="Artifact cost & Brimstone"
           content={(
             <span className="wb-cost-info">
               <p>
-                <b>{formatNumber(cost.total)} Brimstone</b> covers crafting ({formatNumber(cost.tierCost)} at tier {tier}){art.extraUpgrade ? ` plus the post-${netherTier} upgrade (${formatNumber(cost.extraUpgrade)})` : ''}.
-                {' '}Tier upgrades are step-priced: T1 → {maxTier} totals {formatNumber(rules.artifactCosts.cumulativeTo50)}; the post-{netherTier} upgrade adds {formatNumber(rules.artifactCosts.extraUpgrade)}.
-              </p>
-              <p>
-                Brimstone is the {data.reference.guilds.find((g) => g.currency.toLowerCase() === 'brimstone')?.name ?? 'Chaos Guild'} currency. Craft and upgrade Artifacts at the Blacksmith.
+                <b>{formatNumber(cost.total)} Brimstone</b> · tier {tier} {formatNumber(cost.tierCost)}
+                {art.extraUpgrade ? ` + post-${netherTier} ${formatNumber(cost.extraUpgrade)}` : ''}
               </p>
               <a className="wb-gloss-link" href={codexHref('brimstone')}>Open in Codex →</a>
             </span>

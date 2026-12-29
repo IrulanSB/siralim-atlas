@@ -271,16 +271,12 @@ export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, 
                 aria-label="Nether Stone rarity budget, 0 to 9999"
               />
             </label>
-            <p className="wb-nether-estimate">
-              {listCost > 0 ? (
-                <>
-                  Estimated rarity cost: <strong>{formatNumber(listCost)}</strong>{' '}
-                  ({chosenTraits} trait × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell × {formatNumber(rules.spellRarityCost)}). Budget guide, not a guarantee.
-                </>
-              ) : (
-                <>Rarity is the budget for random rolls — an estimate, not a guarantee.</>
-              )}
-            </p>
+            {listCost > 0 ? (
+              <p className="wb-nether-estimate">
+                Estimated rarity cost: <strong>{formatNumber(listCost)}</strong>{' '}
+                ({chosenTraits} trait × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell × {formatNumber(rules.spellRarityCost)})
+              </p>
+            ) : null}
           </div>
 
           <div className="wb-nether-group">
@@ -336,9 +332,6 @@ export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, 
                   onChange={(v) => patchNether((n) => ({ ...n, extraGemSlots: v }))}
                   ariaLabel="Extra Spell Gem slots granted by the Nether Stone"
                 />
-                <span className="wb-field-hint">
-                  Each adds a Spell Gem slot (0–{maxExtra}).
-                </span>
               </div>
             </div>
             <label className="wb-field wb-nether-note">
