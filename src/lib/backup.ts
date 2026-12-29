@@ -11,10 +11,10 @@
  *     prefs: Record<string, string>   // raw localStorage values for app keys
  *   }
  *
- * Scope: saved builds plus every non-secret local preference stored under the app's
- * own localStorage namespaces (`siralim-atlas.*`, `siralim.atlas.*`, `atlas.*`).
- * API response caches (`siralim-atlas.iru.*`), service-worker caches (CacheStorage)
- * and sessionStorage are intentionally excluded.
+ * Scope (v4.6 slim backup): saved builds plus essential local preferences only. Heavy or
+ * sensitive per-device/transient data is excluded from export AND filtered out when importing
+ * older backups (optimizer results/jobs, API caches/ballots/cloud sync, corrupt-backup,
+ * receipts and snapshots, submission drafts/edits, owner token, picker memory).
  *
  * The helpers are pure with respect to the passed storage object so they can be unit-tested
  * with a small in-memory Storage mock.
@@ -24,6 +24,9 @@ import { migrateStoredBuilds } from './buildMigration';
 import { canonicalItemNoteKey, ITEM_NOTE_KEY_MAX, ITEM_NOTES_MAX_ENTRIES, ITEM_NOTE_MAX } from './itemNotes';
 import { macroShapeErrors } from './macros';
 import { acquisitionDoneShapeErrors } from './acquisition';
+import {
+  CORRUPT_BUILDS_BACKUP_KEY, IRU_NAMESPACE_PREFIX, LEGACY_OPTIMIZE_RESULT_PREFIX,
+} from './storageKeys';
 
 export const APP_VERSION = '4.5.0';
 
@@ -95,6 +98,43 @@ export const APP_SESSION_ONLY_PREFIXES = [
 /** Keys inside the app namespaces that are never exported as preferences. */
 export const APP_STORAGE_EXCLUDED_KEYS: readonly string[] = [BUILDS_STORAGE_KEY];
 
+/**
+ * Heavy / sensitive / transient app keys excluded from slim backups (and skipped on import
+ * of older backups so they can never refill localStorage or import an admin token).
+ */
+export const APP_BACKUP_EXCLUDED_KEYS: readonly string[] = [
+  CORRUPT_BUILDS_BACKUP_KEY,
+  'siralim-atlas.submissions.v1',
+  'siralim-atlas.submit-draft.v1',
+  'siralim-atlas.submit-drafts.v2',
+  'siralim-atlas.submissions.edits.v1',
+  'siralim-atlas.owner.token.v1',
+  'siralim-atlas.owner.token.session.v1',
+  'atlas.optimize.jobs.v1',
+];
+
+/** Prefix-based slim-backup exclusions (optimizer results, community API data, picker memory). */
+export const APP_BACKUP_EXCLUDED_PREFIXES: readonly string[] = [
+  LEGACY_OPTIMIZE_RESULT_PREFIX,
+  IRU_NAMESPACE_PREFIX,
+  'siralim.atlas.picker.memory.',
+];
+
+/** True when a key is excluded from slim backups (and filtered out when importing old backups). */
+export function isBackupExcludedKey(key: string): boolean {
+  if (!key) return false;
+  if (APP_BACKUP_EXCLUDED_KEYS.includes(key)) return true;
+  return APP_BACKUP_EXCLUDED_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** True when a key is an essential app preference included in v4.6 slim backups. */
+export function isSlimBackupPrefKey(key: string): boolean {
+  if (!key || key === BUILDS_STORAGE_KEY) return false;
+  if (isBackupExcludedKey(key)) return false;
+  if (APP_STORAGE_EXCLUDED_KEYS.includes(key) || isAppCacheKey(key)) return false;
+  return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
 export interface BackupStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -124,7 +164,14 @@ export interface BackupSummary {
 }
 
 export type BackupValidationResult =
-  | { ok: true; backup: BackupV1; summary: BackupSummary; error?: undefined }
+  | {
+    ok: true;
+    backup: BackupV1;
+    summary: BackupSummary;
+    /** Count of legacy/excluded preference keys silently ignored from an older backup. */
+    ignoredPrefCount: number;
+    error?: undefined;
+  }
   | { ok: false; error: string; backup?: undefined; summary?: undefined };
 
 export interface ExportBackupOptions {
@@ -182,6 +229,11 @@ export function listAppPrefKeys(storage: BackupStorage): string[] {
   return listStorageKeys(storage).filter(isAppPrefKey).sort();
 }
 
+/** Sorted essential preference keys included in a slim backup. */
+export function listBackupPrefKeys(storage: BackupStorage): string[] {
+  return listStorageKeys(storage).filter(isSlimBackupPrefKey).sort();
+}
+
 /** Approximate bytes used by app data (UTF-16 code units × 2). */
 export function estimateAppDataBytes(storage: BackupStorage): number {
   let bytes = 0;
@@ -224,7 +276,7 @@ export function exportBackup(
     buildList = parseStoredBuilds(storage.getItem(BUILDS_STORAGE_KEY));
   }
   const prefs: Record<string, string> = {};
-  for (const key of listAppPrefKeys(storage)) {
+  for (const key of listBackupPrefKeys(storage)) {
     try {
       const value = storage.getItem(key);
       if (typeof value === 'string') prefs[key] = value;
@@ -339,9 +391,14 @@ export function validateBackup(jsonText: string): BackupValidationResult {
   }
   const rawPrefs = parsed.prefs;
   const prefs: Record<string, string> = {};
+  let ignoredPrefCount = 0;
   for (const key of Object.keys(rawPrefs).sort()) {
-    // Older backups could include API response caches. Drop them silently on restore.
-    if (isAppCacheKey(key)) continue;
+    // Older backups may include API caches, optimizer results, receipts, drafts, owner token,
+    // corrupt-backup or picker memory: silently skip everything excluded from slim backups.
+    if (isAppCacheKey(key) || isBackupExcludedKey(key)) {
+      ignoredPrefCount += 1;
+      continue;
+    }
     if (!isAppPrefKey(key)) {
       return { ok: false, error: 'The backup contains an unsupported preference key.' };
     }
@@ -375,7 +432,7 @@ export function validateBackup(jsonText: string): BackupValidationResult {
     builds,
     prefs,
   };
-  return { ok: true, backup, summary: summarizeBackup(backup) };
+  return { ok: true, backup, summary: summarizeBackup(backup), ignoredPrefCount };
 }
 
 /**
@@ -396,7 +453,8 @@ export function applyBackup(storage: BackupStorage, backup: BackupV1): void {
   }
   storage.setItem(BUILDS_STORAGE_KEY, JSON.stringify(builds));
   for (const [key, value] of Object.entries(backup.prefs ?? {})) {
-    if (!isAppPrefKey(key)) continue;
+    // Skip keys excluded by the slim backup rules even if an old/constructed backup includes them.
+    if (!isSlimBackupPrefKey(key)) continue;
     storage.setItem(key, value);
   }
 }

@@ -1,9 +1,14 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { AlertTriangle, Database, Download, FileJson, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Database, Download, FileJson, Sparkles, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../../components/ui';
 import { useBuilds } from '../../lib/store';
 import { cancelAllAndClearOptimizerData } from '../../lib/optimizeJobs';
+import { clearPersistedOptimizeJobsIdb } from '../../lib/optimizeJobsCore';
+import { clearIruApiCache } from '../../lib/iruApi';
+import { clearReceiptSnapshots, hydrateReceiptSnapshots } from '../../lib/submissions';
+import { freeSpaceSafely, formatFreedBytes } from '../../lib/storageCleanup';
+import { idbClear } from '../../lib/idbStore';
 import {
   APP_VERSION, BUILDS_STORAGE_KEY, applyBackup, downloadBackup, exportBackup, resetLocalData,
   summarizeBackup, validateBackup, type BackupSummary, type BackupV1,
@@ -14,12 +19,13 @@ import {
 } from './settingsUtils';
 import {
   clearSessionStorage, clearSpriteCaches, clearTableGroup, readAppShellCacheNames, readLastExport,
-  readSessionStorageStats, readSpriteCacheNames, readStorageBreakdown, resetSettingsKeepBuilds,
+  readIdbStorageStats, readLocalStorageUsage, readSessionStorageStats, readSpriteCacheNames,
+  readStorageBreakdown, mergeStorageBreakdownWithIdb, resetSettingsKeepBuilds,
   restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotLocalKeys, snapshotSessionKeys, writeLastExport,
-  type StorageGroupStats, type StorageTableGroupId,
+  type IdbStorageStats, type StorageGroupStats, type StorageTableGroupId,
 } from './settingsDataTools';
 import {
-  InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
+  InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
 } from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
@@ -36,6 +42,7 @@ interface ImportPreview {
   fileName: string;
   backup: BackupV1;
   summary: BackupSummary;
+  ignoredPrefCount: number;
 }
 
 interface TableRowModel {
@@ -60,7 +67,10 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const saveStatusesRef = useRef(saveStatuses);
   saveStatusesRef.current = saveStatuses;
 
-  const [, setRev] = useState(0);
+  const [rev, setRev] = useState(0);
+  const [idbStats, setIdbStats] = useState<IdbStorageStats | null>(null);
+  const [freeBusy, setFreeBusy] = useState(false);
+  const [optimizerBusy, setOptimizerBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cacheNote, setCacheNote] = useState<string | null>(null);
@@ -92,9 +102,22 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   }, []);
 
+  const refreshIdbInfo = useCallback(async () => {
+    try {
+      setIdbStats(await readIdbStorageStats());
+    } catch {
+      setIdbStats(null);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshCacheInfo();
   }, [refreshCacheInfo, refreshKey]);
+
+  useEffect(() => {
+    void refreshIdbInfo();
+    void hydrateReceiptSnapshots();
+  }, [refreshIdbInfo, refreshKey, rev]);
 
   /* Wait for the builds store's debounced write to finish so import/reset cannot be overwritten. */
   const waitForPendingSaves = useCallback(async () => {
@@ -122,7 +145,8 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
 
   const local = getLocalStorageSafe();
   const session = getSessionStorageSafe();
-  const breakdown = readStorageBreakdown(local);
+  const breakdown = mergeStorageBreakdownWithIdb(readStorageBreakdown(local), idbStats);
+  const usage = readLocalStorageUsage(local);
   const lastExport = readLastExport(local);
   const sessionStats = readSessionStorageStats(session);
 
@@ -146,7 +170,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       description: row.description,
       countLabel: pluralize(row.count, 'entry', 'entries'),
       sizeLabel: formatBytes(row.bytes),
-      clearable: true,
+      clearable: row.id !== 'account',
       canClear: row.count > 0,
       stats,
     };
@@ -212,6 +236,12 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   };
 
+  const ok = (text: string) => {
+    setError(null);
+    setNotice(text);
+    onNotify({ message: text });
+  };
+
   const handleExport = () => {
     setError(null);
     setNotice(null);
@@ -222,6 +252,48 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
     setNotice(`Backup exported: ${result.line}.`);
     bump();
+  };
+
+  const handleFreeSpace = async () => {
+    if (freeBusy) return;
+    setFreeBusy(true);
+    setError(null);
+    try {
+      const result = await freeSpaceSafely(getLocalStorageSafe(), {
+        knownBuildIds: builds.map((b) => b.id),
+      });
+      await refreshIdbInfo();
+      bump();
+      const message = result.freedItems > 0
+        ? `Freed ${formatFreedBytes(result.freedBytes)} (${pluralize(result.freedItems, 'item')}) safely; builds and receipts kept.`
+        : 'Nothing to free — no regenerable data found.';
+      ok(message);
+    } catch {
+      setError('Could not free local space on this device.');
+    } finally {
+      setFreeBusy(false);
+    }
+  };
+
+  const handleClearOptimizerData = async () => {
+    if (optimizerBusy) return;
+    setOptimizerBusy(true);
+    setError(null);
+    try {
+      const localStore = getLocalStorageSafe();
+      const beforeLocal = readStorageBreakdown(localStore).rows.find((r) => r.id === 'optimizer')?.count ?? 0;
+      const beforeIdb = idbStats?.optimizer.count ?? 0;
+      clearOptimizeJobsNow();
+      await clearPersistedOptimizeJobsIdb();
+      const removed = clearTableGroup('optimizer', localStore, null);
+      await refreshIdbInfo();
+      bump();
+      ok(beforeLocal + beforeIdb > 0 || removed.length > 0
+        ? 'Optimizer data and results cleared.'
+        : 'Nothing to clear in optimizer data.');
+    } finally {
+      setOptimizerBusy(false);
+    }
   };
 
   const openFilePicker = () => {
@@ -250,7 +322,12 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       setError(result.error);
       return;
     }
-    setImportPreview({ fileName: file.name, backup: result.backup, summary: result.summary });
+    setImportPreview({
+      fileName: file.name,
+      backup: result.backup,
+      summary: result.summary,
+      ignoredPrefCount: result.ignoredPrefCount,
+    });
   };
 
   const cancelImport = () => {
@@ -305,7 +382,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     });
   };
 
-  const handleClearRow = (row: TableRowModel) => {
+  const handleClearRow = async (row: TableRowModel) => {
     if (row.id === 'builds') {
       deleteAllBuilds();
       return;
@@ -314,11 +391,41 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     const isSession = row.id === 'session';
     const storage = getLocalStorageSafe();
     const sessionStore = getSessionStorageSafe();
+    if (row.id === 'apiCache') {
+      const removedCount = await clearIruApiCache(storage);
+      await refreshIdbInfo();
+      bump();
+      onNotify({
+        message: removedCount === 0
+          ? 'Nothing to clear in API cache.'
+          : `API cache cleared (${pluralize(removedCount, 'entry', 'entries')}).`,
+      });
+      return;
+    }
+    if (row.id === 'submissions') {
+      const snapshot = snapshotLocalKeys(storage, row.stats.keys);
+      const removed = clearTableGroup('submissions', storage, sessionStore);
+      const removedSnapshots = await clearReceiptSnapshots();
+      await refreshIdbInfo();
+      bump();
+      const total = removed.length + removedSnapshots;
+      const label = row.label;
+      const message = total === 0
+        ? `Nothing to clear in ${label}.`
+        : `${label} cleared (${pluralize(total, 'entry', 'entries')}).`;
+      if (total === 0) onNotify({ message });
+      else notifyCleared(message, snapshot, true);
+      return;
+    }
     const snapshot = isSession
       ? snapshotSessionKeys(sessionStore, row.stats.keys)
       : snapshotLocalKeys(storage, row.stats.keys);
-    if (row.id === 'optimizer') clearOptimizeJobsNow();
+    if (row.id === 'optimizer') {
+      clearOptimizeJobsNow();
+      await clearPersistedOptimizeJobsIdb();
+    }
     const removed = clearTableGroup(row.id, storage, sessionStore);
+    if (row.id === 'optimizer') await refreshIdbInfo();
     bump();
     const label = row.label;
     const message = removed.length === 0
@@ -396,6 +503,8 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       clearOptimizeJobsNow();
       const localStore = window.localStorage;
       resetLocalData(localStore);
+      await clearReceiptSnapshots();
+      await idbClear();
       clearSessionStorage(getSessionStorageSafe());
       try { await clearSpriteCaches(); } catch { /* ignore cache delete failure */ }
       reloadHome();
@@ -420,8 +529,8 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         icon={<Database size={14} />}
         title="Storage & backup"
         titleId="settings-storage-heading"
-        helper="Saved builds, preferences and caches."
-        tip="Backups include saved builds and preferences; importing replaces local builds and preferences."
+        helper="Saved builds, preferences, caches and storage cleanup."
+        tip="Backups include saved builds and essential preferences only; importing replaces local builds and preferences and ignores excluded legacy entries."
       />
 
       <div className="settings-storage-summary" role="group" aria-label="Local data summary">
@@ -443,12 +552,52 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         </div>
       </div>
 
+      <div className="settings-usage" role="group" aria-label="Estimated localStorage usage">
+        <div className="settings-usage-head">
+          <span className="settings-usage-title">Estimated localStorage usage</span>
+          <InfoTip label="Estimated localStorage usage">
+            Browsers enforce different localStorage quotas (about 5 MB of characters). Usage is
+            estimated at 2 bytes per character across every local key on this site.
+          </InfoTip>
+          <span className="settings-usage-value">
+            {formatBytes(usage.usedBytes)} of ~{formatBytes(usage.quotaBytes)} ({usage.percent}%)
+          </span>
+        </div>
+        <div
+          className="settings-usage-bar"
+          role="progressbar"
+          aria-label="Estimated localStorage usage"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={usage.percent}
+        >
+          <span
+            className={`settings-usage-fill${usage.percent >= 90 ? ' is-high' : usage.percent >= 75 ? ' is-warn' : ''}`}
+            style={{ width: `${Math.max(0, Math.min(100, usage.percent))}%` }}
+          />
+        </div>
+        <p className="settings-hint">
+          Estimated quota ~5,242,880 chars (≈ 10.5 MB; browser-dependent). IndexedDB caches are listed below and don&apos;t use this quota.
+        </p>
+      </div>
+
       <div className="settings-actions settings-backup-actions">
         <button type="button" className="btn btn-gold" onClick={handleExport}>
           <Download size={14} aria-hidden="true" /> Export backup
         </button>
         <button type="button" className="btn btn-ghost" onClick={openFilePicker} disabled={applying}>
           <Upload size={14} aria-hidden="true" /> Import backup
+        </button>
+        <button type="button" className="btn btn-gold" onClick={() => { void handleFreeSpace(); }} disabled={freeBusy || applying}>
+          <Sparkles size={14} aria-hidden="true" /> {freeBusy ? 'Freeing…' : 'Free space safely'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => { void handleClearOptimizerData(); }}
+          disabled={optimizerBusy || applying}
+        >
+          <Trash2 size={14} aria-hidden="true" /> {optimizerBusy ? 'Clearing…' : 'Clear optimizer data'}
         </button>
         <input
           ref={fileInputRef}
@@ -459,7 +608,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           aria-label="Choose backup file"
           onChange={(e) => { void onImportFile(e); }}
         />
-        <span className="settings-hint">Excludes caches and session data.</span>
+        <span className="settings-hint">Excludes caches, optimizer results, receipts, drafts and session data.</span>
       </div>
 
       {notice ? <p className="settings-status" role="status">{notice}</p> : null}
@@ -480,6 +629,11 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
             {importPreview.summary.appVersion ? ` · app ${importPreview.summary.appVersion}` : ''}
           </p>
           {importNames ? <p className="settings-preview-names">{importNames}</p> : null}
+          {importPreview.ignoredPrefCount > 0 ? (
+            <p className="settings-hint">
+              {pluralize(importPreview.ignoredPrefCount, 'excluded entry', 'excluded entries')} from an older backup will be ignored.
+            </p>
+          ) : null}
           <p className="settings-warn">
             <AlertTriangle size={13} aria-hidden="true" />
             <span>Importing replaces all local builds and preferences on this device.</span>
@@ -529,7 +683,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
                           Clear
                         </button>
                       ) : (
-                        <span className="settings-table-muted">Browser</span>
+                        <span className="settings-table-muted">{row.id === 'account' ? 'Kept' : 'Browser'}</span>
                       )}
                     </td>
                   </tr>

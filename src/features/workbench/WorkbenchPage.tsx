@@ -2460,7 +2460,7 @@ export function WorkbenchPage() {
         ? `Saved ${formatSavedTime(saveStatus.at)}`
         : 'Saved';
   const saveStatusTitle = saveStatus.state === 'error'
-    ? `Changes could not be saved${saveStatus.error ? `: ${saveStatus.error}` : ''}.`
+    ? `Changes could not be saved${saveStatus.error ? `: ${saveStatus.error.replace(/\.+$/, '')}` : ''}.`
     : saveStatus.state === 'saving'
       ? 'Saving changes…'
       : 'Changes save automatically.';
@@ -2706,7 +2706,7 @@ export function WorkbenchPage() {
         <div className="wb-save-banner" role="alert">
           <AlertTriangle size={14} aria-hidden="true" />
           <span>
-            <strong>Save failed.</strong> Changes aren&apos;t saved{saveStatus.error ? ` (${saveStatus.error})` : ''}.
+            <strong>Save failed.</strong> Changes aren&apos;t saved{saveStatus.error ? ` (${saveStatus.error.replace(/\.+$/, '')})` : ''}.
           </span>
         </div>
       ) : null}

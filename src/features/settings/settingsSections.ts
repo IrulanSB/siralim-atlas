@@ -54,7 +54,7 @@ export const SETTINGS_SECTIONS = [
     label: 'Storage & backup',
     group: 'data',
     description: 'Saved builds, preferences and caches.',
-    keywords: ['storage', 'backup', 'export', 'import', 'data', 'reset', 'delete', 'clear', 'cache', 'api cache', 'session', 'danger'],
+    keywords: ['storage', 'backup', 'export', 'import', 'data', 'reset', 'delete', 'clear', 'cache', 'api cache', 'session', 'danger', 'usage', 'quota', 'free space'],
   },
   {
     id: 'account',

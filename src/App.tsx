@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Hammer, Keyboard, Library, Puzzle, Search, Settings } from 'lucide-react';
 import { DataProvider, useEnsureAppDataShards, type DeferredShard } from './lib/data';
+import { GlobalToast } from './components/GlobalToast';
 import { isTypingTarget, matchGlobalHotkey } from './lib/hotkeys';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { BuildsProvider } from './lib/store';
@@ -497,6 +498,7 @@ function RoutedApp() {
       )}
       <RiddleSolverModal open={riddleOpen} onClose={closeRiddle} />
       <ShortcutsOverlay open={shortcutsOpen} onClose={closeShortcuts} />
+      <GlobalToast />
     </div>
   );
 }

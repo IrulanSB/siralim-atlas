@@ -10,8 +10,9 @@
  * Design rules:
  * - API fetch helpers never throw to callers; network/HTTP/timeout/shape failures resolve to
  *   `null` or a typed `{ ok: false, error }` result.
- * - Responses are cached in localStorage under `siralim-atlas.iru.*` (excluded from backups and
- *   cleared by Settings → Data tools). `refresh` bypasses the local cache.
+ * - Responses are cached in IndexedDB (`siralim-atlas-cache` / `kv`, keyed under
+ *   `siralim-atlas.iru.*`; ballots stay in localStorage) and never in localStorage.
+ *   `refresh` bypasses the local cache.
  * - Config is fetched once per session from `api-config.json` (relative to BASE_URL).
  */
 import { normalizePersonalityId } from './personality';
@@ -24,6 +25,8 @@ import { normalizeManualGemSlotBonus } from './gems';
 import { sanitizeBuildItemNotes, sanitizeItemNotes } from './itemNotes';
 import { sanitizeBuildMacros, sanitizeMacros } from './macros';
 import { sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone } from './acquisition';
+import { idbDelete, idbEntries, idbGet, idbSet, type IdbKvBackend } from './idbStore';
+import { isIruCacheStorageKey } from './storageKeys';
 
 export const IRU_API_CONFIG_FILE = 'api-config.json';
 export const DEFAULT_IRU_API_TIMEOUT_MS = 3000;
@@ -379,7 +382,10 @@ export interface IruApiRequestOptions {
   /** Explicit base URL override (`''` or `null` disables the backend without reading config). */
   apiBaseUrl?: string | null;
   fetchImpl?: typeof fetch;
+  /** localStorage-like storage for persistent ballots (never API response caches). */
   storage?: CacheStorage | null;
+  /** Optional IndexedDB cache backend override (tests); `null` disables response caching. */
+  cache?: IdbKvBackend | null;
   now?: () => number;
   timeoutMs?: number;
   cacheTtlMs?: number;
@@ -669,7 +675,7 @@ async function postJson(
 }
 
 // ---------------------------------------------------------------------------
-// Local cache (localStorage, 1h TTL, safe JSON)
+// Local cache (IndexedDB, 1h TTL, safe JSON; never writes localStorage)
 // ---------------------------------------------------------------------------
 
 interface CacheEnvelope {
@@ -690,43 +696,10 @@ function cacheTtl(options: IruApiRequestOptions): number {
   return typeof ttl === 'number' && Number.isFinite(ttl) && ttl >= 0 ? ttl : IRU_API_CACHE_TTL_MS;
 }
 
-function readCache(key: string, options: IruApiRequestOptions): unknown | null {
-  const storage = resolveStorage(options);
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(key);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return null;
-    const savedAt = parsed.savedAt;
-    if (typeof savedAt !== 'number' || !Number.isFinite(savedAt)) return null;
-    const now = (options.now ?? Date.now)();
-    const age = now - savedAt;
-    if (age < 0) {
-      // Clock moved backwards; treat as untrusted stale cache.
-      return null;
-    }
-    if (age > cacheTtl(options)) return null;
-    return parsed.data ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(key: string, data: unknown, options: IruApiRequestOptions): void {
-  const storage = resolveStorage(options);
-  if (!storage) return;
-  try {
-    const envelope: CacheEnvelope = { savedAt: (options.now ?? Date.now)(), data };
-    storage.setItem(key, JSON.stringify(envelope));
-  } catch {
-    // Quota/private-mode failures must never break the UI.
-  }
-}
-
-function removeCache(key: string, options: IruApiRequestOptions): void {
+function removeLegacyLocalCacheKey(key: string, options: IruApiRequestOptions): void {
   const storage = resolveStorage(options);
   if (!storage?.removeItem) return;
+  if (!isIruCacheStorageKey(key)) return;
   try {
     storage.removeItem(key);
   } catch {
@@ -734,32 +707,109 @@ function removeCache(key: string, options: IruApiRequestOptions): void {
   }
 }
 
-function readCachedVote(issueNumber: number, options: IruApiRequestOptions): AtlasVoteEntry | null {
-  const raw = readCache(iruVoteCacheKey(issueNumber), options);
+async function cacheGet(key: string, options: IruApiRequestOptions): Promise<string | null> {
+  if (options.cache === null) return null;
+  try {
+    if (options.cache) return await options.cache.get(key);
+    return await idbGet(key);
+  } catch {
+    return null;
+  }
+}
+
+async function cacheSet(key: string, value: string, options: IruApiRequestOptions): Promise<void> {
+  if (options.cache === null) return;
+  try {
+    if (options.cache) await options.cache.set(key, value);
+    else await idbSet(key, value);
+  } catch {
+    // Quota/private-mode failures must never break the UI.
+  }
+}
+
+async function cacheDeleteRaw(key: string, options: IruApiRequestOptions): Promise<void> {
+  if (options.cache === null) return;
+  try {
+    if (options.cache) await options.cache.delete(key);
+    else await idbDelete(key);
+  } catch {
+    // ignore
+  }
+}
+
+async function cacheEntries(options: IruApiRequestOptions): Promise<Array<[string, string]>> {
+  if (options.cache === null) return [];
+  try {
+    if (options.cache) return await options.cache.entries();
+    return await idbEntries();
+  } catch {
+    return [];
+  }
+}
+
+async function readCache(key: string, options: IruApiRequestOptions): Promise<unknown | null> {
+  const raw = await cacheGet(key, options);
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    await removeCache(key, options);
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const savedAt = parsed.savedAt;
+  if (typeof savedAt !== 'number' || !Number.isFinite(savedAt)) return null;
+  const now = (options.now ?? Date.now)();
+  const age = now - savedAt;
+  if (age < 0) {
+    // Clock moved backwards; treat as untrusted stale cache.
+    return null;
+  }
+  if (age > cacheTtl(options)) {
+    // Expired entries are stale-read fallbacks; cleanup/free-space sweeps prune them.
+    return null;
+  }
+  return parsed.data ?? null;
+}
+
+async function writeCache(key: string, data: unknown, options: IruApiRequestOptions): Promise<void> {
+  removeLegacyLocalCacheKey(key, options);
+  const envelope: CacheEnvelope = { savedAt: (options.now ?? Date.now)(), data };
+  await cacheSet(key, JSON.stringify(envelope), options);
+}
+
+async function removeCache(key: string, options: IruApiRequestOptions): Promise<void> {
+  await cacheDeleteRaw(key, options);
+  removeLegacyLocalCacheKey(key, options);
+}
+
+async function readCachedVote(issueNumber: number, options: IruApiRequestOptions): Promise<AtlasVoteEntry | null> {
+  const raw = await readCache(iruVoteCacheKey(issueNumber), options);
   if (!raw) return null;
   const entry = normalizeVoteEntry(raw, issueNumber);
   if (!entry || entry.error) return null;
   return entry;
 }
 
-function writeCachedVote(entry: AtlasVoteEntry, options: IruApiRequestOptions): void {
+async function writeCachedVote(entry: AtlasVoteEntry, options: IruApiRequestOptions): Promise<void> {
   if (entry.error || !entry.issueNumber) return;
-  writeCache(iruVoteCacheKey(entry.issueNumber), entry, options);
+  await writeCache(iruVoteCacheKey(entry.issueNumber), entry, options);
 }
 
-function readCachedPending(options: IruApiRequestOptions, allowExpired = false): AtlasPendingResult | null {
-  const storage = resolveStorage(options);
-  if (!storage) return null;
+async function readCachedPending(options: IruApiRequestOptions, allowExpired = false): Promise<AtlasPendingResult | null> {
   let raw: unknown = null;
   if (allowExpired) {
-    try {
-      const text = storage.getItem(IRU_PENDING_CACHE_KEY);
-      raw = text ? JSON.parse(text) : null;
-    } catch {
-      raw = null;
+    const text = await cacheGet(IRU_PENDING_CACHE_KEY, options);
+    if (text) {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = null;
+      }
     }
   } else {
-    raw = readCache(IRU_PENDING_CACHE_KEY, options);
+    raw = await readCache(IRU_PENDING_CACHE_KEY, options);
   }
   if (!isRecord(raw)) return null;
   const data = allowExpired && isRecord(raw.data) ? raw.data : raw;
@@ -775,25 +825,26 @@ function readCachedPending(options: IruApiRequestOptions, allowExpired = false):
 }
 
 /** Reads the cached pending list regardless of TTL (offline fallback). Never throws. */
-export function readAtlasPendingCache(options: IruApiRequestOptions = {}): AtlasPendingResult | null {
+export async function readAtlasPendingCache(options: IruApiRequestOptions = {}): Promise<AtlasPendingResult | null> {
   return readCachedPending(options, true);
 }
 
-/** Drops the cached pending list so the next visit re-fetches from the backend. */
-export function invalidateAtlasPendingCache(storage: CacheStorage | null = defaultStorage()): void {
-  if (!storage?.removeItem) return;
-  try {
-    storage.removeItem(IRU_PENDING_CACHE_KEY);
-  } catch {
-    // ignore
-  }
+/** Drops the cached pending list (IndexedDB + legacy localStorage key) so the next visit re-fetches. */
+export async function invalidateAtlasPendingCache(
+  storage: CacheStorage | null = defaultStorage(),
+  options: { cache?: IdbKvBackend | null } = {},
+): Promise<void> {
+  await removeCache(IRU_PENDING_CACHE_KEY, { ...options, storage });
 }
 
 /** Drops one cached public submission detail (by id or slug) after an owner mutation. */
-export function invalidateAtlasSubmissionCache(id: string, options: IruApiRequestOptions = {}): void {
+export async function invalidateAtlasSubmissionCache(
+  id: string,
+  options: IruApiRequestOptions = {},
+): Promise<void> {
   const key = typeof id === 'string' ? id.trim() : '';
   if (!key) return;
-  removeCache(iruSubmissionCacheKey(key), options);
+  await removeCache(iruSubmissionCacheKey(key), options);
 }
 
 export function iruSubmissionCacheKey(id: string): string {
@@ -808,28 +859,44 @@ export function iruBallotStorageKey(submissionId: string): string {
   return `${IRU_BALLOT_STORAGE_PREFIX}${submissionId}`;
 }
 
-/** Removes every API cache / ballot key under `siralim-atlas.iru.*`. */
-export function clearIruApiCache(storage: CacheStorage | null = defaultStorage()): number {
-  if (!storage) return 0;
+/**
+ * Removes every API response cache entry (IndexedDB + legacy localStorage keys under
+ * `siralim-atlas.iru.*`), preserving ballots, auth and cloudSync state. Returns removed count.
+ */
+export async function clearIruApiCache(
+  storage: CacheStorage | null = defaultStorage(),
+  options: { cache?: IdbKvBackend | null } = {},
+): Promise<number> {
   let removed = 0;
-  try {
-    if (typeof storage.key === 'function' && typeof storage.length === 'number') {
-      const keys: string[] = [];
-      for (let i = 0; i < storage.length; i += 1) {
-        const key = storage.key(i);
-        if (typeof key === 'string' && key.startsWith(IRU_API_CACHE_PREFIX)) keys.push(key);
-      }
-      for (const key of keys) {
-        try {
-          storage.removeItem?.(key);
-          removed += 1;
-        } catch {
-          // ignore
+  const entries = await cacheEntries(options);
+  for (const [key] of entries) {
+    if (!isIruCacheStorageKey(key)) continue;
+    if (options.cache) {
+      try { await options.cache.delete(key); removed += 1; } catch { /* ignore */ }
+    } else {
+      try { await idbDelete(key); removed += 1; } catch { /* ignore */ }
+    }
+  }
+  if (storage) {
+    try {
+      if (typeof storage.key === 'function' && typeof storage.length === 'number') {
+        const keys: string[] = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const key = storage.key(i);
+          if (typeof key === 'string' && isIruCacheStorageKey(key)) keys.push(key);
+        }
+        for (const key of keys) {
+          try {
+            storage.removeItem?.(key);
+            removed += 1;
+          } catch {
+            // ignore
+          }
         }
       }
+    } catch {
+      // ignore hostile storage
     }
-  } catch {
-    // ignore hostile storage
   }
   return removed;
 }
@@ -1388,7 +1455,7 @@ export async function fetchAtlasVotes(
   const missing: number[] = [];
   if (!refresh) {
     for (const issueNumber of issues) {
-      const cached = readCachedVote(issueNumber, options);
+      const cached = await readCachedVote(issueNumber, options);
       if (cached) out[String(issueNumber)] = cached;
       else missing.push(issueNumber);
     }
@@ -1402,19 +1469,20 @@ export async function fetchAtlasVotes(
   const responses = await Promise.all(
     batches.map((batch) => requestJson(atlasVotesUrl(base, batch, refresh), options)),
   );
-  responses.forEach((response, batchIndex) => {
-    if (!response || !response.ok || !isRecord(response.body) || response.body.ok !== true) return;
+  for (let batchIndex = 0; batchIndex < responses.length; batchIndex += 1) {
+    const response = responses[batchIndex];
+    if (!response || !response.ok || !isRecord(response.body) || response.body.ok !== true) continue;
     const votes = response.body.votes;
-    if (!isRecord(votes)) return;
+    if (!isRecord(votes)) continue;
     anySuccess = true;
     for (const issueNumber of batches[batchIndex]) {
       const entry = normalizeVoteEntry(votes[String(issueNumber)], issueNumber);
       if (!entry) continue;
       out[String(issueNumber)] = entry;
-      if (entry.error) removeCache(iruVoteCacheKey(issueNumber), options);
-      else writeCachedVote(entry, options);
+      if (entry.error) await removeCache(iruVoteCacheKey(issueNumber), options);
+      else await writeCachedVote(entry, options);
     }
-  });
+  }
 
   if (anySuccess || Object.keys(out).length > 0) return out;
   return null;
@@ -1434,7 +1502,7 @@ export async function fetchAtlasVote(
   if (!issue) return null;
   const refresh = options.refresh === true;
   if (!refresh) {
-    const cached = readCachedVote(issue, options);
+    const cached = await readCachedVote(issue, options);
     if (cached) return cached;
   }
   const response = await requestJson(atlasVoteUrl(base, issue, refresh), options);
@@ -1443,8 +1511,8 @@ export async function fetchAtlasVote(
   if (!isRecord(votes)) return null;
   const entry = normalizeVoteEntry(votes[String(issue)], issue);
   if (!entry) return null;
-  if (entry.error) removeCache(iruVoteCacheKey(issue), options);
-  else writeCachedVote(entry, options);
+  if (entry.error) await removeCache(iruVoteCacheKey(issue), options);
+  else await writeCachedVote(entry, options);
   return entry;
 }
 
@@ -1460,7 +1528,7 @@ export async function fetchAtlasPending(options: FetchPendingOptions = {}): Prom
   if (!base) return null;
   const refresh = options.refresh === true;
   if (!refresh) {
-    const cached = readCachedPending(options);
+    const cached = await readCachedPending(options);
     if (cached) return cached;
   }
   const response = await requestJson(atlasPendingUrl(base, refresh), options);
@@ -1493,7 +1561,7 @@ export async function fetchAtlasPending(options: FetchPendingOptions = {}): Prom
     cached: response.body.cached === true,
     repo,
   };
-  writeCache(IRU_PENDING_CACHE_KEY, {
+  await writeCache(IRU_PENDING_CACHE_KEY, {
     pending: result.pending,
     generatedAt: result.generatedAt,
     stale: result.stale,
@@ -1506,12 +1574,10 @@ export async function fetchAtlasPending(options: FetchPendingOptions = {}): Prom
 // Backend-native Atlas submissions + voting (issue-less)
 // ---------------------------------------------------------------------------
 
-function readAnyAgeCache(key: string, options: IruApiRequestOptions): unknown | null {
-  const storage = resolveStorage(options);
-  if (!storage) return null;
+async function readAnyAgeCache(key: string, options: IruApiRequestOptions): Promise<unknown | null> {
+  const raw = await cacheGet(key, options);
+  if (!raw) return null;
   try {
-    const raw = storage.getItem(key);
-    if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || !('data' in parsed)) return null;
     return parsed.data ?? null;
@@ -1553,10 +1619,10 @@ function parseApiErrorBody(body: unknown, status: number): {
 }
 
 /** Reads a cached submission detail regardless of TTL (offline snapshot fallback). */
-export function readCachedAtlasSubmission(id: string, options: IruApiRequestOptions = {}): AtlasSubmissionDetail | null {
+export async function readCachedAtlasSubmission(id: string, options: IruApiRequestOptions = {}): Promise<AtlasSubmissionDetail | null> {
   const key = id.trim();
   if (!key) return null;
-  const raw = readAnyAgeCache(iruSubmissionCacheKey(key), options);
+  const raw = await readAnyAgeCache(iruSubmissionCacheKey(key), options);
   if (!raw) return null;
   return normalizeBackendSubmission(raw);
 }
@@ -1580,20 +1646,20 @@ export async function fetchAtlasSubmission(
   const cacheKey = iruSubmissionCacheKey(key);
   const refresh = options.refresh === true;
   if (!refresh) {
-    const fresh = readCache(cacheKey, options);
+    const fresh = await readCache(cacheKey, options);
     const freshDetail = fresh ? normalizeBackendSubmission(fresh) : null;
     if (freshDetail) return { ok: true, data: freshDetail, cached: true, stale: false };
   }
   const response = await requestJson(atlasSubmissionUrl(base, key), options);
   if (!response) {
-    const fallback = readCachedAtlasSubmission(key, options);
+    const fallback = await readCachedAtlasSubmission(key, options);
     if (fallback) return { ok: true, data: fallback, cached: true, stale: true };
     return { ok: false, error: 'network_error' };
   }
   if (!response.ok) {
     const info = parseApiErrorBody(response.body, response.status);
     if (response.status !== 404) {
-      const fallback = readCachedAtlasSubmission(key, options);
+      const fallback = await readCachedAtlasSubmission(key, options);
       if (fallback) return { ok: true, data: fallback, cached: true, stale: true };
     }
     return { ok: false, error: info.error, status: response.status };
@@ -1605,7 +1671,7 @@ export async function fetchAtlasSubmission(
   }
   const detail = normalizeBackendSubmission(body);
   if (!detail) return { ok: false, error: 'invalid_response', status: response.status };
-  writeCache(cacheKey, detail, options);
+  await writeCache(cacheKey, detail, options);
   return { ok: true, data: detail, cached: false, stale: false };
 }
 
@@ -1699,7 +1765,7 @@ export async function fetchAtlasVotesByIds(
   const missing: string[] = [];
   if (!refresh) {
     for (const id of clean) {
-      const cachedRaw = readCache(iruSubmissionVoteCacheKey(id), options);
+      const cachedRaw = await readCache(iruSubmissionVoteCacheKey(id), options);
       const cached = cachedRaw ? normalizeSubmissionVote(cachedRaw, id) : null;
       if (cached && !cached.error) out[id] = cached;
       else missing.push(id);
@@ -1713,8 +1779,9 @@ export async function fetchAtlasVotesByIds(
   const responses = await Promise.all(
     batches.map((batch) => requestJson(atlasVotesByIdsUrl(base, batch, refresh), options)),
   );
-  responses.forEach((response, batchIndex) => {
-    if (!response || !response.ok || !isRecord(response.body) || response.body.ok === false) return;
+  for (let batchIndex = 0; batchIndex < responses.length; batchIndex += 1) {
+    const response = responses[batchIndex];
+    if (!response || !response.ok || !isRecord(response.body) || response.body.ok === false) continue;
     const map = votesFromBody(response.body);
     anySuccess = true;
     const batch = batches[batchIndex];
@@ -1723,8 +1790,8 @@ export async function fetchAtlasVotesByIds(
       if (!entry) continue;
       out[key] = entry;
       if (entry.id && entry.id !== key) out[entry.id] = entry;
-      if (entry.error) removeCache(iruSubmissionVoteCacheKey(key), options);
-      else writeCache(iruSubmissionVoteCacheKey(key), entry, options);
+      if (entry.error) await removeCache(iruSubmissionVoteCacheKey(key), options);
+      else await writeCache(iruSubmissionVoteCacheKey(key), entry, options);
     }
     // Single-id responses may omit the id or return flat `{ up, down, net, reactions }`.
     if (batch.length === 1 && !out[batch[0]]) {
@@ -1737,10 +1804,10 @@ export async function fetchAtlasVotesByIds(
       const entry = normalizeSubmissionVote(flatRaw, batch[0]);
       if (entry) {
         out[batch[0]] = entry;
-        if (!entry.error) writeCache(iruSubmissionVoteCacheKey(batch[0]), entry, options);
+        if (!entry.error) await writeCache(iruSubmissionVoteCacheKey(batch[0]), entry, options);
       }
     }
-  });
+  }
   if (anySuccess || Object.keys(out).length > 0) return out;
   return null;
 }
@@ -2241,7 +2308,7 @@ export async function castAtlasVote(
     }
     : undefined;
   // Keep the per-id vote cache warm so the next page load shows the latest aggregate.
-  writeCache(iruSubmissionVoteCacheKey(key), votes, options);
+  await writeCache(iruSubmissionVoteCacheKey(key), votes, options);
   return {
     ok: true,
     data: { ...(ballotToken ? { ballotToken } : {}), votes, ...(ballot ? { ballot } : {}) },

@@ -3,6 +3,8 @@ import type { FusionPolicy, OptimizerProgress } from './sim/types';
 import type { OptimizerRequestInput, OptimizerResultV2 } from './sim/optimizerTypes';
 import type { OptimizerVariantId } from './sim/optimizer';
 import { loadOptimizeResultState, saveOptimizeResultState } from './optimizeStore';
+import { idbDelete, idbGet, idbSet } from './idbStore';
+import { IDB_OPTIMIZE_JOBS_KEY } from './storageKeys';
 
 export type OptimizeJobStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'cancelled';
 
@@ -212,6 +214,38 @@ export function clearPersistedOptimizeJobs(
   try { storage.removeItem(key); } catch { /* ignore */ }
 }
 
+/** Load optimizer job metadata from the IndexedDB cache (results are session-only). */
+export async function loadPersistedOptimizeJobsIdb(
+  options?: { key?: string; now?: number },
+): Promise<OptimizeJob[]> {
+  const key = options?.key ?? IDB_OPTIMIZE_JOBS_KEY;
+  try {
+    const raw = await idbGet(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return normalizePersistedJobs(parsed, options?.now);
+  } catch {
+    return [];
+  }
+}
+
+/** Persist optimizer job metadata (slim, no result payloads) to IndexedDB. */
+export async function savePersistedOptimizeJobsIdb(
+  jobs: readonly OptimizeJob[],
+  options?: { key?: string },
+): Promise<boolean> {
+  try {
+    await idbSet(options?.key ?? IDB_OPTIMIZE_JOBS_KEY, serializeJobs(jobs, false));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearPersistedOptimizeJobsIdb(key: string = IDB_OPTIMIZE_JOBS_KEY): Promise<void> {
+  try { await idbDelete(key); } catch { /* ignore */ }
+}
+
 export interface OptimizeJobStoreOptions {
   now?: () => number;
   idPrefix?: string;
@@ -408,7 +442,7 @@ export class OptimizeJobStore {
     const updated = this.updateJob(jobId, {
       status: 'done',
       finishedAt: this.now(),
-      progress: { phase: 'Done', pct: 100, detail: 'Results merged and saved.' },
+      progress: { phase: 'Done', pct: 100, detail: 'Results ready for this session.' },
       result,
     });
     this.pruneTerminal();
@@ -535,7 +569,7 @@ export function aggregateTaskProgress(tasks: readonly VariantTaskProgress[]): Op
 /* Result persistence                                                          */
 /* -------------------------------------------------------------------------- */
 
-/** Save a completed job as the persisted Optimize result snapshot for its build (pins preserved). */
+/** Save a completed job as the session-only Optimize result snapshot for its build (pins preserved). */
 export function persistJobResult(
   job: Pick<OptimizeJob, 'buildId' | 'request' | 'requestKey' | 'fusionPolicy' | 'presetLabel' | 'movesSummary' | 'poolLabel'>,
   result: OptimizerResultV2,

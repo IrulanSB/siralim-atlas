@@ -22,6 +22,11 @@ import {
 } from './settingsDefaults';
 import { OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY } from '../../lib/optimizeStore';
 import { OPTIMIZE_JOBS_KEY } from '../../lib/optimizeJobsCore';
+import { idbEntries } from '../../lib/idbStore';
+import {
+  CORRUPT_BUILDS_BACKUP_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX, IRU_AUTH_STORAGE_KEY, IRU_BALLOT_STORAGE_PREFIX,
+  IRU_CLOUD_SYNC_STORAGE_KEY, isIruCacheStorageKey, isIruPersistentStorageKey,
+} from '../../lib/storageKeys';
 
 export const PICKER_RECENTS_PREFIX = 'siralim.atlas.picker.recents.';
 export const LAST_EXPORT_KEY = 'siralim.atlas.settings.lastExport';
@@ -34,7 +39,7 @@ export const APP_SHELL_CACHE_PREFIX = 'workbox-precache';
 
 export type StorageBreakdownGroupId =
   | 'builds' | 'sim' | 'optimizer' | 'playbook' | 'advisor' | 'compare'
-  | 'codex' | 'picker' | 'submissions' | 'other' | 'apiCache';
+  | 'codex' | 'picker' | 'submissions' | 'corruptBackup' | 'account' | 'other' | 'apiCache';
 
 export type StorageTableGroupId = StorageBreakdownGroupId | 'session';
 
@@ -65,20 +70,23 @@ interface GroupDef {
 export const STORAGE_BREAKDOWN_DEFS: readonly GroupDef[] = [
   { id: 'builds', label: 'Saved builds', description: 'Local build library included in backups.' },
   { id: 'sim', label: 'Sim & replay defaults', description: 'Simulator defaults and replay speed.' },
-  { id: 'optimizer', label: 'Optimizer defaults & presets', description: 'Global and per-build configs, results, jobs and presets.' },
+  { id: 'optimizer', label: 'Optimizer defaults & job metadata', description: 'Configs, presets, legacy optimizer results and job records.' },
   { id: 'playbook', label: 'Playbook defaults & progress', description: 'Global and per-build configs, check-offs and progress.' },
   { id: 'advisor', label: 'Advisor prefs & dismissals', description: 'Filter prefs and per-build dismissals.' },
   { id: 'compare', label: 'Compare defaults & saved picks', description: 'Default base settings, saved picks and scenario set.' },
   { id: 'codex', label: 'Codex favorites & recents', description: 'Starred entries and recently viewed pages.' },
   { id: 'picker', label: 'Picker recents', description: 'Recently picked items per picker.' },
-  { id: 'submissions', label: 'Submission drafts & receipts', description: 'Local Submit drafts, per-build drafts and accepted receipts.' },
+  { id: 'submissions', label: 'Submission drafts & receipts', description: 'Local Submit drafts, receipts metadata and detail snapshots.' },
+  { id: 'corruptBackup', label: 'Corrupt builds backup', description: 'Preserved unreadable builds payload for recovery; never auto-deleted or backed up.' },
+  { id: 'account', label: 'Account, sync & ballots', description: 'Local sign-in session, cloud sync state and anonymous vote ballots; never backed up.' },
   { id: 'other', label: 'Other app preferences', description: 'Home view, upgrade targets and other local prefs.' },
-  { id: 'apiCache', label: 'API cache', description: 'Cached Shared responses and anonymous ballots; never backed up.' },
+  { id: 'apiCache', label: 'API cache', description: 'Cached Shared responses (IndexedDB) and legacy cache keys; never backed up.' },
 ];
 
 /** Map any local app storage key to its storage group (null for unrelated keys). */
 export function classifyLocalStorageKey(key: string): StorageBreakdownGroupId | null {
   if (key === BUILDS_STORAGE_KEY) return 'builds';
+  if (key === CORRUPT_BUILDS_BACKUP_KEY) return 'corruptBackup';
   if (key === SIM_OPTIONS_KEY || key === LEGACY_SIM_OPTIONS_V2_KEY || key === LEGACY_SIM_OPTIONS_KEY || key === REPLAY_SPEED_STORAGE_KEY) return 'sim';
   if (
     key === OPTIMIZE_CONFIG_GLOBAL_KEY || key === OPTIMIZE_PRESETS_KEY || key === OPTIMIZE_RESULT_GLOBAL_KEY
@@ -95,10 +103,13 @@ export function classifyLocalStorageKey(key: string): StorageBreakdownGroupId | 
   if (key === FAVORITES_KEY || key === RECENTS_KEY) return 'codex';
   if (key.startsWith(PICKER_RECENTS_PREFIX)) return 'picker';
   if (
-    key === APP_STORAGE_KEYS.submissions || key === APP_STORAGE_KEYS.submitDraft
+    key === IRU_AUTH_STORAGE_KEY || key === IRU_CLOUD_SYNC_STORAGE_KEY
+    || key.startsWith(IRU_BALLOT_STORAGE_PREFIX) || isIruPersistentStorageKey(key)
+  ) return 'account';
+  if (key === APP_STORAGE_KEYS.submissions || key === APP_STORAGE_KEYS.submitDraft
     || key === APP_STORAGE_KEYS.submitDrafts
   ) return 'submissions';
-  if (isAppCacheKey(key)) return 'apiCache';
+  if (isAppCacheKey(key) || isIruCacheStorageKey(key)) return 'apiCache';
   if (isAppPrefKey(key)) return 'other';
   return null;
 }
@@ -139,7 +150,7 @@ export function readStorageBreakdown(storage: BackupStorage | null | undefined):
       bucket.keys.push(key);
       bucket.bytes += bytes;
       if (key === BUILDS_STORAGE_KEY) buildCount = parseBuildCount(value);
-      else if (isAppPrefKey(key)) prefCount += 1;
+      else if (isAppPrefKey(key) && group !== 'corruptBackup') prefCount += 1;
     }
   }
   const rows: StorageBreakdownRow[] = STORAGE_BREAKDOWN_DEFS.map((def) => {
@@ -156,6 +167,117 @@ export function readStorageBreakdown(storage: BackupStorage | null | undefined):
   const totalKeys = rows.reduce((n, r) => n + r.count, 0);
   const totalBytes = rows.reduce((n, r) => n + r.bytes, 0);
   return { rows, totalKeys, totalBytes, prefCount, buildCount };
+}
+
+export interface LocalStorageUsage {
+  usedChars: number;
+  usedBytes: number;
+  quotaChars: number;
+  quotaBytes: number;
+  /** 0..100, rounded to one decimal. Estimated — browsers enforce different quotas. */
+  percent: number;
+  estimated: true;
+}
+
+/** Estimated browser localStorage quota (~5 MB UTF-16 chars / ~10.5 MB display; browser-dependent). */
+export const ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS = 5_242_880;
+export const ESTIMATED_LOCAL_STORAGE_QUOTA_BYTES = ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS * 2;
+
+/** Estimated localStorage usage across every origin key (app + unrelated), in UTF-16 bytes ×2. */
+export function readLocalStorageUsage(storage: BackupStorage | null | undefined): LocalStorageUsage {
+  let chars = 0;
+  if (storage) {
+    let keys: string[] = [];
+    try { keys = listStorageKeys(storage); } catch { keys = []; }
+    for (const key of keys) {
+      const value = safeGet(storage, key);
+      chars += key.length + (value?.length ?? 0);
+    }
+  }
+  const usedBytes = chars * 2;
+  const quotaBytes = ESTIMATED_LOCAL_STORAGE_QUOTA_BYTES;
+  const rawPct = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
+  const percent = Math.min(100, Math.max(0, Math.round(rawPct * 10) / 10));
+  return {
+    usedChars: chars,
+    usedBytes,
+    quotaChars: ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS,
+    quotaBytes,
+    percent,
+    estimated: true,
+  };
+}
+
+export interface IdbStorageStats {
+  optimizer: StorageGroupStats;
+  submissions: StorageGroupStats;
+  apiCache: StorageGroupStats;
+  totalCount: number;
+  totalBytes: number;
+}
+
+/** Classify an IndexedDB cache key into a Settings storage row (null = not app cache data). */
+export function classifyIdbStorageKey(key: string): 'optimizer' | 'submissions' | 'apiCache' | null {
+  if (key.startsWith(IDB_RECEIPT_SNAPSHOT_PREFIX)) return 'submissions';
+  if (key === OPTIMIZE_JOBS_KEY) return 'optimizer';
+  if (isIruCacheStorageKey(key)) return 'apiCache';
+  return null;
+}
+
+/** Aggregate IndexedDB cache entries for Settings breakdown rows. */
+export function buildIdbStorageStats(entries: readonly (readonly [string, string])[]): IdbStorageStats {
+  const buckets: Record<'optimizer' | 'submissions' | 'apiCache', { keys: string[]; bytes: number }> = {
+    optimizer: { keys: [], bytes: 0 },
+    submissions: { keys: [], bytes: 0 },
+    apiCache: { keys: [], bytes: 0 },
+  };
+  for (const [key, value] of entries) {
+    const group = classifyIdbStorageKey(key);
+    if (!group) continue;
+    buckets[group].keys.push(key);
+    buckets[group].bytes += (key.length + value.length) * 2;
+  }
+  const toStats = (bucket: { keys: string[]; bytes: number }): StorageGroupStats => ({
+    count: bucket.keys.length,
+    bytes: bucket.bytes,
+    keys: bucket.keys.sort(),
+  });
+  const optimizer = toStats(buckets.optimizer);
+  const submissions = toStats(buckets.submissions);
+  const apiCache = toStats(buckets.apiCache);
+  return {
+    optimizer,
+    submissions,
+    apiCache,
+    totalCount: optimizer.count + submissions.count + apiCache.count,
+    totalBytes: optimizer.bytes + submissions.bytes + apiCache.bytes,
+  };
+}
+
+export async function readIdbStorageStats(): Promise<IdbStorageStats> {
+  let entries: Array<[string, string]> = [];
+  try {
+    entries = await idbEntries();
+  } catch {
+    entries = [];
+  }
+  return buildIdbStorageStats(entries);
+}
+
+/** Merge IndexedDB count/bytes into the sync localStorage breakdown (localStorage keys kept). */
+export function mergeStorageBreakdownWithIdb(breakdown: StorageBreakdown, idb: IdbStorageStats | null): StorageBreakdown {
+  if (!idb) return breakdown;
+  const rows = breakdown.rows.map((row) => {
+    const extra = row.id === 'optimizer' || row.id === 'submissions' || row.id === 'apiCache' ? idb[row.id] : null;
+    if (!extra || extra.count === 0) return row;
+    return { ...row, count: row.count + extra.count, bytes: row.bytes + extra.bytes };
+  });
+  return {
+    ...breakdown,
+    rows,
+    totalKeys: rows.reduce((n, row) => n + row.count, 0),
+    totalBytes: rows.reduce((n, row) => n + row.bytes, 0),
+  };
 }
 
 /* --------------------------------------------------------------------------

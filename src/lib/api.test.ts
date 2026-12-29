@@ -17,6 +17,19 @@ import {
   readAtlasPendingCache, resetIruApiState, resolveApiConfigUrl, saveAtlasBallot, submitAtlasSubmission,
 } from './iruApi';
 import type { CacheStorage, PendingPreview, PendingSubmission } from './iruApi';
+import { createMemoryKvBackend, type IdbKvBackend } from './idbStore';
+
+function makeCache(): IdbKvBackend {
+  return createMemoryKvBackend();
+}
+
+async function cacheKeys(cache: IdbKvBackend): Promise<string[]> {
+  return (await cache.entries()).map(([key]) => key);
+}
+
+async function cacheHas(cache: IdbKvBackend, key: string): Promise<boolean> {
+  return (await cache.get(key)) !== null;
+}
 
 function makeStorage(): CacheStorage & { entries: Map<string, string> } {
   const entries = new Map<string, string>();
@@ -212,12 +225,14 @@ describe('fetchAtlasVotes', () => {
       },
     }));
     const storage = makeStorage();
-    const result = await fetchAtlasVotes([12, 34], { apiBaseUrl: 'https://mock-api.test/', fetchImpl: mock.fetchImpl, storage });
+    const cache = makeCache();
+    const result = await fetchAtlasVotes([12, 34], { apiBaseUrl: 'https://mock-api.test/', fetchImpl: mock.fetchImpl, storage, cache });
     expect(mock.calls[0].url).toBe('https://mock-api.test/v1/atlas/votes?issues=12,34');
     expect(result!['12']).toMatchObject({ issueNumber: 12, up: 5, down: 2, heart: 1, total: 8, net: 3, stale: false });
     expect(result!['34']).toMatchObject({ up: 1, down: 0, net: 1, stale: true });
-    expect(storage.entries.has(iruVoteCacheKey(12))).toBe(true);
-    expect(storage.entries.has(iruVoteCacheKey(34))).toBe(true);
+    expect(await cacheHas(cache, iruVoteCacheKey(12))).toBe(true);
+    expect(await cacheHas(cache, iruVoteCacheKey(34))).toBe(true);
+    expect(storage.entries.size).toBe(0);
 
     for (const handler of [
       () => jsonResponse({ ok: false, message: 'nope' }, 500),
@@ -225,18 +240,18 @@ describe('fetchAtlasVotes', () => {
       () => jsonResponse({ ok: false, votes: { 12: voteRaw(12) } }, 200),
       () => Promise.reject(new Error('network down')),
     ]) {
-      const failStorage = makeStorage();
+      const failCache = makeCache();
       const fail = mockFetch(handler);
-      expect(await fetchAtlasVotes([12], { apiBaseUrl: 'https://mock-api.test', fetchImpl: fail.fetchImpl, storage: failStorage })).toBeNull();
-      expect(failStorage.entries.size).toBe(0);
+      expect(await fetchAtlasVotes([12], { apiBaseUrl: 'https://mock-api.test', fetchImpl: fail.fetchImpl, storage: makeStorage(), cache: failCache })).toBeNull();
+      expect(await cacheKeys(failCache)).toHaveLength(0);
     }
 
     const errorEntry = mockFetch(() => jsonResponse({ ok: true, votes: { 12: voteRaw(12, { up: 0, down: 0, error: 'rate_limited' }) } }));
-    const errorStorage = makeStorage();
-    const first = await fetchAtlasVotes([12], { apiBaseUrl: 'https://mock-api.test', fetchImpl: errorEntry.fetchImpl, storage: errorStorage });
+    const errorCache = makeCache();
+    const first = await fetchAtlasVotes([12], { apiBaseUrl: 'https://mock-api.test', fetchImpl: errorEntry.fetchImpl, storage: makeStorage(), cache: errorCache });
     expect(first!['12']).toMatchObject({ error: 'rate_limited', net: 0 });
-    expect(errorStorage.entries.size).toBe(0);
-    await fetchAtlasVotes([12], { apiBaseUrl: 'https://mock-api.test', fetchImpl: errorEntry.fetchImpl, storage: errorStorage });
+    expect(await cacheKeys(errorCache)).toHaveLength(0);
+    await fetchAtlasVotes([12], { apiBaseUrl: 'https://mock-api.test', fetchImpl: errorEntry.fetchImpl, storage: makeStorage(), cache: errorCache });
     expect(errorEntry.calls).toHaveLength(2);
   });
 
@@ -248,7 +263,7 @@ describe('fetchAtlasVotes', () => {
       for (const id of ids) votes[String(id)] = voteRaw(id, { up: id % 7, down: id % 2 });
       return jsonResponse({ ok: true, votes });
     });
-    const result = await fetchAtlasVotes(issues, { apiBaseUrl: 'https://mock-api.test', fetchImpl: all.fetchImpl, storage: makeStorage() });
+    const result = await fetchAtlasVotes(issues, { apiBaseUrl: 'https://mock-api.test', fetchImpl: all.fetchImpl, storage: makeStorage(), cache: makeCache() });
     expect(all.calls).toHaveLength(3);
     expect(all.calls.map((c) => (new URL(c.url).searchParams.get('issues') ?? '').split(',').length)).toEqual([100, 100, 5]);
     expect(Object.keys(result ?? {})).toHaveLength(205);
@@ -263,15 +278,15 @@ describe('fetchAtlasVotes', () => {
       for (const id of ids) votes[String(id)] = voteRaw(id);
       return jsonResponse({ ok: true, votes });
     });
-    const storage = makeStorage();
+    const cache = makeCache();
     const partialResult = await fetchAtlasVotes(Array.from({ length: 150 }, (_, i) => i + 1), {
-      apiBaseUrl: 'https://mock-api.test', fetchImpl: partial.fetchImpl, storage,
+      apiBaseUrl: 'https://mock-api.test', fetchImpl: partial.fetchImpl, storage: makeStorage(), cache,
     });
     expect(partial.calls).toHaveLength(2);
     expect(Object.keys(partialResult ?? {})).toHaveLength(100);
     expect(partialResult!['101']).toBeUndefined();
-    expect(storage.entries.has(iruVoteCacheKey(1))).toBe(true);
-    expect(storage.entries.has(iruVoteCacheKey(101))).toBe(false);
+    expect(await cacheHas(cache, iruVoteCacheKey(1))).toBe(true);
+    expect(await cacheHas(cache, iruVoteCacheKey(101))).toBe(false);
   });
 
   it('serves the 1-hour cache, refetches after TTL/refresh, and tolerates corrupt cache and timeouts', async () => {
@@ -279,7 +294,8 @@ describe('fetchAtlasVotes', () => {
     let up = 1;
     const mock = mockFetch(() => jsonResponse({ ok: true, votes: { 12: voteRaw(12, { up, down: 0 }) } }));
     const storage = makeStorage();
-    const opts = { apiBaseUrl: 'https://mock-api.test', fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const cache = makeCache();
+    const opts = { apiBaseUrl: 'https://mock-api.test', fetchImpl: mock.fetchImpl, storage, cache, now: () => now };
     expect((await fetchAtlasVotes([12], opts))!['12'].up).toBe(1);
     up = 2;
     expect((await fetchAtlasVotes([12], opts))!['12'].up).toBe(1);
@@ -287,15 +303,16 @@ describe('fetchAtlasVotes', () => {
     now += IRU_API_CACHE_TTL_MS + 1;
     expect((await fetchAtlasVotes([12], opts))!['12'].up).toBe(2);
     expect(mock.calls).toHaveLength(2);
+    expect(await cacheHas(cache, iruVoteCacheKey(12))).toBe(true);
     up = 9;
     expect((await fetchAtlasVotes([12], { ...opts, refresh: true }))!['12'].up).toBe(9);
     expect(mock.calls[2].url).toContain('refresh=1');
     expect((await fetchAtlasVotes([12], opts))!['12'].up).toBe(9);
     expect(mock.calls).toHaveLength(3);
 
-    storage.setItem(iruVoteCacheKey(12), '{not valid json');
+    await cache.set(iruVoteCacheKey(12), '{not valid json');
     expect((await fetchAtlasVotes([12], { ...opts, now: () => now + IRU_API_CACHE_TTL_MS * 2 }))!['12'].issueNumber).toBe(12);
-    expect(await fetchAtlasVotes([99], { apiBaseUrl: 'https://mock-api.test', fetchImpl: hangingFetch, storage, timeoutMs: 10 })).toBeNull();
+    expect(await fetchAtlasVotes([99], { apiBaseUrl: 'https://mock-api.test', fetchImpl: hangingFetch, storage, cache, timeoutMs: 10 })).toBeNull();
   });
 });
 
@@ -305,7 +322,7 @@ describe('fetchAtlasVote', () => {
     let up = 3;
     const mock = mockFetch(() => jsonResponse({ ok: true, votes: { 12: voteRaw(12, { up, down: 1 }) } }));
     const storage = makeStorage();
-    const opts = { apiBaseUrl: 'https://mock-api.test', fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const opts = { apiBaseUrl: 'https://mock-api.test', fetchImpl: mock.fetchImpl, storage, cache: makeCache(), now: () => now };
     const first = await fetchAtlasVote(12, opts);
     expect(first).toMatchObject({ issueNumber: 12, up: 3, down: 1, net: 2 });
     expect(mock.calls[0].url).toBe('https://mock-api.test/v1/atlas/votes/12');
@@ -320,16 +337,16 @@ describe('fetchAtlasVote', () => {
     expect(mock.calls).toHaveLength(3);
 
     const disabled = mockFetch(() => jsonResponse({}));
-    expect(await fetchAtlasVote(12, { apiBaseUrl: '', fetchImpl: disabled.fetchImpl, storage })).toBeNull();
+    expect(await fetchAtlasVote(12, { apiBaseUrl: '', fetchImpl: disabled.fetchImpl, storage, cache: makeCache() })).toBeNull();
     expect(disabled.calls).toHaveLength(0);
     const http = mockFetch(() => jsonResponse({ ok: false }, 502));
-    expect(await fetchAtlasVote(12, { apiBaseUrl: 'https://mock-api.test', fetchImpl: http.fetchImpl, storage })).toBeNull();
-    const errStorage = makeStorage();
+    expect(await fetchAtlasVote(12, { apiBaseUrl: 'https://mock-api.test', fetchImpl: http.fetchImpl, storage, cache: makeCache() })).toBeNull();
+    const errCache = makeCache();
     const errEntry = mockFetch(() => jsonResponse({ ok: true, votes: { 12: voteRaw(12, { up: 0, down: 0, error: 'gone' }) } }));
-    expect((await fetchAtlasVote(12, { apiBaseUrl: 'https://mock-api.test', fetchImpl: errEntry.fetchImpl, storage: errStorage }))?.error).toBe('gone');
-    expect(errStorage.entries.size).toBe(0);
+    expect((await fetchAtlasVote(12, { apiBaseUrl: 'https://mock-api.test', fetchImpl: errEntry.fetchImpl, storage, cache: errCache }))?.error).toBe('gone');
+    expect(await cacheKeys(errCache)).toHaveLength(0);
     const missing = mockFetch(() => jsonResponse({ ok: true, votes: {} }));
-    expect(await fetchAtlasVote(12, { apiBaseUrl: 'https://mock-api.test', fetchImpl: missing.fetchImpl, storage: errStorage })).toBeNull();
+    expect(await fetchAtlasVote(12, { apiBaseUrl: 'https://mock-api.test', fetchImpl: missing.fetchImpl, storage, cache: errCache })).toBeNull();
   });
 });
 
@@ -351,7 +368,9 @@ describe('fetchAtlasPending', () => {
       ],
     }));
     const storage = makeStorage();
-    const result = await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test/', fetchImpl: mock.fetchImpl, storage });
+    const cache = makeCache();
+    const result = await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test/', fetchImpl: mock.fetchImpl, storage, cache });
+    expect(await cacheHas(cache, IRU_PENDING_CACHE_KEY)).toBe(true);
     expect(mock.calls[0].url).toBe('https://mock-api.test/v1/atlas/pending');
     expect(result).toMatchObject({ generatedAt: '2026-12-22T12:00:00.000Z', stale: false, cached: false, repo: 'IrulanSB/siralim-atlas' });
     expect(result!.pending.map((p) => p.issueNumber)).toEqual([42, 41, 43]);
@@ -371,7 +390,7 @@ describe('fetchAtlasPending', () => {
     const sparse = mockFetch(() => jsonResponse({
       ok: true, repo: 'Owner/Repo', pending: [{ issueNumber: 7, title: 'Sparse issue', author: '' }],
     }));
-    const sparseResult = await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: sparse.fetchImpl, storage: makeStorage() });
+    const sparseResult = await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: sparse.fetchImpl, storage: makeStorage(), cache: makeCache() });
     expect(sparseResult!.repo).toBe('Owner/Repo');
     expect(sparseResult!.pending[0]).toMatchObject({ htmlUrl: 'https://github.com/Owner/Repo/issues/7', author: 'unknown' });
     expect(sparseResult!.pending[0].votes).toMatchObject({ issueNumber: 7, up: 0, down: 0, total: 0, net: 0 });
@@ -394,7 +413,8 @@ describe('fetchAtlasPending', () => {
       pending: [pendingItemRaw(41, { title })],
     }));
     const storage = makeStorage();
-    const opts = { apiBaseUrl: 'https://mock-api.test', fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const cache = makeCache();
+    const opts = { apiBaseUrl: 'https://mock-api.test', fetchImpl: mock.fetchImpl, storage, cache, now: () => now };
     expect((await fetchAtlasPending(opts))!.pending[0].title).toBe('First issue');
     title = 'Changed issue';
     const cached = await fetchAtlasPending(opts);
@@ -413,22 +433,29 @@ describe('fetchAtlasPending', () => {
       ok: true, cached: true, stale: true, warning: 'GitHub request failed (rate_limited); serving stale cached pending list.',
       repo: DEFAULT_ATLAS_REPO, pending: [pendingItemRaw(41)],
     }));
-    const stale = await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: staleMock.fetchImpl, storage: makeStorage() });
+    const stale = await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: staleMock.fetchImpl, storage: makeStorage(), cache: makeCache() });
     expect(stale).toMatchObject({ stale: true, cached: true });
 
-    const failingStorage = makeStorage();
+    const failingCache = makeCache();
     const failing = mockFetch(() => jsonResponse({ ok: false, error: 'upstream_unavailable', pending: [] }, 503));
-    expect(await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: failing.fetchImpl, storage: failingStorage })).toBeNull();
-    expect(failingStorage.entries.size).toBe(0);
-    await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: failing.fetchImpl, storage: failingStorage });
+    expect(await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: failing.fetchImpl, storage: makeStorage(), cache: failingCache })).toBeNull();
+    expect(await cacheKeys(failingCache)).toHaveLength(0);
+    await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: failing.fetchImpl, storage: makeStorage(), cache: failingCache });
     expect(failing.calls).toHaveLength(2);
 
-    const corrupt = makeStorage();
-    corrupt.setItem(IRU_PENDING_CACHE_KEY, '{bad json');
+    const corrupt = makeCache();
+    await corrupt.set(IRU_PENDING_CACHE_KEY, '{bad json');
     const okMock = mockFetch(() => jsonResponse({ ok: true, pending: [pendingItemRaw(5)] }));
-    expect((await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: okMock.fetchImpl, storage: corrupt }))!.pending[0].issueNumber).toBe(5);
-    const throwingStorage: CacheStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('quota'); } };
-    expect((await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: okMock.fetchImpl, storage: throwingStorage }))!.pending[0].issueNumber).toBe(5);
+    expect((await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: okMock.fetchImpl, storage: makeStorage(), cache: corrupt }))!.pending[0].issueNumber).toBe(5);
+    const throwingCache: IdbKvBackend = {
+      get: async () => { throw new Error('blocked'); },
+      set: async () => { throw new Error('quota'); },
+      delete: async () => { throw new Error('blocked'); },
+      keys: async () => { throw new Error('blocked'); },
+      entries: async () => { throw new Error('blocked'); },
+      clear: async () => { throw new Error('blocked'); },
+    };
+    expect((await fetchAtlasPending({ apiBaseUrl: 'https://mock-api.test', fetchImpl: okMock.fetchImpl, storage: makeStorage(), cache: throwingCache }))!.pending[0].issueNumber).toBe(5);
   });
 
 });
@@ -523,11 +550,14 @@ describe('backend submission detail, votes and pending fallbacks', () => {
       return jsonResponse({ submission: { id: 'sub_detail01', status: 'needs_changes', meta: { title: 'Detail Build', credit: 'A', era: 'story', summary: 'S', strategy: 'G' }, reviewerNote: 'Add relic tiers.' } });
     });
     const storage = makeStorage();
-    const opts = { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const cache = makeCache();
+    const opts = { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, cache, now: () => now };
     const first = await fetchAtlasSubmission('sub_detail01', opts);
     expect(first).toMatchObject({ ok: true, cached: false, data: { status: 'needs_changes' } });
     expect(await fetchAtlasSubmission('sub_detail01', opts)).toMatchObject({ ok: true, cached: true, stale: false });
     expect(mock.calls).toHaveLength(1);
+    expect(await cacheHas(cache, 'siralim-atlas.iru.submission.v1:sub_detail01')).toBe(true);
+    expect(storage.entries.size).toBe(0);
     now += IRU_API_CACHE_TTL_MS + 1;
     fail = true;
     const stale = await fetchAtlasSubmission('sub_detail01', { ...opts });
@@ -537,11 +567,11 @@ describe('backend submission detail, votes and pending fallbacks', () => {
     expect(mock.calls).toHaveLength(3);
 
     const notFound = mockFetch(() => jsonResponse({ error: 'not_found' }, 404));
-    expect(await fetchAtlasSubmission('missing', { apiBaseUrl: NATIVE_BASE, fetchImpl: notFound.fetchImpl, storage: makeStorage() }))
+    expect(await fetchAtlasSubmission('missing', { apiBaseUrl: NATIVE_BASE, fetchImpl: notFound.fetchImpl, storage: makeStorage(), cache: makeCache() }))
       .toMatchObject({ ok: false, error: 'not_found', status: 404 });
     expect(await fetchAtlasSubmission('x', { apiBaseUrl: '', fetchImpl: notFound.fetchImpl })).toMatchObject({ ok: false, error: 'disabled', disabled: true });
     const failing = mockFetch(() => Promise.reject(new Error('down')));
-    expect(await fetchAtlasSubmission('y', { apiBaseUrl: NATIVE_BASE, fetchImpl: failing.fetchImpl, storage: makeStorage() }))
+    expect(await fetchAtlasSubmission('y', { apiBaseUrl: NATIVE_BASE, fetchImpl: failing.fetchImpl, storage: makeStorage(), cache: makeCache() }))
       .toMatchObject({ ok: false, error: 'network_error' });
   });
 
@@ -558,7 +588,8 @@ describe('backend submission detail, votes and pending fallbacks', () => {
       generatedAt: '2026-12-22T10:00:00.000Z',
     }));
     const storage = makeStorage();
-    const opts = { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const cache = makeCache();
+    const opts = { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, cache, now: () => now };
     const result = await fetchAtlasPending(opts);
     const item = result!.pending[0];
     expect(item).toMatchObject({ id: 'sub_pending01', submissionId: 'sub_pending01', status: 'in_review', author: 'Fixture Author' });
@@ -566,10 +597,11 @@ describe('backend submission detail, votes and pending fallbacks', () => {
     expect(item.preview).toMatchObject({ title: 'Pending Native', stage: 'story', rd: 45 });
     expect(item.preview?.party?.[0]).toEqual({ creatureId: 'creature:a', fusionId: null });
     expect(item.votes).toMatchObject({ up: 3, down: 1, net: 2, heart: 2 });
+    expect(storage.entries.size).toBe(0);
     now += IRU_API_CACHE_TTL_MS + 1;
     const failing = mockFetch(() => Promise.reject(new Error('down')));
     expect(await fetchAtlasPending({ ...opts, fetchImpl: failing.fetchImpl })).toBeNull();
-    expect(readAtlasPendingCache({ storage })).toMatchObject({ cached: true, pending: [{ id: 'sub_pending01' }] });
+    expect(await readAtlasPendingCache({ storage, cache })).toMatchObject({ cached: true, pending: [{ id: 'sub_pending01' }] });
 
     const votesMock = mockFetch((call) => {
       if (call.url.includes('/v1/atlas/votes?ids=')) {
@@ -577,11 +609,11 @@ describe('backend submission detail, votes and pending fallbacks', () => {
       }
       return jsonResponse({ submissions: [{ id: 'sub_3', slug: 'three', status: 'approved', votes: { up: 7, down: 0, reactions: { heart: 1 } } }] });
     });
-    const voteMap = await fetchAtlasVotesByIds(['sub_1', 'sub_2'], { apiBaseUrl: NATIVE_BASE, fetchImpl: votesMock.fetchImpl, storage: makeStorage() });
+    const voteMap = await fetchAtlasVotesByIds(['sub_1', 'sub_2'], { apiBaseUrl: NATIVE_BASE, fetchImpl: votesMock.fetchImpl, storage: makeStorage(), cache: makeCache() });
     expect(voteMap?.sub_1).toMatchObject({ id: 'sub_1', up: 4, down: 1, net: 3, rocket: 2 });
     expect(voteMap?.sub_2).toMatchObject({ id: 'sub_2', net: -2 });
     expect(votesMock.calls[0].url).toBe(`${NATIVE_BASE}/v1/atlas/votes?ids=sub_1,sub_2`);
-    const approved = await fetchAtlasApprovedSubmissions({ apiBaseUrl: NATIVE_BASE, fetchImpl: votesMock.fetchImpl });
+    const approved = await fetchAtlasApprovedSubmissions({ apiBaseUrl: NATIVE_BASE, fetchImpl: votesMock.fetchImpl, cache: makeCache() });
     expect(approved?.[0]).toMatchObject({ id: 'sub_3', slug: 'three', status: 'approved', votes: { up: 7, net: 7, heart: 1 } });
   });
 
@@ -590,8 +622,9 @@ describe('backend submission detail, votes and pending fallbacks', () => {
       ballotToken: 'ballot_xyz', votes: { up: 5, down: 1, net: 999, reactions: { heart: 2 } },
     }));
     const storage = makeStorage();
+    const cache = makeCache();
     const res = await castAtlasVote('sub_vote01', { vote: 'up', reaction: 'heart', ballotToken: 'ballot_old', turnstileToken: 'ts_1' },
-      { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage });
+      { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, cache });
     expect(res).toMatchObject({ ok: true, data: { ballotToken: 'ballot_xyz', votes: { up: 5, down: 1, net: 4, heart: 2 } } });
     expect(mock.calls[0].url).toBe(`${NATIVE_BASE}/v1/atlas/submissions/sub_vote01/vote`);
     expect(mock.calls[0].body).toEqual({ vote: 'up', reaction: 'heart', ballotToken: 'ballot_old', turnstileToken: 'ts_1' });
@@ -618,15 +651,36 @@ describe('backend submission detail, votes and pending fallbacks', () => {
     expect(configMock.calls.some((c) => c.url === `${NATIVE_BASE}/health`)).toBe(true);
     expect(await checkAtlasHealth({ apiBaseUrl: '' })).toMatchObject({ ok: false, disabled: true });
 
+    const cacheBackend = makeCache();
+    await cacheBackend.set(`${IRU_API_CACHE_PREFIX}pending.v1`, '{}');
+    await cacheBackend.set(`${IRU_API_CACHE_PREFIX}votes.v1:1`, '{}');
+    await cacheBackend.set('receipt:sub_1', '{}');
     const cacheStorage = makeStorage();
-    for (const key of [`${IRU_API_CACHE_PREFIX}pending.v1`, `${IRU_API_CACHE_PREFIX}votes.v1:1`, `${IRU_API_CACHE_PREFIX}ballots.v1:sub_1`, 'siralim-atlas.submissions.v1', 'siralim-atlas.builds.v1', 'unrelated']) {
+    for (const key of [
+      `${IRU_API_CACHE_PREFIX}pending.v1`, `${IRU_API_CACHE_PREFIX}votes.v1:1`,
+      `${IRU_API_CACHE_PREFIX}ballots.v1:sub_1`, 'siralim-atlas.iru.auth.v1', 'siralim-atlas.iru.cloudSync.v1',
+      'siralim-atlas.submissions.v1', 'siralim-atlas.builds.v1', 'unrelated',
+    ]) {
       cacheStorage.setItem(key, '{}');
     }
-    expect(clearIruApiCache(cacheStorage)).toBe(3);
+    expect(await clearIruApiCache(cacheStorage, { cache: cacheBackend })).toBe(4);
+    expect(await cacheBackend.get(`${IRU_API_CACHE_PREFIX}pending.v1`)).toBeNull();
+    expect(await cacheBackend.get(`${IRU_API_CACHE_PREFIX}votes.v1:1`)).toBeNull();
+    expect(await cacheBackend.get('receipt:sub_1')).toBe('{}');
+    expect(cacheStorage.entries.has(`${IRU_API_CACHE_PREFIX}ballots.v1:sub_1`)).toBe(true);
+    expect(cacheStorage.entries.has('siralim-atlas.iru.auth.v1')).toBe(true);
+    expect(cacheStorage.entries.has('siralim-atlas.iru.cloudSync.v1')).toBe(true);
     expect(cacheStorage.entries.has('siralim-atlas.submissions.v1')).toBe(true);
     expect(cacheStorage.entries.has('siralim-atlas.builds.v1')).toBe(true);
     expect(cacheStorage.entries.has('unrelated')).toBe(true);
-    expect([...cacheStorage.entries.keys()].some((key) => key.startsWith(IRU_API_CACHE_PREFIX))).toBe(false);
+    expect(cacheStorage.entries.has(`${IRU_API_CACHE_PREFIX}pending.v1`)).toBe(false);
+    expect(cacheStorage.entries.has(`${IRU_API_CACHE_PREFIX}votes.v1:1`)).toBe(false);
+    // Cache writes never touch localStorage and drop legacy cache keys for the same key.
+    const legacyStorage = makeStorage();
+    legacyStorage.setItem(iruPendingCacheKey(), '{"savedAt":1,"data":{"pending":[]}}');
+    const okMock = mockFetch(() => jsonResponse({ ok: true, pending: [] }));
+    await fetchAtlasPending({ apiBaseUrl: NATIVE_BASE, fetchImpl: okMock.fetchImpl, storage: legacyStorage, cache: makeCache() });
+    expect(legacyStorage.entries.has(iruPendingCacheKey())).toBe(false);
   });
 });
 

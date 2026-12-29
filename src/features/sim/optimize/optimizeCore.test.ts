@@ -11,15 +11,17 @@ import {
   normalizeLocks, optimizeConfigKey, requestSignature,
 } from './optimizeConfig';
 import {
-  aggregateTaskProgress, clearPersistedOptimizeJobs, loadPersistedOptimizeJobs, normalizePersistedJobs,
-  OptimizeJobStore, OPTIMIZE_JOBS_KEY, persistJobResult, savePersistedOptimizeJobs, startingProgress, jobDedupeKey,
+  aggregateTaskProgress, clearPersistedOptimizeJobs, clearPersistedOptimizeJobsIdb, loadPersistedOptimizeJobs,
+  loadPersistedOptimizeJobsIdb, normalizePersistedJobs, OptimizeJobStore, OPTIMIZE_JOBS_KEY, persistJobResult,
+  savePersistedOptimizeJobs, savePersistedOptimizeJobsIdb, startingProgress, jobDedupeKey,
   type OptimizeJob, type OptimizeJobInput, type VariantTaskProgress,
 } from '../../../lib/optimizeJobsCore';
 import { cancelAllAndClearOptimizerData, subscribeOptimizerDataCleared } from '../../../lib/optimizeJobs';
 import {
   createMemoryStorage, loadOptimizeResultState, OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_RESULT_BUILD_PREFIX,
-  OPTIMIZE_RESULT_GLOBAL_KEY,
+  OPTIMIZE_RESULT_GLOBAL_KEY, resetOptimizeResultSessionForTests, saveOptimizeResultState,
 } from '../../../lib/optimizeStore';
+import { idbGet, idbSet, resetIdbStoreForTests } from '../../../lib/idbStore';
 import { mergeOptimizerResults } from '../../../lib/sim/optimizer';
 import {
   RESULT_ALTERNATIVES_PREVIEW, RESULT_SECTION_ORDER, RESULT_TOP_CHANGES_PREVIEW, RESULT_TRUST_SECTIONS,
@@ -399,14 +401,41 @@ describe('optimize config and job store', () => {
     ]))).toMatchObject({ phase: 'Handling variant error', pct: 50 });
   });
 
-  it('persists result snapshots preserving pins, clears optimizer data with notifications and merges variants', () => {
+  it('persists slim optimizer job metadata in IndexedDB without result payloads', async () => {
+    resetIdbStoreForTests();
+    const job: OptimizeJob = {
+      ...jobInput('b1', 'k-idb'), id: 'optjob-1', status: 'done', createdAt: 1, finishedAt: 2,
+      result: fakeResult('session-only-sig'),
+    };
+    expect(await savePersistedOptimizeJobsIdb([job])).toBe(true);
+    const raw = await idbGet(OPTIMIZE_JOBS_KEY);
+    expect(raw).toBeTruthy();
+    expect(raw).not.toContain('session-only-sig');
+    expect(raw).not.toContain('"result"');
+    const loaded = await loadPersistedOptimizeJobsIdb();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]).toMatchObject({ id: 'optjob-1', buildId: 'b1', status: 'done' });
+    expect(loaded[0].result).toBeUndefined();
+    await clearPersistedOptimizeJobsIdb();
+    expect(await idbGet(OPTIMIZE_JOBS_KEY)).toBeNull();
+    expect(await loadPersistedOptimizeJobsIdb()).toEqual([]);
+    // Corrupt IDB payloads degrade safely.
+    await idbSet(OPTIMIZE_JOBS_KEY, '{bad json');
+    expect(await loadPersistedOptimizeJobsIdb()).toEqual([]);
+    await clearPersistedOptimizeJobsIdb();
+  });
+
+  it('keeps result snapshots session-only preserving pins, clears optimizer data with notifications and merges variants', async () => {
+    resetOptimizeResultSessionForTests();
+    resetIdbStoreForTests();
     const storage = createMemoryStorage();
     const input = jobInput('build-1', 'rk-1');
     expect(persistJobResult(input, fakeResult('first-sig'), storage)).toBe(true);
     const storeKey = 'atlas.optimize.result.build.build-1.v1';
-    const parsed = JSON.parse(storage.getItem(storeKey)!) as { pins: string[]; snapshot: { selectedSignature: string; result: { best: { signature: string } } } };
-    parsed.pins = ['pin-a', 'pin-b'];
-    storage.setItem(storeKey, JSON.stringify(parsed));
+    // Results are session-only: no legacy result keys are ever written.
+    expect(storage.getItem(storeKey)).toBeNull();
+    expect(storage.getItem(OPTIMIZE_RESULT_GLOBAL_KEY)).toBeNull();
+    saveOptimizeResultState('build-1', { ...loadOptimizeResultState('build-1'), pins: ['pin-a', 'pin-b'] });
     expect(persistJobResult(input, fakeResult('second-sig'), storage)).toBe(true);
     const loaded = loadOptimizeResultState('build-1', storage);
     expect(loaded.pins).toEqual(['pin-a', 'pin-b']);
@@ -426,6 +455,7 @@ describe('optimize config and job store', () => {
     map.set(OPTIMIZE_RESULT_GLOBAL_KEY, '{"snapshot":null,"pins":[]}');
     map.set(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`, '{"snapshot":null,"pins":[]}');
     map.set(OPTIMIZE_CONFIG_GLOBAL_KEY, '{"keep":true}');
+    await idbSet(OPTIMIZE_JOBS_KEY, JSON.stringify({ version: 1, jobs: [{ id: 'j1', status: 'done' }] }));
     vi.stubGlobal('window', { localStorage: webStorage });
     let notified = 0;
     const unsubscribe = subscribeOptimizerDataCleared(() => { notified += 1; });
@@ -436,6 +466,9 @@ describe('optimize config and job store', () => {
       expect(map.has(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`)).toBe(false);
       expect(map.get(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBe('{"keep":true}');
       expect(notified).toBe(1);
+      expect(loadOptimizeResultState('build-1', storage).snapshot).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(await idbGet(OPTIMIZE_JOBS_KEY)).toBeNull();
     } finally {
       unsubscribe();
       vi.unstubAllGlobals();

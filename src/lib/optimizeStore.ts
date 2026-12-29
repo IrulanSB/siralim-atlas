@@ -195,40 +195,58 @@ function normalizePersistedState(raw: unknown): OptimizePersistedState | null {
   };
 }
 
-/** Load persisted results/pins for a build (falls back to the global last result only when it belongs to this build). */
-export function loadOptimizeResultState(buildId: string, storage: StorageLike | null = defaultStorage()): OptimizePersistedState {
-  if (!storage) return { snapshot: null, pins: [] };
-  const perBuild = normalizePersistedState(readJson(storage, resultBuildKey(buildId)));
-  if (perBuild && (perBuild.snapshot || perBuild.pins.length > 0)) return perBuild;
-  const global = normalizePersistedState(readJson(storage, OPTIMIZE_RESULT_GLOBAL_KEY));
-  if (global?.snapshot && global.snapshot.request?.buildId === buildId) return global;
-  return perBuild ?? { snapshot: null, pins: [] };
+/**
+ * Optimizer results/pins are SESSION-ONLY since v4.6: they live in this module-level map so
+ * navigating within the SPA session still shows the result, but nothing is ever written to
+ * localStorage or IndexedDB. After a reload Optimize starts with no saved result (rerun).
+ * Legacy `atlas.optimize.result.*` keys are removed by startup/cleanup/clear helpers.
+ */
+const sessionResultStates = new Map<string, OptimizePersistedState>();
+
+/** Test helper: clear the in-memory session result map. */
+export function resetOptimizeResultSessionForTests(): void {
+  sessionResultStates.clear();
 }
 
-/** Persist results/pins per build and update the global last-result slot. */
+function cloneSessionState(state: OptimizePersistedState): OptimizePersistedState {
+  return {
+    snapshot: state.snapshot ? { ...state.snapshot } : null,
+    pins: [...state.pins],
+    ...(state.savedAt ? { savedAt: state.savedAt } : {}),
+  };
+}
+
+/** Load session results/pins for a build (never reads or writes browser storage). */
+export function loadOptimizeResultState(buildId: string, _storage: StorageLike | null = null): OptimizePersistedState {
+  const state = sessionResultStates.get(buildId);
+  return state ? cloneSessionState(state) : { snapshot: null, pins: [] };
+}
+
+/** Keep results/pins for this tab session only (never persists to localStorage or IndexedDB). */
 export function saveOptimizeResultState(
   buildId: string,
   state: OptimizePersistedState,
-  storage: StorageLike | null = defaultStorage(),
+  _storage: StorageLike | null = null,
 ): boolean {
-  if (!storage) return false;
-  const payload = { ...state, savedAt: new Date().toISOString() };
-  const okBuild = writeJson(storage, resultBuildKey(buildId), payload);
-  const okGlobal = writeJson(storage, OPTIMIZE_RESULT_GLOBAL_KEY, payload);
-  return okBuild || okGlobal;
+  const normalized = normalizePersistedState({ ...state, savedAt: new Date().toISOString() });
+  if (!normalized) return false;
+  sessionResultStates.set(buildId, normalized);
+  return true;
 }
 
 export function clearOptimizeResultState(buildId: string, storage: StorageLike | null = defaultStorage()): void {
+  sessionResultStates.delete(buildId);
   if (!storage) return;
   try { storage.removeItem(resultBuildKey(buildId)); } catch { /* ignore */ }
   try { storage.removeItem(OPTIMIZE_RESULT_GLOBAL_KEY); } catch { /* ignore */ }
 }
 
 /**
- * Clear every persisted optimizer result/pin snapshot (global last-result and all per-build keys).
- * Iterates real Storage implementations when available; otherwise removes the global key.
+ * Clear every optimizer result/pin snapshot: the in-memory session map plus any legacy
+ * global/per-build localStorage keys. Returns the number of legacy storage keys removed.
  */
 export function clearAllOptimizeResultState(storage: StorageLike | null = defaultStorage()): number {
+  sessionResultStates.clear();
   if (!storage) return 0;
   const keys: string[] = [];
   const maybeStorage = storage as Partial<Storage>;
@@ -236,7 +254,7 @@ export function clearAllOptimizeResultState(storage: StorageLike | null = defaul
     try {
       for (let i = 0; i < maybeStorage.length; i += 1) {
         const key = maybeStorage.key(i);
-        if (key && (key === OPTIMIZE_RESULT_GLOBAL_KEY || key.startsWith(OPTIMIZE_RESULT_BUILD_PREFIX))) keys.push(key);
+        if (key && isOptimizeResultStorageKey(key)) keys.push(key);
       }
     } catch {
       // ignore iteration failures

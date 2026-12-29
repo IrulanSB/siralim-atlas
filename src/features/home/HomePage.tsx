@@ -18,8 +18,8 @@ import {
 } from '../../lib/sharedBuilds';
 import { buildsShareLoadout } from '../../lib/stagePresets';
 import {
-  copyTextToClipboard, loadReceipts, removeReceipt, saveReceipts, sharedBuildRef, sharedBuildsList, sharedPageUrl,
-  submissionStatusForSavedBuild, type SubmissionReceipt,
+  copyTextToClipboard, hydrateReceiptSnapshots, loadReceipts, removeReceipt, saveReceipts, sharedBuildRef,
+  sharedBuildsList, sharedPageUrl, submissionStatusForSavedBuild, type SubmissionReceipt,
 } from '../../lib/submissions';
 import { detectImportInput, plannerImportBuildName } from '../../lib/importDetect';
 import { importFromSiralimPlanner } from '../../lib/siralimPlannerImport';
@@ -708,6 +708,13 @@ export function HomePage() {
   const sharedLike = useMemo(() => shared, [shared]);
   const existingBuildIds = useMemo(() => new Set(builds.map((b) => b.id)), [builds]);
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => loadReceipts());
+  useEffect(() => {
+    let alive = true;
+    void hydrateReceiptSnapshots().then(() => {
+      if (alive) setReceipts(loadReceipts());
+    });
+    return () => { alive = false; };
+  }, []);
   const submissionStatuses = useMemo(() => savedSubmissionStatuses(data, builds, receipts), [data, builds, receipts]);
 
   const [tab, setTab] = useState<HomeTab>(() => {

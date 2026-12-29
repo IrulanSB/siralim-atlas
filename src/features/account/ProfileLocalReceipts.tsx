@@ -5,8 +5,8 @@ import { useAppData } from '../../lib/data';
 import { formatDate } from '../../lib/format';
 import { syncReceiptsWithBackend } from '../../lib/communitySync';
 import {
-  findApprovedSharedBuildForReceipt, loadReceipts, receiptViewRef, saveReceipts, sharedBuildRef,
-  sharedBuildsList, type SharedBuildLike, type SubmissionReceipt, type SubmissionReceiptStatus,
+  findApprovedSharedBuildForReceipt, hydrateReceiptSnapshots, loadReceipts, receiptViewRef, saveReceipts,
+  sharedBuildRef, sharedBuildsList, type SharedBuildLike, type SubmissionReceipt, type SubmissionReceiptStatus,
 } from '../../lib/submissions';
 import { ReceiptStatusChip, reviewerNoteSnippet } from '../home/SubmissionsPanel';
 import './profileSubmissions.css';
@@ -44,6 +44,14 @@ export function ProfileLocalReceipts({ apiBase = '' }: { apiBase?: string }) {
   useEffect(() => {
     aliveRef.current = true;
     return () => { aliveRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void hydrateReceiptSnapshots().then(() => {
+      if (alive) setReceipts(loadReceipts());
+    });
+    return () => { alive = false; };
   }, []);
 
   const shared = useMemo(() => sharedBuildsList(data), [data]);

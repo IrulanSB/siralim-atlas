@@ -4,7 +4,8 @@ import {
   APP_SESSION_ONLY_KEYS, APP_SESSION_ONLY_PREFIXES, APP_STORAGE_KEYS, APP_STORAGE_PREFIXES, APP_VERSION,
   BACKUP_FORMAT, BACKUP_VERSION, BUILDS_STORAGE_KEY, applyBackup, backupFilename, backupToJson, clearLocalKeys,
   estimateAppDataBytes, exportBackup, isAppCacheKey, isAppPrefKey, isAppSessionKey, isAppStorageKey,
-  listAppPrefKeys, resetLocalData, summarizeBackup, validateBackup,
+  isBackupExcludedKey, isSlimBackupPrefKey, listAppPrefKeys, listBackupPrefKeys, resetLocalData,
+  summarizeBackup, validateBackup,
 } from './backup';
 import type { BackupStorage } from './backup';
 import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, validateBuild } from './build';
@@ -355,6 +356,7 @@ describe('backup registry, export/validate/apply and reset', () => {
     'siralim-atlas.codex.favorites.v1': JSON.stringify({ creatures: ['creature:1'] }),
     'siralim-atlas.codex.recents.v1': JSON.stringify([{ tab: 'spells', id: 'spell:fireball', at: 1 }]),
     'siralim-atlas.replay.speed.v1': '2',
+    'siralim-atlas.command.recents.v1': JSON.stringify(['build_1']),
     'atlas.sim.options.v2': JSON.stringify({ horizon: 10 }),
     'atlas.guides.plan.v1': JSON.stringify({ build_1: { guideId: 'atlas:x', guideRevision: 1, targetStageId: 'mid' } }),
     'atlas.compare.defaults.v1': JSON.stringify({ version: 1, scenarioMode: 'auto', baseMode: 'sim', baseSettings: null }),
@@ -363,9 +365,30 @@ describe('backup registry, export/validate/apply and reset', () => {
     'atlas.optimize.config.build.build_1.v1': JSON.stringify({ version: 1 }),
     'atlas.playbook.progress.build_1.v1': JSON.stringify({ steps: ['x'] }),
     'atlas.advisor.prefs.v1': JSON.stringify({ dismissed: [] }),
+    'atlas.acquisition.ui.build_1.v1': JSON.stringify({ hideDone: true }),
     'siralim.atlas.home.view': 'cards',
+    'siralim.atlas.builds.railCollapsed': '1',
+    'siralim.atlas.settings.section': 'storage',
+    'atlas.upgrade.recents.v1': JSON.stringify(['build_1']),
     'siralim.atlas.picker.recents.creature': JSON.stringify(['creature:1']),
-    'siralim-atlas.submissions.v1': JSON.stringify([{ id: 's1' }]),
+  };
+
+  const EXCLUDED_PREFS: Record<string, string> = {
+    'siralim-atlas.builds.v1.corrupt-backup': '[{"broken":',
+    'siralim-atlas.submissions.v1': JSON.stringify([{ id: 'sub_1', title: 'Receipt', slugHint: 'receipt', createdAt: '2026-01-01T00:00:00.000Z' }]),
+    'siralim-atlas.submit-draft.v1': JSON.stringify({ title: 'draft' }),
+    'siralim-atlas.submit-drafts.v2': JSON.stringify({ build_1: { title: 'draft' } }),
+    'siralim-atlas.submissions.edits.v1': JSON.stringify({ sub_1: { buildId: 'build_1' } }),
+    'siralim-atlas.owner.token.v1': 'owner-admin-secret',
+    'atlas.optimize.result.global.v1': JSON.stringify({ snapshot: { result: {} }, pins: [] }),
+    'atlas.optimize.result.build.build_1.v1': JSON.stringify({ snapshot: { result: {} }, pins: [] }),
+    'atlas.optimize.jobs.v1': JSON.stringify({ version: 1, jobs: [] }),
+    'siralim.atlas.picker.memory.v1.build_1.creature': JSON.stringify({ query: 'angel' }),
+    'siralim-atlas.iru.pending.v1': JSON.stringify({ savedAt: 1, data: { pending: [] } }),
+    'siralim-atlas.iru.votes.v1:1': JSON.stringify({ savedAt: 1, data: {} }),
+    'siralim-atlas.iru.ballots.v1:sub_1': JSON.stringify({ token: 'ballot' }),
+    'siralim-atlas.iru.auth.v1': JSON.stringify({ token: 'auth' }),
+    'siralim-atlas.iru.cloudSync.v1': JSON.stringify({ enabled: true }),
   };
 
   it('classifies preference, session and cache keys and clears matching keys safely', () => {
@@ -393,6 +416,14 @@ describe('backup registry, export/validate/apply and reset', () => {
     expect(isAppStorageKey(BUILDS_STORAGE_KEY)).toBe(true);
     expect(isAppSessionKey('atlas.compare.picks.v1.global')).toBe(true);
     expect(isAppSessionKey('atlas.sim.options.v2')).toBe(false);
+    for (const key of Object.keys(EXCLUDED_PREFS)) {
+      expect(isBackupExcludedKey(key), key).toBe(true);
+      expect(isSlimBackupPrefKey(key), key).toBe(false);
+    }
+    for (const key of Object.keys(SAMPLE_PREFS)) {
+      expect(isBackupExcludedKey(key), key).toBe(false);
+      expect(isSlimBackupPrefKey(key), key).toBe(true);
+    }
 
     const storage = storageWith({ ...SAMPLE_PREFS, 'unrelated.key': 'keep' });
     const removed = clearLocalKeys(storage, { keys: ['siralim-atlas.codex.favorites.v1'], prefixes: ['siralim.atlas.picker.recents.'] });
@@ -477,15 +508,41 @@ describe('backup registry, export/validate/apply and reset', () => {
     }
 
     const cache = { 'siralim-atlas.iru.votes.v1:12': '{"savedAt":1,"data":{}}', 'siralim-atlas.iru.pending.v1': '{"savedAt":1,"data":{"pending":[]}}' };
-    const cacheStorage = storageWith({ ...SAMPLE_PREFS, ...cache });
-    expect(listAppPrefKeys(cacheStorage)).toEqual(Object.keys(SAMPLE_PREFS).sort());
+    const cacheStorage = storageWith({ ...SAMPLE_PREFS, ...EXCLUDED_PREFS, ...cache });
+    const excludedPrefKeys = Object.keys(EXCLUDED_PREFS).filter((key) => !isAppCacheKey(key));
+    expect(listAppPrefKeys(cacheStorage)).toEqual([...Object.keys(SAMPLE_PREFS), ...excludedPrefKeys].sort());
+    expect(listBackupPrefKeys(cacheStorage)).toEqual(Object.keys(SAMPLE_PREFS).sort());
     const backup = exportBackup(cacheStorage, [makeBuild('b1', 'One')]);
     expect(backup.prefs).toEqual(SAMPLE_PREFS);
-    expect(estimateAppDataBytes(cacheStorage)).toBe(estimateAppDataBytes(storageWith(SAMPLE_PREFS)));
-    const legacy = { ...backup, prefs: { ...backup.prefs, ...cache } };
+    for (const key of [...Object.keys(EXCLUDED_PREFS), ...Object.keys(cache)]) {
+      expect(backup.prefs[key], key).toBeUndefined();
+    }
+    expect(estimateAppDataBytes(cacheStorage)).toBeGreaterThanOrEqual(estimateAppDataBytes(storageWith(SAMPLE_PREFS)));
+    const legacy = { ...backup, prefs: { ...backup.prefs, ...EXCLUDED_PREFS, ...cache } };
     const legacyValidated = validateBackup(JSON.stringify(legacy));
     expect(legacyValidated.ok).toBe(true);
-    if (legacyValidated.ok) expect(legacyValidated.backup.prefs).toEqual(SAMPLE_PREFS);
+    if (legacyValidated.ok) {
+      expect(legacyValidated.backup.prefs).toEqual(SAMPLE_PREFS);
+      expect(legacyValidated.ignoredPrefCount).toBe(new Set([...Object.keys(EXCLUDED_PREFS), ...Object.keys(cache)]).size);
+    }
+    // Older backups containing excluded keys cannot refill localStorage or import admin tokens.
+    const oldBackupTarget = storageWith({ 'unrelated.key': 'keep' });
+    applyBackup(oldBackupTarget, legacy);
+    expect(oldBackupTarget.getItem('unrelated.key')).toBe('keep');
+    for (const key of [...Object.keys(EXCLUDED_PREFS), ...Object.keys(cache)]) {
+      expect(oldBackupTarget.getItem(key), key).toBeNull();
+    }
+    for (const [key, value] of Object.entries(SAMPLE_PREFS)) {
+      expect(oldBackupTarget.getItem(key), key).toBe(value);
+    }
+    // Direct applyBackup also filters excluded keys from hand-built/old backup objects.
+    const directTarget = storageWith({});
+    applyBackup(directTarget, {
+      format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: '2026-12-22T00:00:00.000Z', builds: [],
+      prefs: { ...EXCLUDED_PREFS, ...SAMPLE_PREFS },
+    });
+    for (const key of Object.keys(EXCLUDED_PREFS)) expect(directTarget.getItem(key), key).toBeNull();
+    expect(directTarget.getItem('siralim.atlas.home.view')).toBe('cards');
     const cacheTarget = storageWith({ ...cache, 'unrelated.key': 'keep' });
     applyBackup(cacheTarget, { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: '2026-12-22T00:00:00.000Z', builds: [], prefs: { 'siralim.atlas.home.view': 'cards' } });
     expect(cacheTarget.getItem('siralim-atlas.iru.votes.v1:12')).toBeNull();

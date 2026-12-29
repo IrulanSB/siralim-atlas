@@ -28,13 +28,17 @@ import {
   writeGlobalOptimizeConfig, writePlaybookDefaults, writeReplayDefaults, writeSimDefaults,
 } from './settingsDefaults';
 import {
-  APP_SHELL_CACHE_PREFIX, LAST_EXPORT_KEY, SPRITE_CACHE_PREFIX, clearLocalStorageGroup,
-  clearSessionStorage, clearSpriteCaches, clearTableGroup, classifyLocalStorageKey, mergeStorageSnapshots,
-  readAppShellCacheNames, readLastExport, readSessionStorageStats, readSpriteCacheNames,
-  readStorageBreakdown, readStorageGroupStats, readTableGroupStats, resetSettingsKeepBuilds,
-  restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotAllSessionKeys, snapshotLocalKeys,
-  snapshotSessionKeys, writeLastExport, type CacheStorageLike,
+  APP_SHELL_CACHE_PREFIX, ESTIMATED_LOCAL_STORAGE_QUOTA_BYTES, ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS,
+  LAST_EXPORT_KEY, SPRITE_CACHE_PREFIX, buildIdbStorageStats, classifyIdbStorageKey, clearLocalStorageGroup,
+  clearSessionStorage, clearSpriteCaches, clearTableGroup, classifyLocalStorageKey, mergeStorageBreakdownWithIdb,
+  mergeStorageSnapshots, readAppShellCacheNames, readIdbStorageStats, readLastExport, readLocalStorageUsage,
+  readSessionStorageStats, readSpriteCacheNames, readStorageBreakdown, readStorageGroupStats, readTableGroupStats,
+  resetSettingsKeepBuilds, restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotAllSessionKeys,
+  snapshotLocalKeys, snapshotSessionKeys, writeLastExport, type CacheStorageLike,
 } from './settingsDataTools';
+import { freeSpaceSafely } from '../../lib/storageCleanup';
+import { idbEntries, idbSet, resetIdbStoreForTests } from '../../lib/idbStore';
+import { CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX } from '../../lib/storageKeys';
 import { FAVORITES_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, PLAYBOOK_PROGRESS_PREFIX, PLAYBOOK_SNAPSHOT_PREFIX, RECENTS_KEY } from './settingsDefaults';
 import {
   DEFAULT_SETTINGS_SECTION, SETTINGS_GROUPS, SETTINGS_LAST_SECTION_KEY, SETTINGS_SECTION_ALIASES,
@@ -633,7 +637,8 @@ describe('settings storage data tools', () => {
     const empty = readStorageBreakdown(null);
     expect(empty).toMatchObject({ totalKeys: 0, totalBytes: 0, prefCount: 0, buildCount: 0 });
     expect(empty.rows.map((r) => r.id)).toEqual([
-      'builds', 'sim', 'optimizer', 'playbook', 'advisor', 'compare', 'codex', 'picker', 'submissions', 'other', 'apiCache',
+      'builds', 'sim', 'optimizer', 'playbook', 'advisor', 'compare', 'codex', 'picker', 'submissions',
+      'corruptBackup', 'account', 'other', 'apiCache',
     ]);
     const storage = seededLocal();
     const breakdown = readStorageBreakdown(storage);
@@ -662,6 +667,9 @@ describe('settings storage data tools', () => {
   it('classifies keys, handles hostile/missing storage and reads group stats', () => {
     expect(classifyLocalStorageKey(API_VOTE_KEY)).toBe('apiCache');
     expect(classifyLocalStorageKey('siralim-atlas.iru.pending.v1')).toBe('apiCache');
+    expect(classifyLocalStorageKey('siralim-atlas.iru.ballots.v1:sub_1')).toBe('account');
+    expect(classifyLocalStorageKey('siralim-atlas.iru.auth.v1')).toBe('account');
+    expect(classifyLocalStorageKey('siralim-atlas.iru.cloudSync.v1')).toBe('account');
     expect(classifyLocalStorageKey('atlas.sim.options.v2')).toBe('sim');
     expect(classifyLocalStorageKey('unrelated')).toBeNull();
     const hostile: BackupStorage = {
@@ -854,5 +862,129 @@ describe('settings storage data tools', () => {
     expect(local.getItem(OPTIMIZE_JOBS_KEY)).toBeNull();
     expect(local.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeNull();
     expect(local.getItem(OPTIMIZE_PRESETS_KEY)).toBeNull();
+  });
+
+  it('shows corrupt backup, localStorage usage meter and IndexedDB stats in the storage breakdown', () => {
+    const storage = seededLocal();
+    storage.setItem(CORRUPT_BUILDS_BACKUP_KEY, '[{"broken":');
+    storage.setItem('unrelated.filler', 'x'.repeat(1000));
+    const breakdown = readStorageBreakdown(storage);
+    const corrupt = breakdown.rows.find((r) => r.id === 'corruptBackup')!;
+    expect(classifyLocalStorageKey(CORRUPT_BUILDS_BACKUP_KEY)).toBe('corruptBackup');
+    expect(corrupt.count).toBe(1);
+    expect(corrupt.keys).toEqual([CORRUPT_BUILDS_BACKUP_KEY]);
+    expect(corrupt.bytes).toBe((CORRUPT_BUILDS_BACKUP_KEY.length + '[{"broken":'.length) * 2);
+    expect(breakdown.prefCount).toBe(22);
+    expect(clearTableGroup('corruptBackup', storage, null)).toEqual([CORRUPT_BUILDS_BACKUP_KEY]);
+    expect(storage.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBeNull();
+
+    const usage = readLocalStorageUsage(storage);
+    let chars = 0;
+    for (const key of storage.keys()) chars += key.length + (storage.getItem(key)?.length ?? 0);
+    expect(usage).toMatchObject({
+      usedChars: chars,
+      usedBytes: chars * 2,
+      quotaChars: ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS,
+      quotaBytes: ESTIMATED_LOCAL_STORAGE_QUOTA_BYTES,
+      estimated: true,
+    });
+    expect(ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS).toBe(5_242_880);
+    expect(usage.percent).toBe(Math.round((usage.usedBytes / usage.quotaBytes) * 1000) / 10);
+    const emptyUsage = readLocalStorageUsage(null);
+    expect(emptyUsage).toMatchObject({ usedChars: 0, usedBytes: 0, percent: 0 });
+    const fullUsage = readLocalStorageUsage(new MemoryStorage({ big: 'x'.repeat(ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS) }));
+    expect(fullUsage.percent).toBe(100);
+
+    const entries: Array<[string, string]> = [
+      [`${IDB_RECEIPT_SNAPSHOT_PREFIX}sub_1`, '{"build":{}}'],
+      [`${IDB_RECEIPT_SNAPSHOT_PREFIX}sub_2`, '{}'],
+      [IDB_OPTIMIZE_JOBS_KEY, '{"jobs":[]}'],
+      ['siralim-atlas.iru.pending.v1', '{}'],
+      ['siralim-atlas.iru.votes.v1:1', '{}'],
+      ['unrelated', 'x'],
+    ];
+    expect(classifyIdbStorageKey(entries[0][0])).toBe('submissions');
+    expect(classifyIdbStorageKey(IDB_OPTIMIZE_JOBS_KEY)).toBe('optimizer');
+    expect(classifyIdbStorageKey('siralim-atlas.iru.pending.v1')).toBe('apiCache');
+    expect(classifyIdbStorageKey('receiptless')).toBeNull();
+    const idb = buildIdbStorageStats(entries);
+    expect(idb.submissions.count).toBe(2);
+    expect(idb.optimizer.count).toBe(1);
+    expect(idb.apiCache.count).toBe(2);
+    expect(idb.totalCount).toBe(5);
+    expect(idb.totalBytes).toBeGreaterThan(0);
+    const merged = mergeStorageBreakdownWithIdb(readStorageBreakdown(storage), idb);
+    const byId = Object.fromEntries(merged.rows.map((r) => [r.id, r]));
+    const baseById = Object.fromEntries(readStorageBreakdown(storage).rows.map((r) => [r.id, r]));
+    expect(byId.submissions.count).toBe(baseById.submissions.count + 2);
+    expect(byId.submissions.bytes).toBe(baseById.submissions.bytes + idb.submissions.bytes);
+    expect(byId.optimizer.count).toBe(baseById.optimizer.count + 1);
+    expect(byId.apiCache.count).toBe(baseById.apiCache.count + 2);
+    expect(merged.totalBytes).toBe(readStorageBreakdown(storage).totalBytes + idb.totalBytes);
+    expect(mergeStorageBreakdownWithIdb(readStorageBreakdown(storage), null)).toEqual(readStorageBreakdown(storage));
+  });
+
+  it('freeSpaceSafely removes legacy/orphan/picker/expired cache data and protects real data', async () => {
+    const storage = new MemoryStorage({
+      [BUILD_KEY]: JSON.stringify([{ id: 'b1' }]),
+      [SIM_OPTIONS_KEY]: '{"level":100}',
+      [OPTIMIZE_RESULT_GLOBAL_KEY]: '{"snapshot":{}}',
+      'atlas.optimize.result.build.b1.v1': '{"snapshot":{}}',
+      'atlas.optimize.jobs.v1': '{"jobs":[]}',
+      [API_PENDING_KEY]: '{"data":{}}',
+      [API_VOTE_KEY]: '{"data":{}}',
+      'siralim-atlas.iru.ballots.v1:sub_1': '{"token":"keep"}',
+      'siralim-atlas.iru.auth.v1': '{"token":"auth"}',
+      'siralim-atlas.iru.cloudSync.v1': '{"enabled":true}',
+      'atlas.optimize.config.build.b1.v1': '{"keep":true}',
+      'atlas.optimize.config.build.orphan.v1': '{"drop":true}',
+      'atlas.playbook.progress.orphan.v1': '{"steps":[]}',
+      'atlas.advisor.dismissed.v1.orphan': '[]',
+      'atlas.acquisition.ui.orphan.v1': '{}',
+      'siralim.atlas.picker.memory.v1.b1.creature': '{}',
+      'siralim.atlas.picker.recents.creature': '["creature:1"]',
+      [CORRUPT_BUILDS_BACKUP_KEY]: 'corrupt',
+      'siralim-atlas.submissions.v1': JSON.stringify([{ id: 'sub_1', title: 'R', slugHint: 'r', createdAt: '2026-01-01T00:00:00.000Z' }]),
+      'siralim-atlas.submit-drafts.v2': JSON.stringify({ b1: { title: 'keep' }, orphan: { title: 'drop' } }),
+      'siralim-atlas.owner.token.v1': 'secret',
+    });
+    resetIdbStoreForTests();
+    const now = 1_800_000_000_000;
+    await idbSet('siralim-atlas.iru.pending.v1', JSON.stringify({ savedAt: now - 10 * 60 * 60 * 1000, data: { pending: [] } }));
+    await idbSet('siralim-atlas.iru.votes.v1:1', JSON.stringify({ savedAt: now - 1000, data: {} }));
+    await idbSet(IDB_OPTIMIZE_JOBS_KEY, JSON.stringify({
+      version: 1, savedAt: now,
+      jobs: [{ id: 'done', status: 'done' }, { id: 'paused', status: 'paused' }],
+    }));
+    await idbSet(`${IDB_RECEIPT_SNAPSHOT_PREFIX}sub_1`, '{"build":{}}');
+    const result = await freeSpaceSafely(storage, { knownBuildIds: ['b1'], now });
+    expect(result.freedBytes).toBeGreaterThan(0);
+    expect(result.freedItems).toBeGreaterThan(0);
+    expect(storage.getItem(OPTIMIZE_RESULT_GLOBAL_KEY)).toBeNull();
+    expect(storage.getItem('atlas.optimize.result.build.b1.v1')).toBeNull();
+    expect(storage.getItem('atlas.optimize.jobs.v1')).toBeNull();
+    expect(storage.getItem(API_PENDING_KEY)).toBeNull();
+    expect(storage.getItem(API_VOTE_KEY)).toBeNull();
+    expect(storage.getItem('atlas.optimize.config.build.orphan.v1')).toBeNull();
+    expect(storage.getItem('atlas.playbook.progress.orphan.v1')).toBeNull();
+    expect(storage.getItem('atlas.advisor.dismissed.v1.orphan')).toBeNull();
+    expect(storage.getItem('atlas.acquisition.ui.orphan.v1')).toBeNull();
+    expect(storage.getItem('siralim.atlas.picker.memory.v1.b1.creature')).toBeNull();
+    for (const key of [
+      BUILD_KEY, SIM_OPTIONS_KEY, 'siralim-atlas.iru.ballots.v1:sub_1', 'siralim-atlas.iru.auth.v1',
+      'siralim-atlas.iru.cloudSync.v1', 'atlas.optimize.config.build.b1.v1', 'siralim.atlas.picker.recents.creature',
+      CORRUPT_BUILDS_BACKUP_KEY, 'siralim-atlas.submissions.v1', 'siralim-atlas.owner.token.v1',
+    ]) {
+      expect(storage.getItem(key), key).not.toBeNull();
+    }
+    expect(JSON.parse(storage.getItem('siralim-atlas.submit-drafts.v2')!)).toEqual({ b1: { title: 'keep' } });
+    const entries = new Map(await idbEntries());
+    expect(entries.has('siralim-atlas.iru.pending.v1')).toBe(false);
+    expect(entries.has('siralim-atlas.iru.votes.v1:1')).toBe(true);
+    expect(entries.has(`${IDB_RECEIPT_SNAPSHOT_PREFIX}sub_1`)).toBe(true);
+    const jobs = JSON.parse(entries.get(IDB_OPTIMIZE_JOBS_KEY)!) as { jobs: Array<{ id: string }> };
+    expect(jobs.jobs.map((j) => j.id)).toEqual(['paused']);
+    expect(result.removedCacheEntries).toBe(1);
+    expect(result.removedJobRecords).toBe(1);
   });
 });

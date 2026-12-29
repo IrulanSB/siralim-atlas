@@ -9,6 +9,7 @@ import {
   type AtlasSubmissionDetail,
   type CacheStorage,
 } from './iruApi';
+import type { IdbKvBackend } from './idbStore';
 import {
   loadReceipts,
   mergeReceiptWithSubmission,
@@ -20,6 +21,8 @@ export interface ReceiptSyncOptions {
   apiBaseUrl?: string | null;
   fetchImpl?: typeof fetch;
   storage?: CacheStorage | null;
+  /** IndexedDB cache backend override (tests); default uses the app IDB cache. */
+  cache?: IdbKvBackend | null;
   /** Max receipts refreshed per call (default 12). */
   limit?: number;
   /** Bypass the local 1h detail cache for non-approved receipts (default true). */
@@ -77,6 +80,7 @@ export async function syncReceiptsWithBackend(
         refresh: options.refresh ?? receipt.status !== 'approved',
         fetchImpl: options.fetchImpl,
         storage: options.storage,
+        cache: options.cache,
         timeoutMs: 4000,
       });
       if (!result.ok) return;

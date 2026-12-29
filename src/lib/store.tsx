@@ -7,6 +7,12 @@ import {
   BUILD_HISTORY_LIMIT, canRedoBuildHistory, canUndoBuildHistory, recordBuildEdit, redoBuildHistory, undoBuildHistory,
 } from './buildHistory';
 import type { BuildHistoryState } from './buildHistory';
+import {
+  cleanupLegacyStorage, formatFreedBytes, removeBuildScopedStorageKeys, runStartupStorageCleanup,
+  type CleanupStorage,
+} from './storageCleanup';
+import { showGlobalToast } from './toast';
+import { clearOptimizeResultState } from './optimizeStore';
 
 export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
 export const BUILDS_CORRUPT_BACKUP_KEY = `${BUILDS_STORAGE_KEY}.corrupt-backup`;
@@ -62,6 +68,9 @@ const EMPTY_BUILDS: Build[] = Object.freeze([]) as unknown as Build[];
 export interface BuildsRawStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
+  key?(index: number): string | null;
+  readonly length?: number;
 }
 
 export interface StoredBuildsRaw {
@@ -118,23 +127,53 @@ export function readStoredBuildsRaw(storage: BuildsRawStorage | null): StoredBui
   return { value, raw, corrupt: false, backedUp: false };
 }
 
-function describeStorageError(err: unknown): string {
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
   if (typeof DOMException !== 'undefined' && err instanceof DOMException) {
-    if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014) {
-      return 'Local storage is full.';
-    }
-    if (err.name === 'SecurityError') return 'Local storage is blocked in this browser.';
+    if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014) return true;
+  }
+  const rec = err as { name?: unknown; code?: unknown; message?: unknown };
+  const name = String(rec.name ?? '');
+  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || rec.code === 22 || rec.code === 1014) return true;
+  const message = String(rec.message ?? '');
+  return /quotaexceedederror|quota exceeded|ns_error_dom_quota_reached/i.test(message);
+}
+
+function describeStorageError(err: unknown): string {
+  if (isQuotaExceededError(err)) return 'Local storage is full.';
+  if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'SecurityError') {
+    return 'Local storage is blocked in this browser.';
   }
   if (err && typeof err === 'object' && 'name' in err) {
     const name = String((err as { name?: unknown }).name ?? '');
-    if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return 'Local storage is full.';
     if (name === 'SecurityError') return 'Local storage is blocked in this browser.';
   }
   if (err instanceof Error && err.message) return err.message;
   return 'Local storage is unavailable.';
 }
 
-type SaveResult = { ok: true } | { ok: false; error: string };
+export interface SaveBuildsResult {
+  ok: boolean;
+  error?: string;
+  /** True when a quota failure was recovered by freeing regenerable data and retrying. */
+  recovered?: boolean;
+  /** Estimated bytes freed by auto-cleanup before the retry. */
+  freedBytes?: number;
+  freedKeys?: string[];
+}
+
+export function saveRecoveryMessage(freedBytes: number): string {
+  return freedBytes > 0
+    ? `Storage was full — freed ${formatFreedBytes(freedBytes)} and saved.`
+    : 'Storage was full — saved.';
+}
+
+export function saveFailureMessage(error?: string): string {
+  const detail = String(error ?? '').trim().replace(/\.+$/, '');
+  return detail
+    ? `Save failed. Changes aren't saved (${detail}).`
+    : "Save failed. Changes aren't saved.";
+}
 
 /**
  * Serializes the library in the same single-array JSON format as before, but caches each
@@ -154,13 +193,44 @@ function serializeBuilds(builds: readonly Build[], cache: WeakMap<Build, string>
   return `[${parts.join(',')}]`;
 }
 
-function saveStored(builds: readonly Build[], cache?: WeakMap<Build, string>): SaveResult {
+/**
+ * Save the library, auto-freeing ONLY regenerable data (legacy optimizer results, legacy API
+ * caches, legacy jobs, orphaned per-build keys, picker memory) and retrying once on quota
+ * errors. Never touches builds, corrupt-backup, receipts, drafts, notes, ballots, auth or sync.
+ */
+export function saveBuildsWithRecovery(
+  storage: BuildsRawStorage | null,
+  builds: readonly Build[],
+  cache?: WeakMap<Build, string>,
+): SaveBuildsResult {
+  if (!storage) return { ok: false, error: 'Local storage is unavailable.' };
+  let json: string;
   try {
-    const json = cache ? serializeBuilds(builds, cache) : JSON.stringify(builds);
-    window.localStorage.setItem(STORAGE_KEY, json);
-    return { ok: true };
+    json = cache ? serializeBuilds(builds, cache) : JSON.stringify(builds);
   } catch (err) {
     return { ok: false, error: describeStorageError(err) };
+  }
+  try {
+    storage.setItem(STORAGE_KEY, json);
+    return { ok: true };
+  } catch (err) {
+    if (!isQuotaExceededError(err)) return { ok: false, error: describeStorageError(err) };
+    const cleanup = cleanupLegacyStorage(storage as unknown as CleanupStorage, {
+      knownBuildIds: builds.map((b) => b.id),
+      removePickerMemory: true,
+      removeLegacy: true,
+    });
+    try {
+      storage.setItem(STORAGE_KEY, json);
+      return { ok: true, recovered: true, freedBytes: cleanup.freedBytes, freedKeys: cleanup.freedKeys };
+    } catch (err2) {
+      return {
+        ok: false,
+        error: describeStorageError(err2),
+        freedBytes: cleanup.freedBytes,
+        freedKeys: cleanup.freedKeys,
+      };
+    }
   }
 }
 
@@ -176,6 +246,13 @@ export function loadInitialStore(
   storage: BuildsRawStorage | null = defaultBuildsStorage(),
 ): InitialStore {
   const loadedAt = Date.now();
+  // Boot cleanup runs before the initial save so an already-full browser frees legacy
+  // optimizer results / API caches / orphan keys immediately.
+  try {
+    runStartupStorageCleanup(storage as CleanupStorage | null);
+  } catch {
+    // Startup cleanup is best-effort; never block loading the build library.
+  }
   const stored = readStoredBuildsRaw(storage);
   if (stored === null) return { builds: [], loadedAt, needsInitialSave: true };
   if (stored.corrupt) {
@@ -232,9 +309,10 @@ function markStatusesSaving(
   return next ?? prev;
 }
 
-class BuildStore {
+export class BuildStore {
   private data: AppData;
   private index: DataIndexes;
+  private storage: BuildsRawStorage | null;
   private state: StoreState;
   private full: BuildsContextValue;
   private readonly actions: BuildActions;
@@ -243,10 +321,17 @@ class BuildStore {
   private pendingSave = false;
   private saveTimer: number | null = null;
   private buildJsonCache = new WeakMap<Build, string>();
+  private failureNotified = false;
 
-  constructor(initial: InitialStore, data: AppData, index: DataIndexes) {
+  constructor(
+    initial: InitialStore,
+    data: AppData,
+    index: DataIndexes,
+    storage: BuildsRawStorage | null = defaultBuildsStorage(),
+  ) {
     this.data = data;
     this.index = index;
+    this.storage = storage;
     this.state = {
       builds: initial.builds,
       history: {},
@@ -268,13 +353,19 @@ class BuildStore {
     this.full = { ...this.actions, builds: this.state.builds, saveStatuses: this.state.saveStatuses };
     if (initial.needsInitialSave) {
       // Only write on boot when the stored library was missing or migrated; mark it saved.
-      const result = saveStored(this.state.builds, this.buildJsonCache);
+      const result = saveBuildsWithRecovery(this.storage, this.state.builds, this.buildJsonCache);
       const now = Date.now();
       const nextStatuses: Record<string, BuildSaveStatus> = {};
       for (const b of this.state.builds) {
         nextStatuses[b.id] = result.ok
           ? { state: 'saved', at: now }
-          : { state: 'error', at: initial.loadedAt, error: result.error };
+          : { state: 'error', at: initial.loadedAt, error: result.error ?? 'Local storage is unavailable.' };
+      }
+      if (result.ok && result.recovered) {
+        showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+      } else if (!result.ok) {
+        this.failureNotified = true;
+        showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
       }
       this.state = { ...this.state, saveStatuses: nextStatuses };
       this.full = { ...this.actions, builds: this.state.builds, saveStatuses: nextStatuses };
@@ -392,12 +483,26 @@ class BuildStore {
       this.saveTimer = null;
     }
     if (!this.pendingSave) return;
-    this.pendingSave = false;
     const snapshot = this.state.builds;
-    const pendingIds = this.pendingIds;
-    this.pendingIds = new Set();
-    const result = saveStored(snapshot, this.buildJsonCache);
+    const pendingIds = new Set(this.pendingIds);
+    const result = saveBuildsWithRecovery(this.storage, snapshot, this.buildJsonCache);
     const now = Date.now();
+    if (result.ok) {
+      // Only drop pending/dirty flags after a successful write; on failure they stay set so
+      // a later edit/visibility flush retries saving the full library.
+      this.pendingSave = false;
+      this.pendingIds.clear();
+      if (result.recovered) {
+        showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+      }
+      this.failureNotified = false;
+    } else {
+      this.pendingSave = true;
+      if (!this.failureNotified) {
+        this.failureNotified = true;
+        showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
+      }
+    }
     const prevStatuses = this.state.saveStatuses;
     const nextStatuses: Record<string, BuildSaveStatus> = {};
     let statusesChanged = false;
@@ -410,11 +515,14 @@ class BuildStore {
         } else {
           nextStatuses[b.id] = existing;
         }
-      } else if (pendingIds.has(b.id) || existing?.state === 'error' || existing?.state === 'saving' || !existing) {
-        nextStatuses[b.id] = { state: 'error', at: existing?.at, error: result.error };
-        statusesChanged = true;
-      } else if (existing) {
-        nextStatuses[b.id] = existing;
+      } else {
+        const nextError: BuildSaveStatus = {
+          state: 'error',
+          ...(existing?.at !== undefined ? { at: existing.at } : {}),
+          error: result.error ?? 'Local storage is unavailable.',
+        };
+        if (!existing || existing.state !== 'error' || existing.error !== nextError.error) statusesChanged = true;
+        nextStatuses[b.id] = nextError;
       }
     }
     if (Object.keys(prevStatuses).length !== snapshot.length) statusesChanged = true;
@@ -476,6 +584,13 @@ class BuildStore {
   deleteBuild = (id: string): void => {
     const prev = this.state;
     if (!prev.builds.some((b) => b.id === id)) return;
+    // Prune per-build preference keys and session optimizer results for the deleted build.
+    try {
+      removeBuildScopedStorageKeys(this.storage as CleanupStorage | null, id);
+    } catch {
+      // Best-effort cleanup; deletion of the build itself must still proceed.
+    }
+    clearOptimizeResultState(id, null);
     const history = { ...prev.history };
     delete history[id];
     this.commitLocal(
@@ -561,10 +676,22 @@ class BuildStore {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    this.pendingSave = false;
-    this.pendingIds = new Set();
-    const result = saveStored(next, this.buildJsonCache);
+    const result = saveBuildsWithRecovery(this.storage, next, this.buildJsonCache);
     const now = Date.now();
+    if (result.ok) {
+      this.pendingSave = false;
+      this.pendingIds.clear();
+      if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+      this.failureNotified = false;
+    } else {
+      // Keep the synced library pending so a later successful write retries it.
+      this.pendingSave = true;
+      this.pendingIds = new Set(next.map((b) => b.id));
+      if (!this.failureNotified) {
+        this.failureNotified = true;
+        showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
+      }
+    }
     const prevStatuses = this.state.saveStatuses;
     const updatedStatuses: Record<string, BuildSaveStatus> = {};
     for (const b of next) {
@@ -575,7 +702,7 @@ class BuildStore {
         updatedStatuses[b.id] = {
           state: 'error',
           ...(existing?.at !== undefined ? { at: existing.at } : {}),
-          error: result.error,
+          error: result.error ?? 'Local storage is unavailable.',
         };
       }
     }

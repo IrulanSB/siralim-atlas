@@ -7,6 +7,8 @@ import {
 } from './itemNotes';
 import { collectMacroTexts, macroShapeErrors, sanitizeMacros } from './macros';
 import { acquisitionDoneShapeErrors, sanitizeAcquisitionDone } from './acquisition';
+import { idbDelete, idbEntries, idbSet, type IdbKvBackend } from './idbStore';
+import { IDB_RECEIPT_SNAPSHOT_PREFIX, receiptSnapshotIdbKey } from './storageKeys';
 import type {
   AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, SharedBuildEvidence, SharedBuildReactions,
   SharedBuildRevision, ValidationIssue,
@@ -1495,32 +1497,120 @@ function normalizeReceipts(list: unknown[], max = MAX_RECEIPTS): SubmissionRecei
   return out;
 }
 
-export function loadReceipts(storage: ReceiptStorage | null = defaultReceiptStorage()): SubmissionReceipt[] {
-  if (!storage) return [];
+const receiptSnapshotMemory = new Map<string, SubmissionReceiptSnapshot>();
+let receiptSnapshotWriteChain: Promise<void> = Promise.resolve();
+
+function queueReceiptSnapshotTask(task: () => Promise<void>): void {
+  receiptSnapshotWriteChain = receiptSnapshotWriteChain.then(task).catch(() => {});
+}
+
+/** Await queued receipt snapshot IndexedDB writes (tests/UI optional). */
+export function awaitReceiptSnapshotWrites(): Promise<void> {
+  return receiptSnapshotWriteChain;
+}
+
+/** Test helper: clear the in-memory receipt snapshot cache. */
+export function resetReceiptSnapshotMemoryForTests(): void {
+  receiptSnapshotMemory.clear();
+  receiptSnapshotWriteChain = Promise.resolve();
+}
+
+function stripSnapshot(receipt: SubmissionReceipt): SubmissionReceipt {
+  if (!receipt.snapshot) return receipt;
+  const { snapshot: _omit, ...rest } = receipt;
+  return rest;
+}
+
+function attachSnapshots(receipts: SubmissionReceipt[]): SubmissionReceipt[] {
+  return receipts.map((receipt) => {
+    const snapshot = receiptSnapshotMemory.get(receipt.id);
+    return snapshot ? { ...receipt, snapshot } : stripSnapshot(receipt);
+  });
+}
+
+function readReceiptsMetadata(storage: ReceiptStorage | null): { receipts: SubmissionReceipt[]; hadLegacySnapshots: boolean } {
+  if (!storage) return { receipts: [], hadLegacySnapshots: false };
   try {
     const raw = storage.getItem(RECEIPTS_STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return { receipts: [], hadLegacySnapshots: false };
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return normalizeReceipts(parsed);
+    if (!Array.isArray(parsed)) return { receipts: [], hadLegacySnapshots: false };
+    const receipts = normalizeReceipts(parsed);
+    const hadLegacySnapshots = receipts.some((receipt) => !!receipt.snapshot);
+    return { receipts, hadLegacySnapshots };
   } catch {
-    return [];
+    return { receipts: [], hadLegacySnapshots: false };
   }
+}
+
+/**
+ * Load local receipts metadata from localStorage and attach detail snapshots from the
+ * session/IndexedDB snapshot cache (snapshots are never stored in localStorage). Legacy
+ * localStorage snapshots are migrated into the snapshot cache and stripped from metadata.
+ */
+export function loadReceipts(storage: ReceiptStorage | null = defaultReceiptStorage()): SubmissionReceipt[] {
+  const { receipts, hadLegacySnapshots } = readReceiptsMetadata(storage);
+  if (receipts.length === 0) return [];
+  if (!hadLegacySnapshots) return attachSnapshots(receipts);
+
+  let snapshotsKept = 0;
+  const stripped = receipts.map((receipt) => {
+    if (!receipt.snapshot) return receipt;
+    if (snapshotsKept < MAX_RECEIPT_SNAPSHOTS) {
+      snapshotsKept += 1;
+      if (!receiptSnapshotMemory.has(receipt.id)) {
+        receiptSnapshotMemory.set(receipt.id, receipt.snapshot);
+      }
+      const id = receipt.id;
+      const snapshot = receiptSnapshotMemory.get(id)!;
+      queueReceiptSnapshotTask(() => idbSet(receiptSnapshotIdbKey(id), JSON.stringify(snapshot)));
+      return stripSnapshot(receipt);
+    }
+    return stripSnapshot(receipt);
+  });
+  if (storage) {
+    try {
+      storage.setItem(RECEIPTS_STORAGE_KEY, JSON.stringify(stripped));
+    } catch {
+      // Best effort; quota/blocked storage must not break receipt display.
+    }
+  }
+  return attachSnapshots(stripped);
 }
 
 export function saveReceipts(list: SubmissionReceipt[], storage: ReceiptStorage | null = defaultReceiptStorage()): SubmissionReceipt[] {
   const clean = normalizeReceipts(Array.isArray(list) ? list : []);
-  // Keep local build snapshots only for the newest receipts so storage stays well under quota.
+  const keptIds = new Set<string>();
   let snapshotsKept = 0;
   const persisted = clean.map((receipt) => {
-    if (!receipt.snapshot) return receipt;
-    if (snapshotsKept < MAX_RECEIPT_SNAPSHOTS) {
+    const snapshot = receipt.snapshot ?? receiptSnapshotMemory.get(receipt.id);
+    if (snapshot && snapshotsKept < MAX_RECEIPT_SNAPSHOTS) {
       snapshotsKept += 1;
-      return receipt;
+      keptIds.add(receipt.id);
+      receiptSnapshotMemory.set(receipt.id, snapshot);
+      return stripSnapshot(receipt);
     }
-    const { snapshot: _omit, ...rest } = receipt;
-    return rest;
+    receiptSnapshotMemory.delete(receipt.id);
+    return stripSnapshot(receipt);
   });
+  const presentIds = new Set(persisted.map((receipt) => receipt.id));
+  for (const id of [...receiptSnapshotMemory.keys()]) {
+    if (!presentIds.has(id)) {
+      receiptSnapshotMemory.delete(id);
+      queueReceiptSnapshotTask(() => idbDelete(receiptSnapshotIdbKey(id)));
+    }
+  }
+  for (const receipt of persisted) {
+    const id = receipt.id;
+    if (keptIds.has(id)) {
+      const snapshot = receiptSnapshotMemory.get(id);
+      if (snapshot) {
+        queueReceiptSnapshotTask(() => idbSet(receiptSnapshotIdbKey(id), JSON.stringify(snapshot)));
+      }
+    } else {
+      queueReceiptSnapshotTask(() => idbDelete(receiptSnapshotIdbKey(id)));
+    }
+  }
   if (storage) {
     try {
       storage.setItem(RECEIPTS_STORAGE_KEY, JSON.stringify(persisted));
@@ -1528,7 +1618,97 @@ export function saveReceipts(list: SubmissionReceipt[], storage: ReceiptStorage 
       // Quota/unavailable storage must never break the flow; callers keep the in-memory list.
     }
   }
-  return persisted;
+  return attachSnapshots(persisted);
+}
+
+export interface ReceiptSnapshotCacheOptions {
+  storage?: ReceiptStorage | null;
+  cache?: IdbKvBackend | null;
+}
+
+/**
+ * Hydrate receipt snapshots from IndexedDB into the session cache (cap MAX_RECEIPT_SNAPSHOTS,
+ * pruning stale snapshot entries for receipts that no longer exist). Never uses localStorage
+ * for snapshots; when IndexedDB is unavailable the idb layer falls back to memory.
+ */
+export async function hydrateReceiptSnapshots(options: ReceiptSnapshotCacheOptions = {}): Promise<number> {
+  const storage = options.storage === undefined ? defaultReceiptStorage() : options.storage;
+  let entries: Array<[string, string]> = [];
+  try {
+    if (options.cache) entries = await options.cache.entries();
+    else entries = await idbEntries();
+  } catch {
+    return 0;
+  }
+  const loaded = new Map<string, SubmissionReceiptSnapshot>();
+  for (const [key, value] of entries) {
+    if (!key.startsWith(IDB_RECEIPT_SNAPSHOT_PREFIX)) continue;
+    const id = key.slice(IDB_RECEIPT_SNAPSHOT_PREFIX.length);
+    if (!id) continue;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      const snapshot = normalizeReceiptSnapshot(parsed);
+      if (snapshot) loaded.set(id, snapshot);
+    } catch {
+      // Ignore corrupt snapshot payloads.
+    }
+  }
+  const meta = storage === null ? null : readReceiptsMetadata(storage);
+  const metaIds = meta ? meta.receipts.map((receipt) => receipt.id) : null;
+  let restored = 0;
+  const kept = new Set<string>();
+  if (metaIds) {
+    const allowed = new Set(metaIds);
+    for (const id of [...loaded.keys()]) {
+      if (!allowed.has(id)) loaded.delete(id);
+    }
+    for (const id of metaIds) {
+      if (kept.size >= MAX_RECEIPT_SNAPSHOTS) break;
+      const snapshot = loaded.get(id);
+      if (!snapshot) continue;
+      kept.add(id);
+      if (!receiptSnapshotMemory.has(id)) {
+        receiptSnapshotMemory.set(id, snapshot);
+        restored += 1;
+      }
+    }
+  } else {
+    // No metadata storage available: keep up to the newest MAX_RECEIPT_SNAPSHOTS entries loaded.
+    for (const [id, snapshot] of loaded) {
+      if (kept.size >= MAX_RECEIPT_SNAPSHOTS) break;
+      kept.add(id);
+      if (!receiptSnapshotMemory.has(id)) {
+        receiptSnapshotMemory.set(id, snapshot);
+        restored += 1;
+      }
+    }
+  }
+  for (const id of loaded.keys()) {
+    if (kept.has(id)) continue;
+    queueReceiptSnapshotTask(() => {
+      if (options.cache) return options.cache.delete(receiptSnapshotIdbKey(id));
+      return idbDelete(receiptSnapshotIdbKey(id));
+    });
+  }
+  return restored;
+}
+
+/** Remove every stored receipt snapshot (IndexedDB + session cache). Returns removed IDB entries. */
+export async function clearReceiptSnapshots(options: { cache?: IdbKvBackend | null } = {}): Promise<number> {
+  receiptSnapshotMemory.clear();
+  let removed = 0;
+  try {
+    const entries = options.cache ? await options.cache.entries() : await idbEntries();
+    for (const [key] of entries) {
+      if (!key.startsWith(IDB_RECEIPT_SNAPSHOT_PREFIX)) continue;
+      if (options.cache) await options.cache.delete(key);
+      else await idbDelete(key);
+      removed += 1;
+    }
+  } catch {
+    // ignore
+  }
+  return removed;
 }
 
 /** Add or replace a receipt by submission id. Returns the updated list. */

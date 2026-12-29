@@ -17,7 +17,7 @@ import {
   SUBMISSION_LIMITS, SUBMISSION_STAGES, SUBMISSION_TAGS, SUBMISSION_TAG_LABELS,
   addReceipt, approvedRevisionTargets, buildAtlasSubmissionRequest, buildSubmissionHash,
   clearDraftMetaForBuild, copyTextToClipboard, detectBuildRevisionTarget, diffSubmissionAgainstShared,
-  emptySubmissionDraft, isSubmissionStage, isSubmissionTag, loadDraftMetaForBuild, loadReceipts,
+  emptySubmissionDraft, hydrateReceiptSnapshots, isSubmissionStage, isSubmissionTag, loadDraftMetaForBuild, loadReceipts,
   receiptFromAtlasSubmission, resolveRevisionTargetByRef, saveDraftMetaForBuild, sharedBuildsList, sharedPageUrl,
   validateSubmissionDraft,
   type RevisionTarget, type SharedBuildLike, type SubmissionBlocker, type SubmissionDiffRow, type SubmissionDraft,
@@ -351,6 +351,13 @@ function SubmitPageInner({ build }: { build: Build }) {
 
   const initialReceipts = useMemo(() => loadReceipts(), []);
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(initialReceipts);
+  useEffect(() => {
+    let alive = true;
+    void hydrateReceiptSnapshots().then(() => {
+      if (alive) setReceipts(loadReceipts());
+    });
+    return () => { alive = false; };
+  }, []);
   const sharedBuilds = useMemo(() => sharedBuildsList(data), [data]);
   const [meta, setMeta] = useState<MetaState>(() => {
     const initial = initialSubmitMeta(build, initialReceipts, sharedBuilds);

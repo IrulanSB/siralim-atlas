@@ -720,7 +720,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       setStageId(isStagePresetId(restored.stageId) ? restored.stageId : null);
       setGearCaps(restored.gearCaps ? { ...restored.gearCaps } : null);
     }
-    setNotice('Optimizer config reset to global defaults; saved results kept.');
+    setNotice('Optimizer config reset to global defaults.');
   };
   const handleClearSavedResults = () => {
     if (persistTimerRef.current != null) {
@@ -733,7 +733,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setSnapshot(null);
     setSelected(null);
     setPins(new Set());
-    setNotice('Cleared saved results and pins for this build.');
+    setNotice('Cleared results and pins for this build.');
   };
 
   /* ---------------------------------------------------------------------- */
@@ -1477,15 +1477,15 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   </div>
 
                   <div className="opt-advanced-block">
-                    <div className="opt-advanced-head"><span>Config &amp; saved results</span></div>
+                    <div className="opt-advanced-head"><span>Config &amp; session results</span></div>
                     <div className="opt-advanced-actions">
                       <button type="button" className="btn btn-sm" onClick={handleResetConfig}>
                         <RotateCcw size={12} aria-hidden="true" /> Reset config
                       </button>
-                      <button type="button" className="btn btn-sm" onClick={handleClearSavedResults}>Clear saved results &amp; pins</button>
+                      <button type="button" className="btn btn-sm" onClick={handleClearSavedResults}>Clear results &amp; pins</button>
                     </div>
                     <p className="sim-panel-note">
-                      Config and results auto-restore per build.
+                      Config auto-restores per build; results last for this tab session only.
                     </p>
                   </div>
                 </div>

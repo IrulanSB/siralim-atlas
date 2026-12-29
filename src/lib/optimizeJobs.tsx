@@ -5,7 +5,8 @@ import type { OptimizerProgress } from './sim/types';
 import type { OptimizerRequestInput, OptimizerResultV2 } from './sim/optimizerTypes';
 import { mergeOptimizerResults, OPTIMIZER_VARIANTS, type OptimizerVariantId } from './sim/optimizer';
 import {
-  aggregateTaskProgress, clearPersistedOptimizeJobs, OptimizeJobStore, persistJobResult,
+  aggregateTaskProgress, clearPersistedOptimizeJobs, clearPersistedOptimizeJobsIdb,
+  loadPersistedOptimizeJobsIdb, OptimizeJobStore, persistJobResult, savePersistedOptimizeJobsIdb,
   type OptimizeJob, type OptimizeJobInput, type VariantTaskProgress,
 } from './optimizeJobsCore';
 import { clearAllOptimizeResultState } from './optimizeStore';
@@ -78,6 +79,7 @@ export function cancelAllAndClearOptimizerData(): void {
   } finally {
     const storage = browserStorage();
     clearPersistedOptimizeJobs(storage);
+    void clearPersistedOptimizeJobsIdb();
     clearAllOptimizeResultState(storage);
     for (const listener of dataClearedListeners) {
       try { listener(); } catch { /* listener failures must not block data clearing */ }
@@ -309,11 +311,44 @@ const JOB_PROGRESS_THROTTLE_MS = 80;
 export function OptimizeJobsProvider({ children }: { children: React.ReactNode }) {
   const storeRef = useRef<OptimizeJobStore | null>(null);
   if (!storeRef.current) {
-    // Restore persisted jobs: interrupted running jobs come back as Paused (never auto-resumed).
-    storeRef.current = new OptimizeJobStore({ storage: browserStorage(), restore: true });
+    // Jobs persist as slim metadata in IndexedDB (never localStorage); full results stay session-only.
+    storeRef.current = new OptimizeJobStore();
   }
   const store = storeRef.current;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const jobsHydratedRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    let persistTimer: number | null = null;
+    // Legacy localStorage jobs are dropped; IndexedDB is the source of truth after reload.
+    clearPersistedOptimizeJobs(browserStorage());
+    const persist = () => {
+      if (!alive || !jobsHydratedRef.current) return;
+      void savePersistedOptimizeJobsIdb(store.getSnapshot().jobs);
+    };
+    const unsubscribe = store.subscribe(() => {
+      if (!jobsHydratedRef.current) return;
+      if (persistTimer != null) window.clearTimeout(persistTimer);
+      persistTimer = window.setTimeout(() => {
+        persistTimer = null;
+        persist();
+      }, 120);
+    });
+    void loadPersistedOptimizeJobsIdb().then((jobs) => {
+      if (!alive) return;
+      jobsHydratedRef.current = true;
+      if (jobs.length > 0 && store.getSnapshot().jobs.length === 0) {
+        store.hydrate(jobs);
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+      if (persistTimer != null) window.clearTimeout(persistTimer);
+      if (jobsHydratedRef.current) void savePersistedOptimizeJobsIdb(store.getSnapshot().jobs);
+    };
+  }, [store]);
 
   const workerLimitRef = useRef<number>(1);
   const initializedRef = useRef(false);
@@ -544,6 +579,8 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
     poolRef.current?.dispose();
     poolRef.current = null;
     store.clearAll({ clearPersisted: true });
+    clearPersistedOptimizeJobs(browserStorage());
+    void clearPersistedOptimizeJobsIdb();
     setToast(null);
   }, [store]);
 

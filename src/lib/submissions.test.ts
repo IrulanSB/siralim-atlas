@@ -19,19 +19,22 @@ import type { DiffEntry, DiffSourceInput } from './submissionDiff';
 import {
   COMMENTARY_FIELD_LABELS, MAX_RECEIPTS, MAX_RECEIPT_SNAPSHOTS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS,
   SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_LIMITS, SUBMISSION_TAGS, SUBMIT_DRAFTS_STORAGE_KEY,
-  addReceipt, applySlotNotesOverlay, approvedRevisionTargets, buildAtlasSubmissionMeta, buildAtlasSubmissionRequest,
-  buildFingerprint, buildSubmissionHash, buildSubmissionPacket, canonicalizeBuildForSubmission, checkIssueUrl,
-  checkPlannerUrl, checkPublicUrl, clearDraftMeta, clearDraftMetaForBuild, detectBuildRevisionTarget,
-  diffSubmissionAgainstShared, effectiveReceiptStatus, emptySubmissionDraft, findApprovedSharedBuildForReceipts,
-  findDuplicateSharedBuild, findInReviewDuplicateReceipt, formatPacketJson, isPristineEmptySlot, isSubmissionId,
+  addReceipt, applySlotNotesOverlay, approvedRevisionTargets, awaitReceiptSnapshotWrites, buildAtlasSubmissionMeta,
+  buildAtlasSubmissionRequest, buildFingerprint, buildSubmissionHash, buildSubmissionPacket,
+  canonicalizeBuildForSubmission, checkIssueUrl, checkPlannerUrl, checkPublicUrl, clearDraftMeta,
+  clearDraftMetaForBuild, clearReceiptSnapshots, detectBuildRevisionTarget, diffSubmissionAgainstShared,
+  effectiveReceiptStatus, emptySubmissionDraft, findApprovedSharedBuildForReceipts, findDuplicateSharedBuild,
+  findInReviewDuplicateReceipt, formatPacketJson, hydrateReceiptSnapshots, isPristineEmptySlot, isSubmissionId,
   loadDraftMeta, loadDraftMetaForBuild, loadReceipts, makeSubmissionId, mergeReceiptWithSubmission,
   normalizeContentWarnings, packetByteLength, receiptFromAtlasSubmission, receiptFromPacket, receiptStatus,
-  receiptStatusLabel, receiptViewRef, removeReceipt, resolveRevisionTargetByRef, resolveSubmissionSource,
-  saveDraftMeta, saveDraftMetaForBuild, saveReceipt, saveReceipts, sharedBuildsList, sharedBuildViewHref,
-  sharedPageUrl, slugHintFor, slugifySubmission, submissionStatusForSavedBuild, updateReceipt,
+  receiptStatusLabel, receiptViewRef, removeReceipt, resetReceiptSnapshotMemoryForTests, resolveRevisionTargetByRef,
+  resolveSubmissionSource, saveDraftMeta, saveDraftMetaForBuild, saveReceipt, saveReceipts, sharedBuildsList,
+  sharedBuildViewHref, sharedPageUrl, slugHintFor, slugifySubmission, submissionStatusForSavedBuild, updateReceipt,
   validateSubmissionDraft,
 } from './submissions';
 import type { ReceiptStorage, SharedBuildLike, SubmissionDraft, SubmissionReceipt } from './submissions';
+import { createMemoryKvBackend, idbEntries, idbGet, resetIdbStoreForTests, type IdbKvBackend } from './idbStore';
+import { IDB_RECEIPT_SNAPSHOT_PREFIX, receiptSnapshotIdbKey } from './storageKeys';
 import type { Build } from './types';
 import { memoryStorage, testEnv } from './advisor/testFixtures';
 
@@ -578,7 +581,7 @@ describe('sources, backend payloads, slugs and receipts', () => {
     expect('issueUrl' in updatedRows.find((r) => r.id === 'sub_valid000001')!).toBe(false);
   });
 
-  it('builds backend-native receipts, merges updates and caps snapshot bloat', () => {
+  it('builds backend-native receipts, merges updates and caps snapshot bloat', async () => {
     const build = sixCreatureBuild('Receipt Build');
     const receipt = receiptFromAtlasSubmission({
       id: 'sub_backend0001', status: 'in_review', slug: 'cleric-angel-wall',
@@ -614,14 +617,84 @@ describe('sources, backend payloads, slugs and receipts', () => {
       createdAt: `2026-12-${String(1 + i).padStart(2, '0')}T00:00:00.000Z`, status: 'in-review' as const, buildId: `deleted_build_${i}`,
       snapshot: { build: sixCreatureBuild(`Snapshot ${i}`), meta: { title: `Build ${i}`, credit: 'A', era: 'story', summary: 's', strategy: 'g' } },
     }));
+    resetReceiptSnapshotMemoryForTests();
+    resetIdbStoreForTests();
     const saved = saveReceipts(rows, storage);
+    expect(saved).toHaveLength(16);
+    // localStorage holds metadata only; full snapshots live in IndexedDB (never localStorage).
+    const rawMeta = JSON.parse(storage.data[RECEIPTS_STORAGE_KEY]!) as SubmissionReceipt[];
+    expect(rawMeta).toHaveLength(16);
+    expect(rawMeta.every((r) => !('snapshot' in r))).toBe(true);
+    expect(storage.data[RECEIPTS_STORAGE_KEY]!.length).toBeLessThan(JSON.stringify(rows).length / 2);
+    await awaitReceiptSnapshotWrites();
+    const idbEntriesList = await idbEntries();
+    const snapKeys = idbEntriesList.map(([key]) => key).filter((key) => key.startsWith(IDB_RECEIPT_SNAPSHOT_PREFIX));
+    expect(snapKeys).toEqual(Array.from({ length: MAX_RECEIPT_SNAPSHOTS }, (_, i) => receiptSnapshotIdbKey(rows[i].id)).sort());
     const loaded = loadReceipts(storage);
     expect(loaded).toHaveLength(16);
     expect(loaded.every((r) => r.buildId?.startsWith('deleted_build_'))).toBe(true);
     expect(loaded.filter((r) => !!r.snapshot)).toHaveLength(MAX_RECEIPT_SNAPSHOTS);
     expect(loaded[MAX_RECEIPT_SNAPSHOTS - 1].snapshot).toBeDefined();
     expect(loaded[MAX_RECEIPT_SNAPSHOTS].snapshot).toBeUndefined();
+
+    // A fresh session hydrates the 12 newest snapshots from IndexedDB.
+    resetReceiptSnapshotMemoryForTests();
+    expect(loadReceipts(storage).filter((r) => !!r.snapshot)).toHaveLength(0);
+    expect(await hydrateReceiptSnapshots({ storage })).toBe(MAX_RECEIPT_SNAPSHOTS);
+    const hydrated = loadReceipts(storage);
+    expect(hydrated.filter((r) => !!r.snapshot)).toHaveLength(MAX_RECEIPT_SNAPSHOTS);
+    expect(hydrated[0].snapshot?.build.name).toBe('Snapshot 0');
+    await awaitReceiptSnapshotWrites();
+
+    // Legacy localStorage snapshots migrate out of localStorage into IndexedDB/session on load.
+    const legacyRows = rows.slice(0, 2);
+    const legacyStorage = receiptStorage({ [RECEIPTS_STORAGE_KEY]: JSON.stringify(legacyRows) });
+    resetReceiptSnapshotMemoryForTests();
+    resetIdbStoreForTests();
+    const migrated = loadReceipts(legacyStorage);
+    expect(migrated.filter((r) => !!r.snapshot)).toHaveLength(2);
+    const legacyMetaRaw = legacyStorage.data[RECEIPTS_STORAGE_KEY]!;
+    expect(legacyMetaRaw).not.toContain('"snapshot"');
+    await awaitReceiptSnapshotWrites();
+    expect(await idbGet(receiptSnapshotIdbKey(legacyRows[0].id))).toBeTruthy();
+
+    // Cap at 100 receipts still holds while snapshots remain capped at 12.
+    const manyStorage = receiptStorage();
+    resetReceiptSnapshotMemoryForTests();
+    resetIdbStoreForTests();
+    const many = Array.from({ length: 110 }, (_, i) => ({
+      id: `sub_many${String(i).padStart(4, '0')}`, title: `Many ${i}`, slugHint: `many-${i}`,
+      createdAt: `2026-12-${String(1 + (i % 28)).padStart(2, '0')}T00:00:00.000Z`, status: 'in-review' as const,
+      ...(i < 20 ? { snapshot: { build: sixCreatureBuild(`Many ${i}`), meta: { title: `Many ${i}`, credit: 'A', era: 'story', summary: 's', strategy: 'g' } } } : {}),
+    })) as SubmissionReceipt[];
+    saveReceipts(many, manyStorage);
+    await awaitReceiptSnapshotWrites();
+    expect(loadReceipts(manyStorage)).toHaveLength(MAX_RECEIPTS);
+    expect(loadReceipts(manyStorage).filter((r) => !!r.snapshot)).toHaveLength(MAX_RECEIPT_SNAPSHOTS);
+    expect(await clearReceiptSnapshots()).toBe(MAX_RECEIPT_SNAPSHOTS);
+    expect(loadReceipts(manyStorage).filter((r) => !!r.snapshot)).toHaveLength(0);
+
+    // Memory fallback when the IDB backend throws (private mode): snapshots stay in memory, never localStorage.
+    resetReceiptSnapshotMemoryForTests();
+    const failingCache: IdbKvBackend = {
+      get: async () => { throw new Error('blocked'); },
+      set: async () => { throw new Error('blocked'); },
+      delete: async () => { throw new Error('blocked'); },
+      keys: async () => { throw new Error('blocked'); },
+      entries: async () => { throw new Error('blocked'); },
+      clear: async () => { throw new Error('blocked'); },
+    };
+    const fallbackStorage = receiptStorage();
+    const fallbackReceipt = rows[0];
+    const fallbackOut = saveReceipts([fallbackReceipt], fallbackStorage);
+    expect(fallbackOut[0].snapshot).toBeDefined();
+    expect(JSON.parse(fallbackStorage.data[RECEIPTS_STORAGE_KEY]!)[0].snapshot).toBeUndefined();
+    expect(loadReceipts(fallbackStorage)[0].snapshot).toBeDefined();
+    expect(await hydrateReceiptSnapshots({ storage: fallbackStorage, cache: failingCache })).toBe(0);
+    expect(await clearReceiptSnapshots({ cache: failingCache })).toBe(0);
+
     expect(removeReceipt(saved[0].id, storage)).toHaveLength(15);
+    await awaitReceiptSnapshotWrites();
   });
 });
 
@@ -1237,7 +1310,8 @@ describe('syncReceiptsWithBackend', () => {
         },
       }));
     }) as typeof fetch;
-    const result = await syncReceiptsWithBackend([baseReceipt], { apiBaseUrl: 'https://mock-api.test', fetchImpl: okFetch, storage: cacheStorage() });
+    const syncCache = () => createMemoryKvBackend();
+    const result = await syncReceiptsWithBackend([baseReceipt], { apiBaseUrl: 'https://mock-api.test', fetchImpl: okFetch, storage: cacheStorage(), cache: syncCache() });
     expect(result).toMatchObject({ changed: true, checked: 1 });
     expect(calls[0]).toBe('https://mock-api.test/v1/atlas/submissions/sub_sync01');
     expect(result.receipts[0]).toMatchObject({
@@ -1247,11 +1321,11 @@ describe('syncReceiptsWithBackend', () => {
     expect(disabled).toMatchObject({ changed: false, disabled: true });
     expect(disabled.receipts[0]).toEqual(baseReceipt);
     const notFound = (() => Promise.resolve(jsonResponse({ ok: false, error: 'submission_not_found' }, 404))) as unknown as typeof fetch;
-    const res404 = await syncReceiptsWithBackend([baseReceipt], { apiBaseUrl: 'https://mock-api.test', fetchImpl: notFound, storage: cacheStorage() });
+    const res404 = await syncReceiptsWithBackend([baseReceipt], { apiBaseUrl: 'https://mock-api.test', fetchImpl: notFound, storage: cacheStorage(), cache: syncCache() });
     expect(res404).toMatchObject({ changed: false });
     expect(res404.receipts[0].status).toBe('in-review');
     const failing = (() => Promise.reject(new Error('offline'))) as unknown as typeof fetch;
-    const resNet = await syncReceiptsWithBackend([baseReceipt], { apiBaseUrl: 'https://mock-api.test', fetchImpl: failing, storage: cacheStorage() });
+    const resNet = await syncReceiptsWithBackend([baseReceipt], { apiBaseUrl: 'https://mock-api.test', fetchImpl: failing, storage: cacheStorage(), cache: syncCache() });
     expect(resNet).toMatchObject({ changed: false });
     expect(resNet.receipts[0]).toEqual(baseReceipt);
     expect(await syncReceiptsWithBackend([], { apiBaseUrl: 'https://mock-api.test' })).toMatchObject({ changed: false, checked: 0 });
@@ -1261,7 +1335,7 @@ describe('syncReceiptsWithBackend', () => {
     const persistedFetch = (() => Promise.resolve(jsonResponse({
       ok: true, submission: { id: 'sub_sync01', status: 'approved', slug: 'sync-build', meta: { title: 'Sync Build', credit: 'Author', era: 'story', summary: 'S', strategy: 'G' }, reviewerNote: 'Approved.' },
     }))) as unknown as typeof fetch;
-    const persistedResult = await syncReceiptsWithBackend(undefined, { apiBaseUrl: 'https://mock-api.test', fetchImpl: persistedFetch, storage: persisted });
+    const persistedResult = await syncReceiptsWithBackend(undefined, { apiBaseUrl: 'https://mock-api.test', fetchImpl: persistedFetch, storage: persisted, cache: syncCache() });
     expect(persistedResult).toMatchObject({ changed: true });
     expect(persistedResult.receipts[0].status).toBe('approved');
     const stored = JSON.parse(persisted.entries.get('siralim-atlas.submissions.v1') ?? '[]');

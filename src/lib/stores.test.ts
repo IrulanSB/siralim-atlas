@@ -8,9 +8,12 @@ import {
 import {
   clearAllOptimizeResultState, clearOptimizeResultState, createMemoryStorage, deleteOptimizePreset,
   isOptimizeResultStorageKey, listOptimizePresets, loadOptimizeConfig, loadOptimizeResultState, resetOptimizeConfig,
-  saveGlobalOptimizeConfig, saveOptimizeConfig, saveOptimizePreset, saveOptimizeResultState,
-  OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY,
+  resetOptimizeResultSessionForTests, saveGlobalOptimizeConfig, saveOptimizeConfig, saveOptimizePreset,
+  saveOptimizeResultState, OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_CONFIG_GLOBAL_KEY,
+  OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY,
 } from './optimizeStore';
+import { cleanupLegacyStorage, runStartupStorageCleanup } from './storageCleanup';
+import { getGlobalToastSnapshot, resetGlobalToastForTests, subscribeGlobalToast } from './toast';
 import {
   DEFAULT_PLAYBOOK_SECTIONS, PLAYBOOK_SECTIONS, normalizeSections, readBuildSections, readGlobalSections,
   readPlaybookProgress, resetPlaybookProgress, saveBuildSections, saveGlobalSections, togglePlaybookProgress,
@@ -20,8 +23,8 @@ import type { PlaybookProgress, StorageLike } from './playbookStore';
 import type { OptimizeConfig, OptimizerResultV2 } from './sim/optimizerTypes';
 import type { AppData, Build, DataIndexes } from './types';
 import {
-  BUILDS_CORRUPT_BACKUP_KEY, BUILDS_STORAGE_KEY, loadInitialStore, readStoredBuildsRaw,
-  type BuildsRawStorage,
+  BUILDS_CORRUPT_BACKUP_KEY, BUILDS_STORAGE_KEY, BuildStore, isQuotaExceededError, loadInitialStore,
+  readStoredBuildsRaw, saveBuildsWithRecovery, type BuildsRawStorage,
 } from './store';
 
 function baseBuild(): Build {
@@ -228,7 +231,8 @@ function fakeSnapshot(buildId: string): { result: OptimizerResultV2; request: an
 }
 
 describe('optimizeStore', () => {
-  it('stores per-build configs, presets, results and clears results without touching configs', () => {
+  it('keeps optimizer results session-only, never writes result keys, and clears legacy keys', () => {
+    resetOptimizeResultSessionForTests();
     const storage = createMemoryStorage();
     expect(loadOptimizeConfig('buildA', storage)).toBeNull();
     saveOptimizeConfig('buildA', cfg('buildA'), storage);
@@ -263,7 +267,10 @@ describe('optimizeStore', () => {
     expect(saveOptimizePreset('   ', cfg('x'), storage)).toHaveLength(1);
 
     const snapA = fakeSnapshot('buildA');
-    saveOptimizeResultState('buildA', { snapshot: snapA as any, pins: ['sig1', 'sig2', 'sig1'] }, storage);
+    expect(saveOptimizeResultState('buildA', { snapshot: snapA as any, pins: ['sig1', 'sig2', 'sig1'] }, storage)).toBe(true);
+    // Results/pins stay in memory for the session only — no result keys are ever written.
+    expect(storage.getItem(`atlas.optimize.result.build.buildA.v1`)).toBeNull();
+    expect(storage.getItem(OPTIMIZE_RESULT_GLOBAL_KEY)).toBeNull();
     const loadedA = loadOptimizeResultState('buildA', storage);
     expect(loadedA).toMatchObject({ snapshot: { requestKey: 'k' }, pins: ['sig1', 'sig2', 'sig1'] });
     expect(loadedA.savedAt).toBeTruthy();
@@ -271,6 +278,7 @@ describe('optimizeStore', () => {
     const snapB = fakeSnapshot('buildB');
     saveOptimizeResultState('buildB', { snapshot: snapB as any, pins: ['b'] }, storage);
     expect(loadOptimizeResultState('buildA', storage)).toMatchObject({ snapshot: { request: { buildId: 'buildA' } }, pins: ['sig1', 'sig2', 'sig1'] });
+    expect(loadOptimizeResultState('buildB', storage)).toMatchObject({ snapshot: { request: { buildId: 'buildB' } }, pins: ['b'] });
     clearOptimizeResultState('buildA', storage);
     expect(loadOptimizeResultState('buildA', storage)).toMatchObject({ snapshot: null, pins: [] });
 
@@ -294,12 +302,14 @@ describe('optimizeStore', () => {
     expect(clearAllOptimizeResultState(iterable)).toBe(3);
     expect(map.get(`${OPTIMIZE_CONFIG_BUILD_PREFIX}b1.v1`)).toBe('{"version":1}');
     expect(map.get(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBe('{"version":1}');
+    expect(loadOptimizeResultState('buildB', storage)).toMatchObject({ snapshot: null, pins: [] });
     const memory = createMemoryStorage();
     memory.setItem(OPTIMIZE_RESULT_GLOBAL_KEY, '{}');
     expect(clearAllOptimizeResultState(memory)).toBe(1);
   });
 
   it('tolerates corrupt and blocked storage without throwing', () => {
+    resetOptimizeResultSessionForTests();
     const storage = createMemoryStorage();
     storage.setItem(OPTIMIZE_CONFIG_GLOBAL_KEY, '{not-json');
     expect(loadOptimizeConfig('x', storage)).toBeNull();
@@ -314,6 +324,10 @@ describe('optimizeStore', () => {
     expect(saveOptimizeConfig('x', cfg('a'), throwing)).toBe(false);
     expect(saveGlobalOptimizeConfig(cfg('a'), throwing)).toBe(false);
     expect(loadOptimizeResultState('x', throwing)).toEqual({ snapshot: null, pins: [] });
+    // Session results never touch a throwing storage.
+    expect(saveOptimizeResultState('x', { snapshot: fakeSnapshot('x') as any, pins: [] }, throwing)).toBe(true);
+    expect(loadOptimizeResultState('x', throwing).snapshot).not.toBeNull();
+    resetOptimizeResultSessionForTests();
   });
 });
 
@@ -427,5 +441,233 @@ describe('build store corrupt storage recovery', () => {
     expect(valid.map.has(BUILDS_CORRUPT_BACKUP_KEY)).toBe(false);
     expect(readStoredBuildsRaw(rawStorage({}).storage)).toBeNull();
     expect(loadInitialStore({} as AppData, {} as DataIndexes, rawStorage({}).storage).needsInitialSave).toBe(true);
+  });
+});
+
+describe('storage cleanup, quota auto-recovery and save failure handling', () => {
+  class QuotaStorage implements BuildsRawStorage {
+    map = new Map<string, string>();
+    capacityChars = Number.POSITIVE_INFINITY;
+    setCalls = 0;
+    constructor(initial: Record<string, string> = {}) {
+      for (const [k, v] of Object.entries(initial)) this.map.set(k, v);
+    }
+    get length() { return this.map.size; }
+    key(i: number) { return Array.from(this.map.keys())[i] ?? null; }
+    getItem(k: string) { return this.map.has(k) ? this.map.get(k)! : null; }
+    removeItem(k: string) { this.map.delete(k); }
+    chars() {
+      let total = 0;
+      for (const [k, v] of this.map) total += k.length + v.length;
+      return total;
+    }
+    setItem(k: string, v: string) {
+      this.setCalls += 1;
+      const old = this.map.get(k);
+      const others = this.chars() - (old !== undefined ? k.length + old.length : 0);
+      if (others + k.length + v.length > this.capacityChars) {
+        const err = new Error('QuotaExceededError');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      this.map.set(k, v);
+    }
+  }
+
+  function legacySeeds(): Record<string, string> {
+    return {
+      'atlas.optimize.result.global.v1': 'r'.repeat(4000),
+      'atlas.optimize.result.build.build_test.v1': 'q'.repeat(2000),
+      'siralim-atlas.iru.pending.v1': 'p'.repeat(1500),
+      'siralim-atlas.iru.votes.v1:12': 'v'.repeat(800),
+      'siralim-atlas.iru.ballots.v1:sub_1': '{"token":"ballot"}',
+      'siralim-atlas.iru.auth.v1': '{"token":"auth"}',
+      'siralim-atlas.iru.cloudSync.v1': '{"account":"sync"}',
+      [BUILDS_CORRUPT_BACKUP_KEY]: 'corrupt-backup-payload',
+      'siralim-atlas.submissions.v1': JSON.stringify([{ id: 'sub_1', title: 'Receipt', slugHint: 'receipt', createdAt: '2026-01-01T00:00:00.000Z' }]),
+      'siralim-atlas.submit-drafts.v2': JSON.stringify({ build_test: { title: 'keep draft' }, deleted_build: { title: 'orphan draft' } }),
+      'siralim-atlas.owner.token.v1': 'owner-secret',
+      'siralim.atlas.picker.recents.creature': '["creature:1"]',
+      'siralim.atlas.picker.memory.v1.build_test.creature': '{"query":"a"}',
+      'siralim.atlas.picker.memory.v1.deleted_build.creature': '{"query":"b"}',
+      'atlas.optimize.config.global.v1': '{"version":1}',
+      'atlas.optimize.config.build.build_test.v1': '{"version":1}',
+      'atlas.optimize.config.build.deleted_build.v1': '{"version":1}',
+      'atlas.playbook.progress.deleted_build.v1': '{"steps":[]}',
+      'atlas.advisor.dismissed.v1.deleted_build': '["x"]',
+      'atlas.acquisition.ui.deleted_build.v1': '{"hideDone":true}',
+      'atlas.optimize.jobs.v1': '{"version":1,"jobs":[]}',
+    };
+  }
+
+  it('cleanupLegacyStorage removes only regenerable/orphan keys and protects real data', () => {
+    const seeds = { ...legacySeeds(), [BUILDS_STORAGE_KEY]: '[]' };
+    const storage = new QuotaStorage(seeds);
+    const result = cleanupLegacyStorage(storage, { knownBuildIds: ['build_test'], removePickerMemory: true });
+    expect(result.freedBytes).toBeGreaterThan(0);
+    expect(result.freedKeys).toEqual(expect.arrayContaining([
+      'atlas.optimize.result.global.v1',
+      'atlas.optimize.result.build.build_test.v1',
+      'siralim-atlas.iru.pending.v1',
+      'siralim-atlas.iru.votes.v1:12',
+      'atlas.optimize.jobs.v1',
+      'siralim.atlas.picker.memory.v1.build_test.creature',
+      'siralim.atlas.picker.memory.v1.deleted_build.creature',
+      'atlas.optimize.config.build.deleted_build.v1',
+      'atlas.playbook.progress.deleted_build.v1',
+      'atlas.advisor.dismissed.v1.deleted_build',
+      'atlas.acquisition.ui.deleted_build.v1',
+    ]));
+    for (const key of [
+      BUILDS_STORAGE_KEY, BUILDS_CORRUPT_BACKUP_KEY, 'siralim-atlas.iru.ballots.v1:sub_1',
+      'siralim-atlas.iru.auth.v1', 'siralim-atlas.iru.cloudSync.v1', 'siralim-atlas.submissions.v1',
+      'siralim-atlas.owner.token.v1', 'siralim.atlas.picker.recents.creature',
+      'atlas.optimize.config.global.v1', 'atlas.optimize.config.build.build_test.v1',
+    ]) {
+      expect(storage.getItem(key), key).toBe(seeds[key as keyof typeof seeds] ?? '[]');
+    }
+    const drafts = JSON.parse(storage.getItem('siralim-atlas.submit-drafts.v2')!) as Record<string, unknown>;
+    expect(drafts.build_test).toBeDefined();
+    expect(drafts.deleted_build).toBeUndefined();
+    expect(storage.getItem('siralim.atlas.picker.memory.v1.build_test.creature')).toBeNull();
+  });
+
+  it('auto-frees regenerable keys on quota, retries once, emits a recovery toast, and keeps corrupt backup', () => {
+    resetGlobalToastForTests();
+    const base = baseBuild();
+    const seedBuilds = JSON.stringify([base]);
+    const seeds: Record<string, string> = {
+      ...legacySeeds(),
+      [BUILDS_STORAGE_KEY]: seedBuilds,
+    };
+    const storage = new QuotaStorage(seeds);
+    const store = new BuildStore(
+      { builds: [base], loadedAt: 1, needsInitialSave: false },
+      { meta: { snapshot: 's1' } } as unknown as AppData,
+      {} as DataIndexes,
+      storage,
+    );
+    store.updateBuild('build_test', (b) => ({ ...b, name: 'Edited Build With A Much Longer Name' }));
+    const newJson = JSON.stringify(store.getBuilds());
+    const removable = new Set([
+      'atlas.optimize.result.global.v1', 'atlas.optimize.result.build.build_test.v1',
+      'siralim-atlas.iru.pending.v1', 'siralim-atlas.iru.votes.v1:12', 'atlas.optimize.jobs.v1',
+      'siralim.atlas.picker.memory.v1.build_test.creature', 'siralim.atlas.picker.memory.v1.deleted_build.creature',
+      'atlas.optimize.config.build.deleted_build.v1', 'atlas.playbook.progress.deleted_build.v1',
+      'atlas.advisor.dismissed.v1.deleted_build', 'atlas.acquisition.ui.deleted_build.v1',
+    ]);
+    let keptChars = 0;
+    for (const [k, v] of storage.map) {
+      if (k === BUILDS_STORAGE_KEY || removable.has(k)) continue;
+      keptChars += k.length + v.length;
+    }
+    const drafts = JSON.parse(storage.getItem('siralim-atlas.submit-drafts.v2')!) as Record<string, unknown>;
+    delete drafts.deleted_build;
+    const nextDrafts = JSON.stringify(drafts);
+    keptChars += 'siralim-atlas.submit-drafts.v2'.length + nextDrafts.length - ('siralim-atlas.submit-drafts.v2'.length + storage.getItem('siralim-atlas.submit-drafts.v2')!.length);
+    storage.capacityChars = BUILDS_STORAGE_KEY.length + newJson.length + keptChars + 5;
+
+    const toasts: string[] = [];
+    const unsubscribe = subscribeGlobalToast(() => {
+      const current = getGlobalToastSnapshot();
+      if (current) toasts.push(current.message);
+    });
+    try {
+      store.flushSave();
+    } finally {
+      unsubscribe();
+    }
+    const status = store.getSaveStatuses().build_test;
+    expect(status.state).toBe('saved');
+    expect(toasts).toEqual([expect.stringMatching(/^Storage was full — freed .+ and saved\.$/)]);
+    expect(storage.getItem(BUILDS_STORAGE_KEY)).toBe(newJson);
+    expect(storage.getItem(BUILDS_CORRUPT_BACKUP_KEY)).toBe(seeds[BUILDS_CORRUPT_BACKUP_KEY]);
+    expect(storage.getItem('siralim-atlas.iru.ballots.v1:sub_1')).toBe(seeds['siralim-atlas.iru.ballots.v1:sub_1']);
+    expect(storage.getItem('siralim-atlas.iru.auth.v1')).toBe(seeds['siralim-atlas.iru.auth.v1']);
+    expect(storage.getItem('siralim-atlas.iru.cloudSync.v1')).toBe(seeds['siralim-atlas.iru.cloudSync.v1']);
+    expect(storage.getItem('siralim-atlas.submissions.v1')).toBe(seeds['siralim-atlas.submissions.v1']);
+    expect(storage.getItem('siralim-atlas.owner.token.v1')).toBe(seeds['siralim-atlas.owner.token.v1']);
+    expect(storage.getItem('atlas.optimize.result.global.v1')).toBeNull();
+    expect(storage.getItem('siralim-atlas.iru.pending.v1')).toBeNull();
+    expect(storage.getItem('siralim.atlas.picker.memory.v1.build_test.creature')).toBeNull();
+  });
+
+  it('keeps pending save and old copy on failure, toasts once, then clears on later success', () => {
+    resetGlobalToastForTests();
+    const base = baseBuild();
+    const oldJson = JSON.stringify([base]);
+    const storage = new QuotaStorage({
+      [BUILDS_STORAGE_KEY]: oldJson,
+      [BUILDS_CORRUPT_BACKUP_KEY]: 'corrupt-keep-me',
+      'inert.filler': 'f'.repeat(2000),
+    });
+    storage.capacityChars = storage.chars();
+    const store = new BuildStore(
+      { builds: [base], loadedAt: 1, needsInitialSave: false },
+      { meta: { snapshot: 's1' } } as unknown as AppData,
+      {} as DataIndexes,
+      storage,
+    );
+    const toasts: string[] = [];
+    const unsubscribe = subscribeGlobalToast(() => {
+      const current = getGlobalToastSnapshot();
+      if (current) toasts.push(current.message);
+    });
+    try {
+      store.updateBuild('build_test', (b) => ({ ...b, name: 'Much Longer Edited Build Name That Exceeds Capacity' }));
+      store.flushSave();
+      expect(store.getSaveStatuses().build_test).toMatchObject({ state: 'error', error: 'Local storage is full.' });
+      expect(storage.getItem(BUILDS_STORAGE_KEY)).toBe(oldJson);
+      expect(storage.getItem(BUILDS_CORRUPT_BACKUP_KEY)).toBe('corrupt-keep-me');
+      expect(toasts).toEqual(["Save failed. Changes aren't saved (Local storage is full)."]);
+      expect(toasts[0]).not.toContain('..');
+      // A second failed flush does not spam duplicate failure toasts.
+      store.flushSave();
+      expect(toasts).toHaveLength(1);
+      // Freeing space externally + flushing (without another edit) retries because pending was kept.
+      storage.removeItem('inert.filler');
+      store.flushSave();
+      expect(store.getSaveStatuses().build_test.state).toBe('saved');
+      expect(JSON.parse(storage.getItem(BUILDS_STORAGE_KEY)!)[0].name).toBe('Much Longer Edited Build Name That Exceeds Capacity');
+      expect(storage.getItem(BUILDS_CORRUPT_BACKUP_KEY)).toBe('corrupt-keep-me');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('boot cleanup frees legacy keys before the initial boot save and preserves corrupt backup', () => {
+    const storage = new QuotaStorage({
+      'atlas.optimize.result.global.v1': 'x'.repeat(3000),
+      'siralim-atlas.iru.pending.v1': 'y'.repeat(1000),
+      'siralim-atlas.iru.ballots.v1:sub_1': '{"token":"keep"}',
+      [BUILDS_CORRUPT_BACKUP_KEY]: 'corrupt',
+    });
+    storage.capacityChars = storage.chars() - 3500;
+    const initial = loadInitialStore({} as AppData, {} as DataIndexes, storage);
+    expect(initial.needsInitialSave).toBe(true);
+    expect(storage.getItem('atlas.optimize.result.global.v1')).toBeNull();
+    expect(storage.getItem('siralim-atlas.iru.pending.v1')).toBeNull();
+    expect(storage.getItem('siralim-atlas.iru.ballots.v1:sub_1')).toBe('{"token":"keep"}');
+    expect(storage.getItem(BUILDS_CORRUPT_BACKUP_KEY)).toBe('corrupt');
+    const store = new BuildStore(initial, {} as AppData, {} as DataIndexes, storage);
+    expect(store.getBuilds()).toEqual([]);
+    expect(storage.getItem(BUILDS_STORAGE_KEY)).toBe('[]');
+    expect(storage.getItem(BUILDS_CORRUPT_BACKUP_KEY)).toBe('corrupt');
+  });
+
+  it('saveBuildsWithRecovery handles non-quota errors and quota detection', () => {
+    expect(isQuotaExceededError({ name: 'QuotaExceededError' })).toBe(true);
+    expect(isQuotaExceededError({ name: 'NS_ERROR_DOM_QUOTA_REACHED' })).toBe(true);
+    expect(isQuotaExceededError({ code: 22 })).toBe(true);
+    expect(isQuotaExceededError({ code: 1014 })).toBe(true);
+    expect(isQuotaExceededError(new Error('QuotaExceededError'))).toBe(true);
+    expect(isQuotaExceededError(new Error('other'))).toBe(false);
+    const blocked: BuildsRawStorage = {
+      getItem: () => null,
+      setItem: () => { const e = new Error('SecurityError'); e.name = 'SecurityError'; throw e; },
+    };
+    const result = saveBuildsWithRecovery(blocked, [baseBuild()]);
+    expect(result).toMatchObject({ ok: false, error: 'Local storage is blocked in this browser.' });
+    expect(runStartupStorageCleanup(null).freedItems).toBe(0);
   });
 });

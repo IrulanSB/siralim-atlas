@@ -709,6 +709,9 @@ details > summary:focus-visible { outline: 2px solid var(--gold-bright); outline
 .update-toast { gap: 8px; padding-right: 6px; }
 .update-toast-text { font-size: 12px; }
 .update-toast-btn { flex: none; }
+.global-toast { max-width: min(460px, calc(100vw - 24px)); justify-content: center; text-align: center; }
+.global-toast.is-error { border-color: #9a4a3a; }
+.global-toast-text { font-size: 12px; overflow-wrap: anywhere; }
 .turnstile-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .turnstile-retry { flex: none; }
 
