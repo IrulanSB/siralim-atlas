@@ -38,6 +38,10 @@ import {
 } from './settingsDataTools';
 import { freeSpaceSafely } from '../../lib/storageCleanup';
 import { idbEntries, idbSet, resetIdbStoreForTests } from '../../lib/idbStore';
+import {
+  createMemoryBuildsBackend, replaceAllBuildsInDb, resetBuildsIdbForTests, setBuildsIdbBackendForTests,
+} from '../../lib/buildsIdb';
+import type { Build } from '../../lib/types';
 import { CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX } from '../../lib/storageKeys';
 import { FAVORITES_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, PLAYBOOK_PROGRESS_PREFIX, PLAYBOOK_SNAPSHOT_PREFIX, RECENTS_KEY } from './settingsDefaults';
 import {
@@ -762,6 +766,31 @@ describe('settings storage data tools', () => {
     expect(resetLocal.getItem('unrelated')).toBe('keep');
   });
 
+  it('Reset settings keeps the corrupt-builds backup; explicit row Clear still removes it with undo', () => {
+    const local = seededLocal();
+    local.setItem(CORRUPT_BUILDS_BACKUP_KEY, '[{"broken":');
+    local.setItem(SIM_OPTIONS_KEY, '{"level":100}');
+    const snapshot = snapshotAllLocalPrefKeys(local);
+    expect(Object.keys(snapshot.local)).not.toContain(CORRUPT_BUILDS_BACKUP_KEY);
+    const removed = resetSettingsKeepBuilds(local);
+    expect(removed).not.toContain(BUILD_KEY);
+    expect(removed).not.toContain(CORRUPT_BUILDS_BACKUP_KEY);
+    expect(local.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBe('[{"broken":');
+    expect(local.getItem(BUILD_KEY)).not.toBeNull();
+    expect(local.getItem(SIM_OPTIONS_KEY)).toBeNull();
+    restoreStorageSnapshot(local, null, snapshot);
+    expect(local.getItem(SIM_OPTIONS_KEY)).toBe('{"level":100}');
+    expect(local.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBe('[{"broken":');
+
+    const stats = readStorageGroupStats('corruptBackup', local);
+    expect(stats.keys).toEqual([CORRUPT_BUILDS_BACKUP_KEY]);
+    const rowSnapshot = snapshotLocalKeys(local, stats.keys);
+    expect(clearTableGroup('corruptBackup', local, null)).toEqual([CORRUPT_BUILDS_BACKUP_KEY]);
+    expect(local.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBeNull();
+    restoreStorageSnapshot(local, null, rowSnapshot);
+    expect(local.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBe('[{"broken":');
+  });
+
   it('captures and restores exact/prefixed local and session snapshots including reset undo', () => {
     const local = new MemoryStorage({ a: '1', b: '2' });
     const snapshot = snapshotLocalKeys(local, ['a', 'missing']);
@@ -922,6 +951,46 @@ describe('settings storage data tools', () => {
     expect(byId.apiCache.count).toBe(baseById.apiCache.count + 2);
     expect(merged.totalBytes).toBe(readStorageBreakdown(storage).totalBytes + idb.totalBytes);
     expect(mergeStorageBreakdownWithIdb(readStorageBreakdown(storage), null)).toEqual(readStorageBreakdown(storage));
+
+    // Saved builds moved to IndexedDB: the builds row/size/totals come from the builds DB when
+    // the legacy localStorage key is absent, and are not double-counted in fallback mode.
+    const buildsStats = { count: 3, bytes: 4242, keys: ['b1', 'b2', 'b3'] };
+    const idbWithBuilds = buildIdbStorageStats(entries, buildsStats);
+    expect(idbWithBuilds.builds).toEqual(buildsStats);
+    expect(idbWithBuilds.totalCount).toBe(8);
+    expect(idbWithBuilds.totalBytes).toBe(idb.totalBytes + 4242);
+    const idbLocal = seededLocal();
+    idbLocal.removeItem(BUILD_KEY);
+    const baseNoLegacy = readStorageBreakdown(idbLocal);
+    const mergedBuilds = mergeStorageBreakdownWithIdb(baseNoLegacy, idbWithBuilds);
+    const buildsRow = mergedBuilds.rows.find((r) => r.id === 'builds')!;
+    expect(buildsRow).toMatchObject({ count: 3, bytes: 4242 });
+    expect(mergedBuilds.buildCount).toBe(3);
+    expect(mergedBuilds.totalBytes).toBe(baseNoLegacy.totalBytes + 4242 + (idb.totalBytes - 0));
+    const fallbackLocal = seededLocal();
+    const fallbackMerged = mergeStorageBreakdownWithIdb(readStorageBreakdown(fallbackLocal), idbWithBuilds);
+    expect(fallbackMerged.rows.find((r) => r.id === 'builds')!.count).toBe(1);
+    expect(fallbackMerged.rows.find((r) => r.id === 'builds')!.bytes).toBe(baseById.builds.bytes);
+  });
+
+  it('reads builds DB count/size alongside IndexedDB cache stats', async () => {
+    resetIdbStoreForTests();
+    const backend = createMemoryBuildsBackend();
+    setBuildsIdbBackendForTests(backend);
+    try {
+      const build = { id: 'build_b1', name: 'B1', party: [] } as unknown as Build;
+      await replaceAllBuildsInDb(backend, [build], 'fresh');
+      await idbSet(`${IDB_RECEIPT_SNAPSHOT_PREFIX}sub_1`, '{}');
+      const stats = await readIdbStorageStats();
+      expect(stats.builds.count).toBe(1);
+      expect(stats.builds.keys).toEqual(['build_b1']);
+      expect(stats.builds.bytes).toBeGreaterThan(0);
+      expect(stats.submissions.count).toBe(1);
+      expect(stats.totalCount).toBe(2);
+      expect(stats.totalBytes).toBeGreaterThan(0);
+    } finally {
+      resetBuildsIdbForTests();
+    }
   });
 
   it('freeSpaceSafely removes legacy/orphan/picker/expired cache data and protects real data', async () => {

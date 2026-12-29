@@ -3,14 +3,16 @@ import type { ChangeEvent } from 'react';
 import { AlertTriangle, Database, Download, FileJson, Sparkles, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../../components/ui';
 import { useBuilds } from '../../lib/store';
+import type { Build } from '../../lib/types';
 import { cancelAllAndClearOptimizerData } from '../../lib/optimizeJobs';
 import { clearPersistedOptimizeJobsIdb } from '../../lib/optimizeJobsCore';
 import { clearIruApiCache } from '../../lib/iruApi';
 import { clearReceiptSnapshots, hydrateReceiptSnapshots } from '../../lib/submissions';
 import { freeSpaceSafely, formatFreedBytes } from '../../lib/storageCleanup';
 import { idbClear } from '../../lib/idbStore';
+import { clearBuildsDatabase } from '../../lib/buildsIdb';
 import {
-  APP_VERSION, BUILDS_STORAGE_KEY, applyBackup, downloadBackup, exportBackup, resetLocalData,
+  APP_VERSION, applyBackup, downloadBackup, exportBackup, resetLocalData,
   summarizeBackup, validateBackup, type BackupSummary, type BackupV1,
 } from '../../lib/backup';
 import {
@@ -63,7 +65,7 @@ export interface StorageSectionProps {
 }
 
 export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageSectionProps) {
-  const { builds, deleteBuild, saveStatuses } = useBuilds();
+  const { builds, deleteBuild, saveStatuses, replaceAllBuilds, flushPendingBuilds } = useBuilds();
   const saveStatusesRef = useRef(saveStatuses);
   saveStatusesRef.current = saveStatuses;
 
@@ -127,8 +129,9 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       if (!pending) break;
       await new Promise<void>((resolve) => { window.setTimeout(resolve, 50); });
     }
+    try { await flushPendingBuilds(); } catch { /* best-effort */ }
     await new Promise<void>((resolve) => { window.setTimeout(resolve, 30); });
-  }, []);
+  }, [flushPendingBuilds]);
 
   /**
    * Optimizer data clear: use the OptimizeJobs helper so active/paused/queued jobs and workers
@@ -342,7 +345,12 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     setError(null);
     try {
       await waitForPendingSaves();
-      applyBackup(window.localStorage, importPreview.backup);
+      await applyBackup(window.localStorage, importPreview.backup, {
+        persistBuilds: async (restoredBuilds) => {
+          const result = await replaceAllBuilds(restoredBuilds);
+          if (!result.ok) throw new Error(result.error ?? 'Could not save builds.');
+        },
+      });
       reloadHome();
     } catch {
       setApplying(false);
@@ -370,14 +378,16 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const deleteAllBuilds = () => {
     const count = builds.length;
     if (count === 0) return;
-    const snapshot = JSON.stringify(builds);
+    const snapshot = builds.map((build) => JSON.parse(JSON.stringify(build)) as Build);
     for (const build of builds) deleteBuild(build.id);
     bump();
     onNotify({
       message: `Deleted ${pluralize(count, 'saved build')}.`,
       undo: () => {
-        try { getLocalStorageSafe()?.setItem(BUILDS_STORAGE_KEY, snapshot); } catch { /* ignore */ }
-        window.location.reload();
+        void (async () => {
+          const result = await replaceAllBuilds(snapshot);
+          if (result.ok) window.location.reload();
+        })();
       },
     });
   };
@@ -505,6 +515,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       resetLocalData(localStore);
       await clearReceiptSnapshots();
       await idbClear();
+      await clearBuildsDatabase();
       clearSessionStorage(getSessionStorageSafe());
       try { await clearSpriteCaches(); } catch { /* ignore cache delete failure */ }
       reloadHome();
@@ -556,8 +567,10 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         <div className="settings-usage-head">
           <span className="settings-usage-title">Estimated localStorage usage</span>
           <InfoTip label="Estimated localStorage usage">
-            Browsers enforce different localStorage quotas (about 5 MB of characters). Usage is
-            estimated at 2 bytes per character across every local key on this site.
+            Browsers enforce different localStorage quotas (about 5 million characters, estimated
+            here as ~10.0 MB at 2 bytes per character). Usage is estimated at 2 bytes per character
+            across every local key on this site. Saved builds, snapshots and caches live in
+            IndexedDB and don&apos;t use this quota.
           </InfoTip>
           <span className="settings-usage-value">
             {formatBytes(usage.usedBytes)} of ~{formatBytes(usage.quotaBytes)} ({usage.percent}%)
@@ -577,7 +590,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           />
         </div>
         <p className="settings-hint">
-          Estimated quota ~5,242,880 chars (≈ 10.5 MB; browser-dependent). IndexedDB caches are listed below and don&apos;t use this quota.
+          Estimated quota ~{usage.quotaChars.toLocaleString('en-US')} chars (~{formatBytes(usage.quotaBytes)} at 2 bytes per character; binary units, browser-dependent). Saved builds and snapshots live in IndexedDB and don&apos;t use this quota.
         </p>
       </div>
 

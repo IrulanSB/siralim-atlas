@@ -1,8 +1,8 @@
 /**
  * Cloud build sync engine for optional Atlas accounts.
  *
- * Connects the local saved-build library (`siralim-atlas.builds.v1` / Builds store) to the
- * iru-api `/v1/me/builds*` endpoints. All network work goes through an injected `CloudSyncApi`
+ * Connects the local saved-build library (Builds store: IndexedDB with localStorage fallback)
+ * to the iru-api `/v1/me/builds*` endpoints. All network work goes through an injected `CloudSyncApi`
  * and local reads/writes go through a small host adapter, so the merge/conflict/push/prompt
  * logic is pure enough to unit test without a browser or backend.
  *
@@ -882,7 +882,7 @@ export interface CloudSyncHost {
   state: CloudSyncState;
   saveState: (state: CloudSyncState) => void;
   readBuilds: () => Build[];
-  applyMutations: (mutations: LocalBuildMutation[]) => boolean;
+  applyMutations: (mutations: LocalBuildMutation[]) => boolean | Promise<boolean>;
   isActive?: () => boolean;
   now?: () => number;
   limits?: Partial<AccountLimits> | null;
@@ -974,7 +974,7 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
   const items = Array.from(collected.values());
   const merged = mergeRemoteItems(state, host.readBuilds(), items, now());
   if (merged.mutations.length > 0) {
-    const applied = host.applyMutations(merged.mutations);
+    const applied = await host.applyMutations(merged.mutations);
     if (!applied) {
       commit();
       return errorResult(result, 'error', {
@@ -1493,7 +1493,7 @@ export async function resolveCloudConflict(
     const mutations: LocalBuildMutation[] = [];
     if (server.deletedAt) {
       if (local) mutations.push({ type: 'remove', id });
-      if (mutations.length > 0 && !host.applyMutations(mutations)) {
+      if (mutations.length > 0 && !(await host.applyMutations(mutations))) {
         return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
       }
       state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true });
@@ -1502,7 +1502,7 @@ export async function resolveCloudConflict(
       if (!serverBuild) {
         return { state, status: 'error', message: 'The cloud copy could not be read on this device.' };
       }
-      if (!host.applyMutations([{ type: 'upsert', build: serverBuild }])) {
+      if (!(await host.applyMutations([{ type: 'upsert', build: serverBuild }]))) {
         return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
       }
       state = withBuildEntry(state, id, { version: server.version, hash: hashBuild(serverBuild), serverUpdatedAt: server.updatedAt, deleted: false });
@@ -1533,7 +1533,7 @@ export async function resolveCloudConflict(
       mutations.push({ type: 'upsert', build: serverBuild });
       state = withBuildEntry(state, id, { version: server.version, hash: hashBuild(serverBuild), serverUpdatedAt: server.updatedAt, deleted: false });
     }
-    if (!host.applyMutations(mutations)) {
+    if (!(await host.applyMutations(mutations))) {
       return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
     }
     state = withoutConflict(state, id);
@@ -1603,7 +1603,7 @@ export async function resolveCloudConflict(
     const newId = generateLocalBuildId(existingIds);
     const timestamp = iso();
     const copy: Build = { ...local, id: newId, createdAt: timestamp, updatedAt: timestamp };
-    if (!host.applyMutations([{ type: 'upsert', build: copy }, { type: 'remove', id }])) {
+    if (!(await host.applyMutations([{ type: 'upsert', build: copy }, { type: 'remove', id }]))) {
       return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
     }
     state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true });

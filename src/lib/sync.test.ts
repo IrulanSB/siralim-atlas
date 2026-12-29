@@ -826,3 +826,50 @@ describe('community Simulated evidence and live shared builds', () => {
     expect(byId.get('sub_changes')).toMatchObject({ status: 'needs_changes', reviewerNote: 'Add relic' });
   });
 });
+
+describe('cloud sync async host adapter (IndexedDB-backed store)', () => {
+  it('awaits async applyMutations before committing conflict resolution state', async () => {
+    const local = makeBuild(ID_A, 'Local Version');
+    const server = makeCloudItem(makeBuild(ID_A, 'Server Version'), 2, isoAt(20));
+    const fake = makeFakeApi([server]);
+    const state: CloudSyncState = {
+      ...createEmptyCloudSyncState(ACCOUNT), initialized: true, builds: {},
+      conflicts: { [ID_A]: { id: ID_A, title: 'Local Version', local, server, reason: 'both_changed', detectedAt: isoAt(1) } },
+    };
+    state.builds[ID_A] = { version: 1, hash: 'old', serverUpdatedAt: isoAt(1), deleted: false };
+    const hostBuilds = [cloneBuild(local)];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let appliedMutations = 0;
+    const host = {
+      accountId: ACCOUNT,
+      api: fake.api,
+      state,
+      limits: undefined,
+      saveState(next: CloudSyncState) { host.state = next; },
+      readBuilds: () => hostBuilds,
+      applyMutations: async (mutations: Parameters<CloudSyncHost['applyMutations']>[0]) => {
+        await gate;
+        appliedMutations += mutations.length;
+        hostBuilds.splice(0, hostBuilds.length, ...applyLocalMutations(hostBuilds, mutations));
+        return true;
+      },
+      now: () => T0 + 500_000,
+    };
+    let settled = false;
+    const promise = resolveCloudConflict(host as unknown as CloudSyncHost, ID_A, 'use_server').then((res) => {
+      settled = true;
+      return res;
+    });
+    await Promise.resolve();
+    expect(appliedMutations).toBe(0);
+    expect(settled).toBe(false);
+    release();
+    const result = await promise;
+    expect(result).toMatchObject({ status: 'ok' });
+    expect(appliedMutations).toBe(1);
+    expect(hostBuilds[0].name).toBe('Server Version');
+    expect(host.state.conflicts[ID_A]).toBeUndefined();
+    expect(host.state.builds[ID_A]).toMatchObject({ version: 2, deleted: false });
+  });
+});

@@ -8,11 +8,17 @@ import {
 } from './buildHistory';
 import type { BuildHistoryState } from './buildHistory';
 import {
-  cleanupLegacyStorage, formatFreedBytes, removeBuildScopedStorageKeys, runStartupStorageCleanup,
-  type CleanupStorage,
+  cleanupLegacyStorage, formatFreedBytes, freeIndexedDbSpaceSafely, removeBuildScopedStorageKeys,
+  runStartupStorageCleanup, type CleanupStorage,
 } from './storageCleanup';
 import { showGlobalToast } from './toast';
 import { clearOptimizeResultState } from './optimizeStore';
+import {
+  createIndexedDbBuildsBackend, isBuildsDbMarker, makeBuildsDbMarker, parseBuildsDbRaw,
+  serializeBuildsDbRawForBackup, verifyBuildsDbContent,
+  type BuildsDbMarkerSource, type BuildsDbRawSnapshot, type BuildsDbWriteBatch, type BuildsIdbBackend,
+  type ParsedBuildsDb,
+} from './buildsIdb';
 
 export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
 export const BUILDS_CORRUPT_BACKUP_KEY = `${BUILDS_STORAGE_KEY}.corrupt-backup`;
@@ -50,16 +56,21 @@ interface BuildsContextValue {
   saveStatuses: Record<string, BuildSaveStatus>;
   /**
    * Applies cloud-sync local changes (pulled builds / conflict resolutions) and writes the
-   * build library to localStorage immediately so sync state never runs ahead of local data.
-   * Returns the resulting builds array (same reference when unchanged).
+   * changed builds/order immediately so sync state never runs ahead of local data.
+   * Resolves with the resulting builds array and whether the write persisted.
    */
-  applySyncedBuilds: (updater: (builds: Build[]) => Build[]) => { builds: Build[]; persisted: boolean };
+  applySyncedBuilds: (updater: (builds: Build[]) => Build[]) => Promise<{ builds: Build[]; persisted: boolean }>;
+  /** Replace the whole saved-build library (backup restore / delete-builds undo). */
+  replaceAllBuilds: (builds: Build[]) => Promise<SaveBuildsResult>;
+  /** Wait for any pending/in-flight build persistence write to finish. */
+  flushPendingBuilds: () => Promise<boolean>;
 }
 
 type BuildActions = Pick<
   BuildsContextValue,
   'createBuild' | 'importBuild' | 'updateBuild' | 'patchBuild' | 'deleteBuild' | 'duplicateBuild'
   | 'undoBuild' | 'redoBuild' | 'canUndo' | 'canRedo' | 'applySyncedBuilds'
+  | 'replaceAllBuilds' | 'flushPendingBuilds'
 >;
 
 const DEFAULT_SAVED_STATUS: BuildSaveStatus = Object.freeze({ state: 'saved' });
@@ -234,6 +245,66 @@ export function saveBuildsWithRecovery(
   }
 }
 
+function describeBuildsDbError(err: unknown): string {
+  if (isQuotaExceededError(err)) return 'Browser storage is full.';
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) {
+    const message = String((err as { message?: unknown }).message ?? '').trim();
+    if (message) return message;
+  }
+  return 'Saved builds database is unavailable.';
+}
+
+/**
+ * Write one atomic batch to the builds IndexedDB. On quota failure, free only regenerable data
+ * (localStorage legacy/cache/orphan/picker keys + IndexedDB API cache/job metadata) and retry
+ * once; never touches builds, snapshots, corrupt backup, receipts, drafts, notes or auth.
+ */
+async function writeBuildsDbBatchWithRecovery(
+  backend: BuildsIdbBackend,
+  storage: BuildsRawStorage | null,
+  batch: BuildsDbWriteBatch,
+  knownBuildIds: readonly string[],
+): Promise<SaveBuildsResult> {
+  try {
+    await backend.writeBatch(batch);
+    return { ok: true };
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      const cleanup = cleanupLegacyStorage(storage as unknown as CleanupStorage | null, {
+        knownBuildIds,
+        removePickerMemory: true,
+        removeLegacy: true,
+      });
+      let idbFreedBytes = 0;
+      let idbFreedKeys: string[] = [];
+      try {
+        const idbCleanup = await freeIndexedDbSpaceSafely({ expiredCacheOnly: false });
+        idbFreedBytes = idbCleanup.freedBytes;
+        idbFreedKeys = idbCleanup.freedKeys;
+      } catch {
+        // Best-effort asynchronous cache cleanup.
+      }
+      const freedBytes = cleanup.freedBytes + idbFreedBytes;
+      const freedKeys = [...cleanup.freedKeys, ...idbFreedKeys];
+      try {
+        await backend.writeBatch(batch);
+        return { ok: true, recovered: true, freedBytes, freedKeys };
+      } catch (err2) {
+        return { ok: false, error: describeBuildsDbError(err2), freedBytes, freedKeys };
+      }
+    }
+    // Non-quota failure (e.g. connection dropped/closed): the backend resets its connection on
+    // failure, so retry the same atomic batch once before surfacing an error.
+    try {
+      await backend.writeBatch(batch);
+      return { ok: true };
+    } catch (err2) {
+      return { ok: false, error: describeBuildsDbError(err2) };
+    }
+  }
+}
+
 export interface InitialStore {
   builds: Build[];
   loadedAt: number;
@@ -286,6 +357,345 @@ export function loadInitialStore(
   return { builds, loadedAt, needsInitialSave: changed || normalizedChanged };
 }
 
+/* --------------------------------------------------------------------------
+   Saved-builds IndexedDB hydration + legacy migration
+   -------------------------------------------------------------------------- */
+
+export type BuildsPersistenceMode = 'indexeddb' | 'localStorage';
+
+export interface InitialBuildsPending {
+  upsertIds: string[];
+  deleteIds: string[];
+}
+
+export interface HydratedBuildStore {
+  initial: InitialStore;
+  mode: BuildsPersistenceMode;
+  idb: BuildsIdbBackend | null;
+  storage: BuildsRawStorage | null;
+  /** Normalized/migrated builds from a ready DB that still need to be written back. */
+  pendingInitial?: InitialBuildsPending | null;
+  warning?: string | null;
+}
+
+export interface HydrateBuildStoreOptions {
+  storage?: BuildsRawStorage | null;
+  /** Injected backend for tests; `null` disables IndexedDB (localStorage fallback). */
+  idbBackend?: BuildsIdbBackend | null;
+  /** Injected IDBFactory for tests (defaults to global indexedDB). */
+  idbFactory?: IDBFactory | null;
+  now?: () => number;
+}
+
+function safeJson(value: unknown): string | null {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
+}
+
+function fallbackHydration(
+  data: AppData,
+  index: DataIndexes,
+  storage: BuildsRawStorage | null,
+  loadedAt: number,
+  preserveLegacyRaw = false,
+): HydratedBuildStore {
+  const loaded = loadInitialStore(data, index, storage);
+  const initial = preserveLegacyRaw ? { ...loaded, needsInitialSave: false } : loaded;
+  return { initial, mode: 'localStorage', idb: null, storage };
+}
+
+function withWarning(result: HydratedBuildStore, message: string, tone: 'info' | 'error' = 'error'): HydratedBuildStore {
+  showGlobalToast(message, { tone });
+  return { ...result, warning: message };
+}
+
+function backupCorruptIdbRaw(storage: BuildsRawStorage | null, rawJson: string): boolean {
+  if (!storage) return false;
+  try {
+    return backupCorruptBuildsPayload(storage, rawJson);
+  } catch {
+    return false;
+  }
+}
+
+function hydrateReadyDb(
+  backend: BuildsIdbBackend,
+  parsed: Extract<ParsedBuildsDb, { status: 'ready' }>,
+  raw: BuildsDbRawSnapshot,
+  data: AppData,
+  index: DataIndexes,
+  storage: BuildsRawStorage | null,
+  loadedAt: number,
+): HydratedBuildStore {
+  let migrated: Build[];
+  try {
+    migrated = migrateStoredBuilds(parsed.builds);
+  } catch {
+    backupCorruptIdbRaw(storage, serializeBuildsDbRawForBackup(raw));
+    return withWarning(
+      fallbackHydration(data, index, storage, loadedAt),
+      'Saved builds database could not be migrated; local storage is used for this session.',
+      'error',
+    );
+  }
+  let normalized: Build[];
+  try {
+    normalized = migrated.map((build) => normalizeBuildGems(build, data, index));
+  } catch {
+    backupCorruptIdbRaw(storage, serializeBuildsDbRawForBackup(raw));
+    return withWarning(
+      fallbackHydration(data, index, storage, loadedAt),
+      'Saved builds database could not be migrated; local storage is used for this session.',
+      'error',
+    );
+  }
+  const rawById = new Map(raw.records.map((record) => [record.id, record.value]));
+  const upsertIds: string[] = [];
+  const kept = new Set<string>();
+  for (const build of normalized) {
+    if (kept.has(build.id)) continue;
+    kept.add(build.id);
+    const stored = rawById.get(build.id);
+    if (stored === undefined || safeJson(stored) !== safeJson(build)) upsertIds.push(build.id);
+  }
+  const deleteIds = parsed.builds.filter((build) => !kept.has(build.id)).map((build) => build.id);
+  const order = normalized.map((build) => build.id);
+  const orderChanged = parsed.ids.length !== order.length || parsed.ids.some((id, i) => id !== order[i]);
+  const needsSave = upsertIds.length > 0 || deleteIds.length > 0 || orderChanged;
+  try {
+    runStartupStorageCleanup(storage as CleanupStorage | null, order);
+  } catch {
+    // Best-effort orphan cleanup; never block loading the library.
+  }
+  return {
+    initial: { builds: normalized, loadedAt, needsInitialSave: false },
+    mode: 'indexeddb',
+    idb: backend,
+    storage,
+    pendingInitial: needsSave ? { upsertIds, deleteIds } : null,
+  };
+}
+
+async function initializeEmptyBuildsDb(
+  backend: BuildsIdbBackend,
+  data: AppData,
+  index: DataIndexes,
+  storage: BuildsRawStorage | null,
+  loadedAt: number,
+  now: () => number,
+): Promise<HydratedBuildStore> {
+  try {
+    await backend.writeBatch({
+      clearBuilds: true,
+      order: [],
+      marker: makeBuildsDbMarker('migrating', 'fresh', 0, now()),
+    });
+    const readBack = await backend.readRaw();
+    const verified = verifyBuildsDbContent(readBack, [], [], { state: 'migrating', source: 'fresh' });
+    if (!verified.ok) throw new Error(verified.issue);
+    await backend.writeBatch({ marker: makeBuildsDbMarker('ready', 'fresh', 0, now()) });
+    try { runStartupStorageCleanup(storage as CleanupStorage | null, []); } catch { /* best-effort */ }
+    return {
+      initial: { builds: [], loadedAt, needsInitialSave: false },
+      mode: 'indexeddb',
+      idb: backend,
+      storage,
+    };
+  } catch {
+    try { await backend.clearBuildsAndMeta(); } catch { /* ignore rollback failure */ }
+    return fallbackHydration(data, index, storage, loadedAt);
+  }
+}
+
+async function migrateLegacyToBuildsDb(
+  backend: BuildsIdbBackend,
+  legacy: StoredBuildsRaw,
+  data: AppData,
+  index: DataIndexes,
+  storage: BuildsRawStorage | null,
+  loadedAt: number,
+  now: () => number,
+): Promise<HydratedBuildStore> {
+  if (legacy.corrupt && !legacy.backedUp) {
+    // Unreadable legacy payload could not be backed up: leave the primary key untouched.
+    return fallbackHydration(data, index, storage, loadedAt);
+  }
+  let builds: Build[];
+  try {
+    const migrated = legacy.corrupt ? [] : migrateStoredBuilds(legacy.value);
+    const normalized = migrated.map((build) => normalizeBuildGems(build, data, index));
+    builds = [];
+    const seen = new Set<string>();
+    for (const build of normalized) {
+      if (seen.has(build.id)) continue;
+      seen.add(build.id);
+      builds.push(build);
+    }
+  } catch {
+    return fallbackHydration(data, index, storage, loadedAt);
+  }
+  const ids = builds.map((build) => build.id);
+  const source: BuildsDbMarkerSource = 'legacy';
+  try {
+    await backend.writeBatch({
+      clearBuilds: true,
+      puts: builds.map((build) => ({ id: build.id, build })),
+      order: ids,
+      marker: makeBuildsDbMarker('migrating', source, builds.length, now()),
+    });
+    const readBack = await backend.readRaw();
+    const verified = verifyBuildsDbContent(readBack, builds, ids, { state: 'migrating', source });
+    if (!verified.ok) throw new Error(verified.issue);
+    await backend.writeBatch({ marker: makeBuildsDbMarker('ready', source, builds.length, now()) });
+    const readyCheck = await backend.readRaw();
+    const verifiedReady = verifyBuildsDbContent(readyCheck, builds, ids, { state: 'ready', source });
+    if (!verifiedReady.ok) throw new Error(verifiedReady.issue);
+    if (!storage || typeof storage.removeItem !== 'function') {
+      throw new Error('Legacy builds storage cannot be cleared.');
+    }
+    storage.removeItem(BUILDS_STORAGE_KEY);
+  } catch {
+    try { await backend.clearBuildsAndMeta(); } catch { /* ignore rollback failure */ }
+    // Leave the legacy localStorage key untouched so the next boot can retry the migration.
+    return fallbackHydration(data, index, storage, loadedAt, true);
+  }
+  try { runStartupStorageCleanup(storage as CleanupStorage | null, ids); } catch { /* best-effort */ }
+  return {
+    initial: { builds, loadedAt, needsInitialSave: false },
+    mode: 'indexeddb',
+    idb: backend,
+    storage,
+  };
+}
+
+function migratingSnapshotAsReady(raw: BuildsDbRawSnapshot): Extract<ParsedBuildsDb, { status: 'ready' }> | null {
+  if (!isBuildsDbMarker(raw.marker) || raw.marker.state !== 'migrating') return null;
+  const synthetic: ParsedBuildsDb = parseBuildsDbRaw({
+    ...raw,
+    marker: { ...raw.marker, state: 'ready' },
+  });
+  return synthetic.status === 'ready' ? synthetic : null;
+}
+
+async function hydrateFromBuildsDb(
+  backend: BuildsIdbBackend,
+  data: AppData,
+  index: DataIndexes,
+  storage: BuildsRawStorage | null,
+  loadedAt: number,
+  now: () => number,
+): Promise<HydratedBuildStore> {
+  let raw: BuildsDbRawSnapshot;
+  try {
+    raw = await backend.readRaw();
+  } catch {
+    return withWarning(
+      fallbackHydration(data, index, storage, loadedAt),
+      'Saved builds database could not be read; local storage is used for this session.',
+      'error',
+    );
+  }
+  const parsed = parseBuildsDbRaw(raw);
+  if (parsed.status === 'corrupt') {
+    backupCorruptIdbRaw(storage, parsed.rawJson);
+    return withWarning(
+      fallbackHydration(data, index, storage, loadedAt),
+      'Saved builds database is unreadable; local storage is used for this session.',
+      'error',
+    );
+  }
+  if (parsed.status === 'ready') {
+    return hydrateReadyDb(backend, parsed, raw, data, index, storage, loadedAt);
+  }
+  if (parsed.status === 'migrating') {
+    const legacy = readStoredBuildsRaw(storage);
+    if (legacy !== null) {
+      return migrateLegacyToBuildsDb(backend, legacy, data, index, storage, loadedAt, now);
+    }
+    const ready = migratingSnapshotAsReady(raw);
+    if (ready) {
+      try {
+        await backend.writeBatch({
+          marker: makeBuildsDbMarker('ready', ready.marker.source, ready.builds.length, now()),
+        });
+        return hydrateReadyDb(backend, ready, raw, data, index, storage, loadedAt);
+      } catch {
+        return withWarning(
+          fallbackHydration(data, index, storage, loadedAt),
+          'Saved builds database migration could not be completed; local storage is used for this session.',
+          'error',
+        );
+      }
+    }
+    backupCorruptIdbRaw(storage, serializeBuildsDbRawForBackup(raw));
+    return withWarning(
+      fallbackHydration(data, index, storage, loadedAt),
+      'Saved builds database migration is incomplete; local storage is used for this session.',
+      'error',
+    );
+  }
+  // Empty database (no marker, no records).
+  const legacy = readStoredBuildsRaw(storage);
+  if (legacy !== null) {
+    return migrateLegacyToBuildsDb(backend, legacy, data, index, storage, loadedAt, now);
+  }
+  return initializeEmptyBuildsDb(backend, data, index, storage, loadedAt, now);
+}
+
+/**
+ * Open/read/migrate the saved-builds IndexedDB database before the app renders. Falls back to
+ * the existing localStorage backend (never memory-only) when IndexedDB is unavailable/blocked
+ * or when migration fails; the legacy key is only removed after a verified IDB write.
+ */
+export async function hydrateBuildStore(
+  data: AppData,
+  index: DataIndexes,
+  options: HydrateBuildStoreOptions = {},
+): Promise<HydratedBuildStore> {
+  const now = options.now ?? (() => Date.now());
+  const loadedAt = now();
+  const storage = options.storage !== undefined ? options.storage : defaultBuildsStorage();
+  let backend: BuildsIdbBackend | null = null;
+  if (options.idbBackend === null) {
+    backend = null;
+  } else if (options.idbBackend) {
+    backend = options.idbBackend;
+  } else {
+    try {
+      const factory = options.idbFactory !== undefined
+        ? options.idbFactory
+        : (typeof indexedDB !== 'undefined' ? indexedDB : null);
+      if (factory) backend = createIndexedDbBuildsBackend(factory);
+    } catch {
+      backend = null;
+    }
+  }
+  if (backend) {
+    try {
+      await backend.open();
+    } catch {
+      try { backend.close?.(); } catch { /* ignore */ }
+      backend = null;
+    }
+  }
+  if (backend) {
+    try {
+      return await hydrateFromBuildsDb(backend, data, index, storage, loadedAt, now);
+    } catch {
+      try { backend.close?.(); } catch { /* ignore */ }
+      return withWarning(
+        fallbackHydration(data, index, storage, loadedAt),
+        'Saved builds database is unavailable; local storage is used for this session.',
+        'error',
+      );
+    }
+  }
+  return fallbackHydration(data, index, storage, loadedAt);
+}
+
 interface LibraryState {
   builds: Build[];
   history: Record<string, BuildHistoryState>;
@@ -309,29 +719,44 @@ function markStatusesSaving(
   return next ?? prev;
 }
 
+export interface BuildStoreOptions {
+  /** When provided, the store persists incrementally to this IndexedDB backend. */
+  idbBackend?: BuildsIdbBackend | null;
+  /** Normalized/migrated builds from a ready DB that still need to be written back. */
+  initialPending?: InitialBuildsPending | null;
+}
+
 export class BuildStore {
   private data: AppData;
   private index: DataIndexes;
   private storage: BuildsRawStorage | null;
+  private idb: BuildsIdbBackend | null;
   private state: StoreState;
   private full: BuildsContextValue;
   private readonly actions: BuildActions;
   private listeners = new Set<() => void>();
-  private pendingIds = new Set<string>();
+  private pendingUpserts = new Map<string, number>();
+  private pendingDeletes = new Map<string, number>();
   private pendingSave = false;
   private saveTimer: number | null = null;
   private buildJsonCache = new WeakMap<Build, string>();
   private failureNotified = false;
+  private changeSeq = 0;
+  private idbWriteQueue: Promise<void> = Promise.resolve();
+  private idbDrain: Promise<boolean> | null = null;
+  private idbDrainRequested = false;
 
   constructor(
     initial: InitialStore,
     data: AppData,
     index: DataIndexes,
     storage: BuildsRawStorage | null = defaultBuildsStorage(),
+    options: BuildStoreOptions = {},
   ) {
     this.data = data;
     this.index = index;
     this.storage = storage;
+    this.idb = options.idbBackend ?? null;
     this.state = {
       builds: initial.builds,
       history: {},
@@ -349,9 +774,11 @@ export class BuildStore {
       canUndo: this.canUndo,
       canRedo: this.canRedo,
       applySyncedBuilds: this.applySyncedBuilds,
+      replaceAllBuilds: this.replaceAllBuilds,
+      flushPendingBuilds: this.flushPendingBuilds,
     };
     this.full = { ...this.actions, builds: this.state.builds, saveStatuses: this.state.saveStatuses };
-    if (initial.needsInitialSave) {
+    if (initial.needsInitialSave && !this.idb) {
       // Only write on boot when the stored library was missing or migrated; mark it saved.
       const result = saveBuildsWithRecovery(this.storage, this.state.builds, this.buildJsonCache);
       const now = Date.now();
@@ -369,7 +796,29 @@ export class BuildStore {
       }
       this.state = { ...this.state, saveStatuses: nextStatuses };
       this.full = { ...this.actions, builds: this.state.builds, saveStatuses: nextStatuses };
+    } else if (this.idb) {
+      const pending = options.initialPending ?? null;
+      if (pending) {
+        for (const id of pending.deleteIds) this.markPendingDelete(id);
+        for (const id of pending.upsertIds) this.markPendingUpsert(id);
+      } else if (initial.needsInitialSave) {
+        for (const b of this.state.builds) this.markPendingUpsert(b.id);
+      }
+      if (this.pendingUpserts.size > 0 || this.pendingDeletes.size > 0 || this.pendingSave) {
+        this.pendingSave = this.pendingUpserts.size > 0 || this.pendingDeletes.size > 0;
+        const statuses = { ...this.state.saveStatuses };
+        for (const id of this.pendingUpserts.keys()) {
+          if (statuses[id]) statuses[id] = { state: 'saving', at: initial.loadedAt };
+        }
+        this.state = { ...this.state, saveStatuses: statuses };
+        this.full = { ...this.actions, builds: this.state.builds, saveStatuses: statuses };
+        void this.flushSave();
+      }
     }
+  }
+
+  getPersistenceMode(): BuildsPersistenceMode {
+    return this.idb ? 'indexeddb' : 'localStorage';
   }
 
   setSources(data: AppData, index: DataIndexes): void {
@@ -431,14 +880,33 @@ export class BuildStore {
     for (const listener of [...this.listeners]) listener();
   }
 
+  private nextSeq(): number {
+    this.changeSeq += 1;
+    return this.changeSeq;
+  }
+
+  private markPendingUpsert(id: string): void {
+    if (id) {
+      this.pendingUpserts.set(id, this.nextSeq());
+      this.pendingDeletes.delete(id);
+    }
+  }
+
+  private markPendingDelete(id: string): void {
+    if (id) {
+      this.pendingDeletes.set(id, this.nextSeq());
+      this.pendingUpserts.delete(id);
+    }
+  }
+
   private scheduleSave(...changedIds: string[]): void {
-    for (const id of changedIds) this.pendingIds.add(id);
+    for (const id of changedIds) this.markPendingUpsert(id);
     this.pendingSave = true;
     if (typeof window === 'undefined') return;
     if (this.saveTimer != null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
-      this.flushSave();
+      void this.flushSave();
     }, SAVE_DEBOUNCE_MS);
   }
 
@@ -457,7 +925,7 @@ export class BuildStore {
           delete next[id];
           changed = true;
         }
-        this.pendingIds.delete(id);
+        this.markPendingDelete(id);
       }
       if (changed && next) saveStatuses = next;
     }
@@ -473,43 +941,29 @@ export class BuildStore {
       // Deletions must reach storage immediately: a debounced timer could be cancelled
       // by a reload, resurrecting the deleted build on next launch.
       this.pendingSave = true;
-      this.flushSave();
+      void this.flushSave();
     }
   }
 
-  flushSave = (): void => {
-    if (this.saveTimer != null && typeof window !== 'undefined') {
-      window.clearTimeout(this.saveTimer);
-      this.saveTimer = null;
-    }
-    if (!this.pendingSave) return;
+  private updateStatusesAfterResult(
+    result: SaveBuildsResult,
+    now: number,
+    changedIds: ReadonlySet<string>,
+    fallbackError: string,
+    stillPending?: ReadonlySet<string>,
+  ): void {
     const snapshot = this.state.builds;
-    const pendingIds = new Set(this.pendingIds);
-    const result = saveBuildsWithRecovery(this.storage, snapshot, this.buildJsonCache);
-    const now = Date.now();
-    if (result.ok) {
-      // Only drop pending/dirty flags after a successful write; on failure they stay set so
-      // a later edit/visibility flush retries saving the full library.
-      this.pendingSave = false;
-      this.pendingIds.clear();
-      if (result.recovered) {
-        showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
-      }
-      this.failureNotified = false;
-    } else {
-      this.pendingSave = true;
-      if (!this.failureNotified) {
-        this.failureNotified = true;
-        showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
-      }
-    }
     const prevStatuses = this.state.saveStatuses;
     const nextStatuses: Record<string, BuildSaveStatus> = {};
     let statusesChanged = false;
     for (const b of snapshot) {
       const existing = prevStatuses[b.id];
       if (result.ok) {
-        if (pendingIds.has(b.id) || !existing || existing.state !== 'saved') {
+        if (stillPending?.has(b.id)) {
+          const keep: BuildSaveStatus = existing ?? { state: 'saving' };
+          if (keep !== existing) statusesChanged = true;
+          nextStatuses[b.id] = keep;
+        } else if (changedIds.has(b.id) || !existing || existing.state !== 'saved') {
           nextStatuses[b.id] = { state: 'saved', at: now };
           statusesChanged = true;
         } else {
@@ -519,7 +973,7 @@ export class BuildStore {
         const nextError: BuildSaveStatus = {
           state: 'error',
           ...(existing?.at !== undefined ? { at: existing.at } : {}),
-          error: result.error ?? 'Local storage is unavailable.',
+          error: result.error ?? fallbackError,
         };
         if (!existing || existing.state !== 'error' || existing.error !== nextError.error) statusesChanged = true;
         nextStatuses[b.id] = nextError;
@@ -528,7 +982,124 @@ export class BuildStore {
     if (Object.keys(prevStatuses).length !== snapshot.length) statusesChanged = true;
     if (!statusesChanged) return;
     this.emit({ ...this.state, saveStatuses: nextStatuses });
+  }
+
+  private flushLocalSave(): boolean {
+    if (!this.pendingSave) return true;
+    const snapshot = this.state.builds;
+    const upsertIds = new Set(this.pendingUpserts.keys());
+    const result = saveBuildsWithRecovery(this.storage, snapshot, this.buildJsonCache);
+    const now = Date.now();
+    if (result.ok) {
+      // Only drop pending/dirty flags after a successful write; on failure they stay set so
+      // a later edit/visibility flush retries saving the full library.
+      this.pendingSave = false;
+      this.pendingUpserts.clear();
+      this.pendingDeletes.clear();
+      if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+      this.failureNotified = false;
+    } else {
+      this.pendingSave = true;
+      if (!this.failureNotified) {
+        this.failureNotified = true;
+        showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
+      }
+    }
+    this.updateStatusesAfterResult(result, now, upsertIds, 'Local storage is unavailable.');
+    return result.ok;
+  }
+
+  private enqueueIdbWrite<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.idbWriteQueue.then(task, task);
+    this.idbWriteQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async flushIdbOnce(): Promise<boolean> {
+    const backend = this.idb;
+    if (!backend || !this.pendingSave) return true;
+    const snapshot = this.state.builds;
+    const order = snapshot.map((b) => b.id);
+    const snapshotById = new Map(snapshot.map((b) => [b.id, b]));
+    const capturedUpserts = new Map(this.pendingUpserts);
+    const capturedDeletes = new Map(this.pendingDeletes);
+    const puts: Array<{ id: string; build: Build }> = [];
+    for (const id of capturedUpserts.keys()) {
+      const build = snapshotById.get(id);
+      if (build) puts.push({ id, build });
+    }
+    const deletes: string[] = [];
+    for (const id of capturedUpserts.keys()) {
+      if (!snapshotById.has(id) && !deletes.includes(id)) deletes.push(id);
+    }
+    for (const id of capturedDeletes.keys()) {
+      if (!snapshotById.has(id) && !deletes.includes(id)) deletes.push(id);
+    }
+    const result = await writeBuildsDbBatchWithRecovery(
+      backend,
+      this.storage,
+      { puts, deletes, order },
+      order,
+    );
+    const now = Date.now();
+    if (result.ok) {
+      for (const [id, seq] of capturedUpserts) {
+        if (this.pendingUpserts.get(id) === seq) this.pendingUpserts.delete(id);
+      }
+      for (const [id, seq] of capturedDeletes) {
+        if (this.pendingDeletes.get(id) === seq) this.pendingDeletes.delete(id);
+      }
+      this.pendingSave = this.pendingUpserts.size > 0 || this.pendingDeletes.size > 0;
+      if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+      this.failureNotified = false;
+    } else {
+      this.pendingSave = true;
+      if (!this.failureNotified) {
+        this.failureNotified = true;
+        showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
+      }
+    }
+    const stillPending = new Set<string>([...this.pendingUpserts.keys(), ...this.pendingDeletes.keys()]);
+    this.updateStatusesAfterResult(
+      result,
+      now,
+      new Set(capturedUpserts.keys()),
+      'Browser storage is unavailable.',
+      stillPending,
+    );
+    return result.ok;
+  }
+
+  flushSave = (): Promise<boolean> => {
+    if (this.saveTimer != null && typeof window !== 'undefined') {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.idb) {
+      if (!this.pendingSave) return Promise.resolve(true);
+      return Promise.resolve(this.flushLocalSave());
+    }
+    if (!this.pendingSave && !this.idbDrain) return Promise.resolve(true);
+    if (!this.pendingSave && this.idbDrain) return this.idbDrain;
+    this.idbDrainRequested = true;
+    if (this.idbDrain) return this.idbDrain;
+    const drain = (async (): Promise<boolean> => {
+      let ok = true;
+      while (this.idbDrainRequested) {
+        this.idbDrainRequested = false;
+        if (!this.pendingSave) break;
+        ok = await this.enqueueIdbWrite(() => this.flushIdbOnce());
+      }
+      return ok;
+    })();
+    this.idbDrain = drain;
+    void drain.finally(() => {
+      if (this.idbDrain === drain) this.idbDrain = null;
+    });
+    return drain;
   };
+
+  flushPendingBuilds = (): Promise<boolean> => this.flushSave();
 
   // --- Actions (arrow fields keep stable identities and correct `this`) ---
 
@@ -658,7 +1229,7 @@ export class BuildStore {
 
   canRedo = (id: string): boolean => canRedoBuildHistory(this.state.history[id]);
 
-  applySyncedBuilds = (updater: (builds: Build[]) => Build[]): { builds: Build[]; persisted: boolean } => {
+  applySyncedBuilds = async (updater: (builds: Build[]) => Build[]): Promise<{ builds: Build[]; persisted: boolean }> => {
     const prev = this.state.builds;
     const next = updater(prev);
     if (next === prev) return { builds: prev, persisted: true };
@@ -676,52 +1247,187 @@ export class BuildStore {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    const result = saveBuildsWithRecovery(this.storage, next, this.buildJsonCache);
-    const now = Date.now();
-    if (result.ok) {
-      this.pendingSave = false;
-      this.pendingIds.clear();
-      if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
-      this.failureNotified = false;
-    } else {
-      // Keep the synced library pending so a later successful write retries it.
-      this.pendingSave = true;
-      this.pendingIds = new Set(next.map((b) => b.id));
-      if (!this.failureNotified) {
+    if (!this.idb) {
+      const result = saveBuildsWithRecovery(this.storage, next, this.buildJsonCache);
+      const now = Date.now();
+      if (result.ok) {
+        this.pendingSave = false;
+        this.pendingUpserts.clear();
+        this.pendingDeletes.clear();
+        if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+        this.failureNotified = false;
+      } else {
+        // Keep the synced library pending so a later successful write retries it.
+        this.pendingSave = true;
+        this.pendingUpserts.clear();
+        this.pendingDeletes.clear();
+        for (const b of next) this.markPendingUpsert(b.id);
+        if (!this.failureNotified) {
+          this.failureNotified = true;
+          showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
+        }
+      }
+      const prevStatuses = this.state.saveStatuses;
+      const updatedStatuses: Record<string, BuildSaveStatus> = {};
+      for (const b of next) {
+        if (result.ok) {
+          updatedStatuses[b.id] = { state: 'saved', at: now };
+        } else {
+          const existing = prevStatuses[b.id];
+          updatedStatuses[b.id] = {
+            state: 'error',
+            ...(existing?.at !== undefined ? { at: existing.at } : {}),
+            error: result.error ?? 'Local storage is unavailable.',
+          };
+        }
+      }
+      this.emit({ builds: next, history, saveStatuses: updatedStatuses });
+      return { builds: next, persisted: result.ok };
+    }
+
+    // IndexedDB: persist only builds whose identity changed/added/removed plus the new order,
+    // keeping any earlier pending local edits included in the same atomic batch.
+    const prevById = new Map(prev.map((b) => [b.id, b]));
+    const changedIds = new Set<string>();
+    for (const build of next) {
+      if (prevById.get(build.id) !== build) {
+        this.markPendingUpsert(build.id);
+        changedIds.add(build.id);
+      }
+    }
+    for (const build of prev) {
+      if (!nextIds.has(build.id)) this.markPendingDelete(build.id);
+    }
+    for (const id of [...this.pendingUpserts.keys()]) {
+      if (!nextIds.has(id)) {
+        this.pendingUpserts.delete(id);
+        this.markPendingDelete(id);
+      }
+    }
+    for (const id of [...this.pendingDeletes.keys()]) {
+      if (nextIds.has(id) && !this.pendingUpserts.has(id)) this.markPendingUpsert(id);
+    }
+    for (const id of this.pendingUpserts.keys()) changedIds.add(id);
+
+    let saveStatuses = this.state.saveStatuses;
+    if (changedIds.size > 0) saveStatuses = markStatusesSaving(saveStatuses, [...changedIds]);
+    let statusesRemoved = false;
+    let nextStatuses = saveStatuses;
+    for (const id of Object.keys(saveStatuses)) {
+      if (!nextIds.has(id)) {
+        if (!statusesRemoved) {
+          nextStatuses = { ...saveStatuses };
+          statusesRemoved = true;
+        }
+        delete nextStatuses[id];
+      }
+    }
+    this.pendingSave = true;
+    this.emit({ builds: next, history, saveStatuses: nextStatuses });
+    const persisted = await this.flushSave();
+    return { builds: next, persisted };
+  };
+
+  replaceAllBuilds = async (builds: Build[]): Promise<SaveBuildsResult> => {
+    const next = builds.slice();
+    if (this.saveTimer != null && typeof window !== 'undefined') {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.idb) {
+      const result = saveBuildsWithRecovery(this.storage, next, this.buildJsonCache);
+      if (result.ok) {
+        this.pendingSave = false;
+        this.pendingUpserts.clear();
+        this.pendingDeletes.clear();
+        this.failureNotified = false;
+        if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+        const now = Date.now();
+        const statuses = Object.fromEntries(next.map((b) => [b.id, { state: 'saved' as const, at: now }]));
+        this.emit({ builds: next, history: {}, saveStatuses: statuses });
+      } else if (!this.failureNotified) {
         this.failureNotified = true;
         showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
       }
+      return result;
     }
-    const prevStatuses = this.state.saveStatuses;
-    const updatedStatuses: Record<string, BuildSaveStatus> = {};
-    for (const b of next) {
-      if (result.ok) {
-        updatedStatuses[b.id] = { state: 'saved', at: now };
-      } else {
-        const existing = prevStatuses[b.id];
-        updatedStatuses[b.id] = {
-          state: 'error',
-          ...(existing?.at !== undefined ? { at: existing.at } : {}),
-          error: result.error ?? 'Local storage is unavailable.',
-        };
-      }
+    this.idbDrainRequested = false;
+    const order = next.map((b) => b.id);
+    const result = await this.enqueueIdbWrite(() => writeBuildsDbBatchWithRecovery(
+      this.idb!,
+      this.storage,
+      {
+        clearBuilds: true,
+        puts: next.map((b) => ({ id: b.id, build: b })),
+        order,
+        marker: makeBuildsDbMarker('ready', 'restore', next.length),
+      },
+      order,
+    ));
+    if (result.ok) {
+      this.pendingSave = false;
+      this.pendingUpserts.clear();
+      this.pendingDeletes.clear();
+      this.idbDrainRequested = false;
+      this.failureNotified = false;
+      if (result.recovered) showGlobalToast(saveRecoveryMessage(result.freedBytes ?? 0));
+      const now = Date.now();
+      const statuses = Object.fromEntries(next.map((b) => [b.id, { state: 'saved' as const, at: now }]));
+      this.emit({ builds: next, history: {}, saveStatuses: statuses });
+    } else if (!this.failureNotified) {
+      this.failureNotified = true;
+      showGlobalToast(saveFailureMessage(result.error), { tone: 'error' });
     }
-    this.emit({ builds: next, history, saveStatuses: updatedStatuses });
-    return { builds: next, persisted: result.ok };
+    return result;
   };
+}
+
+export function createHydratedBuildStore(
+  hydrated: HydratedBuildStore,
+  data: AppData,
+  index: DataIndexes,
+): BuildStore {
+  return new BuildStore(hydrated.initial, data, index, hydrated.storage, {
+    idbBackend: hydrated.idb,
+    initialPending: hydrated.pendingInitial ?? null,
+  });
+}
+
+let bootStorePromise: Promise<BuildStore> | null = null;
+
+function loadBootStore(data: AppData, index: DataIndexes): Promise<BuildStore> {
+  if (!bootStorePromise) {
+    bootStorePromise = hydrateBuildStore(data, index)
+      .then((hydrated) => createHydratedBuildStore(hydrated, data, index))
+      .catch(() => new BuildStore(loadInitialStore(data, index), data, index));
+  }
+  return bootStorePromise;
+}
+
+/** Test hook: clear the cached boot hydration promise. */
+export function resetBuildStoreBootForTests(): void {
+  bootStorePromise = null;
 }
 
 const BuildsStoreContext = createContext<BuildStore | null>(null);
 
 export function BuildsProvider({ children }: { children: React.ReactNode }) {
   const { data, index } = useAppData();
-  const [store] = useState(() => new BuildStore(loadInitialStore(data, index), data, index));
-  store.setSources(data, index);
+  const [store, setStore] = useState<BuildStore | null>(null);
 
   useEffect(() => {
-    const onFlush = () => store.flushSave();
+    let alive = true;
+    void loadBootStore(data, index).then((ready) => {
+      if (alive) setStore(ready);
+    });
+    return () => { alive = false; };
+  }, [data, index]);
+
+  useEffect(() => {
+    if (!store) return undefined;
+    const onFlush = () => { void store.flushSave(); };
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') store.flushSave();
+      if (document.visibilityState === 'hidden') void store.flushSave();
     };
     window.addEventListener('pagehide', onFlush);
     window.addEventListener('beforeunload', onFlush);
@@ -730,10 +1436,24 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('pagehide', onFlush);
       window.removeEventListener('beforeunload', onFlush);
       document.removeEventListener('visibilitychange', onVisibility);
-      store.flushSave();
+      void store.flushSave();
     };
   }, [store]);
 
+  if (!store) {
+    return (
+      <div className="boot-screen" role="status" aria-live="polite" aria-label="Loading saved builds">
+        <div className="boot-card boot-loading">
+          <div>
+            <div className="eyebrow">Siralim Atlas</div>
+            <h1>Opening saved builds...</h1>
+            <p className="muted">Loading your local build library.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  store.setSources(data, index);
   return <BuildsStoreContext.Provider value={store}>{children}</BuildsStoreContext.Provider>;
 }
 

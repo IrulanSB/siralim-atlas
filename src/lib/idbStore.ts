@@ -55,6 +55,7 @@ function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
 
 function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise<IDBDatabase>((resolve, reject) => {
+    let settled = false;
     let request: IDBOpenDBRequest;
     try {
       request = factory.open(IDB_CACHE_DB_NAME, IDB_CACHE_DB_VERSION);
@@ -68,9 +69,25 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
         db.createObjectStore(IDB_CACHE_STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
-    request.onblocked = () => reject(new Error('IndexedDB open blocked'));
+    request.onsuccess = () => {
+      if (settled) {
+        // A blocked open was already rejected; close the late connection so it cannot leak.
+        try { request.result.close(); } catch { /* ignore */ }
+        return;
+      }
+      settled = true;
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(request.error ?? new Error('IndexedDB open failed'));
+    };
+    request.onblocked = () => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('IndexedDB open blocked'));
+    };
   });
 }
 
@@ -79,8 +96,31 @@ export function createIndexedDbKvBackend(factory?: IDBFactory | null): IdbKvBack
   const idb = factory ?? (typeof indexedDB !== 'undefined' ? indexedDB : null);
   if (!idb) throw new Error('IndexedDB is unavailable');
   let dbPromise: Promise<IDBDatabase> | null = null;
+  const invalidate = (database?: IDBDatabase): void => {
+    if (dbPromise) dbPromise = null;
+    if (database) {
+      try { database.onversionchange = null; } catch { /* ignore */ }
+      try { database.onclose = null; } catch { /* ignore */ }
+      try { database.close(); } catch { /* ignore */ }
+    }
+  };
   const db = (): Promise<IDBDatabase> => {
-    if (!dbPromise) dbPromise = openDatabase(idb);
+    if (!dbPromise) {
+      dbPromise = openDatabase(idb).then(
+        (database) => {
+          // Another tab upgrading/deleting the DB, or the browser closing the connection:
+          // drop the cached connection so the next call reopens cleanly.
+          database.onversionchange = () => { invalidate(database); };
+          database.onclose = () => { if (dbPromise) dbPromise = null; };
+          return database;
+        },
+        (err) => {
+          // Never cache a rejected open promise: later calls may succeed.
+          dbPromise = null;
+          throw err;
+        },
+      );
+    }
     return dbPromise;
   };
 
@@ -92,9 +132,10 @@ export function createIndexedDbKvBackend(factory?: IDBFactory | null): IdbKvBack
     return new Promise<T>((resolve, reject) => {
       let settled = false;
       let value: T;
-      const fail = (err: unknown) => {
+      const fail = (err: unknown, resetConnection = false) => {
         if (settled) return;
         settled = true;
+        if (resetConnection) invalidate(database);
         reject(err instanceof Error ? err : new Error(String(err ?? 'IndexedDB transaction failed')));
       };
       const succeed = () => {
@@ -106,20 +147,20 @@ export function createIndexedDbKvBackend(factory?: IDBFactory | null): IdbKvBack
       try {
         tx = database.transaction(IDB_CACHE_STORE_NAME, mode);
       } catch (err) {
-        fail(err);
+        fail(err, true);
         return;
       }
       tx.oncomplete = () => succeed();
-      tx.onerror = () => fail(tx.error ?? new Error('IndexedDB transaction failed'));
-      tx.onabort = () => fail(tx.error ?? new Error('IndexedDB transaction aborted'));
+      tx.onerror = () => fail(tx.error ?? new Error('IndexedDB transaction failed'), true);
+      tx.onabort = () => fail(tx.error ?? new Error('IndexedDB transaction aborted'), true);
       try {
         const store = tx.objectStore(IDB_CACHE_STORE_NAME);
         Promise.resolve(run(store, tx)).then(
           (result) => { value = result; },
-          (err) => { fail(err); try { tx.abort(); } catch { /* ignore */ } },
+          (err) => { fail(err, true); try { tx.abort(); } catch { /* ignore */ } },
         );
       } catch (err) {
-        fail(err);
+        fail(err, true);
         try { tx.abort(); } catch { /* ignore */ }
       }
     });
@@ -179,7 +220,19 @@ let activeBackend: IdbKvBackend | null = null;
 let memoryFallback: IdbKvBackend = createMemoryKvBackend();
 
 function resolveBackend(): IdbKvBackend {
-  if (activeBackend) return activeBackend;
+  if (activeBackend) {
+    if (activeBackend !== memoryFallback) return activeBackend;
+    // Memory fallback was chosen because IndexedDB was missing; retry if it becomes available.
+    if (!testOverride && typeof indexedDB !== 'undefined' && indexedDB) {
+      try {
+        activeBackend = createIndexedDbKvBackend(indexedDB);
+        return activeBackend;
+      } catch {
+        return activeBackend;
+      }
+    }
+    return activeBackend;
+  }
   if (testOverride) {
     activeBackend = testOverride;
     return activeBackend;
@@ -202,8 +255,9 @@ async function runOp<T>(op: (backend: IdbKvBackend) => Promise<T>, fallback: (ba
     return await op(backend);
   } catch {
     if (backend !== memoryFallback) {
-      // Private mode / blocked / broken IndexedDB: switch to the in-memory cache for this session.
-      activeBackend = memoryFallback;
+      // IndexedDB is unusable right now (private mode / blocked / transient failure): serve this
+      // operation from the in-memory cache, but keep the real backend active so a later call can
+      // retry and recover once IndexedDB works again.
       return fallback(memoryFallback);
     }
     return fallback(backend);

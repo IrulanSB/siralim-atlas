@@ -290,7 +290,7 @@ export class OptimizeJobStore {
 
   private persist(): void {
     if (!this.storage) return;
-    // Job persistence is metadata-only: full optimizer results are persisted per build by optimizeStore.
+    // Job persistence is metadata-only: full optimizer results are session-only since v4.6 (see optimizeStore).
     savePersistedOptimizeJobs(this.jobs, this.storage, { key: this.storageKey, includeResults: false });
   }
 

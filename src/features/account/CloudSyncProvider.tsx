@@ -185,9 +185,9 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
         commitState(next);
       },
       readBuilds: () => buildsRef.current,
-      applyMutations: (mutations: LocalBuildMutation[]) => {
+      applyMutations: async (mutations: LocalBuildMutation[]) => {
         if (generationRef.current !== generation || !loadAuthSession()) return false;
-        const outcome = applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
+        const outcome = await applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
         buildsRef.current = outcome.builds;
         return outcome.persisted;
       },
@@ -405,9 +405,9 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
           commitState(next);
         },
         readBuilds: () => buildsRef.current,
-        applyMutations: (mutations) => {
+        applyMutations: async (mutations) => {
           if (generationRef.current !== generation || !loadAuthSession()) return false;
-          const outcome = applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
+          const outcome = await applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
           buildsRef.current = outcome.builds;
           return outcome.persisted;
         },

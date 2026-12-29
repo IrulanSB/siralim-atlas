@@ -1,5 +1,6 @@
 import LZString from 'lz-string';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CORRUPT_BUILDS_BACKUP_KEY } from './storageKeys';
 import {
   APP_SESSION_ONLY_KEYS, APP_SESSION_ONLY_PREFIXES, APP_STORAGE_KEYS, APP_STORAGE_PREFIXES, APP_VERSION,
   BACKUP_FORMAT, BACKUP_VERSION, BUILDS_STORAGE_KEY, applyBackup, backupFilename, backupToJson, clearLocalKeys,
@@ -414,6 +415,8 @@ describe('backup registry, export/validate/apply and reset', () => {
     expect(isAppPrefKey('siralim-atlas.iru.pending.v1')).toBe(false);
     expect(isAppStorageKey('siralim-atlas.iru.pending.v1')).toBe(true);
     expect(isAppStorageKey(BUILDS_STORAGE_KEY)).toBe(true);
+    expect(isAppPrefKey('siralim-atlas.builds.v1.corrupt-backup')).toBe(false);
+    expect(isAppStorageKey('siralim-atlas.builds.v1.corrupt-backup')).toBe(true);
     expect(isAppSessionKey('atlas.compare.picks.v1.global')).toBe(true);
     expect(isAppSessionKey('atlas.sim.options.v2')).toBe(false);
     for (const key of Object.keys(EXCLUDED_PREFS)) {
@@ -435,7 +438,7 @@ describe('backup registry, export/validate/apply and reset', () => {
     expect(clearLocalKeys(hostile, { keys: ['atlas.sim.options.v2'] })).toEqual([]);
   });
 
-  it('round-trips backups through export/validate/apply and handles stored/malformed/omitted builds', () => {
+  it('round-trips backups through export/validate/apply and handles stored/malformed/omitted builds', async () => {
     const builds = [makeBuild('build_1', 'Hell Knight Bruiser', { specializationId: 'spec:hell-knight' }), makeBuild('build_2', 'Burning Team')];
     const storage = storageWith({ ...SAMPLE_PREFS, 'unrelated.key': 'keep-me' });
     const now = new Date(2026, 11, 22, 9, 30, 0);
@@ -467,6 +470,25 @@ describe('backup registry, export/validate/apply and reset', () => {
     expect(emptyTarget.getItem(BUILDS_STORAGE_KEY)).toBe('[]');
     expect(emptyTarget.getItem('atlas.sim.options.v2')).toBeNull();
     expect(emptyTarget.getItem('siralim.atlas.home.view')).toBe('rows');
+
+    // Adapter path (IndexedDB): builds go through persistBuilds instead of the legacy key.
+    let persistedIds: string[] | null = null;
+    const adapterTarget = storageWith({
+      [BUILDS_STORAGE_KEY]: JSON.stringify([makeBuild('stale', 'Stale')]),
+      [CORRUPT_BUILDS_BACKUP_KEY]: 'corrupt-old',
+      'atlas.sim.options.v2': '{"horizon":3}',
+      'unrelated.key': 'keep-me',
+    });
+    await applyBackup(adapterTarget, validated.backup, {
+      persistBuilds: async (restored) => {
+        persistedIds = restored.map((b) => b.id);
+      },
+    });
+    expect(persistedIds).toEqual(['build_1', 'build_2']);
+    expect(adapterTarget.getItem(BUILDS_STORAGE_KEY)).toBeNull();
+    expect(adapterTarget.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBeNull();
+    expect(adapterTarget.getItem('atlas.sim.options.v2')).toBe(SAMPLE_PREFS['atlas.sim.options.v2']);
+    expect(adapterTarget.getItem('unrelated.key')).toBe('keep-me');
   });
 
   it('rejects invalid backups and preserves/excludes personality and API cache prefs correctly', () => {
@@ -509,8 +531,9 @@ describe('backup registry, export/validate/apply and reset', () => {
 
     const cache = { 'siralim-atlas.iru.votes.v1:12': '{"savedAt":1,"data":{}}', 'siralim-atlas.iru.pending.v1': '{"savedAt":1,"data":{"pending":[]}}' };
     const cacheStorage = storageWith({ ...SAMPLE_PREFS, ...EXCLUDED_PREFS, ...cache });
-    const excludedPrefKeys = Object.keys(EXCLUDED_PREFS).filter((key) => !isAppCacheKey(key));
+    const excludedPrefKeys = Object.keys(EXCLUDED_PREFS).filter((key) => !isAppCacheKey(key) && key !== 'siralim-atlas.builds.v1.corrupt-backup');
     expect(listAppPrefKeys(cacheStorage)).toEqual([...Object.keys(SAMPLE_PREFS), ...excludedPrefKeys].sort());
+    expect(listAppPrefKeys(cacheStorage)).not.toContain('siralim-atlas.builds.v1.corrupt-backup');
     expect(listBackupPrefKeys(cacheStorage)).toEqual(Object.keys(SAMPLE_PREFS).sort());
     const backup = exportBackup(cacheStorage, [makeBuild('b1', 'One')]);
     expect(backup.prefs).toEqual(SAMPLE_PREFS);
@@ -551,11 +574,15 @@ describe('backup registry, export/validate/apply and reset', () => {
     const resetStorage = storageWith({
       ...SAMPLE_PREFS, 'atlas.optimize.presets.v1': '[]', 'atlas.optimize.config.build.b1': '{}',
       'siralim.atlas.wb.slotClipboard': 'x', [BUILDS_STORAGE_KEY]: JSON.stringify([makeBuild('b1', 'One')]),
+      [CORRUPT_BUILDS_BACKUP_KEY]: 'corrupt',
       'unrelated.key': 'keep', theme: 'dark', 'atlas-not-ours': 'also keep',
     });
     const removed = resetLocalData(resetStorage);
     expect(removed).toEqual([...removed].sort());
-    expect(removed).toEqual(expect.arrayContaining([BUILDS_STORAGE_KEY, 'atlas.optimize.config.build.b1', 'siralim.atlas.wb.slotClipboard']));
+    expect(removed).toEqual(expect.arrayContaining([
+      BUILDS_STORAGE_KEY, CORRUPT_BUILDS_BACKUP_KEY, 'atlas.optimize.config.build.b1', 'siralim.atlas.wb.slotClipboard',
+    ]));
+    expect(resetStorage.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBeNull();
     expect(resetStorage.getItem('unrelated.key')).toBe('keep');
     expect(resetStorage.getItem('theme')).toBe('dark');
     expect(resetStorage.getItem('atlas-not-ours')).toBe('also keep');

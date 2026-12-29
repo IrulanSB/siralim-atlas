@@ -23,6 +23,7 @@ import {
 import { OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY } from '../../lib/optimizeStore';
 import { OPTIMIZE_JOBS_KEY } from '../../lib/optimizeJobsCore';
 import { idbEntries } from '../../lib/idbStore';
+import { readBuildsDbStats } from '../../lib/buildsIdb';
 import {
   CORRUPT_BUILDS_BACKUP_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX, IRU_AUTH_STORAGE_KEY, IRU_BALLOT_STORAGE_PREFIX,
   IRU_CLOUD_SYNC_STORAGE_KEY, isIruCacheStorageKey, isIruPersistentStorageKey,
@@ -209,6 +210,7 @@ export function readLocalStorageUsage(storage: BackupStorage | null | undefined)
 }
 
 export interface IdbStorageStats {
+  builds: StorageGroupStats;
   optimizer: StorageGroupStats;
   submissions: StorageGroupStats;
   apiCache: StorageGroupStats;
@@ -224,8 +226,11 @@ export function classifyIdbStorageKey(key: string): 'optimizer' | 'submissions' 
   return null;
 }
 
-/** Aggregate IndexedDB cache entries for Settings breakdown rows. */
-export function buildIdbStorageStats(entries: readonly (readonly [string, string])[]): IdbStorageStats {
+/** Aggregate IndexedDB cache + builds-database entries for Settings breakdown rows. */
+export function buildIdbStorageStats(
+  entries: readonly (readonly [string, string])[],
+  buildsStats?: StorageGroupStats | null,
+): IdbStorageStats {
   const buckets: Record<'optimizer' | 'submissions' | 'apiCache', { keys: string[]; bytes: number }> = {
     optimizer: { keys: [], bytes: 0 },
     submissions: { keys: [], bytes: 0 },
@@ -245,12 +250,16 @@ export function buildIdbStorageStats(entries: readonly (readonly [string, string
   const optimizer = toStats(buckets.optimizer);
   const submissions = toStats(buckets.submissions);
   const apiCache = toStats(buckets.apiCache);
+  const builds: StorageGroupStats = buildsStats
+    ? { count: buildsStats.count, bytes: buildsStats.bytes, keys: [...buildsStats.keys].sort() }
+    : { count: 0, bytes: 0, keys: [] };
   return {
+    builds,
     optimizer,
     submissions,
     apiCache,
-    totalCount: optimizer.count + submissions.count + apiCache.count,
-    totalBytes: optimizer.bytes + submissions.bytes + apiCache.bytes,
+    totalCount: builds.count + optimizer.count + submissions.count + apiCache.count,
+    totalBytes: builds.bytes + optimizer.bytes + submissions.bytes + apiCache.bytes,
   };
 }
 
@@ -261,13 +270,27 @@ export async function readIdbStorageStats(): Promise<IdbStorageStats> {
   } catch {
     entries = [];
   }
-  return buildIdbStorageStats(entries);
+  let buildsStats: StorageGroupStats | null = null;
+  try {
+    const stats = await readBuildsDbStats();
+    buildsStats = { count: stats.count, bytes: stats.bytes, keys: stats.ids };
+  } catch {
+    buildsStats = null;
+  }
+  return buildIdbStorageStats(entries, buildsStats);
 }
 
 /** Merge IndexedDB count/bytes into the sync localStorage breakdown (localStorage keys kept). */
 export function mergeStorageBreakdownWithIdb(breakdown: StorageBreakdown, idb: IdbStorageStats | null): StorageBreakdown {
   if (!idb) return breakdown;
   const rows = breakdown.rows.map((row) => {
+    if (row.id === 'builds') {
+      // In IndexedDB mode the legacy localStorage builds key is absent; if it is still present
+      // (localStorage fallback session), the local row is authoritative and must not double-count.
+      const extra = idb.builds;
+      if (row.count > 0 || !extra || extra.count === 0) return row;
+      return { ...row, count: extra.count, bytes: extra.bytes };
+    }
     const extra = row.id === 'optimizer' || row.id === 'submissions' || row.id === 'apiCache' ? idb[row.id] : null;
     if (!extra || extra.count === 0) return row;
     return { ...row, count: row.count + extra.count, bytes: row.bytes + extra.bytes };
@@ -277,6 +300,7 @@ export function mergeStorageBreakdownWithIdb(breakdown: StorageBreakdown, idb: I
     rows,
     totalKeys: rows.reduce((n, row) => n + row.count, 0),
     totalBytes: rows.reduce((n, row) => n + row.bytes, 0),
+    buildCount: breakdown.buildCount > 0 ? breakdown.buildCount : idb.builds.count,
   };
 }
 

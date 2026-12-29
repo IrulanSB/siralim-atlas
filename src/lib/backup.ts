@@ -189,9 +189,12 @@ export function isAppCacheKey(key: string): boolean {
   return APP_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-/** True when `key` belongs to one of the app's preference namespaces (excludes builds and API cache). */
+/**
+ * True when `key` belongs to one of the app's preference namespaces (excludes saved builds,
+ * the preserved corrupt-builds backup and API caches).
+ */
 export function isAppPrefKey(key: string): boolean {
-  if (!key || key === BUILDS_STORAGE_KEY) return false;
+  if (!key || key === BUILDS_STORAGE_KEY || key === CORRUPT_BUILDS_BACKUP_KEY) return false;
   if (APP_STORAGE_EXCLUDED_KEYS.includes(key) || isAppCacheKey(key)) return false;
   return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
@@ -203,9 +206,9 @@ export function isAppSessionKey(key: string): boolean {
   return APP_SESSION_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-/** True when `key` is any app-owned localStorage entry (saved builds, preferences or API cache). */
+/** True when `key` is any app-owned localStorage entry (saved builds, corrupt backup, preferences or API cache). */
 export function isAppStorageKey(key: string): boolean {
-  return key === BUILDS_STORAGE_KEY || isAppPrefKey(key) || isAppCacheKey(key);
+  return key === BUILDS_STORAGE_KEY || key === CORRUPT_BUILDS_BACKUP_KEY || isAppPrefKey(key) || isAppCacheKey(key);
 }
 
 /** Snapshot every key in a Storage-like object (safe while removing keys). */
@@ -435,11 +438,25 @@ export function validateBackup(jsonText: string): BackupValidationResult {
   return { ok: true, backup, summary: summarizeBackup(backup), ignoredPrefCount };
 }
 
+export interface ApplyBackupOptions {
+  /**
+   * When provided, builds are written through the active store/storage adapter (IndexedDB in
+   * normal mode, or the store's localStorage fallback) instead of the legacy localStorage key.
+   */
+  persistBuilds?: (builds: Build[]) => Promise<void> | void;
+}
+
 /**
  * Replace local app data with the backup: clears every existing app key, then writes the
- * backup builds and preferences. Throws if storage rejects a write (e.g. quota).
+ * backup builds and preferences. Throws if storage rejects a write (e.g. quota). The
+ * localStorage fallback path stays synchronous so existing callers/tests keep working; when
+ * `persistBuilds` is supplied the returned promise resolves after the adapter write.
  */
-export function applyBackup(storage: BackupStorage, backup: BackupV1): void {
+export async function applyBackup(
+  storage: BackupStorage,
+  backup: BackupV1,
+  options: ApplyBackupOptions = {},
+): Promise<void> {
   const builds = migrateStoredBuilds(backup.builds ?? []);
   const existing = listStorageKeys(storage);
   for (const key of existing) {
@@ -451,7 +468,11 @@ export function applyBackup(storage: BackupStorage, backup: BackupV1): void {
       }
     }
   }
-  storage.setItem(BUILDS_STORAGE_KEY, JSON.stringify(builds));
+  if (options.persistBuilds) {
+    await options.persistBuilds(builds);
+  } else {
+    storage.setItem(BUILDS_STORAGE_KEY, JSON.stringify(builds));
+  }
   for (const [key, value] of Object.entries(backup.prefs ?? {})) {
     // Skip keys excluded by the slim backup rules even if an old/constructed backup includes them.
     if (!isSlimBackupPrefKey(key)) continue;
