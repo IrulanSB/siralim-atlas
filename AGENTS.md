@@ -36,7 +36,11 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (creature/fusion/artifactTrait pickers) and roster `Start here`/`NEXT` cues share
   `nextFillTarget`: creature → fusion → artifact trait, then the next unfilled slot skipping
   filled slots; one Undo step per applied pick.
-- **Notes:** inline `NoteField` writes `Build.itemNotes` (stable refs) + mirrors legacy `party[].notes`/`nether.note`; Submit pulls those same fields; no Slot Notes/Build Notes tabs or overlay-only notes.
+- **Notes:** all note fields use `NoteField` in Inspector/Submit surfaces — **Slot note** in the Inspector
+  creature view; Artifact/Netherstone/Spell Gems/Relics/Cards/Guilds notes in
+  BoxInspector/NetherstoneBuilder; Build notes in BoxInspector — never inline in the visual box grid.
+  Writes `Build.itemNotes` (stable refs) + mirrors legacy `party[].notes`/`nether.note`; Submit pulls
+  those same fields; no Slot Notes/Build Notes tabs or overlay-only notes.
 - **Density/type:** density never increases; 11px is the UI floor, 12px is body text.
 - **Assets:** real game assets only — no fake or generated art for in-game content.
 - **Text honesty:** game text is verbatim; source/estimate labels are exactly
@@ -51,8 +55,9 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Never bump a version or deploy unless asked.
 - **Shell, Builds landing & removed Tutorial:** `/` and `/builds` are the **Builds** landing —
   no Home nav link/route. Topbar is 36px icon-only with InfoTips/aria labels: left brand →
-  Builds, Codex, Search (`Ctrl/⌘+K` hint only), shortcuts (`?`), Riddle (`Alt+R`); right Jobs
-  (icon + count/progress badge), Account, Settings; no snapshot pill or word labels. Mobile
+  Builds → Codex → Search (pure icon, no Ctrl K keycap; aria/InfoTip keep the shortcut) →
+  Riddle (`Alt+R`); right Jobs (icon + count/progress badge) → Account → Shortcuts (`?`) →
+  Settings; no snapshot pill or word labels. Mobile
   bottom nav is icon-only Builds/Codex; footer is **GitHub + Owner only** (no Changelog/Wiki,
   tagline, disclaimer or snapshot line). **Tutorial stays removed** (no route/page/links/media/
   scripts/tests; `/tutorial` redirects to Builds). This rulebook and docs must not mention
@@ -66,12 +71,24 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   live on the Shared toolbar + Profile). Builds/Shared use master list + collapsible remembered
   **visual preview rail**; Codex and Compare right rails are collapsible and remembered; Compare
   Scenarios & base settings is inline (no drawer).
-- **Workbench visual boxes & gem properties:** grouped boxes are visual summaries (real tiles/
-  chips/icons/sprites, no helper lines or bottom Open in Inspector label); the whole box button
-  opens its Inspector editor. Spell Gem properties use the inline searchable family-grouped
+- **Workbench visual boxes, notes, actions & scoped peeks:** Workbench has no party-roster
+  header bar/footer, no slot-row header, no group headings and no box title bars. Nine
+  header-free visual boxes render in two groups — **Loadout** (Artifact, Netherstone, Spell
+  Gems) then **Build-wide** (Relics, Cards, Guilds, Macros, Build notes, **Spec & Perks** last) —
+  as read-only visual summaries (real tiles/chips/icons/sprites, no helper lines or bottom Open
+  in Inspector label); the whole box button opens its Inspector editor, with no inline
+  NoteFields, inline action buttons or acquisition mirror badges (scoped acquisition progress
+  lives in the Inspector focus bar). Notes are edited only in Inspector (see Notes rule). Slot/
+  gear actions live in the roster row ContextMenu (Copy/Paste gear keep `Alt+C`/`Alt+V`; box
+  ContextMenu keeps box quick actions); the collapsed/narrow Inspector reopen control is the
+  header's icon-only `Open inspector` button. Fancy hover cards are scoped (`peekModel.ts`):
+  left creature block = full slot summary; Innate tile = primary creature card; Fused tile =
+  fusion partner stats + fused trait only; Artifact tile = artifact + artifact trait only;
+  pickers show scoped row peeks. Spell Gem properties use the inline searchable family-grouped
   combobox (multi-add, dupes/capacity disabled, verbatim effects, one Undo per pick). Lean copy
-  pass stays lean: no reintroduced helper paragraphs/status strips; game text verbatim and
-  honesty labels exact.
+  stays lean: no reintroduced helper paragraphs/status strips. Stat/math explanations live in
+  Codex (Fusion glossary rounded-down rule + Formulas `fusion-base-stats`); Workbench and other
+  pages keep numbers, labels and short tags. Game text verbatim and honesty labels exact.
 - **Shipped behavior that must stay verified (no regressions):** cross-slot trait drag &
   drop, Alt+Arrow swap, single-step Undo; InfoTip hover persistence, nested glossary and
   Codex deep links; native per-panel mobile scroll with no horizontal overflow; signature
@@ -84,7 +101,10 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
-  Export JSON menu items, Compare/detail drawers, bottom Open in Inspector box labels).
+  Export JSON menu items, Compare/detail drawers, bottom Open in Inspector box labels,
+  party-roster header bar/footer, slot/group/box headers, Slot note box, inline box notes/
+  actions/acquisition mirrors, roster-header Inspector button, topbar Ctrl K keycap and
+  left-side shortcuts icon).
 
 ## Workflow
 
@@ -121,16 +141,16 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2026-12-28, Windows)
+## Test ladder (measured locally 2026-12-29, Windows)
 
 | Step | Command | Measured |
 | --- | --- | --- |
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 46 files / 703 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 46 files / 709 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 47 files / 707 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 47 files / 713 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
@@ -147,9 +167,11 @@ The Vitest suite is consolidated into behavior-focused domain suites (47 files; 
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.4 shell/Builds landing, approved-only Shared + live voting/Turnstile, master-detail
-rails, Codex chips/rail, Workbench visual boxes + gem-property combobox, Compare inline setup/rail, Playbook 3-format
-export, import flows, Settings/Shell, mobile/tablet/PWA/guards with external API mocked. Never run `npm run data` for verification.
+optional `SMOKE_ONLY`) covers v4.5 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
+approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats
+formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
+combobox, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/Shell,
+mobile/tablet/PWA/guards with external API mocked. Never run `npm run data` for verification.
 
 ## Delegation protocol
 

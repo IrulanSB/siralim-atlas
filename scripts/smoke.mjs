@@ -1,13 +1,14 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.4 (version 4.4.0):
-// Builds landing (no Home nav; icon-only Builds/Codex topbar; GitHub+Owner footer; Builds/Shared/Compare tabs;
-// Builds & Shared master-detail list + collapsible visual preview rail; approved-only Shared + local submissions receipts),
-// Workbench (6-tab workspace incl top-rail Acquisition, visual box summaries + whole-box Inspector focus,
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.5 (version remains 4.4.0):
+// Builds landing (no Home nav; icon-only Builds/Codex topbar with pure Search icon + right Jobs/Account/Shortcuts/Settings; GitHub+Owner footer;
+// Builds/Shared/Compare tabs; Builds & Shared master-detail list + collapsible visual preview rail; approved-only Shared + local submissions receipts),
+// Workbench (6-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
+// whole-box Inspector focus, scoped hover cards, Slot/build/box notes + actions in Inspector, roster row ContextMenu,
 // inline gem-property combobox, gem capacity/quick remove, perk-aware advice, Artifact order, picker flow, context-menu swap),
-// Numbers (4 hero tiles + Run overrides), Replay route, Optimize (config/All jobs/stage), Playbook (Compact default + 3-format Export sheet),
+// Numbers (4 hero tiles + Run overrides, lean stat copy), Replay route, Optimize (config/All jobs/stage), Playbook (Compact default + 3-format Export sheet),
 // Submit (3 steps + direct backend + interaction-only Turnstile), Compare arena/inline Scenarios & base settings + collapsible Details rail
-// (legacy /compare → Builds Compare tab), Codex (class chips + collapsible rail, 5 categories incl Formulas + Data), Upgrade (Paste + Non-destructive),
-// Import flows (share link/planner/macro/in-game export), Share modal (link + Submit only), full-page Settings hub + Storage table,
-// responsive layouts, PWA offline and 11px/copy guards.
+// (legacy /compare → Builds Compare tab), Codex (class chips + collapsible rail, 5 categories incl Formulas + Data, Fusion glossary/formula),
+// Upgrade (Paste + Non-destructive), Import flows (share link/planner/macro/in-game export), Share modal (link + Submit only),
+// full-page Settings hub + Storage table, responsive layouts, PWA offline and 11px/copy guards.
 //
 // Start the production preview first:
 //   npm run build && node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort
@@ -970,22 +971,36 @@ try {
     assert(topnavInfo.map((l) => l.label).join('|') === 'Builds|Codex' && topnavInfo.every((l) => l.text === ''), `top nav links are icon-only with aria-labels Builds/Codex: ${JSON.stringify(topnavInfo)}`);
     assert(topnavInfo[0].href === '#/builds' && topnavInfo[1].href === '#/codex' && topnavInfo[0].active && topnavInfo[0].current === 'page' && !topnavInfo[1].active, `Builds active on the Builds landing route: ${JSON.stringify(topnavInfo)}`);
     assert((await page.locator('.topnav a, .topnav-link').filter({ hasText: /Home/i }).count()) === 0 && (await page.locator('.snapshot-pill').count()) === 0, 'no Home nav link and no snapshot build pill');
-    assert((await page.locator('.topbar-tools-left .topbar-tool').count()) === 3 && (await page.locator('.topbar-tools-right .topbar-tool').count()) === 3, 'topbar has 3 left tools + 3 right tools');
+    assert((await page.locator('.topbar-tools-left .topbar-tool').count()) === 2 && (await page.locator('.topbar-tools-right .topbar-tool').count()) === 4, 'topbar has 2 left tools + 4 right tools');
     const leftTools = await page.locator('.topbar-tools-left .topbar-tool').evaluateAll((els) => els.map((el) => ({
       cls: el.className, label: el.getAttribute('aria-label'), text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
     })));
-    assert(leftTools.map((t) => t.label).join('|') === 'Search and jump (Ctrl+K)|Keyboard shortcuts (?)|Riddle solver (Alt+R)' && leftTools[0].cls.includes('cmdk-trigger') && leftTools[1].cls.includes('topbar-shortcuts') && leftTools[2].cls.includes('riddle-trigger'), `topbar left tools are icon-only search/shortcuts/riddle: ${JSON.stringify(leftTools)}`);
-    assert(leftTools[0].text === 'Ctrl K' && !/Search/i.test(leftTools[0].text) && !/Riddle/i.test(leftTools[2].text), `search/riddle tools show no word labels (Ctrl K hint only): ${leftTools.map((t) => t.text).join(' | ')}`);
+    assert(leftTools.map((t) => t.label).join('|') === 'Search and jump (Ctrl+K)|Riddle solver (Alt+R)' && leftTools[0].cls.includes('cmdk-trigger') && leftTools[1].cls.includes('riddle-trigger'), `topbar left tools are Search + Riddle: ${JSON.stringify(leftTools)}`);
+    assert(leftTools.every((t) => t.text === ''), `search/riddle tools are pure icon buttons (no word labels or Ctrl K keycap): ${leftTools.map((t) => t.text).join(' | ')}`);
     const rightTools = await page.locator('.topbar-tools-right .topbar-tool').evaluateAll((els) => els.map((el) => ({
       cls: el.className, label: el.getAttribute('aria-label'), text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
     })));
-    assert(rightTools[0].cls.includes('topbar-jobs-trigger') && /^Background jobs \(\d+\)\. Open jobs\.$/.test(rightTools[0].label || '') && rightTools[1].cls.includes('topbar-account') && rightTools[1].label === 'Sign in or create account' && rightTools[2].cls.includes('topbar-settings') && rightTools[2].label === 'Settings', `topbar right tools are jobs/account/settings: ${JSON.stringify(rightTools)}`);
-    assert(rightTools.every((t) => !/^Jobs$|^Account$|^Settings$/.test(t.text)), `right tools are icon-only (no Jobs/Account/Settings words): ${rightTools.map((t) => t.text).join(' | ')}`);
+    assert(rightTools.length === 4 && rightTools[0].cls.includes('topbar-jobs-trigger') && /^Background jobs \(\d+\)\. Open jobs\.$/.test(rightTools[0].label || '') && rightTools[1].cls.includes('topbar-account') && rightTools[1].label === 'Sign in or create account' && rightTools[2].cls.includes('topbar-shortcuts') && rightTools[2].label === 'Keyboard shortcuts (?)' && rightTools[3].cls.includes('topbar-settings') && rightTools[3].label === 'Settings', `topbar right tools are jobs/account/shortcuts/settings in order: ${JSON.stringify(rightTools)}`);
+    assert(rightTools.every((t) => !/^Jobs$|^Account$|^Shortcuts$|^Settings$/.test(t.text)), `right tools are icon-only (no Jobs/Account/Shortcuts/Settings words): ${rightTools.map((t) => t.text).join(' | ')}`);
     const topbarH = Math.round((await page.locator('.topbar').boundingBox()).height);
     assert(topbarH === 36, `topbar is 36px tall (${topbarH}px)`);
     const paletteBtn = page.locator('.topbar-tool.cmdk-trigger');
-    assert((await paletteBtn.getAttribute('aria-label')) === 'Search and jump (Ctrl+K)', 'topbar exposes command palette button');
-    assert((await paletteBtn.locator('.kbd').allInnerTexts()).map(norm).join(' ') === 'Ctrl K', 'palette button shows Ctrl K hint');
+    assert((await paletteBtn.getAttribute('aria-label')) === 'Search and jump (Ctrl+K)' && (await paletteBtn.innerText()).trim() === '' && (await paletteBtn.locator('.kbd, .cmdk-trigger-hint').count()) === 0, 'topbar palette button is a pure Search icon (aria keeps Ctrl+K, no keycap hint)');
+    await paletteBtn.hover();
+    await page.waitForSelector('.info-tip-pop', { timeout: 4000 });
+    const searchTip = norm(await page.locator('.info-tip-pop').last().innerText());
+    assert(searchTip.includes('Search and jump (Ctrl+K)'), `palette InfoTip keeps the Ctrl+K shortcut: ${searchTip}`);
+    await page.keyboard.press('Escape');
+    await page.mouse.move(720, 520);
+    await page.waitForTimeout(200);
+    await page.locator('.topbar-shortcuts').click();
+    await page.waitForSelector('.shortcuts-overlay');
+    await page.waitForTimeout(300);
+    assert(/Keyboard shortcuts/.test(norm(await page.locator('.shortcuts-overlay-modal').innerText())) && (await page.locator('.shortcuts-overlay-group').count()) === 4, 'right-group Shortcuts icon opens the Keyboard shortcuts overlay with 4 groups');
+    await page.locator('.shortcuts-overlay-modal button[aria-label="Close dialog"]').click();
+    await page.waitForSelector('.shortcuts-overlay', { state: 'detached', timeout: 5000 });
+    await page.mouse.move(720, 520);
+    await page.waitForTimeout(250);
 
     // `/` and `/builds` both land on the Builds page (no Home route/tab).
     await gotoRoute(page, '/builds');
@@ -1055,7 +1070,7 @@ try {
     await assertNoNativeTitles(page, 'Home');
     assertNoBannedVisible(await page.locator('body').innerText(), 'Home');
     await shot(page, '01b-home-fresh', false);
-    ok('fresh Builds landing (no Home): canonical title/brand, api-config live wiring, 36px icon-only topbar with aria labels (Builds/Codex left; Search+Ctrl K/shortcuts/riddle left; jobs/account/settings right; no snapshot pill), Builds|Shared|Compare tabs, Import/New build only (no Tutorial), approved-only Shared + Submissions toolbar (legacy status stripped), compact empty panel, minimal footer GitHub+Owner only + pinned shell, 11px floor, no stale/onboarding copy');
+    ok('fresh Builds landing (no Home): canonical title/brand, api-config live wiring, 36px icon-only topbar with aria labels (Builds/Codex left; pure Search icon + Riddle left; Jobs/Account/Shortcuts/Settings right; no snapshot pill; Search InfoTip keeps Ctrl+K), Builds|Shared|Compare tabs, Import/New build only (no Tutorial), approved-only Shared + Submissions toolbar (legacy status stripped), compact empty panel, minimal footer GitHub+Owner only + pinned shell, 11px floor, no stale/onboarding copy');
     await context.close();
 
     // Static fallback when apiBaseUrl is empty: no network calls, approved-only empty copy.
@@ -1389,6 +1404,8 @@ try {
     assert((await railDetail.locator('button[aria-label="Close entry"]').count()) === 1, 'Codex detail uses header X only');
     assert((await railDetail.locator('details.codex-more-details').count()) <= 1, 'Codex detail keeps at most one More details disclosure');
     await assertNoNativeTitles(page, 'Codex rail');
+    const railCreatureDomText = norm(await railDetail.evaluate((el) => el.textContent || ''));
+    assert(!/Bars compare against|shown at the 50% mark|The trait can also be used through the slots below/i.test(railCreatureDomText), 'Codex creature detail drops removed stat/usage prose sentences');
     assert(/entry=/.test(page.url()) && /entryTab=/.test(page.url()), 'detail persists in URL');
     const favBtn = railDetail.locator('button', { hasText: /^(Favorite|Favorited)$/ }).first();
     assert((await favBtn.count()) === 1, 'creature detail has Favorite toggle');
@@ -1502,7 +1519,45 @@ try {
     await page.waitForTimeout(200);
     assert((await page.locator('.codex-rail-pane .codex-rail.is-empty').count()) === 1, 'closing term detail restores rail placeholder');
     await page.locator('.codex-search-clear').click();
+    await page.waitForTimeout(250);
+    // v4.5 Fusion glossary: rounded-down per-stat average rule in summary + detail.
+    await page.locator('#codex-search').fill('Fusion');
+    await page.waitForTimeout(350);
+    const fusionTerm = page.locator('.codex-term-card[aria-label="Open glossary entry Fusion (Creature system)"]');
+    assert((await fusionTerm.count()) === 1 && /rounded down/.test(norm(await fusionTerm.innerText())), `Fusion glossary card shows the rounded-down rule: ${norm(await fusionTerm.innerText().catch(() => '')).slice(0, 180)}`);
+    await fusionTerm.click();
+    await page.waitForSelector('.codex-rail-pane .codex-drawer.codex-rail[data-entry-tab="terms"]');
+    await page.waitForTimeout(250);
+    const fusionTermDetail = norm(await page.locator('.codex-rail-pane .codex-drawer').innerText());
+    assert(/entry=term%3Afusion/i.test(page.url()) && /rounded down per stat/.test(fusionTermDetail) && /Total is the sum of the rounded-down stats/.test(fusionTermDetail), `Fusion glossary rail deep-links with the full rounded-down definition: ${fusionTermDetail.slice(0, 220)}`);
+    await page.locator('.codex-rail-pane button[aria-label="Close entry"]').click();
     await page.waitForTimeout(200);
+    await page.locator('.codex-search-clear').click();
+    await page.waitForTimeout(250);
+
+    // v4.5 Formulas category: Fusion base stats card visible, searchable and deep-linked.
+    await page.locator('.codex-cats .codex-cat', { hasText: 'Formulas' }).click();
+    await page.waitForSelector('.codex-formulas');
+    await page.waitForTimeout(350);
+    const allFormulaCards = await page.locator('.codex-formula-card').count();
+    assert(allFormulaCards === 9, `Formulas lists all ${allFormulaCards} formula cards across groups`);
+    const fusionFormulaCard = page.locator('.codex-formula-card[data-formula-id="fusion-base-stats"]');
+    const fusionCardText = norm(await fusionFormulaCard.innerText());
+    assert((await fusionFormulaCard.count()) === 1 && /Fusion base stats/.test(fusionCardText) && /Game/.test(fusionCardText) && /floor\(/.test(fusionCardText) && /36/.test(fusionCardText) && /107/.test(fusionCardText), `Fusion base stats formula card visible with Game label, floor rule and worked example: ${fusionCardText.slice(0, 200)}`);
+    await page.locator('#codex-search').fill('fusion base stats');
+    await page.waitForTimeout(400);
+    assert((await page.locator('.codex-formula-card').count()) === 1 && (await page.locator('.codex-formula-card[data-formula-id="fusion-base-stats"]').count()) === 1 && /1 formula/.test(norm(await page.locator('.codex-search-count').innerText())), `Formulas search finds Fusion base stats: ${norm(await page.locator('.codex-search-count').innerText())}`);
+    await page.locator('.codex-formula-card[data-formula-id="fusion-base-stats"] .codex-formula-open').click();
+    await page.waitForSelector('.codex-rail-pane .codex-drawer[data-entry-tab="formulas"]');
+    await page.waitForTimeout(300);
+    const fusionDetail = page.locator('.codex-formula-detail[data-formula-detail="fusion-base-stats"]');
+    const fusionDetailText = norm(await fusionDetail.innerText());
+    const fusionRailText = norm(await page.locator('.codex-rail-pane .codex-drawer').innerText());
+    assert((await fusionDetail.count()) === 1 && /Fusion base stats/.test(fusionRailText) && /Game/.test(fusionDetailText) && /rounded down/.test(fusionDetailText) && /Total = the sum of the five rounded-down stats/.test(fusionDetailText) && /Abomination Brute \+ Aegis Angel/.test(fusionDetailText) && /107/.test(fusionDetailText) && /entry=formula%3Afusion-base-stats/i.test(page.url()), `Fusion base stats detail rail deep-links with rounding rule + worked example: ${fusionRailText.slice(0, 220)}`);
+    await page.locator('.codex-rail-pane button[aria-label="Close entry"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('.codex-search-clear').click();
+    await page.waitForTimeout(250);
 
     // Folded Data category: section list + explorer + Overview trust counts.
     await page.locator('#codex-cat-data').click();
@@ -1537,7 +1592,7 @@ try {
     await assertNoNativeTitles(page, 'Codex');
     await assertFontFloor(page, 'Codex');
     await shot(page, '03b-codex-data-overview', false);
-    ok('Codex v4.4: 4 content categories (Creatures/Equipment/World/Formulas) + Data 7,612 folded at end, all 5 class chips (+All) visible with counts, master list + collapsible/remembered right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail), visual creature stat grid (30/page), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, folded Data section list + explorer/record rail + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
+    ok('Codex v4.5: 4 content categories (Creatures/Equipment/World/Formulas) + Data 7,612 folded at end, all 5 class chips (+All) visible with counts, master list + collapsible/remembered right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail incl Fusion rounded-down rule), Formulas category (9 cards incl Fusion base stats Game label/floor/worked example, searchable + deep-linked rail), visual creature stat grid (30/page, stat/usage prose trimmed), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, folded Data section list + explorer/record rail + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
     await context.close();
   }
 
@@ -1800,6 +1855,7 @@ try {
     });
     WARN_BUILD.party[0].fusionId = 'creature:abomination-brute';
     WARN_BUILD.party[0].artifactTraitId = 'trait:diamond-attunement';
+    WARN_BUILD.party[0].notes = 'Peek slot note.';
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, WARN_BUILD, GEM_BUILD, BAD_FUSION_BUILD] });
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     const buildId = page.url().split('/build/')[1].split('/')[0];
@@ -1847,26 +1903,29 @@ try {
     });
     assert(teamChrome.labels.length === 0 && teamChrome.aria.length === 0, `no Team visible/aria labels in Workbench chrome: ${JSON.stringify(teamChrome)}`);
     assert((await page.locator('.wb-roster-foot').count()) === 0 && !/click a creature for details below/i.test(norm(await page.locator('.wb-roster').innerText())), 'lean Sheet roster drops the helper footer');
-    // Grouped visual boxes replace the old flat category tabs; editing happens in Inspector item-focus surfaces.
-    const groupHeads = await page.locator('.teamw-group-head').evaluateAll((els) => els.map((el) => ({
-      title: (el.querySelector('h3')?.textContent || '').trim(),
-      count: (el.querySelector('.teamw-group-count')?.textContent || '').trim(),
-    })));
-    assert(groupHeads.map((g) => `${g.title}:${g.count}`).join('|') === 'Creature & Spec:2 boxes|Loadout:3 boxes|Build-wide:5 boxes', `three grouped box groups with 2/3/5 counts: ${JSON.stringify(groupHeads)}`);
+    // Header-free visual boxes replace the old flat category tabs; editing happens in Inspector item-focus surfaces.
+    assert((await page.locator('.teamw-group-head, .teamw-group-count, .teamw-group-hint').count()) === 0, 'box groups drop header bars, counts and helper sentences');
+    const groupAria = await page.locator('.teamw-group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    assert(groupAria.join('|') === 'Loadout|Build-wide', `two header-free groups Loadout|Build-wide: ${groupAria.join(' | ')}`);
     const boxOrder = await page.locator('.wb-box').evaluateAll((els) => els.map((el) => el.getAttribute('data-box')));
-    assert(boxOrder.join('|') === 'spec|slot|artifact|nether|gems|relics|cards|guilds|macros|notes', `ten grouped boxes in order: ${boxOrder.join(' | ')}`);
+    assert(boxOrder.join('|') === 'artifact|nether|gems|relics|cards|guilds|macros|notes|spec', `nine grouped boxes in order (Loadout then Build-wide ending Spec & Perks): ${boxOrder.join(' | ')}`);
+    const removedBoxChrome = await page.locator('.wb-box-head, .teamw-box-head, .teamw-box-head-main, .wb-box-title, .wb-box-meta, .wb-box-acq, .teamw-box-actions, .wb-box-extra, .wb-box-note, .wb-box-inline-actions, .wb-box-foot, .wb-box-open').count();
+    assert(removedBoxChrome === 0, `boxes drop title bars, acquisition mirrors, inline notes/actions and footer labels (${removedBoxChrome})`);
     const boxMainInfo = await page.locator('.wb-box .wb-box-main').evaluateAll((els) => els.map((el) => ({
       tag: el.tagName,
       label: el.getAttribute('aria-label'),
       text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
     })));
-    assert(boxMainInfo.length === 10 && boxMainInfo.every((b) => b.tag === 'BUTTON' && /open in Inspector$/i.test(b.label || '') && !/Open in Inspector/i.test(b.text)), `every box body is a whole-box button opening Inspector with no bottom Open label: ${JSON.stringify(boxMainInfo.map((b) => b.label))}`);
+    assert(boxMainInfo.length === 9 && boxMainInfo.every((b) => b.tag === 'BUTTON' && /open in Inspector$/i.test(b.label || '') && !/Open in Inspector/i.test(b.text)), `every box body is a whole-box button opening Inspector with no bottom Open label: ${JSON.stringify(boxMainInfo.map((b) => b.label))}`);
     assert((await page.locator('.wb-box-open, .wb-box-foot').count()) === 0 && !/Open in Inspector/i.test(norm(await page.locator('.teamw').innerText())), 'box grid removes the bottom Open in Inspector label/helper rows');
     assert((await page.locator('.teamw-group-hint').count()) === 0, 'box group headers drop helper sentences');
-    assert((await page.locator('.wb-box .wb-box-main .wb-box-body').count()) === 10 && (await page.locator('.wb-box[data-box="artifact"] .wb-box-arttype').count()) === 1 && (await page.locator('.wb-box[data-box="relics"] .wb-box-tile').count()) >= 1, 'boxes render visual summaries (artifact type icon, relic tile, chips/sprites)');
+    assert((await page.locator('.wb-box .wb-box-main .wb-box-body').count()) === 9 && (await page.locator('.wb-box[data-box="artifact"] .wb-box-arttype').count()) === 1 && (await page.locator('.wb-box[data-box="relics"] .wb-box-tile').count()) >= 1, 'boxes render visual summaries (artifact type icon, relic tile, chips/sprites)');
+    assert((await page.locator('.wb-box input, .wb-box textarea, .wb-box select, .wb-box .notefield-input').count()) === 0 && (await page.locator('.wb-box button:not(.wb-box-main)').count()) === 0, 'boxes are read-only visual summaries with no inline inputs/notes/action buttons');
+    assert(!/Rarity budget|How Nether Stones work|Match rarity|Plan a Nether Stone|Rarity is the budget/i.test(norm(await page.locator('.teamw').innerText())), 'box grid keeps visual summaries only (no stat/math prose sentences)');
     assert((await page.locator('.teamw-tab, [data-team-tab], [data-team-panel], .teamw .wb-gear-panel').count()) === 0 && (await page.locator('.teamw [role="tab"]').count()) === 0, 'Sheet box grid has no legacy category tabs/panels or inner tablist');
     assert((await page.locator('.wb-box.is-selected').count()) === 0 && (await page.locator('.wb-insp-focus').count()) === 0, 'fresh Sheet opens on the creature Inspector view, not a box editor');
-    assert((await page.locator('.wb-box[data-box="spec"]').innerText()).includes('Evoker') && (await page.locator('.wb-box[data-box="spec"] .wb-box-acq').count()) === 1, 'Spec box summarizes the Evoker spec + acquisition mirror');
+    assert((await page.locator('.wb-box[data-box="spec"]').innerText()).includes('Evoker') && (await page.locator('.wb-box[data-box="spec"] .wb-box-acq').count()) === 0, 'Spec box (last) summarizes the Evoker spec without an acquisition mirror');
+    assert((await page.locator('.wb-roster-head, .wb-roster-foot').count()) === 0 && !/Party roster/i.test(norm(await page.locator('.wb-roster').innerText())), 'roster keeps rows only (no Party roster header bar or helper footer)');
 
     // Dock: Inspector tabs, reserved handle rail with zero overlap, collapse/expand.
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'docked side panel defaults to Inspector');
@@ -1882,9 +1941,9 @@ try {
     const rosterWOpen = await page.locator('.wb-roster').evaluate((el) => el.getBoundingClientRect().width);
     await collapseBtn.click();
     await page.waitForTimeout(250);
-    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 1 && !(await page.locator('.wb-dock-tabs').isVisible().catch(() => false)) && await page.locator('.wb-team-panel').isVisible() && (await page.locator('.teamw-group').count()) === 3, 'collapsing hides the Inspector dock while roster + box grid stay visible');
+    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 1 && !(await page.locator('.wb-dock-tabs').isVisible().catch(() => false)) && await page.locator('.wb-team-panel').isVisible() && (await page.locator('.teamw-group').count()) === 2, 'collapsing hides the Inspector dock while roster + box grid stay visible');
     const reopenBtn = page.locator('.wb-insp-open');
-    assert(await reopenBtn.isVisible() && (await reopenBtn.getAttribute('aria-label')) === 'Open Inspector panel' && /Inspector/.test(norm(await reopenBtn.innerText())), 'roster header exposes Open Inspector panel button while collapsed');
+    assert(await reopenBtn.isVisible() && (await page.locator('.wb-head .wb-insp-open').count()) === 1 && (await reopenBtn.getAttribute('aria-label')) === 'Open inspector' && (await reopenBtn.innerText()).trim() === '', 'workbench header exposes icon-only Open inspector button while collapsed');
     const rosterWClosed = await page.locator('.wb-roster').evaluate((el) => el.getBoundingClientRect().width);
     assert(rosterWClosed > rosterWOpen + 150, `collapsed dock widens the roster: ${Math.round(rosterWOpen)} → ${Math.round(rosterWClosed)}`);
     await reopenBtn.click();
@@ -1900,13 +1959,13 @@ try {
     const row1 = page.locator('.wb-row[data-slot-index="1"]');
     await row1.locator('.wb-row-idx').click();
     await page.waitForTimeout(250);
-    const boxHead02 = norm(await page.locator('.teamw-box-head-main').innerText());
-    assert((await row1.getAttribute('class') || '').includes('is-selected') && /Slot 02/i.test(boxHead02) && /Diamond Paragon/i.test(boxHead02) && (await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon/i.test(norm(await page.locator('.wb-insp-title').innerText())), `Selecting slot 02 updates box header context + creature Inspector: ${boxHead02}`);
+    const inspKicker02 = norm(await page.locator('.wb-insp-kicker').innerText());
+    assert((await row1.getAttribute('class') || '').includes('is-selected') && /Slot 02/i.test(inspKicker02) && (await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon/i.test(norm(await page.locator('.wb-insp-title').innerText())), `Selecting slot 02 updates the creature Inspector (no box header context bar): ${inspKicker02}`);
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(350);
-    const boxHeadReload = norm(await page.locator('.teamw-box-head-main').innerText());
-    assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'nether' && (await page.locator('.wb-insp-focus[data-box-focus="nether"]').count()) === 1 && /Slot 01/i.test(boxHeadReload), `remembered Nether box restores after reload with slot selection reset: ${boxHeadReload}`);
+    const focusKickerReload = norm(await page.locator('.wb-insp-focus-kicker').innerText());
+    assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'nether' && (await page.locator('.wb-insp-focus[data-box-focus="nether"]').count()) === 1 && /Slot 01/i.test(focusKickerReload) && /Aegis Angel/i.test(focusKickerReload) && /Netherstone Builder/i.test(focusKickerReload), `remembered Nether box restores after reload with slot selection reset: ${focusKickerReload}`);
     await page.evaluate(() => localStorage.setItem('siralim.atlas.wb.teamTab', 'gear'));
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.wb-row');
@@ -1917,9 +1976,31 @@ try {
     const artLabels = (await page.locator('.wb-artslot-label').allInnerTexts()).map(norm);
     assert(artLabels.join('|') === 'Stat Slot I|Stat Slot II|Stat Slot III|Trick Slot I|Trick Slot II|Trait Slot|Spell Slot|Nether Slot', `Artifact fields render stats → tricks → trait → spell → nether: ${artLabels.join(' | ')}`);
     assert((await page.locator('.wb-insp-focus [role="tablist"], .wb-insp-focus [data-gear-tab]').count()) === 0, 'flattened Artifact inspector has no inner gear sub-tab bar');
-    const gearCtx = norm(await page.locator('.teamw-box-head-main').innerText());
-    assert(/Slot 01/i.test(gearCtx) && /Aegis Angel/i.test(gearCtx), `box head shows compact Slot/creature context: ${gearCtx.slice(0, 120)}`);
-    assert((await page.locator('.teamw-box-actions button', { hasText: 'Copy gear' }).count()) === 1 && (await page.locator('.teamw-box-actions button', { hasText: 'Paste gear' }).count()) === 1 && (await page.locator('.teamw-box-actions .wb-slot-menu-btn').count()) === 1, 'box actions keep Copy gear / Paste gear / Slot menu');
+    assert((await page.locator('.teamw-box-head-main, .teamw-box-actions, .wb-slot-menu-btn, .wb-slot-menu').count()) === 0, 'box grid removes title bars and inline slot action buttons (actions live in Inspector + ContextMenu)');
+    // Slot/gear actions live in the roster row ContextMenu (Copy/Paste gear keep Alt+C/Alt+V).
+    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu');
+    const gearMenu = page.locator('.ctx-menu').first();
+    const gearMenuText = norm(await gearMenu.innerText());
+    const gearMenuShortcuts = (await gearMenu.locator('.ctx-menu-shortcut').allInnerTexts()).map(norm);
+    assert(/Select/.test(gearMenuText) && /Change creature…/.test(gearMenuText) && /Change fusion…/.test(gearMenuText) && /Change artifact trait…/.test(gearMenuText) && /Copy slot/.test(gearMenuText) && /Copy gear/.test(gearMenuText) && /Paste gear/.test(gearMenuText) && /Move\/Swap slot to/.test(gearMenuText) && /Move\/Swap gear to slot/.test(gearMenuText) && /Apply artifact to empty slots/.test(gearMenuText) && /Reset Spell Gems…/.test(gearMenuText) && /Clear gear…/.test(gearMenuText) && /Clear slot…/.test(gearMenuText), `roster row context menu carries slot + gear actions: ${gearMenuText.slice(0, 280)}`);
+    assert(gearMenuShortcuts.includes('Alt+C') && gearMenuShortcuts.includes('Alt+V'), `gear copy/paste keep Alt+C / Alt+V shortcut hints: ${gearMenuShortcuts.join(' ')}`);
+    assert((await gearMenu.locator('.ctx-menu-item.is-disabled', { hasText: 'Paste gear' }).count()) === 1 && (await gearMenu.locator('.ctx-menu-item.is-disabled', { hasText: 'Paste slot' }).count()) === 1, 'Paste gear/slot are disabled with an empty clipboard');
+    await gearMenu.locator('.ctx-menu-item', { hasText: /^Copy gear/ }).click();
+    await page.waitForTimeout(250);
+    assert(/Copied Artifact, Nether blueprint and 3 Spell Gems from Slot 01/.test(norm(await page.locator('.wb-toast').innerText())), `row ContextMenu Copy gear copies gear: ${norm(await page.locator('.wb-toast').innerText())}`);
+    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu');
+    const pasteGearItem = page.locator('.ctx-menu').first().locator('.ctx-menu-item', { hasText: /^Paste gear/ });
+    assert(!(await pasteGearItem.getAttribute('class') || '').includes('is-disabled'), 'row ContextMenu Paste gear enables after Copy gear');
+    await pasteGearItem.click();
+    await waitStored(page, buildId, "b.party[1].artifact.typeId === 'sword'");
+    await page.waitForTimeout(200);
+    await page.keyboard.press('Control+z');
+    await waitStored(page, buildId, "b.party[1].artifact.typeId === 'staff'");
+    await page.keyboard.press('Alt+c');
+    await page.waitForTimeout(200);
+    assert(/Copied Artifact, Nether blueprint and 3 Spell Gems/.test(norm(await page.locator('.wb-toast').innerText())), 'Alt+C still copies gear for the active slot');
 
     // Select slot 2, open primary creature picker: Enter applies highlighted row, click previews only, Use applies.
     await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
@@ -2061,15 +2142,17 @@ try {
     await page.waitForTimeout(200);
     assert((await page.locator('.wb-insp-focus').count()) === 0 && (await page.locator('.wb-box.is-selected').count()) === 0, 'Back exits item-focus and restores the creature Inspector');
 
-    await page.locator('.wb-box[data-box="slot"] .notefield-input').fill('Slot smoke note');
+    // v4.5: Slot note box removed; Slot note field lives in the creature Inspector view.
+    assert((await page.locator('.wb-box[data-box="slot"]').count()) === 0 && (await page.locator('.wb-box .notefield-input').count()) === 0, 'no Slot note box or inline box note fields in the box grid');
+    const inspNote = page.locator('.wb-insp .wb-insp-slot-note .notefield-input');
+    assert((await inspNote.count()) === 1 && /Slot 01 note/i.test(norm(await page.locator('.wb-insp-slot-note').innerText())) && /Playbook \+ Submit\./.test(norm(await page.locator('.wb-insp-slot-note').innerText())), 'creature Inspector hosts the Slot note NoteField');
+    await inspNote.fill('Slot smoke note');
     await waitStored(page, buildId, 'b.party[0].notes === "Slot smoke note"');
-    assert((await page.locator('.wb-box[data-box="slot"]').innerText()).includes('Slot smoke note'), 'Slot note inline NoteField writes the build slot note');
-    await page.locator('.wb-box[data-box="slot"] .notefield-input').fill('');
+    assert((await inspNote.inputValue()) === 'Slot smoke note' && /1[0-5]\/500/.test(norm(await page.locator('.wb-insp-slot-note .notefield-count').innerText())), 'Slot note in Inspector writes the build slot note and updates its char count');
+    await inspNote.fill('');
     await waitStored(page, buildId, 'b.party[0].notes === ""');
-    await page.locator('.wb-box[data-box="slot"] .wb-box-main').click();
-    await page.waitForSelector('.wb-insp-focus[data-box-focus="slot"]');
-    await page.waitForTimeout(150);
-    assert((await page.locator('.wb-insp-focus .notefield-input').count()) === 1 && /Playbook \+ Submit\./.test(norm(await page.locator('.wb-insp-focus').innerText())), 'Slot note box opens its Inspector note editor');
+    assert((await inspNote.inputValue()) === '', 'clearing the Inspector Slot note clears the slot note');
+    assert(!/Averaged with the fusion partner|Base stats before fusion|base total|overrides baseline toggle/i.test(norm(await page.locator('.wb-insp').innerText())), 'Inspector drops stat/personality prose sentences (numbers + labels only)');
 
     await page.locator('.wb-box[data-box="gems"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="gems"]');
@@ -2116,20 +2199,34 @@ try {
     assert((await page.locator('.wb-insp-focus .teamw-guild').count()) === 5 && (await page.locator('.wb-insp-focus button', { hasText: 'Max to 50' }).count()) === 1, 'Guilds box opens all guilds + Max to 50 in Inspector');
 
     const macrosBoxText = norm(await page.locator('.wb-box[data-box="macros"]').innerText());
-    assert(/No macros saved/.test(macrosBoxText) && !/planning reference only/i.test(macrosBoxText) && !/Plan verbatim/i.test(macrosBoxText) && (await page.locator('.wb-box[data-box="macros"] button', { hasText: 'Add macro' }).count()) === 1, `Macros box summarizes saved macros + Add macro with lean copy: ${macrosBoxText.slice(0, 140)}`);
+    assert(/No macros saved/.test(macrosBoxText) && !/planning reference only/i.test(macrosBoxText) && !/Plan verbatim/i.test(macrosBoxText) && (await page.locator('.wb-box[data-box="macros"] button').count()) === 1, `Macros box summarizes saved macros with lean copy and no inline Add macro button: ${macrosBoxText.slice(0, 140)}`);
     await page.locator('.wb-box[data-box="macros"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="macros"]');
     await page.waitForTimeout(150);
     const macroFocusText = norm(await page.locator('.wb-insp-focus').innerText());
-    assert(/Planning only; Atlas does not run macros\./.test(macroFocusText) && /In-game guide \(5 pages, verbatim\)/.test(macroFocusText) && /0 \/ 24 saved/.test(macroFocusText), `Macros box opens the planning-reference Macro builder in Inspector: ${macroFocusText.slice(0, 180)}`);
+    const addMacroBtn = page.locator('.wb-insp-focus button', { hasText: 'Add macro' });
+    assert(/Planning only; Atlas does not run macros\./.test(macroFocusText) && /In-game guide \(5 pages, verbatim\)/.test(macroFocusText) && /0 \/ 24 saved/.test(macroFocusText) && (await addMacroBtn.count()) === 1, `Macros box opens the planning-reference Macro builder with Add macro in Inspector: ${macroFocusText.slice(0, 180)}`);
+    await addMacroBtn.click();
+    await waitStored(page, buildId, 'Array.isArray(b.macros) && b.macros.length === 1');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-insp-focus .wbm-macro-row').count()) === 1 && /1 \/ 24 saved/.test(norm(await page.locator('.wb-insp-focus').innerText())), 'Add macro in Inspector saves a macro on the build');
+    await page.keyboard.press('Control+z');
+    await waitStored(page, buildId, '!Array.isArray(b.macros) || b.macros.length === 0');
+    await page.waitForTimeout(200);
 
     const notesBox = page.locator('.wb-box[data-box="notes"]');
-    assert((await notesBox.locator('.notefield-input').count()) === 1 && (await notesBox.locator('.notefield-input').inputValue()) === MAIN_BUILD.notes, 'Build notes box keeps the inline NoteField with strategy text');
+    assert((await notesBox.locator('.notefield-input').count()) === 0 && norm(await notesBox.innerText()).includes(MAIN_BUILD.notes), 'Build notes box shows a text preview only (no inline NoteField)');
     await notesBox.locator('.wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="notes"]');
     await page.waitForTimeout(150);
     const notesFocusText = norm(await page.locator('.wb-insp-focus').innerText());
-    assert((await page.locator('.wb-insp-focus .notefield-input').inputValue()) === MAIN_BUILD.notes && (await page.locator('.wb-insp-focus .wbxd-shortcut-row .chip').count()) === 7 && /item notes/i.test(notesFocusText) && /playbook \+ submit/i.test(notesFocusText), `Build notes box opens its Inspector editor + 7 item-note shortcuts: ${notesFocusText.slice(0, 220)}`);
+    const noteChips = (await page.locator('.wb-insp-focus .wbxd-shortcut-row .chip').allInnerTexts()).map(norm);
+    assert((await page.locator('.wb-insp-focus .notefield-input').inputValue()) === MAIN_BUILD.notes && noteChips.join('|') === 'Artifact|Nether|Gems|Relics|Cards|Guilds' && /item notes/i.test(notesFocusText) && /playbook \+ submit/i.test(notesFocusText), `Build notes box opens its Inspector editor + 6 item-note shortcuts: ${noteChips.join(' | ')}`);
+    await page.locator('.wb-insp-focus .notefield-input').fill('Smoke build notes v4.5');
+    await waitStored(page, buildId, 'b.notes === "Smoke build notes v4.5"');
+    assert(norm(await notesBox.innerText()).includes('Smoke build notes v4.5'), 'build notes written in Inspector update the box text preview');
+    await page.locator('.wb-insp-focus .notefield-input').fill(MAIN_BUILD.notes);
+    await waitStored(page, buildId, `b.notes === ${JSON.stringify(MAIN_BUILD.notes)}`);
     await page.locator('.wb-insp-back').click();
     await page.waitForTimeout(150);
 
@@ -2178,13 +2275,16 @@ try {
     await waitStored(page, buildId, 'Array.isArray(b.acquisitionDone) && b.acquisitionDone.length === 2');
     await page.waitForTimeout(200);
     assert((await page.locator('.acq-panel .acq-progress-count').innerText()).includes(`2/${acqTotal}`) && (await page.locator('.acq-task.is-done').count()) === 2 && (await page.locator('.acq-task[data-acq-category="relic"].is-done').count()) === 1, 'second tick (Relics task) updates progress to 2/total');
-    // Box mirrors in the Workbench read the same ticks.
+    // v4.5: box grid renders no acquisition mirror badges; scoped progress shows in the Inspector focus bar.
     await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}"]`).click();
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(300);
-    const acqMirrors = await page.locator('.wb-box-acq').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') || ''));
-    const relicsMirror = await page.locator('.wb-box[data-box="relics"] .wb-box-acq').getAttribute('aria-label');
-    assert(acqMirrors.length >= 4 && acqMirrors.every((label) => /^Acquisition checklist: \d+ of \d+ done$/.test(label)) && /^Acquisition checklist: 1 of 1 done$/.test(relicsMirror || ''), `Sheet boxes mirror scoped acquisition progress from Build.acquisitionDone: ${acqMirrors.join(' | ')}`);
+    assert((await page.locator('.wb-box-acq').count()) === 0 && !/Acquisition checklist:/.test(norm(await page.locator('.teamw').innerText())), 'Sheet boxes drop acquisition mirror badges');
+    await page.locator('.wb-box[data-box="relics"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"] .wb-insp-acq');
+    await page.waitForTimeout(150);
+    const relicsAcqLabel = await page.locator('.wb-insp-focus .wb-insp-acq').getAttribute('aria-label');
+    assert(/^Acquisition checklist for this box: 1 of 1 done$/.test(relicsAcqLabel || ''), `Inspector focus bar shows scoped acquisition progress for the opened box: ${relicsAcqLabel}`);
     await page.goto(`${BASE}#/build/${MAIN_BUILD.id}/acquisition`, { waitUntil: 'networkidle' });
     await page.waitForSelector('.acq-page .acq-panel');
     await page.waitForTimeout(250);
@@ -2282,7 +2382,7 @@ try {
     await page.waitForTimeout(200);
     await page.locator('.wb-insp-focus .wb-gem .wb-gem-act').first().click();
     await page.waitForTimeout(350);
-    assert((await page.locator('.wb-insp-focus .wb-gem').count()) === 8 && (await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').count()) === 1 && /over capacity/i.test(norm(await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').innerText())) && /8 gems, but only 7 Spell Gem slots/i.test(norm(await page.locator('.wb-insp-focus .wb-hint.is-warn').first().innerText())), 'Duplicating a gem creates an overflow gem past the 7-slot capacity with warning');
+    assert((await page.locator('.wb-insp-focus .wb-gem').count()) === 8 && (await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').count()) === 1 && /over capacity/i.test(norm(await page.locator('.wb-insp-focus .wb-gem.is-over-capacity').innerText())) && /8 gems listed · 7 slots open\./i.test(norm(await page.locator('.wb-insp-focus .wb-hint.is-warn').first().innerText())), 'Duplicating a gem creates an overflow gem past the 7-slot capacity with lean warning');
     assert(/now lists 8 gems for 7 slots/.test(norm(await page.locator('.wb-toast').innerText())) && /Undo/.test(norm(await page.locator('.wb-toast').innerText())), `Quick duplicate toast reports overflow with Undo: ${norm(await page.locator('.wb-toast').innerText()).slice(0, 140)}`);
     await page.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
     await page.waitForTimeout(300);
@@ -2321,6 +2421,31 @@ try {
     assert((await page.locator('.wb-synergy, .wb-syn-matrix').count()) === 0 && !/party synergy/i.test(norm(await page.locator('.wb-sheet').innerText())), 'Sheet has no Party synergy matrix on warning build');
     const warnInsp = norm(await page.locator('.wb-insp').innerText());
     assert(/does not stack/i.test(warnInsp) && /Diamond Attunement/.test(warnInsp), `Inspector marks the duplicate non-stacking trait: ${warnInsp.slice(0, 220)}`);
+    assert(!/Averaged with the fusion partner|Base stats before fusion|base total|overrides baseline toggle/i.test(warnInsp), 'Inspector drops stat/personality prose sentences for fused slots');
+
+    // v4.5 scoped hover cards: left creature block = full slot; Innate / Fused / Artifact tiles = their own scope only.
+    await page.mouse.move(700, 500);
+    await page.waitForTimeout(200);
+    const peekTextFor = async (selector, kind) => {
+      await page.locator(selector).hover();
+      await page.waitForSelector(`.wb-peek[data-peek-kind="${kind}"]`);
+      const text = norm(await page.locator('.wb-peek').evaluate((el) => el.textContent || ''));
+      const kickers = await page.locator('.wb-peek .wb-peek-k').evaluateAll((els) => els.map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim()));
+      const statsCount = await page.locator('.wb-peek-stats').count();
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.wb-peek', { state: 'detached', timeout: 3000 });
+      return { text, kickers, statsCount };
+    };
+    const fullPeek = await peekTextFor('.wb-row[data-slot-index="0"] .wb-row-creature', 'full');
+    assert(fullPeek.kickers.join('|') === 'Personality|Innate trait|Fused trait · via Abomination Brute|Artifact|Spell Gems|Slot notes' && /Diamond Paragon/.test(fullPeek.text) && /Flesh Rot/.test(fullPeek.text) && /Abomination Brute/.test(fullPeek.text) && /Sword/.test(fullPeek.text) && /Diamond Attunement/.test(fullPeek.text) && /Peek slot note/.test(fullPeek.text) && fullPeek.statsCount === 1, `left creature-block hover card shows the full slot summary: ${fullPeek.kickers.join(' | ')}`);
+    const innatePeek = await peekTextFor('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-main', 'innate');
+    assert(innatePeek.kickers.join('|') === 'Personality|Innate trait' && /Diamond Paragon/.test(innatePeek.text) && /Diamond Attunement/.test(innatePeek.text) && !/Fused trait/.test(innatePeek.text) && !/Flesh Rot/.test(innatePeek.text) && !/Abomination Brute/.test(innatePeek.text) && !/Artifact · Slot/.test(innatePeek.text) && !/Sword/.test(innatePeek.text) && !/Slot notes/.test(innatePeek.text) && !/Peek slot note/.test(innatePeek.text) && innatePeek.statsCount === 1, `Innate tile hover card is scoped to the primary creature/innate trait only: ${innatePeek.kickers.join(' | ')}`);
+    const fusedPeek = await peekTextFor('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="fused"] .wb-tslot-main', 'fused');
+    assert(fusedPeek.kickers.join('|') === 'Fused trait' && /Abomination Brute/.test(fusedPeek.text) && /Flesh Rot/.test(fusedPeek.text) && !/Innate trait/.test(fusedPeek.text) && !/Diamond Attunement/.test(fusedPeek.text) && !/Artifact/.test(fusedPeek.text) && !/Personality/.test(fusedPeek.text) && !/Slot notes/.test(fusedPeek.text) && !/Peek slot note/.test(fusedPeek.text) && fusedPeek.statsCount === 1, `Fused tile hover card shows only the fusion partner + fused trait: ${fusedPeek.kickers.join(' | ')}`);
+    const artifactPeek = await peekTextFor('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="artifact"] .wb-tslot-main', 'artifact');
+    assert(artifactPeek.kickers.length === 0 && artifactPeek.statsCount === 0 && /Artifact · Slot 01/.test(artifactPeek.text) && /Sword · Tier 1/.test(artifactPeek.text) && /Diamond Attunement/.test(artifactPeek.text) && !/Fused trait/.test(artifactPeek.text) && !/Flesh Rot/.test(artifactPeek.text) && !/Abomination Brute/.test(artifactPeek.text) && !/Innate trait/.test(artifactPeek.text) && !/Personality/.test(artifactPeek.text) && !/Slot notes/.test(artifactPeek.text) && !/Peek slot note/.test(artifactPeek.text), `Artifact tile hover card shows only the artifact + artifact trait: ${artifactPeek.text.slice(0, 200)}`);
+    await page.mouse.move(700, 500);
+    await page.waitForTimeout(200);
     await page.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
     await page.waitForTimeout(250);
     const warnChecks = norm(await page.locator('.wb-dock-body').innerText());
@@ -2388,7 +2513,7 @@ try {
       assert(/#\/codex\?.*entry=term%3Aartifact-tier/.test(tp.url()) && /Artifact Tier/i.test(norm(await tp.locator('.codex-drawer').innerText())), `Open in Codex link clicked from hover popup opens the Codex entry: ${tp.url().split('#')[1]}`);
       await tctx.close();
     }
-    ok('Workbench v4.4: 6-tab workspace rail Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition (icon-only Builds/Codex topbar, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), Sheet roster 6 rows + lean helper-free grouped visual box grid (10 whole-box buttons open Inspector, no bottom Open in Inspector label/helper rows, visual summary chips/icons/tiles/sprites), no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand, item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, persistence + box mirrors), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, Sources order, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles');
+    ok('Workbench v4.5: 6-tab workspace rail Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition (icon-only Builds/Codex topbar, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), helper-free roster 6 rows + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, whole-box buttons open Inspector, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge, roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only), no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, Sources order, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles');
   }
 
   // ---------------------------------------------------------------- Numbers v4 (4 hero tiles, scenario chip, sequence, tabs, Run overrides)
@@ -2416,6 +2541,9 @@ try {
     const heroLabels = (await page.locator('.numbers-hero-tile .obs-tile-label').allInnerTexts()).map((t) => norm(t).toLowerCase());
     assert(heroLabels.some((l) => /damage/.test(l)) && heroLabels.some((l) => /turns to clear/.test(l)) && heroLabels.some((l) => /survivability/.test(l)) && heroLabels.some((l) => /consistency/.test(l)), `hero tiles cover damage/turns to clear/survivability/consistency: ${heroLabels.join(' | ')}`);
     assert((await page.locator('.numbers-objective-scope').count()) === 1 && norm(await page.locator('.numbers-objective-scope').innerText()) === 'Expected run', 'Numbers objective chip is labelled Expected run');
+    const numbersDomText = norm(await page.locator('.numbers-page').evaluate((el) => el.textContent || ''));
+    assert(!/Worst-case floor divided by expected damage|Turns used to clear every wave|First turn the training dummy reaches zero HP|Dummy keeps absorbing after defeat|clear credit caps at remaining HP|Credited damage is capped at remaining enemy HP|no flat stat\/level multiplier/i.test(numbersDomText), 'Numbers drops removed stat/math prose sentences from the UI/DOM');
+    assert((await page.locator('.numbers-page [aria-label="Turns to clear details"], .numbers-page [aria-label="Consistency details"], .numbers-page [aria-label="Time to kill details"]').count()) === 0, 'Numbers hero tiles drop removed stat/math InfoTips (labels + numbers only)');
     const numbersFoot = (await page.locator('.numbers-foot-links a').allInnerTexts()).map(norm);
     assert(numbersFoot.join('|') === 'Optimize|Playbook', `Numbers footer links Optimize/Playbook only (duplicate Compare removed): ${numbersFoot.join(' | ')}`);
     assert((await page.locator('.numbers-tl-strip').count()) === 1 && /events? .*turn/.test(norm(await page.locator('.numbers-tl-strip-meta').innerText())), 'sequence strip shows event/turn counts');
@@ -2691,6 +2819,8 @@ try {
     const simStrip = norm(await page.locator('.pb-sim-strip').innerText());
     assert(/Horizon/i.test(simStrip) && /20 turns/.test(simStrip) && /Benchmark gear/i.test(simStrip) && /Optimal Personality/i.test(simStrip) && /0 \(Off\)/.test(simStrip), `Playbook Simulator strip shows default 20 turns/Benchmark/Optimal Personality/Instability 0 (Off): ${simStrip.slice(0, 240)}`);
     assert((await page.locator('.pb-v42-context .pb-v42-assume').count()) === 1 && (await page.locator('.pb-v42-context .pb-v42-inst').count()) === 1, 'Simulator page shows benchmark assumptions + Instability block');
+    const pbSimDomText = norm(await page.locator('.playbook-page').evaluate((el) => el.textContent || ''));
+    assert((await page.locator('.pb-v42-assume-text').count()) === 0 && !/Benchmark gear = max normal Artifact|Max gear includes maximum gear assumptions|Each preset rewrites scoring weights|Fights end when all|unused turns count as zero|floor vs expected|shared with Workbench/i.test(pbSimDomText), 'Playbook drops stat/math prose sentences (labels + numbers only)');
     await page.emulateMedia({ media: 'print' });
     const simPages = await playbookTotalPages(page);
     await page.waitForFunction((n) => document.querySelectorAll('.plan-page-sheet').length === n, simPages, { timeout: 8000 });
@@ -2699,10 +2829,13 @@ try {
       charts: document.querySelectorAll('.pb-v42-chart svg[role="img"]').length,
       ladderSteps: document.querySelectorAll('.pb-v42-ladder .pb-v42-ladder-step').length,
       presetCount: document.querySelector('.pb-v42-presets')?.getAttribute('data-preset-count') ?? '',
+      presetNote: (document.querySelector('.pb-v42-presets .pb-v42-note')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      assumeText: document.querySelectorAll('.pb-v42-assume-text').length,
       breakdownRows: document.querySelectorAll('.pb-v42-breakdown .pb-v42-break-row').length,
       refs: document.querySelectorAll('.pb-v42-ref').length,
+      prose: (document.querySelector('.playbook-page')?.textContent || '').replace(/\s+/g, ' ').trim(),
     }));
-    assert(printSim.charts === 1 && printSim.breakdownRows >= 1 && printSim.ladderSteps === 3 && printSim.presetCount === '10' && printSim.refs === 1, `Playbook Simulator prints HP chart, source bars, 3-step benchmark ladder, 10 presets and depth reference: ${JSON.stringify(printSim)}`);
+    assert(printSim.charts === 1 && printSim.breakdownRows >= 1 && printSim.ladderSteps === 3 && printSim.presetCount === '10' && printSim.refs === 1 && /^Default: /.test(printSim.presetNote) && printSim.assumeText === 0 && !/Benchmark gear = max normal Artifact|Max gear includes maximum gear assumptions|Each preset rewrites scoring weights|Fights end when all|unused turns count as zero|floor vs expected/i.test(printSim.prose), `Playbook Simulator prints HP chart, source bars, 3-step benchmark ladder, 10 presets + Default note and depth reference without stat/math prose: ${JSON.stringify({ ...printSim, prose: undefined })}`);
     await page.emulateMedia({ media: 'screen' });
     await page.waitForTimeout(350);
     await page.locator('.pb-override-clear').click();
@@ -3397,7 +3530,7 @@ try {
     assert(footerLinks.join('|') === 'GitHub|Owner', `footer has 2 links GitHub/Owner only: ${footerLinks.join(' | ')}`);
     assert(footerInfo[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerInfo[1].href === '#/owner' && footerInfo.every((l) => !/\/releases\b|\/blob\/main\/CHANGELOG|wiki\.gg|#\/tutorial/.test(l.href || '')), `footer GitHub + Owner only (no Changelog/Wiki/Releases/Tutorial): ${JSON.stringify(footerInfo)}`);
     const paletteTool = page.locator('.topbar-tool.cmdk-trigger');
-    assert((await paletteTool.getAttribute('aria-label')) === 'Search and jump (Ctrl+K)' && norm(await paletteTool.innerText()) === 'Ctrl K', 'palette tool is icon + Ctrl K hint only (no Search word)');
+    assert((await paletteTool.getAttribute('aria-label')) === 'Search and jump (Ctrl+K)' && (await paletteTool.innerText()).trim() === '' && (await paletteTool.locator('.kbd, .cmdk-trigger-hint').count()) === 0, 'palette tool is a pure Search icon (aria keeps Ctrl+K, no keycap hint)');
 
     // Command palette: 4 scopes, group counts, settings/data tools, empty query inventory.
     await page.keyboard.press('Control+k');
@@ -3580,7 +3713,7 @@ try {
     assert(buildCompareNav.tabs.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && buildCompareNav.mobileItems.join('|') === 'Sheet|Numbers|Optimize|Upgrade|Playbook|Acquisition' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
     assert(buildCompareNav.duplicateCompareNav === 0 && buildCompareNav.footerCount === 0 && buildCompareNav.mobileNavCount === 0, `build Compare page has no duplicate Compare/topbar/footer/mobile nav: ${JSON.stringify(buildCompareNav)}`);
     await assertNoStaleCopy(page, 'Shell');
-    ok('Shell v4.4: 36px sticky topbar icon-only Builds/Codex (aria labels, Search+Ctrl K hint, no Home/snapshot pill) + hidden footer on build, icon-only topbar Jobs chip, minimal 2-link footer GitHub/Owner, /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail without Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter rail detail (no Tutorial place), legacy redirects /guides /submit /tutorial /data /plan /guide /fusion, 34px sticky workspace rail');
+    ok('Shell v4.5: 36px sticky topbar icon-only Builds/Codex (aria labels, pure Search icon/aria keeps Ctrl+K, right Jobs/Account/Shortcuts/Settings, no Home/snapshot pill) + hidden footer on build, icon-only topbar Jobs chip, minimal 2-link footer GitHub/Owner, /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), 6-tab Sheet/Numbers/Optimize/Upgrade/Playbook/Acquisition workspace rail without Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter rail detail (no Tutorial place), legacy redirects /guides /submit /tutorial /data /plan /guide /fusion, 34px sticky workspace rail');
     await context.close();
 
     // Lazy route fallback while holding Codex chunk.
@@ -3729,7 +3862,7 @@ try {
     await page.locator('[data-testid="upgrade-paste-toggle"]').click();
     await page.waitForSelector('[data-testid="upgrade-paste-pane"]');
     const pasteText = norm(await page.locator('[data-testid="upgrade-paste-pane"]').innerText());
-    assert(/Load target/.test(pasteText) && /choose a \.playbook\.json/.test(pasteText) && /Accepts share code, share link, or \.playbook\.json\./.test(pasteText) && !/\.atlas\.json|Build JSON/i.test(pasteText), `Paste pane copy/input present (no build JSON): ${pasteText}`);
+    assert(/Load target/.test(pasteText) && /choose a \.playbook\.json/.test(pasteText) && (await page.locator('[data-testid="upgrade-paste-input"]').getAttribute('aria-label')) === 'Paste share code, import link, or Playbook bundle' && !/Accepts share code|\.atlas\.json|Build JSON/i.test(pasteText), `Paste pane copy/input present (no build JSON, removed helper hint): ${pasteText}`);
     // Invalid paste shows inline error.
     await page.locator('[data-testid="upgrade-paste-input"]').fill('not a valid code');
     await page.waitForTimeout(200);
@@ -3771,6 +3904,8 @@ try {
     const impact = page.locator('[data-testid="upgrade-impact"]');
     const impactText = norm(await impact.innerText());
     assert((await impact.count()) === 1 && /Projected impact/i.test(impactText) && /Benchmark gear/i.test(impactText) && /Lv 100/.test(impactText) && /20 turns/.test(impactText) && /Benchmark score/i.test(impactText) && /Target vs current/i.test(impactText) && /Training Dummy benchmark/i.test(impactText) && /Enemy attack benchmark/i.test(impactText), `Upgrade Projected impact renders benchmark score/metrics/diff + proof cards: ${impactText.slice(0, 200)}`);
+    const upgradeProse = `${norm(await page.locator('.upgrade-page').innerText())} ${await page.locator('.up-impact-score-track').getAttribute('aria-label') || ''}`;
+    assert(!/coverage not scored|Normalized 0–100 benchmark using optimizer weights|Accepts share code, share link/i.test(upgradeProse), 'Upgrade drops removed stat/math prose and paste hint');
     assert((await impact.locator('[data-testid="impact-metrics"] .up-impact-row').count()) >= 3 && (await impact.locator('.up-impact-delta').count()) >= 1 && (await impact.locator('.up-impact-kind-row').count()) >= 1, 'Projected impact shows before/after metric bars, deltas and target-vs-current kind rows');
     // Diff groups start collapsed; single Collapse all / Expand all control toggles.
     assert((await page.locator('.up-diff-groups .up-diff-group').count()) >= 1 && (await page.locator('.up-diff-group .up-diff-fields').count()) === 0, 'diff groups start collapsed by default');
@@ -4201,7 +4336,7 @@ try {
     assert((await page.locator('.wb-row').count()) === 6 && await page.locator('.wb-roster').isVisible(), 'mobile Workbench renders six roster rows');
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'mobile Workbench docks Inspector');
     const mobileInspBtn = page.locator('.wb-insp-open');
-    assert(await mobileInspBtn.isVisible() && /Inspector/.test(norm(await mobileInspBtn.innerText())), `mobile roster header exposes compact Inspector button: ${norm(await mobileInspBtn.innerText())}`);
+    assert(await mobileInspBtn.isVisible() && (await mobileInspBtn.getAttribute('aria-label')) === 'Open inspector' && (await mobileInspBtn.innerText()).trim() === '', `mobile header exposes icon-only Open inspector button: ${await mobileInspBtn.getAttribute('aria-label')}`);
     await mobileInspBtn.click();
     await page.waitForSelector('.wb-dock.is-mobile-open');
     await page.waitForTimeout(250);

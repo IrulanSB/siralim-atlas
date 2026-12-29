@@ -486,7 +486,7 @@ describe('acquisition UI preferences and integration', () => {
     expect(tickedHtml).toContain('1/');
   });
 
-  it('hosts the checklist on the workspace rail and mirrors per-box progress in TeamWorkspace', () => {
+  it('hosts the checklist on the workspace rail without box mirror badges in TeamWorkspace', () => {
     const build = demoHkBuild();
     const workspace = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/build/${build.id}/acquisition`] },
       createElement(AcquisitionWorkspace, { build, data: testData, index: testIndex })));
@@ -521,8 +521,9 @@ describe('acquisition UI preferences and integration', () => {
     expect(team).toContain('data-box="notes"');
     expect(team).toContain('data-box="relics"');
     expect(team).toContain('Build-wide');
-    expect(team).toContain('class="wb-box-acq"');
-    expect(team).toContain('Acquisition checklist: 0 of');
+    expect(team).not.toContain('wb-box-acq');
+    expect(team).not.toContain('Acquisition checklist:');
+    expect(team).not.toContain('wb-box-head');
 
     const tickBuild = demoHkBuild();
     tickBuild.party[0].artifact = {
@@ -535,12 +536,15 @@ describe('acquisition UI preferences and integration', () => {
     expect(artifact0.length).toBeGreaterThan(1);
     const done = setAcquisitionDone(tickBuild, [artifact0[0]!.id]);
     const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TeamWorkspace, teamProps(done))));
-    expect(html).toContain(`aria-label="Acquisition checklist: 1 of ${artifact0.length} done"`);
-    expect(html).toContain('wb-box-acq');
+    expect(html).not.toContain('wb-box-acq');
+    expect(html).not.toContain('Acquisition checklist:');
+    const panel = renderToStaticMarkup(createElement(AcquisitionPanel, { build: done, data: testData, index: testIndex }));
+    expect(panel).toContain(`data-acq-id="${artifact0[0]!.id}"`);
+    expect(panel).toContain('aria-checked="true"');
+    expect(panel).toContain(`<strong>1</strong>/${tickedTasks.length} done`);
     const relicScope = tickedTasks.filter((t) => t.scopes.some((s) => s.box === 'relics')).length;
-    expect(html).toContain(`aria-label="Acquisition checklist: 0 of ${relicScope} done"`);
+    expect(relicScope).toBeGreaterThan(0);
     const specScope = tickedTasks.filter((t) => t.scopes.some((s) => s.box === 'spec')).length;
     expect(specScope).toBeGreaterThan(0);
-    expect(html).toContain(`aria-label="Acquisition checklist: 0 of ${specScope} done"`);
   });
 });
