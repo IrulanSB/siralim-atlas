@@ -10,7 +10,9 @@ import { clearIruApiCache } from '../../lib/iruApi';
 import { clearReceiptSnapshots, hydrateReceiptSnapshots } from '../../lib/submissions';
 import { freeSpaceSafely, formatFreedBytes } from '../../lib/storageCleanup';
 import { idbClear } from '../../lib/idbStore';
-import { clearBuildsDatabase } from '../../lib/buildsIdb';
+import {
+  BUILDS_SNAPSHOT_LIMIT, clearBuildsDatabase, restoreBuildsSnapshot, type BuildsSnapshot,
+} from '../../lib/buildsIdb';
 import {
   APP_VERSION, applyBackup, downloadBackup, exportBackup, resetLocalData,
   summarizeBackup, validateBackup, type BackupSummary, type BackupV1,
@@ -24,11 +26,15 @@ import {
   readIdbStorageStats, readLocalStorageUsage, readSessionStorageStats, readSpriteCacheNames,
   readStorageBreakdown, mergeStorageBreakdownWithIdb, resetSettingsKeepBuilds,
   restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotLocalKeys, snapshotSessionKeys, writeLastExport,
-  type IdbStorageStats, type StorageGroupStats, type StorageTableGroupId,
+  EXPORT_REMINDER_DAYS, canRequestPersistentStorage, getBrowserStorageManager,
+  readBrowserPersistStatus, readBrowserStorageEstimate, readExportReminder, requestPersistentStorage,
+  type BrowserPersistState, type BrowserStorageEstimate, type IdbStorageStats, type StorageGroupStats,
+  type StorageTableGroupId,
 } from './settingsDataTools';
 import {
   InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
 } from './SettingsControls';
+import { BrowserStorageCard, SnapshotsList } from './storageCards';
 import { settingsSectionDomId } from './settingsSections';
 
 function reloadHome(): void {
@@ -65,7 +71,9 @@ export interface StorageSectionProps {
 }
 
 export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageSectionProps) {
-  const { builds, deleteBuild, saveStatuses, replaceAllBuilds, flushPendingBuilds } = useBuilds();
+  const {
+    builds, deleteBuild, saveStatuses, replaceAllBuilds, flushPendingBuilds, createSnapshot, listSnapshots,
+  } = useBuilds();
   const saveStatusesRef = useRef(saveStatuses);
   saveStatusesRef.current = saveStatuses;
 
@@ -86,6 +94,16 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const [deleteAllBusy, setDeleteAllBusy] = useState(false);
   const [deleteAllNote, setDeleteAllNote] = useState<string | null>(null);
   const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
+  const [browserEstimate, setBrowserEstimate] = useState<BrowserStorageEstimate | null>(null);
+  const [persistStatus, setPersistStatus] = useState<BrowserPersistState | null>(null);
+  const [canProtect, setCanProtect] = useState(false);
+  const [persistBusy, setPersistBusy] = useState(false);
+  const [persistNote, setPersistNote] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<BuildsSnapshot[]>([]);
+  const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<BuildsSnapshot | null>(null);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const bump = useCallback(() => {
@@ -112,14 +130,49 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   }, []);
 
+  const refreshBrowserStorage = useCallback(async () => {
+    try {
+      const manager = getBrowserStorageManager();
+      setCanProtect(canRequestPersistentStorage(manager));
+      const [estimate, status] = await Promise.all([
+        readBrowserStorageEstimate(manager),
+        readBrowserPersistStatus(manager),
+      ]);
+      setBrowserEstimate(estimate);
+      setPersistStatus(status);
+    } catch {
+      setBrowserEstimate({ supported: false, usageBytes: null, quotaBytes: null, percent: null });
+      setPersistStatus('unsupported');
+      setCanProtect(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshCacheInfo();
   }, [refreshCacheInfo, refreshKey]);
 
   useEffect(() => {
     void refreshIdbInfo();
+    void refreshBrowserStorage();
     void hydrateReceiptSnapshots();
-  }, [refreshIdbInfo, refreshKey, rev]);
+  }, [refreshIdbInfo, refreshBrowserStorage, refreshKey, rev]);
+
+  useEffect(() => {
+    let alive = true;
+    void listSnapshots().then(
+      (list) => {
+        if (!alive) return;
+        setSnapshots(list);
+        setSnapshotsLoaded(true);
+      },
+      () => {
+        if (!alive) return;
+        setSnapshots([]);
+        setSnapshotsLoaded(true);
+      },
+    );
+    return () => { alive = false; };
+  }, [listSnapshots, refreshKey, rev]);
 
   /* Wait for the builds store's debounced write to finish so import/reset cannot be overwritten. */
   const waitForPendingSaves = useCallback(async () => {
@@ -151,6 +204,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const breakdown = mergeStorageBreakdownWithIdb(readStorageBreakdown(local), idbStats);
   const usage = readLocalStorageUsage(local);
   const lastExport = readLastExport(local);
+  const exportReminder = readExportReminder(local, Date.now());
   const sessionStats = readSessionStorageStats(session);
 
   const tableRows: TableRowModel[] = breakdown.rows.map((row) => {
@@ -345,6 +399,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     setError(null);
     try {
       await waitForPendingSaves();
+      await createSnapshot('before-import');
       await applyBackup(window.localStorage, importPreview.backup, {
         persistBuilds: async (restoredBuilds) => {
           const result = await replaceAllBuilds(restoredBuilds);
@@ -375,10 +430,11 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     });
   };
 
-  const deleteAllBuilds = () => {
+  const deleteAllBuilds = async () => {
     const count = builds.length;
     if (count === 0) return;
     const snapshot = builds.map((build) => JSON.parse(JSON.stringify(build)) as Build);
+    await createSnapshot('before-delete-builds');
     for (const build of builds) deleteBuild(build.id);
     bump();
     onNotify({
@@ -394,7 +450,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
 
   const handleClearRow = async (row: TableRowModel) => {
     if (row.id === 'builds') {
-      deleteAllBuilds();
+      await deleteAllBuilds();
       return;
     }
     if (row.id === 'sprites' || row.id === 'appShell') return;
@@ -526,6 +582,64 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   };
 
+  const handleProtect = async () => {
+    if (persistBusy) return;
+    setPersistBusy(true);
+    setPersistNote(null);
+    try {
+      const result = await requestPersistentStorage();
+      if (result === 'granted') {
+        setPersistNote('Storage protected — the browser keeps local data when space is low.');
+        onNotify({ message: 'Storage protected.' });
+      } else if (result === 'denied') {
+        setPersistNote('Browser declined persistent storage; data may be evicted if the device runs low on space.');
+        onNotify({ message: 'Browser declined persistent storage.' });
+      } else {
+        setPersistNote('Persistent storage is not supported in this browser.');
+        onNotify({ message: 'Persistent storage is not supported in this browser.' });
+      }
+      await refreshBrowserStorage();
+    } catch {
+      setPersistNote('Could not request persistent storage.');
+    } finally {
+      setPersistBusy(false);
+    }
+  };
+
+  const openRestoreSnapshot = (snapshot: BuildsSnapshot) => {
+    setRestoreError(null);
+    setRestoreTarget(snapshot);
+  };
+
+  const closeRestoreSnapshot = () => {
+    if (restoreBusy) return;
+    setRestoreTarget(null);
+    setRestoreError(null);
+  };
+
+  const confirmRestoreSnapshot = async () => {
+    if (!restoreTarget || restoreBusy) return;
+    setRestoreBusy(true);
+    setRestoreError(null);
+    try {
+      await waitForPendingSaves();
+      await createSnapshot('before-restore');
+      const restored = restoreBuildsSnapshot(restoreTarget);
+      const result = await replaceAllBuilds(restored);
+      if (!result.ok) {
+        setRestoreError(result.error ?? 'Could not restore snapshot.');
+        return;
+      }
+      setRestoreTarget(null);
+      bump();
+      ok(`Snapshot restored (${pluralize(restored.length, 'build')}).`);
+    } catch {
+      setRestoreError('Could not restore snapshot.');
+    } finally {
+      setRestoreBusy(false);
+    }
+  };
+
   const importDate = importPreview ? formatBackupDate(importPreview.summary.exportedAt) : '';
   const importNames = importPreview ? buildNamesPreview(importPreview.summary.buildNames, 3) : '';
 
@@ -557,41 +671,64 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <span className="settings-summary-label">Total size</span>
           <span className="settings-summary-value">{formatBytes(breakdown.totalBytes)}</span>
         </div>
-        <div className="settings-summary-cell">
-          <span className="settings-summary-label">Last export</span>
+        <div className="settings-summary-cell" data-last-export>
+          <span className="settings-summary-label settings-summary-label-tip">
+            Last export
+            <InfoTip label="Last export reminder">
+              Backups are marked overdue when never exported or older than {EXPORT_REMINDER_DAYS} days.
+              Export backup downloads a JSON file with your saved builds and essential preferences;
+              importing it replaces local builds and preferences.
+            </InfoTip>
+          </span>
           <span className="settings-summary-value">{formatDateTime(lastExport)}</span>
+          {exportReminder.warning ? (
+            <span className="settings-summary-warn">
+              <AlertTriangle size={11} aria-hidden="true" />
+              {exportReminder.warning}
+            </span>
+          ) : null}
         </div>
       </div>
 
-      <div className="settings-usage" role="group" aria-label="Estimated localStorage usage">
-        <div className="settings-usage-head">
-          <span className="settings-usage-title">Estimated localStorage usage</span>
-          <InfoTip label="Estimated localStorage usage">
-            Browsers enforce different localStorage quotas (about 5 million characters, estimated
-            here as ~10.0 MB at 2 bytes per character). Usage is estimated at 2 bytes per character
-            across every local key on this site. Saved builds, snapshots and caches live in
-            IndexedDB and don&apos;t use this quota.
-          </InfoTip>
-          <span className="settings-usage-value">
-            {formatBytes(usage.usedBytes)} of ~{formatBytes(usage.quotaBytes)} ({usage.percent}%)
-          </span>
+      <div className="settings-usage-grid">
+        <div className="settings-usage" role="group" aria-label="Estimated localStorage usage">
+          <div className="settings-usage-head">
+            <span className="settings-usage-title">Estimated localStorage usage</span>
+            <InfoTip label="Estimated localStorage usage">
+              Browsers enforce different localStorage quotas (about 5 million characters, estimated
+              here as ~10.0 MB at 2 bytes per character). Usage is estimated at 2 bytes per character
+              across every local key on this site. Saved builds, snapshots and caches live in
+              IndexedDB and don&apos;t use this quota.
+            </InfoTip>
+            <span className="settings-usage-value">
+              {formatBytes(usage.usedBytes)} of ~{formatBytes(usage.quotaBytes)} ({usage.percent}%)
+            </span>
+          </div>
+          <div
+            className="settings-usage-bar"
+            role="progressbar"
+            aria-label="Estimated localStorage usage"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={usage.percent}
+          >
+            <span
+              className={`settings-usage-fill${usage.percent >= 90 ? ' is-high' : usage.percent >= 75 ? ' is-warn' : ''}`}
+              style={{ width: `${Math.max(0, Math.min(100, usage.percent))}%` }}
+            />
+          </div>
+          <p className="settings-hint">
+            Estimated quota ~{usage.quotaChars.toLocaleString('en-US')} chars (~{formatBytes(usage.quotaBytes)} at 2 bytes per character; binary units, browser-dependent). Saved builds and snapshots live in IndexedDB and don&apos;t use this quota.
+          </p>
         </div>
-        <div
-          className="settings-usage-bar"
-          role="progressbar"
-          aria-label="Estimated localStorage usage"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={usage.percent}
-        >
-          <span
-            className={`settings-usage-fill${usage.percent >= 90 ? ' is-high' : usage.percent >= 75 ? ' is-warn' : ''}`}
-            style={{ width: `${Math.max(0, Math.min(100, usage.percent))}%` }}
-          />
-        </div>
-        <p className="settings-hint">
-          Estimated quota ~{usage.quotaChars.toLocaleString('en-US')} chars (~{formatBytes(usage.quotaBytes)} at 2 bytes per character; binary units, browser-dependent). Saved builds and snapshots live in IndexedDB and don&apos;t use this quota.
-        </p>
+        <BrowserStorageCard
+          estimate={browserEstimate}
+          persistStatus={persistStatus}
+          canProtect={canProtect}
+          busy={persistBusy}
+          note={persistNote}
+          onProtect={() => { void handleProtect(); }}
+        />
       </div>
 
       <div className="settings-actions settings-backup-actions">
@@ -661,6 +798,27 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           </div>
         </div>
       ) : null}
+
+      <div className="settings-subblock settings-snapshots" data-settings-snapshots>
+        <div className="settings-sub-label">
+          Build snapshots
+          <InfoTip label="Build snapshots">
+            Rolling local copies of your saved-build library stored in IndexedDB (last {BUILDS_SNAPSHOT_LIMIT} kept).
+            Automatic snapshots run at launch when the library changed and the newest snapshot is over an hour old,
+            and before import, restore or deleting builds. Snapshots are not included in backup files; restoring
+            replaces current builds after saving a safety snapshot.
+          </InfoTip>
+          <span className="settings-snapshots-meta">
+            {snapshotsLoaded ? `${snapshots.length} of ${BUILDS_SNAPSHOT_LIMIT} kept` : 'Loading…'}
+          </span>
+        </div>
+        <SnapshotsList
+          snapshots={snapshots}
+          loaded={snapshotsLoaded}
+          busyId={restoreBusy ? restoreTarget?.id ?? null : null}
+          onRestore={openRestoreSnapshot}
+        />
+      </div>
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Local data by group</div>
@@ -749,7 +907,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <div className="settings-row">
             <div className="settings-row-text">
               <div className="settings-row-title">Delete saved builds only</div>
-              <div className="settings-row-sub">Removes every saved build; preferences stay.</div>
+              <div className="settings-row-sub">Saves a snapshot, then removes every saved build; preferences stay.</div>
             </div>
             <InlineConfirm
               label={<><Trash2 size={13} aria-hidden="true" /> Delete builds</>}
@@ -764,7 +922,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <div className="settings-row">
             <div className="settings-row-text">
               <div className="settings-row-title">Delete everything</div>
-              <div className="settings-row-sub">Remove builds, preferences, caches and session data.</div>
+              <div className="settings-row-sub">Remove builds, snapshots, preferences, caches and session data.</div>
             </div>
             <button type="button" className="btn btn-sm btn-danger" onClick={openDeleteAll} disabled={applying}>
               <Trash2 size={13} aria-hidden="true" /> Delete everything…
@@ -772,6 +930,40 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           </div>
         </div>
       </details>
+
+      <Modal
+        open={!!restoreTarget}
+        onClose={closeRestoreSnapshot}
+        title="Restore snapshot?"
+        size="sm"
+        footer={(
+          <>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={closeRestoreSnapshot} disabled={restoreBusy}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmRestoreSnapshot(); }} disabled={restoreBusy}>
+              {restoreBusy ? 'Restoring…' : 'Restore snapshot'}
+            </button>
+          </>
+        )}
+      >
+        {restoreTarget ? (
+          <>
+            <p className="settings-confirm-lead">
+              Replace current local builds with this snapshot ({pluralize(restoreTarget.builds.length, 'build')},{' '}
+              {formatDateTime(new Date(restoreTarget.createdAt).toISOString())})?
+            </p>
+            <p className="settings-confirm-detail">
+              Current builds are saved as a Before restore snapshot first. Preferences stay unchanged.
+            </p>
+            {restoreError ? (
+              <p className="settings-error" role="alert">
+                <AlertTriangle size={13} aria-hidden="true" /> <span>{restoreError}</span>
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </Modal>
 
       <Modal
         open={deleteAllOpen}
@@ -794,7 +986,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       >
         <p className="settings-confirm-lead">Delete all local data on this device?</p>
         <p className="settings-confirm-detail">
-          Clears saved builds, preferences, defaults, API cache, session data and cached images; cannot be undone.
+          Clears saved builds, build snapshots, preferences, defaults, API cache, session data and cached images; cannot be undone.
         </p>
         {deleteAllNote ? <p className="settings-status" role="status">{deleteAllNote}</p> : null}
         {deleteAllError ? (

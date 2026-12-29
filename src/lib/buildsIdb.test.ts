@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE, BUILDS_DB_MIGRATION_KEY, BUILDS_DB_NAME, BUILDS_DB_ORDER_KEY,
-  BUILDS_DB_SNAPSHOTS_STORE, BUILDS_DB_VERSION, clearBuildsDatabase, computeBuildsDbStats,
-  createIndexedDbBuildsBackend, createMemoryBuildsBackend, isBuildsDbMarker, makeBuildsDbMarker,
-  parseBuildsDbRaw, readBuildsDbStats, replaceAllBuildsInDb, resetBuildsIdbForTests,
-  serializeBuildsDbRawForBackup, setBuildsIdbBackendForTests, verifyBuildsDbContent,
+  BUILDS_DB_SNAPSHOTS_STORE, BUILDS_DB_VERSION, BUILDS_SNAPSHOT_LIMIT, SNAPSHOT_AUTO_INTERVAL_MS,
+  clearBuildsDatabase, computeBuildsDbStats, createBuildsSnapshot, createIndexedDbBuildsBackend,
+  createMemoryBuildsBackend, estimateBuildsSnapshotBytes, isBuildsDbMarker, isBuildsSnapshot,
+  listBuildsSnapshots, makeBuildsDbMarker, maybeCreateAutoSnapshot, parseBuildsDbRaw, parseBuildsSnapshots,
+  pruneBuildsSnapshots, readBuildsDbStats, replaceAllBuildsInDb, resetBuildsIdbForTests,
+  restoreBuildsSnapshot, serializeBuildsDbRawForBackup, setBuildsIdbBackendForTests,
+  shouldCreateAutoSnapshot, snapshotBuildsEqual, snapshotReasonLabel, verifyBuildsDbContent,
+  verifyBuildsSnapshots, type BuildsIdbBackend,
 } from './buildsIdb';
 import type { Build } from './types';
 
@@ -175,5 +179,121 @@ describe('buildsIdb high-level helpers', () => {
     setBuildsIdbBackendForTests(null);
     expect(await readBuildsDbStats()).toEqual({ count: 0, bytes: 0, ids: [] });
     expect(await clearBuildsDatabase()).toBe(false);
+  });
+});
+
+describe('buildsIdb rolling snapshots', () => {
+  afterEach(() => {
+    resetBuildsIdbForTests();
+  });
+
+  it('creates, validates, prunes to the newest 3, verifies and restores snapshots', async () => {
+    expect(BUILDS_SNAPSHOT_LIMIT).toBe(3);
+    const backend = createMemoryBuildsBackend();
+    const a = build('build_a', 'Alpha');
+    const b = build('build_b', 'Beta');
+    const emptyBackend = createMemoryBuildsBackend();
+    expect(await createBuildsSnapshot(emptyBackend, { builds: [], reason: 'before-restore', now: 5, id: 'snap_empty' }))
+      .toMatchObject({ id: 'snap_empty', reason: 'before-restore', builds: [] });
+    expect((await listBuildsSnapshots(emptyBackend)).map((snap) => snap.id)).toEqual(['snap_empty']);
+    expect(await maybeCreateAutoSnapshot(createMemoryBuildsBackend(), [], 1000)).toBeNull();
+    expect(await listBuildsSnapshots(backend)).toEqual([]);
+
+    for (let i = 1; i <= 4; i += 1) {
+      const snap = await createBuildsSnapshot(backend, {
+        builds: [a, { ...b, name: `Beta ${i}` }],
+        reason: i % 2 === 0 ? 'before-import' : 'auto',
+        now: i * 1000,
+        id: `snap_${i}`,
+      });
+      expect(snap).toMatchObject({ version: 1, id: `snap_${i}`, createdAt: i * 1000 });
+    }
+    const list = await listBuildsSnapshots(backend);
+    expect(list.map((snap) => snap.id)).toEqual(['snap_4', 'snap_3', 'snap_2']);
+    expect(backend.raw.snapshots.size).toBe(3);
+    expect([...backend.raw.snapshots.keys()].sort()).toEqual(['snap_2', 'snap_3', 'snap_4']);
+    expect(list[0]).toMatchObject({
+      version: 1, id: 'snap_4', createdAt: 4000, reason: 'before-import', label: 'Before import',
+    });
+    expect(list[0].builds[1].name).toBe('Beta 4');
+    expect(isBuildsSnapshot(list[0])).toBe(true);
+    expect(isBuildsSnapshot({ ...list[0], version: 2 })).toBe(false);
+    expect(isBuildsSnapshot({ ...list[0], builds: [{ id: 'x' }] })).toBe(false);
+    expect(isBuildsSnapshot({ ...list[0], builds: [a, a] })).toBe(false);
+    expect(parseBuildsSnapshots([null, { bad: true }, ...(await backend.readSnapshots())])).toHaveLength(3);
+    expect(verifyBuildsSnapshots(await backend.readSnapshots(), list)).toEqual({ ok: true });
+    expect(verifyBuildsSnapshots(await backend.readSnapshots(), [list[0], list[1], { ...list[2], createdAt: 1 }]).ok).toBe(false);
+    expect(verifyBuildsSnapshots([], list).ok).toBe(false);
+    expect(verifyBuildsSnapshots([...(await backend.readSnapshots()), { invalid: true }], list).ok).toBe(false);
+    const tampered = await backend.readSnapshots() as Array<Record<string, unknown>>;
+    tampered[0] = { ...tampered[0], builds: [a] };
+    expect(verifyBuildsSnapshots(tampered, list).ok).toBe(false);
+
+    // Pure pruning helper sorts newest-first and respects custom limits.
+    expect(pruneBuildsSnapshots([...list].reverse()).map((snap) => snap.id)).toEqual(['snap_4', 'snap_3', 'snap_2']);
+    expect(pruneBuildsSnapshots(list, 2).map((snap) => snap.id)).toEqual(['snap_4', 'snap_3']);
+    expect(pruneBuildsSnapshots(list, 0)).toEqual([]);
+
+    const restored = restoreBuildsSnapshot(list[0]);
+    expect(restored).toEqual(list[0].builds);
+    restored[0].name = 'Changed after restore';
+    expect(list[0].builds[0].name).toBe('Alpha');
+    expect(estimateBuildsSnapshotBytes(list[0])).toBeGreaterThan(0);
+    expect(snapshotReasonLabel('auto')).toBe('Automatic');
+    expect(snapshotReasonLabel('before-import')).toBe('Before import');
+    expect(snapshotReasonLabel('before-delete-builds')).toBe('Before delete builds');
+    expect(snapshotReasonLabel('before-restore')).toBe('Before restore');
+    expect(snapshotBuildsEqual([a], [{ ...a }])).toBe(true);
+    expect(snapshotBuildsEqual([a], [b])).toBe(false);
+
+    // Default-backend listing works and clearBuildsAndMeta preserves snapshots while clearAll clears them.
+    setBuildsIdbBackendForTests(backend);
+    expect((await listBuildsSnapshots()).map((snap) => snap.id)).toEqual(['snap_4', 'snap_3', 'snap_2']);
+    await backend.clearBuildsAndMeta();
+    expect(backend.raw.snapshots.size).toBe(3);
+    expect(await clearBuildsDatabase()).toBe(true);
+    expect(backend.raw.snapshots.size).toBe(0);
+  });
+
+  it('applies the auto-snapshot policy (interval + content dedupe) and never throws on failure', async () => {
+    const a = build('build_a', 'Alpha');
+    const now = 10_000_000;
+    expect(shouldCreateAutoSnapshot([], [], now)).toBe(false);
+    expect(shouldCreateAutoSnapshot([a], [], now)).toBe(true);
+    const snap = {
+      version: 1 as const, id: 'snap_old', createdAt: now - 1000, reason: 'auto' as const,
+      label: 'Automatic', builds: [a],
+    };
+    expect(shouldCreateAutoSnapshot([a], [snap], now)).toBe(false);
+    expect(shouldCreateAutoSnapshot([{ ...a, name: 'Changed' }], [snap], now)).toBe(false);
+    const exactlyIntervalOld = { ...snap, createdAt: now - SNAPSHOT_AUTO_INTERVAL_MS };
+    expect(shouldCreateAutoSnapshot([{ ...a, name: 'Changed' }], [exactlyIntervalOld], now)).toBe(true);
+    expect(shouldCreateAutoSnapshot([a], [exactlyIntervalOld], now)).toBe(false);
+    const older = { ...snap, createdAt: now - SNAPSHOT_AUTO_INTERVAL_MS - 1 };
+    expect(shouldCreateAutoSnapshot([{ ...a, name: 'Changed' }], [older], now)).toBe(true);
+    expect(shouldCreateAutoSnapshot([a], [older], now)).toBe(false);
+
+    const backend = createMemoryBuildsBackend();
+    const first = await maybeCreateAutoSnapshot(backend, [a], 1000);
+    expect(first).toMatchObject({ reason: 'auto', label: 'Automatic', createdAt: 1000 });
+    expect(await maybeCreateAutoSnapshot(backend, [a], 2000)).toBeNull();
+    expect(await maybeCreateAutoSnapshot(backend, [{ ...a, name: 'Changed' }], 2000)).toBeNull();
+    const second = await maybeCreateAutoSnapshot(backend, [{ ...a, name: 'Changed' }], 1000 + SNAPSHOT_AUTO_INTERVAL_MS + 1);
+    expect(second).toMatchObject({ reason: 'auto' });
+    expect((await listBuildsSnapshots(backend)).map((snap) => snap.id)).toEqual([second!.id, first!.id]);
+
+    const failing: BuildsIdbBackend = {
+      kind: 'memory',
+      open: async () => {},
+      readRaw: async () => ({ marker: undefined, order: undefined, records: [] }),
+      writeBatch: async () => {},
+      readSnapshots: async () => { throw new Error('blocked'); },
+      writeSnapshots: async () => { throw new Error('blocked'); },
+      clearBuildsAndMeta: async () => {},
+      clearAll: async () => {},
+    };
+    expect(await createBuildsSnapshot(failing, { builds: [a], reason: 'auto' })).toBeNull();
+    expect(await listBuildsSnapshots(failing)).toEqual([]);
+    expect(await maybeCreateAutoSnapshot(failing, [a])).toBeNull();
   });
 });

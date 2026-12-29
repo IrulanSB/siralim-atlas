@@ -45,7 +45,8 @@ export function formatBytes(bytes: number): string {
     const kb = bytes / 1024;
     return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 export function pluralize(count: number, singular: string, plural: string = `${singular}s`): string {

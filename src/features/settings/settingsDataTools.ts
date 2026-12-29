@@ -517,6 +517,147 @@ export function writeLastExport(
   return iso;
 }
 
+/** Days without an export before Settings marks the backup as overdue. */
+export const EXPORT_REMINDER_DAYS = 14;
+export const EXPORT_REMINDER_MS = EXPORT_REMINDER_DAYS * 24 * 60 * 60 * 1000;
+
+export interface ExportReminder {
+  lastExport: string | null;
+  overdue: boolean;
+  /** Whole days since the last export (0 for today/future); null when never exported. */
+  ageDays: number | null;
+  /** Warning line for the summary cell; null when a recent backup exists. */
+  warning: string | null;
+}
+
+/**
+ * Export reminder: never exported or older than 14 days is overdue.
+ * Keeps the existing last-export key/timestamp behavior.
+ */
+export function readExportReminder(
+  storage: BackupStorage | null | undefined,
+  now: number = Date.now(),
+): ExportReminder {
+  const lastExport = readLastExport(storage);
+  if (!lastExport) {
+    return { lastExport: null, overdue: true, ageDays: null, warning: 'Never — export a backup' };
+  }
+  const time = Date.parse(lastExport);
+  const effectiveNow = Number.isFinite(now) ? now : Date.now();
+  const ageMs = effectiveNow - time;
+  const ageDays = Math.max(0, Math.floor(ageMs / (24 * 60 * 60 * 1000)));
+  const overdue = ageMs > EXPORT_REMINDER_MS;
+  return {
+    lastExport,
+    overdue,
+    ageDays,
+    warning: overdue ? 'Overdue — export a backup' : null,
+  };
+}
+
+/* --------------------------------------------------------------------------
+   Browser storage (Storage API: estimate / persisted / persist)
+   -------------------------------------------------------------------------- */
+
+export interface StorageManagerLike {
+  estimate?: () => Promise<{ usage?: number; quota?: number } | undefined>;
+  persisted?: () => Promise<boolean>;
+  persist?: () => Promise<boolean>;
+}
+
+export interface BrowserStorageEstimate {
+  supported: boolean;
+  usageBytes: number | null;
+  quotaBytes: number | null;
+  /** 0..100 rounded to one decimal; null when unavailable. */
+  percent: number | null;
+}
+
+export type BrowserPersistState = 'protected' | 'unprotected' | 'unsupported';
+export type BrowserPersistRequestResult = 'granted' | 'denied' | 'unsupported';
+
+function resolveStorageManager(input: StorageManagerLike | null | undefined): StorageManagerLike | null {
+  if (input !== undefined) return input;
+  try {
+    if (typeof navigator === 'undefined') return null;
+    const storage = (navigator as Navigator & { storage?: StorageManagerLike }).storage;
+    return storage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Browser Storage API manager from navigator.storage (null when unavailable/blocked). */
+export function getBrowserStorageManager(): StorageManagerLike | null {
+  return resolveStorageManager(undefined);
+}
+
+/**
+ * Browser-reported usage/quota estimate via navigator.storage.estimate().
+ * Coverage varies: typically IndexedDB, Cache Storage and service worker data, and it may
+ * exclude localStorage. Unsupported/error returns `{ supported: false }` without throwing.
+ */
+export async function readBrowserStorageEstimate(
+  managerInput?: StorageManagerLike | null,
+): Promise<BrowserStorageEstimate> {
+  const manager = resolveStorageManager(managerInput);
+  if (!manager || typeof manager.estimate !== 'function') {
+    return { supported: false, usageBytes: null, quotaBytes: null, percent: null };
+  }
+  try {
+    const raw = await manager.estimate();
+    const usage = typeof raw?.usage === 'number' && Number.isFinite(raw.usage) && raw.usage >= 0 ? raw.usage : null;
+    const quota = typeof raw?.quota === 'number' && Number.isFinite(raw.quota) && raw.quota >= 0 ? raw.quota : null;
+    if (usage === null || quota === null) {
+      return { supported: false, usageBytes: null, quotaBytes: null, percent: null };
+    }
+    const rawPct = quota > 0 ? (usage / quota) * 100 : 0;
+    const percent = Math.min(100, Math.max(0, Math.round(rawPct * 10) / 10));
+    return { supported: true, usageBytes: usage, quotaBytes: quota, percent };
+  } catch {
+    return { supported: false, usageBytes: null, quotaBytes: null, percent: null };
+  }
+}
+
+/** Persistent-storage status via navigator.storage.persisted(). */
+export async function readBrowserPersistStatus(
+  managerInput?: StorageManagerLike | null,
+): Promise<BrowserPersistState> {
+  const manager = resolveStorageManager(managerInput);
+  if (!manager || typeof manager.persisted !== 'function') return 'unsupported';
+  try {
+    return (await manager.persisted()) ? 'protected' : 'unprotected';
+  } catch {
+    return 'unsupported';
+  }
+}
+
+/** True when the browser exposes navigator.storage.persist() for the Protect storage button. */
+export function canRequestPersistentStorage(managerInput?: StorageManagerLike | null): boolean {
+  const manager = resolveStorageManager(managerInput);
+  return !!manager && typeof manager.persist === 'function';
+}
+
+/** Request persistent storage on explicit user action; never throws. */
+export async function requestPersistentStorage(
+  managerInput?: StorageManagerLike | null,
+): Promise<BrowserPersistRequestResult> {
+  const manager = resolveStorageManager(managerInput);
+  if (!manager || typeof manager.persist !== 'function') return 'unsupported';
+  try {
+    return (await manager.persist()) ? 'granted' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+export function browserPersistStatusLabel(status: BrowserPersistState | null): string {
+  if (status === 'protected') return 'Protected: Yes';
+  if (status === 'unprotected') return 'Protected: No';
+  if (status === 'unsupported') return 'Protected: Unsupported';
+  return 'Protected: …';
+}
+
 /* --------------------------------------------------------------------------
    Runtime CacheStorage: sprite cache + app-shell precache info
    -------------------------------------------------------------------------- */

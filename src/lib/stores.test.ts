@@ -27,8 +27,9 @@ import {
   isQuotaExceededError, loadInitialStore, readStoredBuildsRaw, saveBuildsWithRecovery, type BuildsRawStorage,
 } from './store';
 import {
-  BUILDS_DB_MIGRATION_KEY, BUILDS_DB_ORDER_KEY, createMemoryBuildsBackend, makeBuildsDbMarker,
-  replaceAllBuildsInDb, type BuildsDbWriteBatch, type BuildsIdbBackend, type MemoryBuildsBackend,
+  BUILDS_DB_MIGRATION_KEY, BUILDS_DB_ORDER_KEY, SNAPSHOT_AUTO_INTERVAL_MS, createMemoryBuildsBackend,
+  makeBuildsDbMarker, replaceAllBuildsInDb, restoreBuildsSnapshot,
+  type BuildsDbWriteBatch, type BuildsIdbBackend, type BuildsSnapshot, type MemoryBuildsBackend,
 } from './buildsIdb';
 import { idbEntries, idbSet, resetIdbStoreForTests, setIdbKvBackendForTests } from './idbStore';
 import { testEnv } from './advisor/testFixtures';
@@ -713,6 +714,8 @@ describe('IndexedDB saved-builds storage (hydration, incremental saves, fallback
         }
         await base.writeBatch(batch);
       },
+      readSnapshots: () => base.readSnapshots(),
+      writeSnapshots: (records) => base.writeSnapshots(records),
       clearBuildsAndMeta: () => base.clearBuildsAndMeta(),
       clearAll: () => base.clearAll(),
       close: () => base.close?.(),
@@ -1048,5 +1051,61 @@ describe('IndexedDB saved-builds storage (hydration, incremental saves, fallback
     expect(localResult.ok).toBe(true);
     expect((JSON.parse(local.map.get(BUILDS_STORAGE_KEY)!) as Build[]).map((x) => x.id)).toEqual(['build_b']);
     expect(fallbackStore.getBuilds().map((x) => x.id)).toEqual(['build_b']);
+  });
+
+  it('auto-snapshots at boot, throttles dedupe, prunes to the newest 3 and restores snapshots', async () => {
+    const a = dbBuild('build_a', 'Alpha');
+    const b = dbBuild('build_b', 'Beta');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a, b], 'fresh');
+    const { storage } = memStorage();
+    const hydrated = await hydrateBuildStore(env.data, env.index, { storage, idbBackend: base });
+    const store = createHydratedBuildStore(hydrated, env.data, env.index);
+    let snaps: BuildsSnapshot[] = [];
+    await vi.waitFor(async () => {
+      snaps = await store.listSnapshots();
+      expect(snaps).toHaveLength(1);
+    });
+    expect(snaps[0]).toMatchObject({ reason: 'auto', label: 'Automatic', version: 1 });
+    expect(snaps[0].builds.map((x) => x.id)).toEqual(['build_a', 'build_b']);
+    expect(await store.runAutoSnapshot(snaps[0].createdAt + 1000)).toBeNull();
+    store.updateBuild('build_a', (x) => ({ ...x, name: 'Alpha edited' }));
+    await store.flushSave();
+    // Changed content within the interval still skips (churn guard).
+    expect(await store.runAutoSnapshot(snaps[0].createdAt + 1000)).toBeNull();
+    expect(await store.listSnapshots()).toHaveLength(1);
+    const auto2 = await store.runAutoSnapshot(snaps[0].createdAt + SNAPSHOT_AUTO_INTERVAL_MS + 1);
+    expect(auto2).toMatchObject({ reason: 'auto' });
+    expect(auto2?.builds.find((x) => x.id === 'build_a')?.name).toBe('Alpha edited');
+    expect(await store.listSnapshots()).toHaveLength(2);
+
+    const preDelete = await store.createSnapshot('before-delete-builds');
+    expect(preDelete).toMatchObject({ reason: 'before-delete-builds', label: 'Before delete builds' });
+    store.deleteBuild('build_a');
+    store.deleteBuild('build_b');
+    await store.flushSave();
+    expect(store.getBuilds()).toEqual([]);
+    expect(base.raw.builds.size).toBe(0);
+    const afterDelete = await store.listSnapshots();
+    expect(afterDelete).toHaveLength(3);
+    expect(afterDelete.some((snap) => snap.id === preDelete!.id)).toBe(true);
+
+    const restored = await store.replaceAllBuilds(restoreBuildsSnapshot(preDelete!));
+    expect(restored.ok).toBe(true);
+    expect(store.getBuilds().map((x) => x.id)).toEqual(['build_a', 'build_b']);
+    expect((base.raw.builds.get('build_a') as Build).name).toBe('Alpha edited');
+    expect(store.getStatus('build_a')).toMatchObject({ state: 'saved' });
+
+    expect(await store.createSnapshot('before-restore')).not.toBeNull();
+    const finalList = await store.listSnapshots();
+    expect(finalList).toHaveLength(3);
+    const times = finalList.map((snap) => snap.createdAt);
+    expect([...times].sort((x, y) => y - x)).toEqual(times);
+    expect(finalList.some((snap) => snap.id === preDelete!.id)).toBe(true);
+    // LocalStorage fallback store reports no snapshots and never throws.
+    const localStore = new BuildStore({ builds: [a], loadedAt: 1, needsInitialSave: false }, env.data, env.index, memStorage().storage);
+    expect(await localStore.createSnapshot('before-import')).toBeNull();
+    expect(await localStore.listSnapshots()).toEqual([]);
+    expect(await localStore.runAutoSnapshot()).toBeNull();
   });
 });

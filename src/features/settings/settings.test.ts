@@ -1,8 +1,10 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { StorageLike } from '../../lib/playbookStore';
 import type { BackupStorage } from '../../lib/backup';
 import { BUILDS_STORAGE_KEY } from '../../lib/backup';
-import { estimateAppDataBytes } from '../../lib/backup';
+import { applyBackup, estimateAppDataBytes, exportBackup, validateBackup } from '../../lib/backup';
 import { normalizeSimOptions } from '../../lib/sim/settings';
 import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../lib/sim/types';
 import { OPTIMIZER_GOAL_PRESETS as SHARED_GOAL_PRESETS } from '../../lib/sim/optimizerPresets';
@@ -29,18 +31,23 @@ import {
 } from './settingsDefaults';
 import {
   APP_SHELL_CACHE_PREFIX, ESTIMATED_LOCAL_STORAGE_QUOTA_BYTES, ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS,
-  LAST_EXPORT_KEY, SPRITE_CACHE_PREFIX, buildIdbStorageStats, classifyIdbStorageKey, clearLocalStorageGroup,
-  clearSessionStorage, clearSpriteCaches, clearTableGroup, classifyLocalStorageKey, mergeStorageBreakdownWithIdb,
-  mergeStorageSnapshots, readAppShellCacheNames, readIdbStorageStats, readLastExport, readLocalStorageUsage,
+  EXPORT_REMINDER_DAYS, EXPORT_REMINDER_MS, LAST_EXPORT_KEY, SPRITE_CACHE_PREFIX, browserPersistStatusLabel,
+  buildIdbStorageStats, canRequestPersistentStorage, classifyIdbStorageKey, clearLocalStorageGroup,
+  clearSessionStorage, clearSpriteCaches, clearTableGroup, classifyLocalStorageKey, getBrowserStorageManager,
+  mergeStorageBreakdownWithIdb, mergeStorageSnapshots, readAppShellCacheNames, readBrowserPersistStatus,
+  readBrowserStorageEstimate, readExportReminder, readIdbStorageStats, readLastExport, readLocalStorageUsage,
   readSessionStorageStats, readSpriteCacheNames, readStorageBreakdown, readStorageGroupStats, readTableGroupStats,
-  resetSettingsKeepBuilds, restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotAllSessionKeys,
-  snapshotLocalKeys, snapshotSessionKeys, writeLastExport, type CacheStorageLike,
+  requestPersistentStorage, resetSettingsKeepBuilds, restoreStorageSnapshot, snapshotAllLocalPrefKeys,
+  snapshotAllSessionKeys, snapshotLocalKeys, snapshotSessionKeys, writeLastExport,
+  type CacheStorageLike, type StorageManagerLike,
 } from './settingsDataTools';
 import { freeSpaceSafely } from '../../lib/storageCleanup';
 import { idbEntries, idbSet, resetIdbStoreForTests } from '../../lib/idbStore';
 import {
-  createMemoryBuildsBackend, replaceAllBuildsInDb, resetBuildsIdbForTests, setBuildsIdbBackendForTests,
+  createBuildsSnapshot, createMemoryBuildsBackend, listBuildsSnapshots, replaceAllBuildsInDb,
+  resetBuildsIdbForTests, setBuildsIdbBackendForTests, type BuildsSnapshot,
 } from '../../lib/buildsIdb';
+import { BrowserStorageCard, SnapshotsList } from './storageCards';
 import type { Build } from '../../lib/types';
 import { CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX } from '../../lib/storageKeys';
 import { FAVORITES_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, PLAYBOOK_PROGRESS_PREFIX, PLAYBOOK_SNAPSHOT_PREFIX, RECENTS_KEY } from './settingsDefaults';
@@ -1055,5 +1062,205 @@ describe('settings storage data tools', () => {
     expect(jobs.jobs.map((j) => j.id)).toEqual(['paused']);
     expect(result.removedCacheEntries).toBe(1);
     expect(result.removedJobRecords).toBe(1);
+  });
+});
+
+describe('v4.7 storage: snapshots, export reminder and browser storage', () => {
+  it('marks the last export reminder overdue when never exported or older than 14 days', () => {
+    const now = Date.parse('2026-12-29T12:00:00.000Z');
+    const empty = new MemoryStorage();
+    expect(readExportReminder(empty, now)).toEqual({
+      lastExport: null, overdue: true, ageDays: null, warning: 'Never — export a backup',
+    });
+    expect(EXPORT_REMINDER_DAYS).toBe(14);
+    const fresh = new MemoryStorage();
+    writeLastExport(fresh, new Date(now - 24 * 60 * 60 * 1000));
+    expect(readExportReminder(fresh, now)).toMatchObject({ overdue: false, ageDays: 1, warning: null });
+    const boundary = new MemoryStorage();
+    writeLastExport(boundary, new Date(now - EXPORT_REMINDER_MS));
+    expect(readExportReminder(boundary, now)).toMatchObject({ overdue: false, warning: null });
+    const old = new MemoryStorage();
+    writeLastExport(old, new Date(now - EXPORT_REMINDER_MS - 1000));
+    const reminder = readExportReminder(old, now);
+    expect(reminder).toMatchObject({ overdue: true, ageDays: 14, warning: 'Overdue — export a backup' });
+    expect(reminder.lastExport).toBe(new Date(now - EXPORT_REMINDER_MS - 1000).toISOString());
+    // Exporting updates the timestamp and clears the overdue state.
+    writeLastExport(old, new Date(now));
+    expect(readExportReminder(old, now)).toMatchObject({ overdue: false, ageDays: 0, warning: null });
+    const future = new MemoryStorage();
+    writeLastExport(future, new Date(now + 60_000));
+    expect(readExportReminder(future, now)).toMatchObject({ overdue: false, ageDays: 0, warning: null });
+    expect(readExportReminder(null, now).overdue).toBe(true);
+    expect(formatBytes(2.5 * 1024 * 1024 * 1024)).toBe('2.5 GB');
+    expect(formatBytes(1024 * 1024 * 1024)).toBe('1.0 GB');
+  });
+
+  it('reads browser storage usage/quota and persistent status via navigator.storage', async () => {
+    const estimate = vi.fn(async () => ({ usage: 25 * 1024 * 1024, quota: 100 * 1024 * 1024 }));
+    const persisted = vi.fn(async () => true);
+    const persist = vi.fn(async () => true);
+    vi.stubGlobal('navigator', { storage: { estimate, persisted, persist } });
+    try {
+      expect(getBrowserStorageManager()).not.toBeNull();
+      expect(canRequestPersistentStorage()).toBe(true);
+      expect(await readBrowserStorageEstimate()).toEqual({
+        supported: true, usageBytes: 25 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 25,
+      });
+      expect(await readBrowserPersistStatus()).toBe('protected');
+      expect(await requestPersistentStorage()).toBe('granted');
+      expect(persist).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    vi.stubGlobal('navigator', {
+      storage: {
+        estimate: async () => ({ usage: 1024, quota: 0 }),
+        persisted: async () => false,
+        persist: async () => false,
+      },
+    });
+    try {
+      expect(await readBrowserStorageEstimate()).toMatchObject({ supported: true, percent: 0 });
+      expect(await readBrowserPersistStatus()).toBe('unprotected');
+      expect(await requestPersistentStorage()).toBe('denied');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    vi.stubGlobal('navigator', {
+      storage: {
+        estimate: async () => { throw new Error('blocked'); },
+        persisted: async () => { throw new Error('blocked'); },
+        persist: async () => { throw new Error('blocked'); },
+      },
+    });
+    try {
+      expect(await readBrowserStorageEstimate()).toEqual({ supported: false, usageBytes: null, quotaBytes: null, percent: null });
+      expect(await readBrowserPersistStatus()).toBe('unsupported');
+      expect(await requestPersistentStorage()).toBe('denied');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    vi.stubGlobal('navigator', {});
+    try {
+      expect(getBrowserStorageManager()).toBeNull();
+      expect(canRequestPersistentStorage()).toBe(false);
+      expect(await readBrowserStorageEstimate()).toEqual({ supported: false, usageBytes: null, quotaBytes: null, percent: null });
+      expect(await readBrowserPersistStatus()).toBe('unsupported');
+      expect(await requestPersistentStorage()).toBe('unsupported');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const fake: StorageManagerLike = {
+      estimate: async () => ({ usage: 3_000_000_000, quota: 10_000_000_000 }),
+      persisted: async () => false,
+    };
+    expect(await readBrowserStorageEstimate(fake)).toMatchObject({ supported: true, percent: 30 });
+    expect(await readBrowserPersistStatus(fake)).toBe('unprotected');
+    expect(canRequestPersistentStorage(fake)).toBe(false);
+    expect(await requestPersistentStorage(fake)).toBe('unsupported');
+    expect(await readBrowserStorageEstimate(null)).toEqual({ supported: false, usageBytes: null, quotaBytes: null, percent: null });
+    expect(browserPersistStatusLabel('protected')).toBe('Protected: Yes');
+    expect(browserPersistStatusLabel('unprotected')).toBe('Protected: No');
+    expect(browserPersistStatusLabel('unsupported')).toBe('Protected: Unsupported');
+    expect(browserPersistStatusLabel(null)).toBe('Protected: …');
+  });
+
+  it('keeps snapshots across cleanup and backup flows and excludes them from slim backups', async () => {
+    resetIdbStoreForTests();
+    resetBuildsIdbForTests();
+    const backend = createMemoryBuildsBackend();
+    setBuildsIdbBackendForTests(backend);
+    try {
+      const a = { id: 'build_b1', name: 'Snap Build', party: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as unknown as Build;
+      const b = { ...a, id: 'build_b2', name: 'Other Build' } as unknown as Build;
+      await replaceAllBuildsInDb(backend, [a, b], 'fresh');
+      const snap = await createBuildsSnapshot(backend, { builds: [a, b], reason: 'auto', now: 1000 });
+      expect(snap).not.toBeNull();
+      const local = seededLocal();
+      local.removeItem(BUILD_KEY);
+      const session = seededSession();
+      await freeSpaceSafely(local, { knownBuildIds: [a.id, b.id], now: 1_800_000_000_000 });
+      clearTableGroup('optimizer', local, session);
+      clearTableGroup('apiCache', local, session);
+      clearTableGroup('corruptBackup', local, session);
+      resetSettingsKeepBuilds(local);
+      expect(backend.raw.snapshots.size).toBe(1);
+      expect(backend.raw.builds.size).toBe(2);
+      expect((await listBuildsSnapshots(backend)).map((item) => item.id)).toEqual([snap!.id]);
+
+      const backup = exportBackup(local, [a, b], { now: new Date('2026-12-29T00:00:00.000Z') });
+      expect(JSON.stringify(backup)).not.toContain(snap!.id);
+      expect(Object.keys(backup.prefs).some((key) => /snapshot/i.test(key))).toBe(false);
+      expect(validateBackup(JSON.stringify(backup)).ok).toBe(true);
+
+      const imported = { ...b, id: 'build_imported', name: 'Imported Build' } as unknown as Build;
+      const importBackup = exportBackup(new MemoryStorage(), [imported], { now: new Date('2026-12-29T01:00:00.000Z') });
+      await applyBackup(local, importBackup, {
+        persistBuilds: async (builds) => { await replaceAllBuildsInDb(backend, builds, 'restore'); },
+      });
+      expect(backend.raw.snapshots.size).toBe(1);
+      expect((await listBuildsSnapshots(backend)).map((item) => item.id)).toEqual([snap!.id]);
+      expect(backend.raw.builds.has('build_imported')).toBe(true);
+    } finally {
+      resetBuildsIdbForTests();
+    }
+  });
+
+  it('renders snapshot rows/empty state and browser storage card markup', () => {
+    const createdAt = new Date(2026, 11, 29, 10, 5, 0).getTime();
+    const snap: BuildsSnapshot = {
+      version: 1,
+      id: 'snap_1',
+      createdAt,
+      reason: 'before-delete-builds',
+      label: 'Before delete builds',
+      builds: [{ id: 'build_1', name: 'Build One', party: [] } as unknown as Build],
+    };
+    const emptyHtml = renderToStaticMarkup(createElement(SnapshotsList, {
+      snapshots: [], loaded: true, onRestore: () => {},
+    }));
+    expect(emptyHtml).toContain('No snapshots yet');
+    const html = renderToStaticMarkup(createElement(SnapshotsList, {
+      snapshots: [snap], loaded: true, onRestore: () => {},
+    }));
+    expect(html).toContain('data-snapshot-id="snap_1"');
+    expect(html).toContain('data-snapshot-reason="before-delete-builds"');
+    expect(html).toContain('2026-12-29 10:05');
+    expect(html).toContain('1 build');
+    expect(html).toContain('Before delete builds');
+    expect(html).toContain('>Restore</button>');
+
+    const cardHtml = renderToStaticMarkup(createElement(BrowserStorageCard, {
+      estimate: { supported: true, usageBytes: 5 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 5 },
+      persistStatus: 'unprotected',
+      canProtect: true,
+      busy: false,
+      note: null,
+      onProtect: () => {},
+    }));
+    expect(cardHtml).toContain('Browser storage');
+    expect(cardHtml).toContain('5.0 MB of 100.0 MB (5%)');
+    expect(cardHtml).toContain('Protected: No');
+    expect(cardHtml).toContain('Protect storage');
+    expect(cardHtml).toMatch(/settings-protect-btn"[^>]*>/);
+    expect(cardHtml).not.toMatch(/settings-protect-btn"[^>]*disabled/);
+    expect(cardHtml).toContain('Browser-reported estimate');
+
+    const unsupportedHtml = renderToStaticMarkup(createElement(BrowserStorageCard, {
+      estimate: { supported: false, usageBytes: null, quotaBytes: null, percent: null },
+      persistStatus: 'unsupported',
+      canProtect: false,
+      busy: false,
+      note: 'Persistent storage is not supported in this browser.',
+      onProtect: () => {},
+    }));
+    expect(unsupportedHtml).toContain('Unavailable');
+    expect(unsupportedHtml).toContain('Protected: Unsupported');
+    expect(unsupportedHtml).toMatch(/settings-protect-btn"[^>]*disabled/);
+    expect(unsupportedHtml).toContain('Persistent storage is not supported in this browser.');
   });
 });

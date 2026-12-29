@@ -67,7 +67,9 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
     { id: 'base-mode', label: 'Compare base', keywords: ['base settings', 'sim defaults', 'custom base'] },
   ],
   storage: [
-    { id: 'storage-usage', label: 'Storage usage', keywords: ['usage', 'meter', 'quota', 'full', 'estimate'] },
+    { id: 'storage-usage', label: 'Storage usage', keywords: ['usage', 'meter', 'quota', 'full', 'estimate', 'browser storage'] },
+    { id: 'build-snapshots', label: 'Build snapshots', keywords: ['snapshot', 'restore', 'undo', 'backup', 'history'] },
+    { id: 'protect-storage', label: 'Protect storage', keywords: ['persistent', 'persisted', 'eviction', 'browser storage', 'storage protection'] },
     { id: 'free-space', label: 'Free space safely', keywords: ['free space', 'cleanup', 'cache', 'quota'] },
     { id: 'clear-optimizer', label: 'Clear optimizer data', keywords: ['optimizer', 'results', 'jobs', 'clear'] },
     { id: 'export-backup', label: 'Export backup', keywords: ['backup', 'download', 'export'] },

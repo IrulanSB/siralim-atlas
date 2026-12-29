@@ -14,10 +14,11 @@ import {
 import { showGlobalToast } from './toast';
 import { clearOptimizeResultState } from './optimizeStore';
 import {
-  createIndexedDbBuildsBackend, isBuildsDbMarker, makeBuildsDbMarker, parseBuildsDbRaw,
-  serializeBuildsDbRawForBackup, verifyBuildsDbContent,
+  createBuildsSnapshot, createIndexedDbBuildsBackend, isBuildsDbMarker, listBuildsSnapshots,
+  makeBuildsDbMarker, maybeCreateAutoSnapshot, parseBuildsDbRaw, serializeBuildsDbRawForBackup,
+  verifyBuildsDbContent,
   type BuildsDbMarkerSource, type BuildsDbRawSnapshot, type BuildsDbWriteBatch, type BuildsIdbBackend,
-  type ParsedBuildsDb,
+  type BuildsSnapshot, type BuildsSnapshotReason, type ParsedBuildsDb,
 } from './buildsIdb';
 
 export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
@@ -64,13 +65,17 @@ interface BuildsContextValue {
   replaceAllBuilds: (builds: Build[]) => Promise<SaveBuildsResult>;
   /** Wait for any pending/in-flight build persistence write to finish. */
   flushPendingBuilds: () => Promise<boolean>;
+  /** Capture a rolling local snapshot of the current library (last 3 kept; non-fatal). */
+  createSnapshot: (reason: BuildsSnapshotReason, label?: string) => Promise<BuildsSnapshot | null>;
+  /** List local build snapshots newest first (empty when IndexedDB is unavailable). */
+  listSnapshots: () => Promise<BuildsSnapshot[]>;
 }
 
 type BuildActions = Pick<
   BuildsContextValue,
   'createBuild' | 'importBuild' | 'updateBuild' | 'patchBuild' | 'deleteBuild' | 'duplicateBuild'
   | 'undoBuild' | 'redoBuild' | 'canUndo' | 'canRedo' | 'applySyncedBuilds'
-  | 'replaceAllBuilds' | 'flushPendingBuilds'
+  | 'replaceAllBuilds' | 'flushPendingBuilds' | 'createSnapshot' | 'listSnapshots'
 >;
 
 const DEFAULT_SAVED_STATUS: BuildSaveStatus = Object.freeze({ state: 'saved' });
@@ -776,6 +781,8 @@ export class BuildStore {
       applySyncedBuilds: this.applySyncedBuilds,
       replaceAllBuilds: this.replaceAllBuilds,
       flushPendingBuilds: this.flushPendingBuilds,
+      createSnapshot: this.createSnapshot,
+      listSnapshots: this.listSnapshots,
     };
     this.full = { ...this.actions, builds: this.state.builds, saveStatuses: this.state.saveStatuses };
     if (initial.needsInitialSave && !this.idb) {
@@ -814,6 +821,10 @@ export class BuildStore {
         this.full = { ...this.actions, builds: this.state.builds, saveStatuses: statuses };
         void this.flushSave();
       }
+    }
+    if (this.idb) {
+      // Boot auto snapshot (throttled/deduped by maybeCreateAutoSnapshot; failures are non-fatal).
+      void this.runAutoSnapshot();
     }
   }
 
@@ -1100,6 +1111,38 @@ export class BuildStore {
   };
 
   flushPendingBuilds = (): Promise<boolean> => this.flushSave();
+
+  createSnapshot = async (reason: BuildsSnapshotReason, label?: string): Promise<BuildsSnapshot | null> => {
+    if (!this.idb) return null;
+    try {
+      return await createBuildsSnapshot(this.idb, {
+        builds: this.state.builds,
+        reason,
+        ...(label ? { label } : {}),
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  listSnapshots = async (): Promise<BuildsSnapshot[]> => {
+    if (!this.idb) return [];
+    try {
+      return await listBuildsSnapshots(this.idb);
+    } catch {
+      return [];
+    }
+  };
+
+  /** Boot auto-snapshot hook (also callable in tests with a deterministic clock). */
+  runAutoSnapshot = async (now: number = Date.now()): Promise<BuildsSnapshot | null> => {
+    if (!this.idb) return null;
+    try {
+      return await maybeCreateAutoSnapshot(this.idb, this.state.builds, now);
+    } catch {
+      return null;
+    }
+  };
 
   // --- Actions (arrow fields keep stable identities and correct `this`) ---
 
