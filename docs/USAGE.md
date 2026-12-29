@@ -1,6 +1,6 @@
 # Using Siralim Atlas
 
-This guide walks through every page and flow in the current UI (**v4.5 UI batch, version v4.4.0**; v4.4.0 remains the live release — no version bump/deploy yet) for the current snapshot (**2026-12-19**, Siralim Ultimate 2.0 only, Steam build `20548371`; see [CHANGELOG.md](../CHANGELOG.md)). For simulator formulas and limits see [SIMULATOR.md](SIMULATOR.md); for data provenance see [DATA.md](DATA.md); for the community backend see [BACKEND.md](BACKEND.md); for submitting a build see [../SUBMISSIONS.md](../SUBMISSIONS.md).
+This guide walks through every page and flow in the current UI (**v4.5.0**; frontend-only release 2026-12-29, Worker unchanged) for the current snapshot (**2026-12-19**, Siralim Ultimate 2.0 only, Steam build `20548371`; see [CHANGELOG.md](../CHANGELOG.md)). For simulator formulas and limits see [SIMULATOR.md](SIMULATOR.md); for data provenance see [DATA.md](DATA.md); for the community backend see [BACKEND.md](BACKEND.md); for submitting a build see [../SUBMISSIONS.md](../SUBMISSIONS.md).
 
 - **Live app:** https://irulansb.github.io/siralim-atlas/
 - **Root site:** https://irulansb.github.io/ — compact bento landing with the Atlas hero tile, live stat tiles, FE Field Guide/About tiles and visit counter
@@ -8,7 +8,7 @@ This guide walks through every page and flow in the current UI (**v4.5 UI batch,
 - **Data:** https://irulansb.github.io/siralim-atlas/#/codex?tab=data
 - **Settings:** https://irulansb.github.io/siralim-atlas/#/settings
 
-The canonical brand is **Siralim Atlas — Siralim Ultimate Build Planner**. Version `4.4.0` appears in the app only under **Settings → About & updates** (and backup metadata); there are no onboarding screens, tours or forced walkthroughs anywhere (the Acquisition checklist is an opt-in build checklist, not onboarding).
+The canonical brand is **Siralim Atlas — Siralim Ultimate Build Planner**. Version `4.5.0` appears in the app only under **Settings → About & updates** (and backup metadata); there are no onboarding screens, tours or forced walkthroughs anywhere (the Acquisition checklist is an opt-in build checklist, not onboarding).
 
 ## Screenshot gallery
 
@@ -85,7 +85,7 @@ Open with `Ctrl/⌘+,`, the top-bar gear, or the command palette. Settings is a 
 6. **Storage & backup** — summary tiles (Saved builds, Preferences, Total size, Last export), **Export backup** (`siralim-atlas-backup-YYYY-MM-DD.json`, format v1: saved builds + local preferences under `siralim-atlas.*`, `siralim.atlas.*` and `atlas.*`, including submission drafts/receipts; excludes API caches, service-worker caches and session data), **Import backup** with a preview and a **Replace local data** confirmation that reloads Home, and a **14-row storage table** grouped by data type: builds, sim, optimizer, playbook, advisor, compare, codex, picker, submissions, other, API cache, session, sprites and app shell, each with counts/bytes and scoped **Clear** buttons (inline confirmation + Undo toast for data groups; sprite/browser caches are listed separately). A collapsed **Danger zone** holds **Reset settings only** (keeps saved builds), **Delete saved builds only**, and **Delete everything…** (modal with optional **Export backup first**, cancel, and delete; clears builds, preferences, defaults, API cache, session data and cached images). All destructive actions ask for confirmation.
 7. **Account & sync** — optional account status and link to `#/profile` (**Sign in or create account** when signed out; profile, cloud sync, recovery codes, recovery/password and usage limits when signed in; same flows as the top-bar Account menu). Accounts/cloud sync are optional; local-only guests keep all features, and the Worker account/cloud endpoints are live (Phase 1+2 deployed 2026-12-28 with remote D1 migrations `0002_accounts.sql` and `0003_submission_edits.sql` applied).
 8. **Shortcuts** — reference tables for **Global**, **Workbench** (derived from the app shortcut map plus roster and box-grid keys), **Pickers**, **Lists**, **Codex** and **Replay** keys. Press `?` outside text fields (or use the top-bar keyboard button) to open the concise **Global / Workbench / Pickers / Lists** shortcuts overlay; `Esc` closes it.
-9. **About & updates** — Version `4.4.0` (the only place the version is shown in the app), Data snapshot, Ruleset, Online/Offline status and offline app-shell cache status, **Check for updates** (asks the service worker to update and reports the result), and links **Changelog**, **Documentation** and **GitHub** (no Tutorial or Releases link). Backups export `appVersion: "4.4.0"`.
+9. **About & updates** — Version `4.5.0` (the only place the version is shown in the app), Data snapshot, Ruleset, Online/Offline status and offline app-shell cache status, **Check for updates** (asks the service worker to update and reports the result), and links **Changelog**, **Documentation** and **GitHub** (no Tutorial or Releases link). Backups export `appVersion: "4.5.0"`.
 
 ---
 
