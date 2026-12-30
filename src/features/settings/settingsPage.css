@@ -1305,3 +1305,259 @@
   .settings-rail-btn { transition: none; }
 }
 
+
+/* ==========================================================================
+   v4.8 Storage Health panel (tiles, save pipeline, off-device backup, install)
+   ========================================================================== */
+.settings-health {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--obs-line-strong, #5a5639);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg-inset);
+}
+.settings-health-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.settings-health-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.settings-health-eyebrow {
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.settings-health-sub {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.settings-health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--obs-line);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.settings-health-chip.is-ok { color: var(--success, #8fb37f); border-color: rgba(143, 179, 127, 0.45); }
+.settings-health-chip.is-idle { color: var(--gold-bright, #e2c47a); border-color: var(--obs-gold-line, #5a5639); }
+.settings-health-chip.is-warn { color: var(--warning, #d9a95c); border-color: rgba(217, 169, 92, 0.5); }
+.settings-health-chip.is-danger { color: var(--danger, #d7766a); border-color: rgba(215, 118, 106, 0.5); }
+.settings-save-pipeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.settings-save-step {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--obs-line);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.settings-save-step.is-active {
+  color: var(--ink);
+  border-color: var(--gold);
+  background: rgba(226, 196, 122, 0.12);
+  font-weight: 700;
+}
+.settings-save-detail { margin: 0; overflow-wrap: anywhere; }
+.settings-health-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+.settings-health-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--obs-line);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+}
+.settings-health-tile.is-ok { border-color: rgba(143, 179, 127, 0.35); }
+.settings-health-tile.is-warn { border-color: rgba(217, 169, 92, 0.4); }
+.settings-health-tile.is-danger { border-color: rgba(215, 118, 106, 0.45); }
+.settings-health-tile-label {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+.settings-health-tile-value {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.settings-health-tile-detail {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.settings-local-copies-meta {
+  margin-left: auto;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.settings-offdevice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.settings-cloud-health,
+.settings-export-card { min-width: 0; }
+.settings-cloud-status.is-ok { color: var(--success, #8fb37f); }
+.settings-cloud-status.is-warn { color: var(--warning, #d9a95c); }
+.settings-cloud-status.is-danger { color: var(--danger, #d7766a); }
+.settings-cloud-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-cloud-usage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.settings-cloud-usage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+.settings-cloud-usage-value {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.settings-cloud-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  margin: 2px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--obs-line);
+}
+.settings-cloud-summary > div { min-width: 0; }
+.settings-cloud-summary dt {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.settings-cloud-summary dd {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.settings-cloud-actions { gap: 6px; }
+.settings-cloud-actions .btn,
+.settings-install-actions .btn,
+.settings-export-card .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.settings-install-card { min-width: 0; }
+.settings-install-status { margin-left: auto; }
+.settings-install-title {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.settings-install-steps {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.settings-install-warning {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(217, 169, 92, 0.5);
+  border-radius: 2px;
+  background: rgba(217, 169, 92, 0.1);
+  color: var(--warning, #d9a95c);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.settings-install-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.settings-install-actions .settings-hint { margin: 0; }
+@media (max-width: 960px) {
+  .settings-offdevice-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .settings-health-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-health-tile { padding: 7px; }
+  .settings-cloud-summary { grid-template-columns: minmax(0, 1fr); }
+  .settings-save-step { white-space: normal; }
+}

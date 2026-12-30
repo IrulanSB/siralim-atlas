@@ -1,40 +1,49 @@
 /**
- * Cloud build sync engine for optional Atlas accounts.
+ * Cloud build backup engine for optional Atlas accounts (v4.8).
  *
  * Connects the local saved-build library (Builds store: IndexedDB with localStorage fallback)
- * to the iru-api `/v1/me/builds*` endpoints. All network work goes through an injected `CloudSyncApi`
- * and local reads/writes go through a small host adapter, so the merge/conflict/push/prompt
- * logic is pure enough to unit test without a browser or backend.
+ * to the iru-api `/v1/me/backup/sync` endpoint (batched, idempotent mutations + incremental
+ * delta pull) plus usage/version/trash endpoints. All network work goes through an injected
+ * `CloudSyncApi` and local reads/writes go through a small host adapter, so the merge/conflict/
+ * outbox/sync logic is pure enough to unit test without a browser or backend.
  *
  * Safety rules (locked product decisions):
- * - First sign-in never uploads existing device builds silently: it flags an upload prompt
- *   (`uploadPromptPending`) listing local builds that aren't in the cloud yet, with sizes.
- *   Choosing "Not now" keeps those builds device-local (`dismissed`) until explicitly uploaded.
+ * - First sign-in never uploads existing device builds silently: a one-time per-account/device
+ *   opt-in (`autoBackup`: 'unset' | 'enabled' | 'local_only') decides. 'enabled' uploads ALL
+ *   local builds automatically and syncs new edits; 'local_only' keeps builds on this device
+ *   until explicitly enabled from Account/Storage Health.
+ * - Every mutation intent is written to a persisted outbox BEFORE sending (clientMutationId,
+ *   op, buildId, baseVersion, hash/title); payloads are read from local builds at send time.
+ *   Batches are ≤10 mutations / ≤2 MiB. Retries and reloads replay the same ids (idempotent).
  * - Remote/local divergence never overwrites either side: conflicts are recorded in state and
  *   surfaced for explicit resolution (`keep_local` / `use_server` / `duplicate_local`).
- * - Version map (`builds[id] = { version, hash, ... }`) is persisted per account so optimistic
- *   concurrency uses the server's `baseVersion`, and deletes become idempotent tombstones.
- * - Every failure path leaves local builds and pending changes intact; retryable failures keep
- *   the change pending, and non-retryable failures (oversized/quota/invalid) are reported.
+ * - 429 budget / 503 global-pause responses set `pause` with `until`/`resetsAt`; auto-retry
+ *   stops until then and local saving is unaffected. Quota 409/413 sets a paused/full state
+ *   with a clear message; local builds are never touched.
+ * - Version map (`builds[id] = { version, hash, title, ... }`) is persisted per account so
+ *   optimistic concurrency uses the server's `baseVersion`.
  */
 import {
   ACCOUNT_LIMIT_DEFAULTS,
+  backupSync,
   describeAccountError,
-  deleteBuild,
-  importBuilds,
-  listBuilds,
-  putBuild,
+  getBackupUsage,
+  normalizeAccountLimits,
+  normalizeAccountUsage,
+  normalizeBackupDailyStatus,
+  normalizeBackupGlobalStatus,
   type AccountApiFailure,
   type AccountApiOptions,
   type AccountApiResult,
   type AccountLimits,
-  type CloudBuildDeleteResult,
-  type CloudBuildImportItem,
-  type CloudBuildImportResult,
+  type AccountUsage,
+  type BackupDailyStatus,
+  type BackupGlobalStatus,
+  type BackupSyncMutation,
+  type BackupSyncResponse,
+  type BackupSyncResultItem,
+  type BackupUsageResponse,
   type CloudBuildItem,
-  type CloudBuildList,
-  type CloudBuildPutInput,
-  type CloudBuildPutResult,
 } from './accountApi';
 import type { CacheStorage } from './iruApi';
 import { normalizePersonalityId } from './personality';
@@ -45,7 +54,11 @@ export const CLOUD_SYNC_STORAGE_KEY = 'siralim-atlas.iru.cloudSync.v1';
 export const CLOUD_SYNC_STATE_VERSION = 1 as const;
 export const SYNC_DEBOUNCE_MS = 700;
 export const AUTO_RETRY_MS = 15000;
+export const AUTO_RETRY_MAX_MS = 60000;
+export const MAX_SYNC_BATCH = 10;
+export const MAX_SYNC_BODY_BYTES = 2 * 1024 * 1024;
 export const CLOUD_BUILD_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+export const CLIENT_MUTATION_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 // ---------------------------------------------------------------------------
 // State model
@@ -53,10 +66,11 @@ export const CLOUD_BUILD_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export interface BuildSyncEntry {
   version: number;
-  /** Content hash of the local build matching this server version; '' for tombstones. */
+  /** Content hash of the local build matching this server version; '' for deleted/tombstone. */
   hash: string;
   serverUpdatedAt: string;
   deleted: boolean;
+  title?: string;
 }
 
 export type CloudConflictReason = 'both_changed' | 'id_exists' | 'delete_conflict' | 'remote_deleted';
@@ -81,6 +95,40 @@ export interface CloudSyncFailure {
   at: string;
 }
 
+/** One-time per-account/device automatic backup choice. */
+export type AutoBackupChoice = 'unset' | 'enabled' | 'local_only';
+
+export type CloudOutboxOp = 'put' | 'delete' | 'restore' | 'purge';
+
+/** Persisted mutation intent; payloads for `put` are read from local builds at send time. */
+export interface CloudOutboxEntry {
+  clientMutationId: string;
+  op: CloudOutboxOp;
+  buildId: string;
+  /** Known server version this mutation is based on (null/undefined = create for put). */
+  baseVersion?: number | null;
+  /** Restore target: stored version number (or `fromTrash: true`). */
+  version?: number;
+  fromTrash?: boolean;
+  /** Content hash of the local build at enqueue (diagnostics + result matching). */
+  hash: string;
+  title: string;
+  createdAt: string;
+  source: 'auto' | 'manual';
+}
+
+export interface CloudPauseState {
+  kind: 'budget' | 'paused' | 'quota';
+  error: string;
+  message: string;
+  reason?: string;
+  scope?: string;
+  /** Epoch ms until which auto-retry stops; null = until user acts (quota). */
+  until: number | null;
+  resetsAt?: string;
+  at: string;
+}
+
 export interface CloudSyncState {
   version: typeof CLOUD_SYNC_STATE_VERSION;
   accountId: string | null;
@@ -90,7 +138,17 @@ export interface CloudSyncState {
   conflicts: Record<string, CloudConflict>;
   dismissed: Record<string, true>;
   failed: Record<string, CloudSyncFailure>;
+  /** Legacy first-login prompt flag (kept normalized for old stored states). */
   uploadPromptPending: boolean;
+  autoBackup: AutoBackupChoice;
+  autoBackupDecidedAt: string | null;
+  outbox: CloudOutboxEntry[];
+  pause: CloudPauseState | null;
+  usage: AccountUsage | null;
+  limits: AccountLimits | null;
+  global: BackupGlobalStatus | null;
+  daily: BackupDailyStatus | null;
+  usageUpdatedAt: string | null;
   lastSyncedAt: string | null;
 }
 
@@ -124,6 +182,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Explicit overrides (restore version/trash, use server copy) replace local content even when
+ * the restored payload carries an older `updatedAt` than the current local build. Stamping
+ * `updatedAt` to now lets the IndexedDB newer-updatedAt guard accept the explicit override.
+ */
+export function stampAppliedBuild(build: Build, nowMs: number = Date.now()): Build {
+  const iso = new Date(nowMs).toISOString();
+  const current = typeof build.updatedAt === 'string' ? build.updatedAt : '';
+  if (current && current >= iso) return build;
+  return { ...build, updatedAt: iso };
+}
+
 function defaultStorage(): CacheStorage | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
@@ -144,6 +214,15 @@ export function createEmptyCloudSyncState(accountId: string | null = null): Clou
     dismissed: {},
     failed: {},
     uploadPromptPending: false,
+    autoBackup: 'unset',
+    autoBackupDecidedAt: null,
+    outbox: [],
+    pause: null,
+    usage: null,
+    limits: null,
+    global: null,
+    daily: null,
+    usageUpdatedAt: null,
     lastSyncedAt: null,
   };
 }
@@ -151,12 +230,14 @@ export function createEmptyCloudSyncState(accountId: string | null = null): Clou
 function normalizeBuildSyncEntry(raw: unknown): BuildSyncEntry | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.version !== 'number' || !Number.isSafeInteger(raw.version) || raw.version < 1) return null;
-  return {
+  const entry: BuildSyncEntry = {
     version: raw.version,
     hash: typeof raw.hash === 'string' ? raw.hash : '',
     serverUpdatedAt: typeof raw.serverUpdatedAt === 'string' ? raw.serverUpdatedAt : '',
     deleted: raw.deleted === true,
   };
+  if (typeof raw.title === 'string' && raw.title) entry.title = raw.title;
+  return entry;
 }
 
 function normalizeCloudBuildItemLoose(raw: unknown): CloudBuildItem | null {
@@ -175,6 +256,49 @@ function normalizeCloudBuildItemLoose(raw: unknown): CloudBuildItem | null {
   };
 }
 
+function normalizeOutboxEntry(raw: unknown): CloudOutboxEntry | null {
+  if (!isRecord(raw)) return null;
+  const clientMutationId = typeof raw.clientMutationId === 'string' ? raw.clientMutationId : '';
+  const buildId = typeof raw.buildId === 'string' ? raw.buildId : '';
+  const op = raw.op;
+  if (!CLIENT_MUTATION_ID_RE.test(clientMutationId) || !isCloudBuildId(buildId)) return null;
+  if (op !== 'put' && op !== 'delete' && op !== 'restore' && op !== 'purge') return null;
+  const out: CloudOutboxEntry = {
+    clientMutationId,
+    op,
+    buildId,
+    hash: typeof raw.hash === 'string' ? raw.hash : '',
+    title: typeof raw.title === 'string' ? raw.title : '',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+    source: raw.source === 'manual' ? 'manual' : 'auto',
+  };
+  if (typeof raw.baseVersion === 'number' && Number.isSafeInteger(raw.baseVersion) && raw.baseVersion >= 1) {
+    out.baseVersion = raw.baseVersion;
+  } else if (raw.baseVersion === null) {
+    out.baseVersion = null;
+  }
+  if (typeof raw.version === 'number' && Number.isSafeInteger(raw.version) && raw.version >= 1) out.version = raw.version;
+  if (raw.fromTrash === true) out.fromTrash = true;
+  return out;
+}
+
+function normalizePause(raw: unknown): CloudPauseState | null {
+  if (!isRecord(raw)) return null;
+  const kind = raw.kind === 'budget' || raw.kind === 'paused' || raw.kind === 'quota' ? raw.kind : null;
+  if (!kind) return null;
+  const out: CloudPauseState = {
+    kind,
+    error: typeof raw.error === 'string' ? raw.error : 'cloud_paused',
+    message: typeof raw.message === 'string' ? raw.message : 'Cloud backup is temporarily paused.',
+    until: typeof raw.until === 'number' && Number.isFinite(raw.until) ? raw.until : null,
+    at: typeof raw.at === 'string' ? raw.at : '',
+  };
+  if (typeof raw.reason === 'string' && raw.reason) out.reason = raw.reason;
+  if (typeof raw.scope === 'string' && raw.scope) out.scope = raw.scope;
+  if (typeof raw.resetsAt === 'string' && raw.resetsAt) out.resetsAt = raw.resetsAt;
+  return out;
+}
+
 export function normalizeCloudSyncState(raw: unknown, accountId: string | null = null): CloudSyncState {
   if (!isRecord(raw)) return createEmptyCloudSyncState(accountId);
   const storedAccount = typeof raw.accountId === 'string' && raw.accountId ? raw.accountId : null;
@@ -184,6 +308,7 @@ export function normalizeCloudSyncState(raw: unknown, accountId: string | null =
   state.cursor = typeof raw.cursor === 'string' && raw.cursor ? raw.cursor : null;
   state.uploadPromptPending = raw.uploadPromptPending === true;
   state.lastSyncedAt = typeof raw.lastSyncedAt === 'string' && raw.lastSyncedAt ? raw.lastSyncedAt : null;
+  state.autoBackupDecidedAt = typeof raw.autoBackupDecidedAt === 'string' && raw.autoBackupDecidedAt ? raw.autoBackupDecidedAt : null;
   if (isRecord(raw.builds)) {
     for (const [id, entry] of Object.entries(raw.builds)) {
       const normalized = normalizeBuildSyncEntry(entry);
@@ -230,6 +355,30 @@ export function normalizeCloudSyncState(raw: unknown, accountId: string | null =
       };
     }
   }
+  if (raw.autoBackup === 'enabled' || raw.autoBackup === 'local_only' || raw.autoBackup === 'unset') {
+    state.autoBackup = raw.autoBackup;
+  } else if (raw.initialized === true && raw.uploadPromptPending !== true) {
+    // Legacy states: "Not now" (dismissed builds) becomes an explicit local-only choice;
+    // already-syncing accounts stay enabled.
+    state.autoBackup = Object.keys(state.dismissed).length > 0 ? 'local_only' : 'enabled';
+  } else {
+    state.autoBackup = 'unset';
+  }
+  if (Array.isArray(raw.outbox)) {
+    const seen = new Set<string>();
+    for (const entry of raw.outbox) {
+      const normalized = normalizeOutboxEntry(entry);
+      if (!normalized || seen.has(normalized.clientMutationId)) continue;
+      seen.add(normalized.clientMutationId);
+      state.outbox.push(normalized);
+    }
+  }
+  state.pause = normalizePause(raw.pause);
+  if (isRecord(raw.usage)) state.usage = normalizeAccountUsage(raw.usage);
+  if (isRecord(raw.limits)) state.limits = normalizeAccountLimits(raw.limits);
+  if (isRecord(raw.global)) state.global = normalizeBackupGlobalStatus(raw.global);
+  if (isRecord(raw.daily)) state.daily = normalizeBackupDailyStatus(raw.daily);
+  state.usageUpdatedAt = typeof raw.usageUpdatedAt === 'string' && raw.usageUpdatedAt ? raw.usageUpdatedAt : null;
   return state;
 }
 
@@ -305,6 +454,11 @@ export function hashBuild(build: Build | Record<string, unknown>): string {
   return hashString(stableStringify(build));
 }
 
+function utf8Length(text: string): number {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
+  return text.length * 2;
+}
+
 export function buildSizeBytes(build: unknown): number {
   let json: string;
   try {
@@ -312,8 +466,7 @@ export function buildSizeBytes(build: unknown): number {
   } catch {
     return Number.MAX_SAFE_INTEGER;
   }
-  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(json).length;
-  return json.length * 2;
+  return utf8Length(json);
 }
 
 /** Normalizes a build name into the server's 120-char single-line title rules. */
@@ -452,15 +605,26 @@ export function formatByteSize(bytes: number): string {
 }
 
 export function resolveLimits(limits?: Partial<AccountLimits> | null): AccountLimits {
-  return {
-    maxBuilds: limits?.maxBuilds ?? ACCOUNT_LIMIT_DEFAULTS.maxBuilds,
-    maxTotalBytes: limits?.maxTotalBytes ?? ACCOUNT_LIMIT_DEFAULTS.maxTotalBytes,
-    maxBuildBytes: limits?.maxBuildBytes ?? ACCOUNT_LIMIT_DEFAULTS.maxBuildBytes,
-    maxMetaBytes: limits?.maxMetaBytes ?? ACCOUNT_LIMIT_DEFAULTS.maxMetaBytes,
-    maxTitleLength: limits?.maxTitleLength ?? ACCOUNT_LIMIT_DEFAULTS.maxTitleLength,
-    maxImportItems: limits?.maxImportItems ?? ACCOUNT_LIMIT_DEFAULTS.maxImportItems,
-    maxPageSize: limits?.maxPageSize ?? ACCOUNT_LIMIT_DEFAULTS.maxPageSize,
-  };
+  const base = normalizeAccountLimits({
+    maxActiveBuilds: limits?.maxActiveBuilds ?? limits?.maxBuilds,
+    maxActiveBytes: limits?.maxActiveBytes,
+    maxTotalBytes: limits?.maxTotalBytes,
+    maxHistoryBytes: limits?.maxHistoryBytes,
+    maxTrashBytes: limits?.maxTrashBytes,
+    maxBuildBytes: limits?.maxBuildBytes,
+    maxMetaBytes: limits?.maxMetaBytes,
+    maxTitleLength: limits?.maxTitleLength,
+    maxImportItems: limits?.maxImportItems,
+    maxPageSize: limits?.maxPageSize,
+    maxVersionsPerBuild: limits?.maxVersionsPerBuild,
+    versionCoalesceMinutes: limits?.versionCoalesceMinutes,
+    trashRetentionDays: limits?.trashRetentionDays,
+    maxTombstones: limits?.maxTombstones,
+    maxMutationsPerSync: limits?.maxMutationsPerSync,
+    dailyWriteCredits: limits?.dailyWriteCredits,
+    dailySyncCalls: limits?.dailySyncCalls,
+  });
+  return base;
 }
 
 export function validateBuildForCloud(
@@ -498,15 +662,20 @@ export function validateBuildForCloud(
 // Immutable state updates
 // ---------------------------------------------------------------------------
 
+function omitKey<T>(record: Record<string, T>, id: string): Record<string, T> {
+  if (!(id in record)) return record;
+  const next = { ...record };
+  delete next[id];
+  return next;
+}
+
 function withBuildEntry(state: CloudSyncState, id: string, entry: BuildSyncEntry): CloudSyncState {
   return { ...state, builds: { ...state.builds, [id]: entry } };
 }
 
 function withoutBuildEntry(state: CloudSyncState, id: string): CloudSyncState {
   if (!(id in state.builds)) return state;
-  const builds = { ...state.builds };
-  delete builds[id];
-  return { ...state, builds };
+  return { ...state, builds: omitKey(state.builds, id) };
 }
 
 function withConflict(state: CloudSyncState, conflict: CloudConflict): CloudSyncState {
@@ -514,10 +683,7 @@ function withConflict(state: CloudSyncState, conflict: CloudConflict): CloudSync
 }
 
 function withoutConflict(state: CloudSyncState, id: string): CloudSyncState {
-  if (!(id in state.conflicts)) return state;
-  const conflicts = { ...state.conflicts };
-  delete conflicts[id];
-  return { ...state, conflicts };
+  return { ...state, conflicts: omitKey(state.conflicts, id) };
 }
 
 function withFailure(state: CloudSyncState, id: string, failure: CloudSyncFailure): CloudSyncState {
@@ -525,21 +691,24 @@ function withFailure(state: CloudSyncState, id: string, failure: CloudSyncFailur
 }
 
 function withoutFailure(state: CloudSyncState, id: string): CloudSyncState {
-  if (!(id in state.failed)) return state;
-  const failed = { ...state.failed };
-  delete failed[id];
-  return { ...state, failed };
+  return { ...state, failed: omitKey(state.failed, id) };
 }
 
 function withoutDismissed(state: CloudSyncState, id: string): CloudSyncState {
-  if (!(id in state.dismissed)) return state;
-  const dismissed = { ...state.dismissed };
-  delete dismissed[id];
-  return { ...state, dismissed };
+  return { ...state, dismissed: omitKey(state.dismissed, id) };
+}
+
+function clearIdFlags(state: CloudSyncState, id: string): CloudSyncState {
+  return {
+    ...state,
+    conflicts: omitKey(state.conflicts, id),
+    failed: omitKey(state.failed, id),
+    dismissed: omitKey(state.dismissed, id),
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Upload candidates + upload prompt + pending changes
+// Upload candidates + pending changes
 // ---------------------------------------------------------------------------
 
 export interface CollectUploadOptions {
@@ -553,7 +722,7 @@ export function getUploadCandidates(
   localBuilds: readonly Build[],
   options: CollectUploadOptions = {},
 ): UploadCandidate[] {
-  const limits = resolveLimits(options.limits);
+  const limits = resolveLimits(state.limits ?? options.limits);
   const out: UploadCandidate[] = [];
   for (const build of localBuilds) {
     if (!build || typeof build.id !== 'string') continue;
@@ -601,11 +770,14 @@ export function derivePendingChanges(state: CloudSyncState, localBuilds: readonl
     const meta = state.builds[id];
     const hash = hashBuild(build);
     if (meta) {
-      if (meta.deleted) continue;
+      if (meta.deleted) {
+        // A local build whose cloud row was deleted (e.g. undo before refresh): needs attention.
+        if (hash !== '') changedIds.push(id);
+        continue;
+      }
       if (meta.hash !== hash) changedIds.push(id);
       continue;
     }
-    if (state.uploadPromptPending) continue;
     if (state.dismissed[id]) continue;
     if (state.failed[id] && state.failed[id].hash === hash) continue;
     newIds.push(id);
@@ -671,6 +843,11 @@ export function mergeRemoteItems(
   let conflictCount = 0;
 
   const addConflict = (id: string, local: Build | null, server: CloudBuildItem, reason: CloudConflictReason, title: string) => {
+    const existingConflict = state.conflicts[id];
+    if (existingConflict && existingConflict.server.version >= server.version) {
+      // Same (or older) server revision already recorded this pass — don't double-count.
+      return;
+    }
     state = withConflict(state, {
       id,
       title: title || local?.name || server.title || id,
@@ -681,6 +858,14 @@ export function mergeRemoteItems(
     });
     conflictCount += 1;
   };
+
+  const entryFor = (item: CloudBuildItem, hash: string, deleted: boolean): BuildSyncEntry => ({
+    version: item.version,
+    hash,
+    serverUpdatedAt: item.updatedAt,
+    deleted,
+    title: item.title,
+  });
 
   for (const item of dedupeItems(rawItems)) {
     const id = item.id;
@@ -694,7 +879,7 @@ export function mergeRemoteItems(
       if (item.version <= existing.version) continue;
       if (item.deletedAt) {
         if (!local) {
-          state = withBuildEntry(state, id, { version: item.version, hash: '', serverUpdatedAt: item.updatedAt, deleted: true });
+          state = withBuildEntry(state, id, entryFor(item, '', true));
           state = withoutFailure(state, id);
           state = withoutDismissed(state, id);
           state = withoutConflict(state, id);
@@ -703,7 +888,7 @@ export function mergeRemoteItems(
         const localDirty = existing.deleted || localHash !== existing.hash;
         if (!localDirty) {
           mutations.push({ type: 'remove', id });
-          state = withBuildEntry(state, id, { version: item.version, hash: '', serverUpdatedAt: item.updatedAt, deleted: true });
+          state = withBuildEntry(state, id, entryFor(item, '', true));
           state = withoutFailure(state, id);
           state = withoutDismissed(state, id);
           state = withoutConflict(state, id);
@@ -733,7 +918,7 @@ export function mergeRemoteItems(
         mutations.push({ type: 'upsert', build: serverBuild });
         if (local) updated += 1;
         else imported += 1;
-        state = withBuildEntry(state, id, { version: item.version, hash: serverHash, serverUpdatedAt: item.updatedAt, deleted: false });
+        state = withBuildEntry(state, id, entryFor(item, serverHash, false));
         state = withoutFailure(state, id);
         state = withoutDismissed(state, id);
         state = withoutConflict(state, id);
@@ -741,7 +926,7 @@ export function mergeRemoteItems(
       }
       if (local && localHash === serverHash) {
         // Both sides converged to identical content: adopt the newer server version silently.
-        state = withBuildEntry(state, id, { version: item.version, hash: serverHash, serverUpdatedAt: item.updatedAt, deleted: false });
+        state = withBuildEntry(state, id, entryFor(item, serverHash, false));
         state = withoutFailure(state, id);
         state = withoutDismissed(state, id);
         state = withoutConflict(state, id);
@@ -755,10 +940,10 @@ export function mergeRemoteItems(
     // No known version for this id yet.
     if (!local) {
       if (item.deletedAt) {
-        state = withBuildEntry(state, id, { version: item.version, hash: '', serverUpdatedAt: item.updatedAt, deleted: true });
+        state = withBuildEntry(state, id, entryFor(item, '', true));
       } else if (serverBuild && serverHash !== null) {
         mutations.push({ type: 'upsert', build: serverBuild });
-        state = withBuildEntry(state, id, { version: item.version, hash: serverHash, serverUpdatedAt: item.updatedAt, deleted: false });
+        state = withBuildEntry(state, id, entryFor(item, serverHash, false));
         state = withoutFailure(state, id);
         state = withoutDismissed(state, id);
         imported += 1;
@@ -780,7 +965,7 @@ export function mergeRemoteItems(
     }
     if (serverBuild && serverHash === localHash) {
       // Same id + identical content (e.g. after local sync state was cleared): dedupe silently.
-      state = withBuildEntry(state, id, { version: item.version, hash: serverHash ?? '', serverUpdatedAt: item.updatedAt, deleted: false });
+      state = withBuildEntry(state, id, entryFor(item, serverHash ?? '', false));
       state = withoutFailure(state, id);
       state = withoutDismissed(state, id);
       continue;
@@ -792,10 +977,10 @@ export function mergeRemoteItems(
 }
 
 // ---------------------------------------------------------------------------
-// Error classification
+// Error classification + pause helpers
 // ---------------------------------------------------------------------------
 
-export type CloudFailureKind = 'quota' | 'oversized' | 'invalid' | 'auth' | 'retryable' | 'conflict' | 'other';
+export type CloudFailureKind = 'quota' | 'oversized' | 'invalid' | 'auth' | 'retryable' | 'conflict' | 'paused' | 'other';
 
 export interface CloudErrorInfo {
   kind: CloudFailureKind;
@@ -818,25 +1003,23 @@ export function classifyCloudError(failure: AccountApiFailure): CloudErrorInfo {
   if (failure.status === 403 && code === 'account_disabled') {
     return { kind: 'auth', error: code, message: 'This account is disabled.', retryable: false };
   }
+  if (code === 'sync_budget_exceeded' || code === 'cloud_backup_paused' || failure.status === 503) {
+    return { kind: 'paused', error: code, message: describeAccountError(failure), retryable: false };
+  }
   if (failure.status === 429 || code === 'rate_limited' || (failure.status !== undefined && failure.status >= 500)) {
     return { kind: 'retryable', error: code, message: describeAccountError(failure), retryable: true };
   }
   if (code === 'version_conflict') {
     return { kind: 'conflict', error: code, message: describeAccountError(failure), retryable: false };
   }
+  if (code === 'version_expired') {
+    return { kind: 'invalid', error: code, message: describeAccountError(failure), retryable: false };
+  }
   if (code === 'build_quota_exceeded' || code === 'storage_quota_exceeded') {
-    const message = code === 'build_quota_exceeded'
-      ? 'Cloud build limit reached (max 50 active builds). This build remains in your local library.'
-      : 'Cloud storage is full (max 2 MB across builds). This build remains in your local library.';
-    return { kind: 'quota', error: code, message, retryable: false };
+    return { kind: 'quota', error: code, message: describeAccountError(failure), retryable: false };
   }
   if (code === 'build_too_large' || code === 'meta_too_large' || code === 'payload_too_large') {
-    const message = code === 'build_too_large'
-      ? 'Too large for cloud sync (128 KB max per build). This build remains in your local library.'
-      : code === 'meta_too_large'
-        ? 'Build metadata is too large for cloud sync. This build remains in your local library.'
-        : 'The upload is too large for the cloud backend. This build remains in your local library.';
-    return { kind: 'oversized', error: code, message, retryable: false };
+    return { kind: 'oversized', error: code, message: describeAccountError(failure), retryable: false };
   }
   if (failure.status === 400 || code.startsWith('invalid_')) {
     return { kind: 'invalid', error: code, message: describeAccountError(failure), retryable: false };
@@ -851,24 +1034,370 @@ function failureKindToSyncKind(kind: CloudFailureKind): CloudSyncFailure['kind']
   return 'other';
 }
 
+function parseFutureIso(value: string | undefined, now: number): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && ms > now ? ms : null;
+}
+
+/** True while auto-retry must stay paused (429/503 until retryAfter/resetsAt, quota until user acts). */
+export function isPauseActive(pause: CloudPauseState | null | undefined, now: number = Date.now()): boolean {
+  if (!pause) return false;
+  if (pause.kind === 'quota') return true;
+  if (pause.until === null) return true;
+  return pause.until > now;
+}
+
+function computePauseUntil(failure: AccountApiFailure, now: number): number | null {
+  const candidates: number[] = [];
+  const resets = parseFutureIso(failure.resetsAt, now);
+  if (resets !== null) candidates.push(resets);
+  if (typeof failure.retryAfter === 'number' && failure.retryAfter > 0) {
+    candidates.push(now + Math.ceil(failure.retryAfter) * 1000);
+  }
+  if (candidates.length > 0) return Math.max(...candidates);
+  return null;
+}
+
+export function pauseFromFailure(failure: AccountApiFailure, now: number = Date.now()): CloudPauseState | null {
+  const at = new Date(now).toISOString();
+  if (failure.error === 'sync_budget_exceeded') {
+    const until = computePauseUntil(failure, now);
+    return {
+      kind: 'budget',
+      error: failure.error,
+      message: describeAccountError(failure),
+      ...(failure.reason ? { reason: failure.reason } : {}),
+      until: until ?? now + 60_000,
+      ...(failure.resetsAt ? { resetsAt: failure.resetsAt } : {}),
+      at,
+    };
+  }
+  if (failure.error === 'cloud_backup_paused') {
+    const until = computePauseUntil(failure, now) ?? parseFutureIso(failure.global?.resetsAt, now);
+    return {
+      kind: 'paused',
+      error: failure.error,
+      message: describeAccountError(failure),
+      ...(failure.reason ?? failure.global?.reason ? { reason: failure.reason ?? failure.global?.reason } : {}),
+      until: until ?? now + 60_000,
+      ...(failure.resetsAt ?? failure.global?.resetsAt ? { resetsAt: failure.resetsAt ?? failure.global?.resetsAt } : {}),
+      at,
+    };
+  }
+  return null;
+}
+
+/** True when usage fits comfortably inside every per-account quota. */
+export function usageWithinLimits(usage: Partial<AccountUsage> | null | undefined, limitsInput?: Partial<AccountLimits> | null): boolean {
+  if (!usage) return true;
+  const limits = resolveLimits(limitsInput);
+  const builds = usage.buildsCount ?? 0;
+  const bytes = usage.bytesUsed ?? 0;
+  const versionsBytes = usage.versionsBytes ?? 0;
+  const trashBytes = usage.trashBytes ?? 0;
+  const totalBytes = usage.totalBytes ?? (bytes + versionsBytes + trashBytes);
+  if (builds >= limits.maxActiveBuilds) return false;
+  if (bytes >= limits.maxActiveBytes) return false;
+  if (versionsBytes >= limits.maxHistoryBytes) return false;
+  if (trashBytes >= limits.maxTrashBytes) return false;
+  if (totalBytes >= limits.maxTotalBytes) return false;
+  return true;
+}
+
+/** Clears a pause/quota block and quota failures so the next sync retries pending builds. */
+export function clearPauseForRetry(state: CloudSyncState): CloudSyncState {
+  if (!state.pause) {
+    const quotaIds = Object.entries(state.failed).filter(([, f]) => f.kind === 'quota').map(([id]) => id);
+    if (quotaIds.length === 0) return state;
+  }
+  let failed = state.failed;
+  for (const [id, failure] of Object.entries(state.failed)) {
+    if (failure.kind === 'quota') failed = omitKey(failed, id);
+  }
+  return { ...state, pause: null, failed };
+}
+
+function mergeFailureMeta(state: CloudSyncState, failure: AccountApiFailure, now: number): CloudSyncState {
+  let next = state;
+  const patch: Partial<CloudSyncState> = {};
+  if (failure.usage) patch.usage = normalizeAccountUsage(failure.usage);
+  if (failure.limits) patch.limits = normalizeAccountLimits(failure.limits);
+  if (failure.global) patch.global = normalizeBackupGlobalStatus(failure.global);
+  if (failure.daily) patch.daily = normalizeBackupDailyStatus(failure.daily);
+  if (Object.keys(patch).length > 0) {
+    next = { ...next, ...patch, usageUpdatedAt: new Date(now).toISOString() };
+  }
+  return next;
+}
+
+/** Applies usage/limits/global/daily from a sync/usage response to the stored snapshot. */
+export function applyServerMeta(
+  state: CloudSyncState,
+  meta: Partial<BackupUsageResponse & { usage: AccountUsage; limits: AccountLimits; global: BackupGlobalStatus; daily: BackupDailyStatus }>,
+  now: number = Date.now(),
+): CloudSyncState {
+  if (!meta.usage || !meta.limits) return state;
+  const global = meta.global ?? { ok: true, paused: false, resetsAt: '' };
+  const daily = meta.daily ?? state.daily;
+  const iso = new Date(now).toISOString();
+  let next: CloudSyncState = {
+    ...state,
+    usage: meta.usage,
+    limits: meta.limits,
+    global,
+    daily,
+    usageUpdatedAt: iso,
+  };
+  if (global.paused) {
+    const until = parseFutureIso(global.resetsAt, now);
+    next = {
+      ...next,
+      pause: next.pause && next.pause.kind === 'paused' && next.pause.error === 'cloud_backup_paused'
+        ? next.pause
+        : {
+            kind: 'paused',
+            error: 'cloud_backup_paused',
+            message: describeAccountError({ ok: false, error: 'cloud_backup_paused' }),
+            ...(global.reason ? { reason: global.reason } : {}),
+            until,
+            ...(global.resetsAt ? { resetsAt: global.resetsAt } : {}),
+            at: iso,
+          },
+    };
+  } else {
+    if (next.pause && next.pause.kind !== 'quota') next = { ...next, pause: null };
+    if (next.pause?.kind === 'quota' && usageWithinLimits(meta.usage, meta.limits)) {
+      next = clearPauseForRetry(next);
+    }
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Outbox helpers
+// ---------------------------------------------------------------------------
+
+let mutationCounter = 0;
+
+/** Unique client mutation id matching the Worker's `[A-Za-z0-9_.:-]{1,128}` rule. */
+export function makeClientMutationId(now: number = Date.now(), prefix = 'm'): string {
+  mutationCounter = (mutationCounter + 1) % 1_000_000;
+  let random = '';
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      random = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+    }
+  } catch {
+    random = '';
+  }
+  if (!random) random = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${now.toString(36)}_${mutationCounter.toString(36)}_${random}`.slice(0, 120);
+}
+
+function makeOutboxEntry(
+  input: Omit<CloudOutboxEntry, 'clientMutationId' | 'createdAt'> & { clientMutationId?: string },
+  now: number,
+): CloudOutboxEntry {
+  const entry: CloudOutboxEntry = {
+    clientMutationId: input.clientMutationId ?? makeClientMutationId(now),
+    op: input.op,
+    buildId: input.buildId,
+    hash: input.hash,
+    title: input.title,
+    createdAt: new Date(now).toISOString(),
+    source: input.source,
+  };
+  if (input.baseVersion !== undefined) entry.baseVersion = input.baseVersion;
+  if (input.version !== undefined) entry.version = input.version;
+  if (input.fromTrash === true) entry.fromTrash = true;
+  return entry;
+}
+
+/**
+ * Enqueues an explicit (user-triggered) mutation intent into the persisted outbox.
+ * The caller persists state (and runs sync); the same clientMutationId is replayed on retry.
+ */
+export function enqueueExplicitMutation(
+  state: CloudSyncState,
+  input: {
+    op: CloudOutboxOp;
+    buildId: string;
+    baseVersion?: number | null;
+    version?: number;
+    fromTrash?: boolean;
+    title?: string;
+    hash?: string;
+    clientMutationId?: string;
+  },
+  now: number = Date.now(),
+): { state: CloudSyncState; entry: CloudOutboxEntry } {
+  const entry = makeOutboxEntry({
+    op: input.op,
+    buildId: input.buildId,
+    baseVersion: input.baseVersion,
+    version: input.version,
+    fromTrash: input.fromTrash,
+    hash: input.hash ?? '',
+    title: input.title ?? state.builds[input.buildId]?.title ?? '',
+    source: 'manual',
+    clientMutationId: input.clientMutationId,
+  }, now);
+  return { state: { ...state, outbox: [...state.outbox, entry] }, entry };
+}
+
+function payloadBytes(value: unknown): number {
+  try {
+    return utf8Length(JSON.stringify(value));
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+/** Reconciles auto outbox intents against current local builds before sending. */
+function reconcileAutoIntents(
+  state: CloudSyncState,
+  localBuilds: readonly Build[],
+  now: number,
+  limits: AccountLimits,
+): { state: CloudSyncState; failed: number } {
+  const localById = new Map<string, Build>();
+  for (const build of localBuilds) if (build && typeof build.id === 'string') localById.set(build.id, build);
+  let failed = 0;
+  const iso = new Date(now).toISOString();
+  const outbox: CloudOutboxEntry[] = [];
+  for (const entry of state.outbox) {
+    if (entry.source !== 'auto' || (entry.op !== 'put' && entry.op !== 'delete')) {
+      outbox.push(entry);
+      continue;
+    }
+    const local = localById.get(entry.buildId);
+    const meta = state.builds[entry.buildId];
+    if (entry.op === 'delete') {
+      if (!local) {
+        outbox.push(entry);
+        continue;
+      }
+      // Local build came back (undo) before the delete was sent: cancel it, or convert to put.
+      if (!meta || meta.deleted) continue;
+      const hash = hashBuild(local);
+      if (hash === meta.hash) continue;
+      outbox.push(makeOutboxEntry({
+        op: 'put', buildId: entry.buildId, baseVersion: meta.version, hash, title: normalizeCloudTitle(local.name), source: 'auto', clientMutationId: entry.clientMutationId,
+      }, now));
+      continue;
+    }
+    // put
+    if (!local) {
+      if (meta && !meta.deleted) {
+        outbox.push(makeOutboxEntry({
+          op: 'delete', buildId: entry.buildId, baseVersion: meta.version, hash: '', title: entry.title, source: 'auto', clientMutationId: entry.clientMutationId,
+        }, now));
+      }
+      continue;
+    }
+    const hash = hashBuild(local);
+    if (meta && !meta.deleted && meta.hash === hash && !state.conflicts[entry.buildId]) continue;
+    if (state.conflicts[entry.buildId]) continue;
+    const validation = validateBuildForCloud(local, limits);
+    if (!validation.ok) {
+      state = withFailure(state, entry.buildId, {
+        error: validation.kind === 'oversized' ? 'build_too_large' : 'invalid_build',
+        message: validation.message ?? 'This build can’t be synced.',
+        kind: validation.kind === 'oversized' ? 'oversized' : 'invalid',
+        hash,
+        title: validation.title || entry.buildId,
+        at: iso,
+      });
+      failed += 1;
+      continue;
+    }
+    outbox.push(makeOutboxEntry({
+      op: 'put',
+      buildId: entry.buildId,
+      baseVersion: meta && !meta.deleted ? meta.version : null,
+      hash,
+      title: validation.title || entry.title,
+      source: 'auto',
+      clientMutationId: entry.clientMutationId,
+    }, now));
+  }
+  return { state: { ...state, outbox }, failed };
+}
+
+/** Enqueues auto intents for every pending local change (dedupes per build). */
+function enqueueAutoIntents(
+  stateInput: CloudSyncState,
+  localBuilds: readonly Build[],
+  now: number,
+  limits: AccountLimits,
+): { state: CloudSyncState; failed: number } {
+  let state = stateInput;
+  let failed = 0;
+  const reconciled = reconcileAutoIntents(state, localBuilds, now, limits);
+  state = reconciled.state;
+  failed += reconciled.failed;
+  const iso = new Date(now).toISOString();
+  const pending = derivePendingChanges(state, localBuilds);
+  const outboxIds = new Set(state.outbox.map((entry) => entry.buildId));
+  const localById = new Map(localBuilds.map((build) => [build.id, build]));
+  const push = (entry: CloudOutboxEntry) => {
+    state = { ...state, outbox: [...state.outbox, entry] };
+    outboxIds.add(entry.buildId);
+  };
+  for (const id of pending.deleteIds) {
+    if (outboxIds.has(id)) continue;
+    const meta = state.builds[id];
+    if (!meta || meta.deleted) continue;
+    push(makeOutboxEntry({
+      op: 'delete', buildId: id, baseVersion: meta.version, hash: '', title: meta.title ?? '', source: 'auto',
+    }, now));
+  }
+  for (const id of [...pending.newIds, ...pending.changedIds]) {
+    if (outboxIds.has(id)) continue;
+    const build = localById.get(id);
+    if (!build) continue;
+    const validation = validateBuildForCloud(build, limits);
+    const hash = hashBuild(build);
+    if (!validation.ok) {
+      state = withFailure(state, id, {
+        error: validation.kind === 'oversized' ? 'build_too_large' : 'invalid_build',
+        message: validation.message ?? 'This build can’t be synced.',
+        kind: validation.kind === 'oversized' ? 'oversized' : 'invalid',
+        hash,
+        title: validation.title || id,
+        at: iso,
+      });
+      failed += 1;
+      continue;
+    }
+    const meta = state.builds[id];
+    push(makeOutboxEntry({
+      op: 'put',
+      buildId: id,
+      baseVersion: meta && !meta.deleted ? meta.version : null,
+      hash,
+      title: validation.title || normalizeCloudTitle(build.name) || 'Untitled build',
+      source: 'auto',
+    }, now));
+  }
+  return { state, failed };
+}
+
 // ---------------------------------------------------------------------------
 // API adapter
 // ---------------------------------------------------------------------------
 
 export interface CloudSyncApi {
-  listBuilds(params: { since?: string | null }): Promise<AccountApiResult<CloudBuildList>>;
-  putBuild(id: string, input: CloudBuildPutInput): Promise<AccountApiResult<CloudBuildPutResult>>;
-  deleteBuild(id: string, input?: { baseVersion?: number | null }): Promise<AccountApiResult<CloudBuildDeleteResult>>;
-  importBuilds(items: CloudBuildImportItem[]): Promise<AccountApiResult<CloudBuildImportResult>>;
+  sync(input: { since?: string | null; mutations?: BackupSyncMutation[] }): Promise<AccountApiResult<BackupSyncResponse>>;
+  getUsage?(): Promise<AccountApiResult<BackupUsageResponse>>;
 }
 
-/** Binds the accountApi build endpoints to fixed request options (base URL, storage, fetch mock). */
+/** Binds the accountApi cloud-backup endpoints to fixed request options (base URL, fetch mock). */
 export function createCloudSyncApi(options: AccountApiOptions = {}): CloudSyncApi {
   return {
-    listBuilds: (params) => listBuilds(params, options),
-    putBuild: (id, input) => putBuild(id, input, options),
-    deleteBuild: (id, input) => deleteBuild(id, input ?? {}, options),
-    importBuilds: (items) => importBuilds(items, options),
+    sync: (input) => backupSync(input, options),
+    getUsage: () => getBackupUsage(options),
   };
 }
 
@@ -894,9 +1423,11 @@ export interface CloudSyncErrorInfo {
   retryable: boolean;
 }
 
+export type CloudSyncRunStatus = 'ok' | 'offline' | 'unauthorized' | 'error' | 'paused';
+
 export interface CloudSyncRunResult {
   state: CloudSyncState;
-  status: 'ok' | 'offline' | 'unauthorized' | 'error';
+  status: CloudSyncRunStatus;
   error?: CloudSyncErrorInfo;
   pulled: number;
   pushed: number;
@@ -904,11 +1435,15 @@ export interface CloudSyncRunResult {
   conflicts: number;
   failed: number;
   promptPending: boolean;
+  paused: boolean;
+  outboxPending: number;
+  /** Per-item sync results keyed by clientMutationId (used by explicit restore/purge UI). */
+  mutationResults: Record<string, BackupSyncResultItem>;
 }
 
 function errorResult(
   base: CloudSyncRunResult,
-  status: CloudSyncRunResult['status'],
+  status: CloudSyncRunStatus,
   info: CloudErrorInfo | CloudSyncErrorInfo,
 ): CloudSyncRunResult {
   return {
@@ -919,11 +1454,19 @@ function errorResult(
 }
 
 const MAX_PULL_PAGES = 100;
+const MAX_BATCH_ITERATIONS = 200;
+
+interface PreparedMutation {
+  entry: CloudOutboxEntry;
+  mutation: BackupSyncMutation;
+  bytes: number;
+  localHash: string;
+}
 
 /**
- * One sync pass: pull remote changes since cursor (all pages) → merge/conflict-detect →
- * apply local mutations → push pending deletes + local edits/creates (skipping conflicts,
- * dismissed local-only builds, and failed unchanged builds). Never throws.
+ * One sync pass: (optional) enqueue auto intents from pending local changes → persist outbox →
+ * send batched mutations (≤10 / ≤2 MiB) + incremental delta pull → merge results/conflicts →
+ * paginate → repeat until the outbox drains. Never throws.
  */
 export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunResult> {
   const now = host.now ?? Date.now;
@@ -938,44 +1481,467 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
     deleted: 0,
     conflicts: 0,
     failed: 0,
-    promptPending: state.uploadPromptPending,
+    promptPending: state.autoBackup === 'unset',
+    paused: false,
+    outboxPending: state.outbox.length,
+    mutationResults: {},
   };
-  const commit = () => { result.state = state; host.saveState(state); };
-  const limits = resolveLimits(host.limits);
+  const commit = () => {
+    result.state = state;
+    result.promptPending = state.autoBackup === 'unset';
+    result.outboxPending = state.outbox.length;
+    host.saveState(state);
+  };
+  const iso = () => new Date(now()).toISOString();
 
-  // ---- Pull phase -------------------------------------------------------
-  const wasInitialized = state.initialized;
-  const collected = new Map<string, CloudBuildItem>();
-  const seenCursors = new Set<string>();
-  let since: string | null = state.cursor;
-  let latest: string | null = state.cursor;
-  for (let page = 0; page < MAX_PULL_PAGES; page += 1) {
-    if (!isActive()) return result;
-    const res = await host.api.listBuilds({ since });
-    if (!isActive()) return result;
-    if (!res.ok) {
-      const info = classifyCloudError(res);
-      commit();
-      return errorResult(result, info.kind === 'auth' ? 'unauthorized' : info.retryable ? 'offline' : 'error', info);
-    }
-    const data = res.data;
-    for (const item of data.items) {
-      const existing = collected.get(item.id);
-      if (!existing || item.version >= existing.version) collected.set(item.id, item);
-    }
-    if (data.latestUpdatedAt && (!latest || data.latestUpdatedAt > latest)) latest = data.latestUpdatedAt;
-    if (!data.hasMore) break;
-    const next = data.nextSince;
-    if (!next || next === since || seenCursors.has(next)) break;
-    seenCursors.add(next);
-    since = next;
+  if (state.autoBackup === 'local_only' && state.outbox.length === 0) return result;
+  if (state.autoBackup === 'unset' && state.initialized && state.outbox.length === 0) return result;
+
+  if (isPauseActive(state.pause, now())) {
+    const pause = state.pause!;
+    result.paused = true;
+    return errorResult(result, 'paused', { error: pause.error, message: pause.message, retryable: false });
+  }
+  if (state.pause) state = { ...state, pause: null };
+
+  const limits = resolveLimits(state.limits ?? host.limits);
+  const shouldAutoUpload = state.autoBackup === 'enabled';
+  if (shouldAutoUpload) {
+    const enqueued = enqueueAutoIntents(state, host.readBuilds(), now(), limits);
+    state = enqueued.state;
+    result.failed += enqueued.failed;
+    commit();
   }
 
-  const items = Array.from(collected.values());
-  const merged = mergeRemoteItems(state, host.readBuilds(), items, now());
-  if (merged.mutations.length > 0) {
-    const applied = await host.applyMutations(merged.mutations);
-    if (!applied) {
+  const applyFailureSideEffects = (failure: AccountApiFailure, at: number): CloudSyncState => {
+    let next = mergeFailureMeta(state, failure, at);
+    const pause = pauseFromFailure(failure, at);
+    if (pause) next = { ...next, pause };
+    return next;
+  };
+
+  const handleTopLevelFailure = (
+    failure: AccountApiFailure,
+    at: number,
+  ): CloudSyncRunResult => {
+    state = applyFailureSideEffects(failure, at);
+    const pause = state.pause;
+    if (pause && isPauseActive(pause, at)) {
+      commit();
+      result.paused = true;
+      return errorResult(result, 'paused', { error: failure.error, message: describeAccountError(failure), retryable: false });
+    }
+    const info = classifyCloudError(failure);
+    commit();
+    if (info.kind === 'auth') return errorResult(result, 'unauthorized', info);
+    if (info.retryable) return errorResult(result, 'offline', { error: info.error, message: info.message, retryable: true });
+    return errorResult(result, 'error', info);
+  };
+
+  const mergePulled = async (
+    nextState: CloudSyncState,
+    data: BackupSyncResponse,
+    at: number,
+  ): Promise<{ state: CloudSyncState; applied: boolean }> => {
+    let mergedState = nextState;
+    if (data.items.length > 0) {
+      const merged = mergeRemoteItems(mergedState, host.readBuilds(), data.items, at);
+      if (merged.mutations.length > 0) {
+        const applied = await host.applyMutations(merged.mutations);
+        if (!applied) return { state: mergedState, applied: false };
+        result.pulled += merged.imported + merged.updated;
+        result.conflicts += merged.conflictCount;
+      }
+      mergedState = {
+        ...merged.state,
+        outbox: mergedState.outbox,
+        cursor: data.latestUpdatedAt ?? merged.state.cursor,
+      };
+    } else {
+      mergedState = { ...mergedState, cursor: data.latestUpdatedAt ?? mergedState.cursor };
+    }
+    return { state: mergedState, applied: true };
+  };
+
+  let requested = false;
+  let iterations = 0;
+  while (iterations++ < MAX_BATCH_ITERATIONS) {
+    if (!isActive()) return result;
+    const at = now();
+    const localBuilds = host.readBuilds();
+    const localById = new Map<string, Build>();
+    for (const build of localBuilds) if (build && typeof build.id === 'string') localById.set(build.id, build);
+
+    // Drop/adjust intents whose payload is no longer sendable, then build one batch.
+    const outbox: CloudOutboxEntry[] = [];
+    const prepared: PreparedMutation[] = [];
+    let batchBytes = 0;
+    let batchFull = false;
+    let droppedAny = false;
+    for (const entry of state.outbox) {
+      if (batchFull) {
+        outbox.push(entry);
+        continue;
+      }
+      let mutation: BackupSyncMutation | null = null;
+      let localHash = entry.hash;
+      if (entry.op === 'put') {
+        const build = localById.get(entry.buildId);
+        if (!build) {
+          // Local build vanished before sending: convert to delete when a cloud copy is known.
+          const meta = state.builds[entry.buildId];
+          if (meta && !meta.deleted) {
+            outbox.push(makeOutboxEntry({
+              op: 'delete', buildId: entry.buildId, baseVersion: meta.version, hash: '', title: entry.title,
+              source: entry.source, clientMutationId: entry.clientMutationId,
+            }, at));
+          } else {
+            droppedAny = true;
+          }
+          continue;
+        }
+        const validation = validateBuildForCloud(build, limits);
+        if (!validation.ok) {
+          state = withFailure(state, entry.buildId, {
+            error: validation.kind === 'oversized' ? 'build_too_large' : 'invalid_build',
+            message: validation.message ?? 'This build can’t be synced.',
+            kind: validation.kind === 'oversized' ? 'oversized' : 'invalid',
+            hash: hashBuild(build),
+            title: validation.title || entry.title || entry.buildId,
+            at: new Date(at).toISOString(),
+          });
+          result.failed += 1;
+          droppedAny = true;
+          continue;
+        }
+        localHash = hashBuild(build);
+        mutation = {
+          clientMutationId: entry.clientMutationId,
+          op: 'put',
+          buildId: entry.buildId,
+          title: validation.title || entry.title || 'Untitled build',
+          build,
+          meta: {},
+          ...(entry.baseVersion !== undefined && entry.baseVersion !== null ? { baseVersion: entry.baseVersion } : {}),
+        };
+      } else if (entry.op === 'delete') {
+        mutation = {
+          clientMutationId: entry.clientMutationId,
+          op: 'delete',
+          buildId: entry.buildId,
+          ...(entry.baseVersion !== undefined && entry.baseVersion !== null ? { baseVersion: entry.baseVersion } : {}),
+        };
+      } else if (entry.op === 'restore') {
+        if ((entry.fromTrash !== true && entry.version === undefined) || typeof entry.baseVersion !== 'number') {
+          droppedAny = true;
+          continue;
+        }
+        mutation = {
+          clientMutationId: entry.clientMutationId,
+          op: 'restore',
+          buildId: entry.buildId,
+          baseVersion: entry.baseVersion,
+          ...(entry.fromTrash ? { fromTrash: true } : { version: entry.version }),
+        };
+      } else {
+        mutation = { clientMutationId: entry.clientMutationId, op: 'purge', buildId: entry.buildId };
+      }
+      const bytes = payloadBytes(mutation);
+      const maxBatch = Math.max(1, limits.maxMutationsPerSync || MAX_SYNC_BATCH);
+      if (bytes > MAX_SYNC_BODY_BYTES) {
+        state = withFailure(state, entry.buildId, {
+          error: 'payload_too_large',
+          message: 'The upload is too large for the cloud backend. It remains in your local library.',
+          kind: 'oversized',
+          hash: localHash,
+          title: entry.title || entry.buildId,
+          at: new Date(at).toISOString(),
+        });
+        result.failed += 1;
+        droppedAny = true;
+        continue;
+      }
+      if (prepared.length >= maxBatch || (prepared.length > 0 && batchBytes + bytes > MAX_SYNC_BODY_BYTES)) {
+        batchFull = true;
+        outbox.push(entry);
+        continue;
+      }
+      prepared.push({ entry, mutation, bytes, localHash });
+      batchBytes += bytes;
+    }
+
+    const beforeCount = state.outbox.length;
+    const keptEntries = prepared.map((item) => item.entry);
+    const nextOutbox = [...keptEntries, ...outbox];
+    state = { ...state, outbox: nextOutbox };
+    if (prepared.length > 0 || droppedAny || nextOutbox.length !== beforeCount) commit();
+
+    if (prepared.length === 0 && requested) break;
+    if (prepared.length === 0 && nextOutbox.length === 0 && !droppedAny) {
+      // Nothing to send and no mutations were queued: a pull-only sync will still run below.
+    }
+
+    const since = state.cursor;
+    const mutations = prepared.map((item) => item.mutation);
+    const res = await host.api.sync(mutations.length > 0 ? { since, mutations } : { since });
+    if (!isActive()) return result;
+    if (!res.ok) return handleTopLevelFailure(res, now());
+    requested = true;
+
+    state = applyServerMeta(state, res.data, now());
+    if (!state.initialized) state = { ...state, initialized: true };
+    let stopRetryable: CloudSyncErrorInfo | null = null;
+    let stopUnauthorized = false;
+    let quotaPaused = false;
+    const remaining = state.outbox.slice();
+    const removeIntent = (clientMutationId: string): void => {
+      const index = remaining.findIndex((entry) => entry.clientMutationId === clientMutationId);
+      if (index >= 0) remaining.splice(index, 1);
+    };
+    const byClientId = new Map<string, BackupSyncResultItem>();
+    for (const item of res.data.results) byClientId.set(item.clientMutationId, item);
+
+    for (const item of prepared) {
+      const entry = item.entry;
+      const r = byClientId.get(entry.clientMutationId);
+      if (!r) continue;
+      result.mutationResults[entry.clientMutationId] = r;
+      if (r.ok) {
+        removeIntent(entry.clientMutationId);
+        const serverItem = r.item;
+        if (entry.op === 'put') {
+          const build = localById.get(entry.buildId);
+          const hash = build ? hashBuild(build) : item.localHash;
+          const version = serverItem?.version ?? (typeof entry.baseVersion === 'number' ? entry.baseVersion + 1 : 1);
+          state = withBuildEntry(state, entry.buildId, {
+            version,
+            hash,
+            serverUpdatedAt: serverItem?.updatedAt ?? new Date(now()).toISOString(),
+            deleted: false,
+            title: serverItem?.title || entry.title,
+          });
+          state = clearIdFlags(state, entry.buildId);
+          result.pushed += 1;
+        } else if (entry.op === 'delete') {
+          const version = serverItem?.version ?? (typeof entry.baseVersion === 'number' ? entry.baseVersion + 1 : 1);
+          state = withBuildEntry(state, entry.buildId, {
+            version,
+            hash: '',
+            serverUpdatedAt: serverItem?.updatedAt ?? new Date(now()).toISOString(),
+            deleted: true,
+            title: serverItem?.title || entry.title,
+          });
+          state = clearIdFlags(state, entry.buildId);
+          result.deleted += 1;
+        } else if (entry.op === 'restore') {
+          if (serverItem) {
+            const serverBuild = cloudItemToBuild(serverItem);
+            const appliedBuild = serverBuild ? stampAppliedBuild(serverBuild, now()) : null;
+            if (appliedBuild) {
+              const applied = await host.applyMutations([{ type: 'upsert', build: appliedBuild }]);
+              if (!applied) {
+                result.conflicts += 0;
+                stopRetryable = { error: 'local_storage_failed', message: 'Could not save the restored build on this device. Free some space and retry.', retryable: false };
+                remaining.push(entry);
+                continue;
+              }
+            }
+            const hash = appliedBuild ? hashBuild(appliedBuild) : '';
+            state = withBuildEntry(state, entry.buildId, {
+              version: serverItem.version,
+              hash,
+              serverUpdatedAt: serverItem.updatedAt,
+              deleted: false,
+              title: serverItem.title || entry.title,
+            });
+          }
+          state = clearIdFlags(state, entry.buildId);
+          result.pushed += 1;
+        } else {
+          // purge
+          const version = serverItem?.version ?? state.builds[entry.buildId]?.version ?? 1;
+          state = withBuildEntry(state, entry.buildId, {
+            version,
+            hash: '',
+            serverUpdatedAt: serverItem?.updatedAt ?? new Date(now()).toISOString(),
+            deleted: true,
+            title: serverItem?.title || entry.title,
+          });
+          state = clearIdFlags(state, entry.buildId);
+          result.deleted += 1;
+        }
+        continue;
+      }
+
+      const errorCode = r.error ?? `http_${r.status}`;
+      if (r.status === 409 && errorCode === 'version_conflict' && r.server) {
+        removeIntent(entry.clientMutationId);
+        const server = r.server;
+        if (entry.op === 'put') {
+          const build = localById.get(entry.buildId) ?? null;
+          const meta = state.builds[entry.buildId];
+          const serverBuild = cloudItemToBuild(server);
+          if (!server.deletedAt && build && serverBuild && hashBuild(serverBuild) === hashBuild(build)) {
+            state = withBuildEntry(state, entry.buildId, {
+              version: server.version,
+              hash: hashBuild(build),
+              serverUpdatedAt: server.updatedAt,
+              deleted: false,
+              title: server.title || entry.title,
+            });
+            state = clearIdFlags(state, entry.buildId);
+          } else {
+            const reason: CloudConflictReason = server.deletedAt
+              ? 'remote_deleted'
+              : meta && !meta.deleted ? 'both_changed' : 'id_exists';
+            state = withConflict(state, {
+              id: entry.buildId,
+              title: build?.name || server.title || entry.title || entry.buildId,
+              local: build,
+              server,
+              reason,
+              detectedAt: new Date(now()).toISOString(),
+            });
+            state = withoutFailure(state, entry.buildId);
+            result.conflicts += 1;
+          }
+        } else if (entry.op === 'delete') {
+          if (server.deletedAt) {
+            state = withBuildEntry(state, entry.buildId, {
+              version: server.version,
+              hash: '',
+              serverUpdatedAt: server.updatedAt,
+              deleted: true,
+              title: server.title || entry.title,
+            });
+            state = clearIdFlags(state, entry.buildId);
+          } else {
+            state = withConflict(state, {
+              id: entry.buildId,
+              title: server.title || entry.title || entry.buildId,
+              local: null,
+              server,
+              reason: 'delete_conflict',
+              detectedAt: new Date(now()).toISOString(),
+            });
+            state = withoutFailure(state, entry.buildId);
+            result.conflicts += 1;
+          }
+        } else {
+          // restore conflict: leave the outcome to the UI (result carries server copy).
+          state = withoutFailure(state, entry.buildId);
+        }
+        continue;
+      }
+
+      if ((r.status === 409 && errorCode === 'build_quota_exceeded') || (r.status === 413 && errorCode === 'storage_quota_exceeded')) {
+        removeIntent(entry.clientMutationId);
+        const message = describeAccountError({
+          ok: false,
+          error: errorCode,
+          status: r.status,
+          ...(r.scope ? { scope: r.scope } : {}),
+          limits: res.data.limits,
+          ...(r.message ? { message: r.message } : {}),
+        });
+        state = withFailure(state, entry.buildId, {
+          error: errorCode,
+          message,
+          kind: 'quota',
+          hash: item.localHash || state.builds[entry.buildId]?.hash || '',
+          title: entry.title || entry.buildId,
+          at: new Date(now()).toISOString(),
+        });
+        state = {
+          ...state,
+          pause: {
+            kind: 'quota',
+            error: errorCode,
+            message,
+            ...(r.scope ? { scope: r.scope } : {}),
+            until: null,
+            at: new Date(now()).toISOString(),
+          },
+        };
+        quotaPaused = true;
+        result.failed += 1;
+        continue;
+      }
+
+      if (r.status === 410) {
+        removeIntent(entry.clientMutationId);
+        const message = describeAccountError({ ok: false, error: 'version_expired', message: r.message });
+        state = withFailure(state, entry.buildId, {
+          error: 'version_expired',
+          message,
+          kind: 'invalid',
+          hash: item.localHash || state.builds[entry.buildId]?.hash || '',
+          title: entry.title || entry.buildId,
+          at: new Date(now()).toISOString(),
+        });
+        result.failed += 1;
+        continue;
+      }
+
+      if (r.status === 401 || r.status === 403) {
+        remaining.push(entry);
+        stopUnauthorized = true;
+        continue;
+      }
+
+      if (r.status === 404 || errorCode === 'build_not_found' || errorCode === 'trash_not_found') {
+        removeIntent(entry.clientMutationId);
+        if (entry.op === 'delete' || entry.op === 'purge') {
+          state = withoutBuildEntry(state, entry.buildId);
+          state = clearIdFlags(state, entry.buildId);
+        } else {
+          state = withFailure(state, entry.buildId, {
+            error: 'build_not_found',
+            message: describeAccountError({ ok: false, error: 'build_not_found', message: r.message }),
+            kind: 'other',
+            hash: item.localHash || state.builds[entry.buildId]?.hash || '',
+            title: entry.title || entry.buildId,
+            at: new Date(now()).toISOString(),
+          });
+          result.failed += 1;
+        }
+        continue;
+      }
+
+      if (r.status >= 500 || errorCode === 'database_unavailable' || errorCode === 'upstream_unavailable') {
+        remaining.push(entry);
+        stopRetryable = {
+          error: errorCode,
+          message: r.message || 'Cloud sync is temporarily unavailable — retry in a moment.',
+          retryable: true,
+        };
+        continue;
+      }
+
+      // 400 / 413 payload errors and other non-retryable item failures.
+      removeIntent(entry.clientMutationId);
+      const info = classifyCloudError({
+        ok: false,
+        error: errorCode,
+        status: r.status,
+        message: r.message,
+        limits: res.data.limits,
+      });
+      state = withFailure(state, entry.buildId, {
+        error: errorCode,
+        message: r.message || info.message,
+        kind: failureKindToSyncKind(info.kind),
+        hash: item.localHash || state.builds[entry.buildId]?.hash || '',
+        title: entry.title || entry.buildId,
+        at: new Date(now()).toISOString(),
+      });
+      result.failed += 1;
+    }
+
+    state = { ...state, outbox: remaining };
+    const mergedAfter = await mergePulled(state, res.data, now());
+    if (!mergedAfter.applied) {
+      state = { ...mergedAfter.state, outbox: remaining };
       commit();
       return errorResult(result, 'error', {
         error: 'local_storage_failed',
@@ -983,220 +1949,108 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
         retryable: false,
       });
     }
-  }
-  state = { ...merged.state, cursor: latest ?? merged.state.cursor };
-  result.pulled = merged.imported + merged.updated;
-  result.conflicts += merged.conflictCount;
-
-  if (!wasInitialized) {
-    state = { ...state, initialized: true };
-    const candidates = getUploadCandidates(state, host.readBuilds(), { limits });
-    state = { ...state, uploadPromptPending: candidates.length > 0 };
-    result.promptPending = state.uploadPromptPending;
-  }
-  state = { ...state, lastSyncedAt: new Date(now()).toISOString() };
-  commit();
-
-  if (!state.initialized || state.uploadPromptPending) {
-    // First sign-in with local device builds waits for the explicit upload / not-now choice.
-    return result;
-  }
-
-  // ---- Push deletes (tombstones derived from known builds missing locally) ------
-  const localIdsBeforePush = new Set(host.readBuilds().map((build) => build.id));
-  const deleteIds = Object.keys(state.builds).filter((id) => {
-    const entry = state.builds[id];
-    if (entry.deleted) return false;
-    if (state.conflicts[id]) return false;
-    const failure = state.failed[id];
-    if (failure && failure.hash === '') return false;
-    return !localIdsBeforePush.has(id);
-  });
-  for (const id of deleteIds) {
-    if (!isActive()) return result;
-    const entry = state.builds[id];
-    if (!entry || entry.deleted) continue;
-    const res = await host.api.deleteBuild(id, { baseVersion: entry.version });
-    if (!isActive()) return result;
-    if (res.ok) {
-      const item = res.data.item;
-      state = withBuildEntry(state, id, { version: item.version, hash: '', serverUpdatedAt: item.updatedAt, deleted: true });
-      state = withoutFailure(state, id);
-      state = withoutDismissed(state, id);
-      state = withoutConflict(state, id);
-      result.deleted += 1;
-      commit();
-      continue;
-    }
-    const info = classifyCloudError(res);
-    if (info.kind === 'auth') {
-      commit();
-      return errorResult(result, 'unauthorized', info);
-    }
-    if (info.kind === 'conflict' && res.server) {
-      if (res.server.deletedAt) {
-        state = withBuildEntry(state, id, { version: res.server.version, hash: '', serverUpdatedAt: res.server.updatedAt, deleted: true });
-        state = withoutFailure(state, id);
-        state = withoutDismissed(state, id);
-        commit();
-        continue;
-      }
-      state = withConflict(state, {
-        id,
-        title: res.server.title || id,
-        local: null,
-        server: res.server,
-        reason: 'delete_conflict',
-        detectedAt: new Date(now()).toISOString(),
-      });
-      state = withoutFailure(state, id);
-      result.conflicts += 1;
-      commit();
-      continue;
-    }
-    if (res.status === 404 || res.error === 'build_not_found') {
-      state = withoutBuildEntry(state, id);
-      state = withoutFailure(state, id);
-      commit();
-      continue;
-    }
-    if (info.retryable) {
-      commit();
-      return errorResult(result, 'offline', info);
-    }
-    state = withFailure(state, id, {
-      error: info.error,
-      message: info.message,
-      kind: failureKindToSyncKind(info.kind),
-      hash: '',
-      title: '',
-      at: new Date(now()).toISOString(),
-    });
-    result.failed += 1;
+    state = { ...mergedAfter.state, outbox: remaining };
     commit();
-  }
 
-  // ---- Push local creates/edits ----------------------------------------
-  const localBuilds = host.readBuilds();
-  for (const build of localBuilds) {
-    if (!isActive()) return result;
-    const id = build.id;
-    if (state.conflicts[id]) continue;
-    if (state.dismissed[id]) continue;
-    const meta = state.builds[id];
-    const hash = hashBuild(build);
-    if (meta && !meta.deleted && meta.hash === hash) continue;
-    const priorFailure = state.failed[id];
-    if (priorFailure && priorFailure.hash === hash) continue;
-    const validation = validateBuildForCloud(build, limits);
-    if (!validation.ok) {
-      state = withFailure(state, id, {
-        error: validation.kind === 'oversized' ? 'build_too_large' : 'invalid_build',
-        message: validation.message ?? 'This build can’t be synced.',
-        kind: validation.kind === 'oversized' ? 'oversized' : 'invalid',
-        hash,
-        title: validation.title || id,
-        at: new Date(now()).toISOString(),
-      });
-      result.failed += 1;
-      commit();
-      continue;
+    if (stopUnauthorized) {
+      return errorResult(result, 'unauthorized', { error: 'unauthorized', message: 'Your session expired — sign in again.', retryable: false });
     }
-    const baseVersion = meta && !meta.deleted ? meta.version : undefined;
-    const res = await host.api.putBuild(id, {
-      title: validation.title,
-      build,
-      meta: {},
-      ...(baseVersion !== undefined ? { baseVersion } : {}),
-    });
-    if (!isActive()) return result;
-    if (res.ok) {
-      const item = res.data.item;
-      state = withBuildEntry(state, id, { version: item.version, hash, serverUpdatedAt: item.updatedAt, deleted: false });
-      state = withoutConflict(state, id);
-      state = withoutFailure(state, id);
-      state = withoutDismissed(state, id);
-      result.pushed += 1;
-      commit();
-      continue;
+    if (stopRetryable) {
+      return errorResult(result, 'offline', stopRetryable);
     }
-    const info = classifyCloudError(res);
-    if (info.kind === 'auth') {
-      commit();
-      return errorResult(result, 'unauthorized', info);
+    if (quotaPaused) {
+      result.paused = true;
+      return errorResult(result, 'paused', { error: state.pause?.error ?? 'quota', message: state.pause?.message ?? 'Cloud backup is full.', retryable: false });
     }
-    if (info.kind === 'conflict' && res.server) {
-      const server = res.server;
-      if (!server.deletedAt) {
-        const serverBuild = cloudItemToBuild(server);
-        if (serverBuild && hashBuild(serverBuild) === hash) {
-          // Same content already on server: adopt its version instead of flagging a conflict.
-          state = withBuildEntry(state, id, { version: server.version, hash, serverUpdatedAt: server.updatedAt, deleted: false });
-          state = withoutConflict(state, id);
-          state = withoutFailure(state, id);
-          state = withoutDismissed(state, id);
-          commit();
-          continue;
+
+    // Pull remaining delta pages when the server reports more rows.
+    let hasMore = res.data.hasMore;
+    let nextSince = res.data.nextSince;
+    let pages = 0;
+    let currentSince = since;
+    while (hasMore && nextSince && nextSince !== currentSince && pages++ < MAX_PULL_PAGES) {
+      if (!isActive()) return result;
+      const more = await host.api.sync({ since: nextSince });
+      if (!isActive()) return result;
+      if (!more.ok) {
+        if (more.error === 'sync_budget_exceeded' || more.error === 'cloud_backup_paused') {
+          return handleTopLevelFailure(more, now());
         }
+        const info = classifyCloudError(more);
+        state = mergeFailureMeta(state, more, now());
+        commit();
+        if (info.kind === 'auth') return errorResult(result, 'unauthorized', info);
+        if (info.retryable) return errorResult(result, 'offline', { error: info.error, message: info.message, retryable: true });
+        break;
       }
-      state = withConflict(state, {
-        id,
-        title: validation.title || id,
-        local: build,
-        server,
-        reason: meta ? (meta.deleted ? 'remote_deleted' : 'both_changed') : 'id_exists',
-        detectedAt: new Date(now()).toISOString(),
-      });
-      state = withoutFailure(state, id);
-      result.conflicts += 1;
+      state = applyServerMeta(state, more.data, now());
+      currentSince = nextSince;
+      const moreMerged = await mergePulled(state, more.data, now());
+      if (!moreMerged.applied) {
+        state = moreMerged.state;
+        commit();
+        return errorResult(result, 'error', {
+          error: 'local_storage_failed',
+          message: 'Could not save synced builds on this device. Free some space and retry.',
+          retryable: false,
+        });
+      }
+      state = { ...moreMerged.state, outbox: state.outbox };
       commit();
-      continue;
+      hasMore = more.data.hasMore && more.data.nextSince !== nextSince;
+      nextSince = more.data.nextSince;
     }
-    if (info.retryable) {
-      commit();
-      return errorResult(result, 'offline', info);
-    }
-    state = withFailure(state, id, {
-      error: info.error,
-      message: info.message,
-      kind: failureKindToSyncKind(info.kind),
-      hash,
-      title: validation.title || id,
-      at: new Date(now()).toISOString(),
-    });
-    result.failed += 1;
-    commit();
+
+    if (prepared.length === 0) break;
   }
 
-  state = { ...state, lastSyncedAt: new Date(now()).toISOString() };
+  state = { ...state, lastSyncedAt: iso() };
   commit();
   return result;
 }
 
 // ---------------------------------------------------------------------------
-// Upload prompt + explicit local upload (importBuilds)
+// Auto-backup opt-in + explicit local upload
 // ---------------------------------------------------------------------------
 
-export interface CloudUploadResult {
-  state: CloudSyncState;
-  status: 'ok' | 'offline' | 'unauthorized' | 'error';
-  uploaded: { id: string; title: string; version: number }[];
-  skipped: { id: string; title: string; reason: string; message: string }[];
-  conflicts: number;
-  error?: CloudSyncErrorInfo;
+export function setAutoBackupChoice(
+  host: Pick<CloudSyncHost, 'accountId' | 'state' | 'saveState' | 'now'>,
+  choice: 'enabled' | 'local_only',
+): CloudSyncState {
+  const now = (host.now ?? Date.now)();
+  let state = ensureSyncStateForAccount(host.state, host.accountId);
+  if (choice === 'enabled') {
+    state = {
+      ...state,
+      autoBackup: 'enabled',
+      uploadPromptPending: false,
+      autoBackupDecidedAt: new Date(now).toISOString(),
+      // Turning automatic backup on uploads ALL local builds (explicit user choice).
+      dismissed: {},
+      pause: state.pause?.kind === 'quota' ? state.pause : null,
+    };
+  } else {
+    state = {
+      ...state,
+      autoBackup: 'local_only',
+      uploadPromptPending: false,
+      autoBackupDecidedAt: new Date(now).toISOString(),
+    };
+  }
+  host.saveState(state);
+  return state;
 }
 
 /**
- * Marks the current upload candidates as "not now" (device-local only) and closes the prompt.
- * New builds created after this still sync automatically; dismissed builds can be uploaded
- * explicitly from the Account page.
+ * Marks the legacy upload prompt as "not now" (device-local only) and closes the prompt.
+ * Kept for compatibility; new UI uses the one-time auto-backup choice.
  */
 export function dismissUploadPrompt(host: Pick<CloudSyncHost, 'accountId' | 'state' | 'saveState' | 'readBuilds'>): CloudSyncState {
   let state = ensureSyncStateForAccount(host.state, host.accountId);
   const candidates = getUploadCandidates(state, host.readBuilds());
   const dismissed = { ...state.dismissed };
   for (const candidate of candidates) dismissed[candidate.id] = true;
-  state = { ...state, uploadPromptPending: false, dismissed };
+  state = { ...state, autoBackup: 'local_only', uploadPromptPending: false, dismissed };
   host.saveState(state);
   return state;
 }
@@ -1206,35 +2060,51 @@ function generateLocalBuildId(existing: Set<string>): string {
     const id = `build_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
     if (!existing.has(id) && isCloudBuildId(id)) return id;
   }
-  // Extremely unlikely fallback: timestamp-based id that always matches the server regex.
   return `build_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(0, 64);
 }
 
-/** Explicitly uploads local builds via POST /v1/me/builds/import (idempotent, reports skips). */
+export interface CloudUploadResult {
+  state: CloudSyncState;
+  status: 'ok' | 'offline' | 'unauthorized' | 'error' | 'paused';
+  uploaded: { id: string; title: string; version: number }[];
+  skipped: { id: string; title: string; reason: string; message: string }[];
+  conflicts: number;
+  error?: CloudSyncErrorInfo;
+}
+
+/**
+ * Explicitly turns automatic backup on (ALL local builds upload) and enqueues + sends the
+ * requested local builds (default: every build not yet in the cloud) through the outbox.
+ */
 export async function uploadLocalBuildsToCloud(
   host: CloudSyncHost,
   ids?: readonly string[],
 ): Promise<CloudUploadResult> {
   const now = host.now ?? Date.now;
-  const isActive = () => (host.isActive ? host.isActive() : true);
-  const limits = resolveLimits(host.limits);
+  const limits = resolveLimits(host.state.limits ?? host.limits);
   let state = ensureSyncStateForAccount(host.state, host.accountId);
-  if (state !== host.state) host.saveState(state);
   const result: CloudUploadResult = { state, status: 'ok', uploaded: [], skipped: [], conflicts: 0 };
-  const commit = () => { result.state = state; host.saveState(state); };
   const iso = () => new Date(now()).toISOString();
 
-  const localBuilds = host.readBuilds();
-  const localById = new Map(localBuilds.map((build) => [build.id, build]));
-  let targets: Build[];
-  if (ids !== undefined) {
-    const wanted = new Set(ids);
-    targets = localBuilds.filter((build) => wanted.has(build.id) && !state.builds[build.id] && !state.conflicts[build.id]);
-  } else {
-    targets = localBuilds.filter((build) => !state.builds[build.id] && !state.conflicts[build.id]);
-  }
+  if (!isPauseActive(state.pause, now())) state = { ...state, pause: null };
+  state = {
+    ...state,
+    autoBackup: 'enabled',
+    uploadPromptPending: false,
+    dismissed: {},
+    autoBackupDecidedAt: state.autoBackupDecidedAt ?? iso(),
+  };
 
-  const ready: { build: Build; title: string; hash: string; size: number }[] = [];
+  const localBuilds = host.readBuilds();
+  const wanted = ids ? new Set(ids) : null;
+  const targets = localBuilds.filter((build) => {
+    if (wanted && !wanted.has(build.id)) return false;
+    if (state.conflicts[build.id]) return false;
+    const meta = state.builds[build.id];
+    if (meta && !meta.deleted && meta.hash === hashBuild(build)) return false;
+    return true;
+  });
+  const failedBefore = new Set(Object.keys(state.failed));
   for (const build of targets) {
     const validation = validateBuildForCloud(build, limits);
     const title = validation.title || normalizeCloudTitle(build.name) || 'Untitled build';
@@ -1249,204 +2119,53 @@ export async function uploadLocalBuildsToCloud(
         at: iso(),
       });
       result.skipped.push({ id: build.id, title, reason: validation.kind ?? 'invalid', message });
-      commit();
       continue;
     }
-    ready.push({ build, title, hash: hashBuild(build), size: validation.sizeBytes });
+    if (state.outbox.some((entry) => entry.buildId === build.id && entry.op === 'put')) continue;
+    const meta = state.builds[build.id];
+    const enq = enqueueExplicitMutation(state, {
+      op: 'put',
+      buildId: build.id,
+      baseVersion: meta && !meta.deleted ? meta.version : null,
+      title,
+      hash: hashBuild(build),
+    }, now());
+    state = enq.state;
   }
+  host.saveState(state);
+  const run = await runCloudSync({ ...host, state });
+  state = run.state;
+  result.state = state;
+  result.conflicts = run.conflicts;
+  if (run.status === 'ok') result.status = 'ok';
+  else if (run.status === 'unauthorized') result.status = 'unauthorized';
+  else if (run.status === 'paused') result.status = 'paused';
+  else if (run.status === 'offline') result.status = 'offline';
+  else result.status = 'error';
+  if (run.error) result.error = run.error;
 
-  // Chunk by import limits: max 50 items and max 2 MB of build_json per request.
-  const chunks: typeof ready[] = [];
-  let current: typeof ready = [];
-  let currentBytes = 0;
-  for (const entry of ready) {
-    if (current.length >= limits.maxImportItems || (current.length > 0 && currentBytes + entry.size > limits.maxTotalBytes)) {
-      chunks.push(current);
-      current = [];
-      currentBytes = 0;
-    }
-    current.push(entry);
-    currentBytes += entry.size;
-  }
-  if (current.length > 0) chunks.push(current);
-
-  for (const chunk of chunks) {
-    if (!isActive()) return result;
-    const items: CloudBuildImportItem[] = chunk.map((entry) => ({
-      id: entry.build.id,
-      title: entry.title,
-      build: entry.build,
-      meta: {},
-    }));
-    const res = await host.api.importBuilds(items);
-    if (!isActive()) return result;
-    if (!res.ok) {
-      const info = classifyCloudError(res);
-      if (info.kind === 'auth') {
-        commit();
-        result.status = 'unauthorized';
-        result.error = { error: info.error, message: info.message, retryable: false };
-        return result;
+  const reported = new Set(result.skipped.map((item) => item.id));
+  for (const build of targets) {
+    const validation = validateBuildForCloud(build, limits);
+    const title = validation.title || normalizeCloudTitle(build.name) || 'Untitled build';
+    if (reported.has(build.id)) continue;
+    const entry = state.builds[build.id];
+    const failure = state.failed[build.id];
+    if (entry && !entry.deleted && entry.hash === hashBuild(build) && !failure) {
+      result.uploaded.push({ id: build.id, title, version: entry.version });
+    } else if (failure && (!failedBefore.has(build.id) || !result.skipped.some((s) => s.id === build.id))) {
+      if (!result.skipped.some((s) => s.id === build.id)) {
+        result.skipped.push({ id: build.id, title, reason: failure.error, message: failure.message });
       }
-      if (info.retryable) {
-        commit();
-        result.status = 'offline';
-        result.error = { error: info.error, message: info.message, retryable: true };
-        return result;
-      }
-      if (info.kind === 'quota' || info.kind === 'oversized') {
-        for (const entry of chunk) {
-          state = withFailure(state, entry.build.id, {
-            error: info.error,
-            message: info.message,
-            kind: failureKindToSyncKind(info.kind),
-            hash: entry.hash,
-            title: entry.title,
-            at: iso(),
-          });
-          result.skipped.push({ id: entry.build.id, title: entry.title, reason: info.error, message: info.message });
-        }
-        commit();
-        continue;
-      }
-      if (info.kind === 'invalid' && res.itemErrors && res.itemErrors.length > 0) {
-        const errorById = new Map<string, string>();
-        for (const itemError of res.itemErrors) {
-          const entry = chunk[itemError.index];
-          if (entry) errorById.set(entry.build.id, itemError.message);
-        }
-        for (const entry of chunk) {
-          const message = errorById.get(entry.build.id) ?? info.message;
-          state = withFailure(state, entry.build.id, {
-            error: info.error,
-            message,
-            kind: 'invalid',
-            hash: entry.hash,
-            title: entry.title,
-            at: iso(),
-          });
-          result.skipped.push({ id: entry.build.id, title: entry.title, reason: info.error, message });
-        }
-        commit();
-        continue;
-      }
-      result.status = 'error';
-      result.error = { error: info.error, message: info.message, retryable: false };
-      commit();
-      return result;
-    }
-
-    const chunkById = new Map(chunk.map((entry) => [entry.build.id, entry]));
-    let handled = new Set<string>();
-    for (const item of res.data.created) {
-      const entry = chunkById.get(item.id);
-      if (!entry) continue;
-      handled.add(item.id);
-      state = withBuildEntry(state, item.id, { version: item.version, hash: entry.hash, serverUpdatedAt: item.updatedAt, deleted: false });
-      state = withoutFailure(state, item.id);
-      state = withoutDismissed(state, item.id);
-      state = withoutConflict(state, item.id);
-      result.uploaded.push({ id: item.id, title: entry.title, version: item.version });
-    }
-    for (const skip of res.data.skipped) {
-      const entry = chunkById.get(skip.id);
-      if (!entry) continue;
-      handled.add(skip.id);
-      const server = skip.server;
-      if (skip.reason === 'exists' || skip.reason === 'duplicate_id') {
-        if (server && !server.deletedAt) {
-          const serverBuild = cloudItemToBuild(server);
-          if (serverBuild && hashBuild(serverBuild) === entry.hash) {
-            // Dedupe by id: same content already in the cloud → link it silently.
-            state = withBuildEntry(state, skip.id, { version: server.version, hash: entry.hash, serverUpdatedAt: server.updatedAt, deleted: false });
-            state = withoutFailure(state, skip.id);
-            state = withoutDismissed(state, skip.id);
-            result.skipped.push({
-              id: skip.id,
-              title: entry.title,
-              reason: 'exists',
-              message: 'Already in your cloud library (same content) — linked by id.',
-            });
-          } else {
-            state = withConflict(state, {
-              id: skip.id,
-              title: entry.title,
-              local: entry.build,
-              server,
-              reason: 'id_exists',
-              detectedAt: iso(),
-            });
-            state = withoutFailure(state, skip.id);
-            result.conflicts += 1;
-            result.skipped.push({
-              id: skip.id,
-              title: entry.title,
-              reason: 'conflict',
-              message: 'A different cloud build already uses this id — resolve the conflict.',
-            });
-          }
-        } else if (server && server.deletedAt) {
-          state = withConflict(state, {
-            id: skip.id,
-            title: entry.title,
-            local: entry.build,
-            server,
-            reason: 'remote_deleted',
-            detectedAt: iso(),
-          });
-          state = withoutFailure(state, skip.id);
-          result.conflicts += 1;
-          result.skipped.push({
-            id: skip.id,
-            title: entry.title,
-            reason: 'deleted',
-            message: 'This build was deleted from your cloud library — resolve the conflict.',
-          });
-        } else {
-          result.skipped.push({
-            id: skip.id,
-            title: entry.title,
-            reason: skip.reason,
-            message: 'Already exists in your cloud library.',
-          });
-        }
-        continue;
-      }
-      if (skip.reason === 'quota_exceeded') {
-        const message = 'Cloud build limit reached (max 50 active builds). This build remains in your local library.';
-        state = withFailure(state, skip.id, {
-          error: 'build_quota_exceeded',
-          message,
-          kind: 'quota',
-          hash: entry.hash,
-          title: entry.title,
-          at: iso(),
-        });
-        result.skipped.push({ id: skip.id, title: entry.title, reason: 'quota_exceeded', message });
-        continue;
-      }
+    } else if (state.conflicts[build.id] && !result.skipped.some((s) => s.id === build.id)) {
       result.skipped.push({
-        id: skip.id,
-        title: entry.title,
-        reason: skip.reason,
-        message: `Skipped by the server (${skip.reason}).`,
+        id: build.id,
+        title,
+        reason: 'conflict',
+        message: 'A different cloud build already uses this id — resolve the conflict.',
       });
     }
-    // Defensive: anything neither created nor reported skipped stays pending and reported.
-    for (const entry of chunk) {
-      if (handled.has(entry.build.id)) continue;
-      result.skipped.push({
-        id: entry.build.id,
-        title: entry.title,
-        reason: 'not_processed',
-        message: 'The server did not confirm this build — it remains in your local library and will retry.',
-      });
-    }
-    commit();
   }
-
-  state = { ...state, uploadPromptPending: false, lastSyncedAt: iso() };
-  commit();
   return result;
 }
 
@@ -1496,20 +2215,19 @@ export async function resolveCloudConflict(
       if (mutations.length > 0 && !(await host.applyMutations(mutations))) {
         return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
       }
-      state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true });
+      state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true, title: server.title });
     } else {
       const serverBuild = cloudItemToBuild(server);
       if (!serverBuild) {
         return { state, status: 'error', message: 'The cloud copy could not be read on this device.' };
       }
-      if (!(await host.applyMutations([{ type: 'upsert', build: serverBuild }]))) {
+      const appliedBuild = stampAppliedBuild(serverBuild, now());
+      if (!(await host.applyMutations([{ type: 'upsert', build: appliedBuild }]))) {
         return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
       }
-      state = withBuildEntry(state, id, { version: server.version, hash: hashBuild(serverBuild), serverUpdatedAt: server.updatedAt, deleted: false });
+      state = withBuildEntry(state, id, { version: server.version, hash: hashBuild(appliedBuild), serverUpdatedAt: server.updatedAt, deleted: false, title: server.title });
     }
-    state = withoutConflict(state, id);
-    state = withoutFailure(state, id);
-    state = withoutDismissed(state, id);
+    state = clearIdFlags(state, id);
     commit();
     return { state, status: 'ok' };
   }
@@ -1526,19 +2244,18 @@ export async function resolveCloudConflict(
     const mutations: LocalBuildMutation[] = [{ type: 'upsert', build: copy }];
     if (server.deletedAt) {
       mutations.push({ type: 'remove', id });
-      state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true });
+      state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true, title: server.title });
     } else {
       const serverBuild = cloudItemToBuild(server);
       if (!serverBuild) return { state, status: 'error', message: 'The cloud copy could not be read on this device.' };
-      mutations.push({ type: 'upsert', build: serverBuild });
-      state = withBuildEntry(state, id, { version: server.version, hash: hashBuild(serverBuild), serverUpdatedAt: server.updatedAt, deleted: false });
+      const appliedBuild = stampAppliedBuild(serverBuild, now());
+      mutations.push({ type: 'upsert', build: appliedBuild });
+      state = withBuildEntry(state, id, { version: server.version, hash: hashBuild(appliedBuild), serverUpdatedAt: server.updatedAt, deleted: false, title: server.title });
     }
     if (!(await host.applyMutations(mutations))) {
       return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
     }
-    state = withoutConflict(state, id);
-    state = withoutFailure(state, id);
-    state = withoutDismissed(state, id);
+    state = clearIdFlags(state, id);
     commit();
     return { state, status: 'ok', message: 'Local copy saved as a new build; the server copy is now in place.' };
   }
@@ -1547,57 +2264,73 @@ export async function resolveCloudConflict(
   if (!local) {
     // Local build was deleted; keeping local means deleting the remote copy.
     if (server.deletedAt) {
-      state = withoutConflict(state, id);
-      state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true });
+      state = clearIdFlags(withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true, title: server.title }), id);
       commit();
       return { state, status: 'ok' };
     }
     if (!isActive()) return { state, status: 'ok' };
-    const res = await host.api.deleteBuild(id, { baseVersion: server.version });
+    const mutation: BackupSyncMutation = {
+      clientMutationId: makeClientMutationId(now()),
+      op: 'delete',
+      buildId: id,
+      baseVersion: server.version,
+    };
+    const res = await host.api.sync({ since: state.cursor, mutations: [mutation] });
     if (!isActive()) return { state, status: 'ok' };
-    if (res.ok) {
-      const item = res.data.item;
-      state = withBuildEntry(state, id, { version: item.version, hash: '', serverUpdatedAt: item.updatedAt, deleted: true });
-      state = withoutConflict(state, id);
-      state = withoutFailure(state, id);
-      state = withoutDismissed(state, id);
+    if (!res.ok) {
+      state = mergeFailureMeta(state, res, now());
+      const info = classifyCloudError(res);
+      commit();
+      return {
+        state,
+        status: info.kind === 'auth' ? 'unauthorized' : info.retryable ? 'offline' : 'error',
+        error: { error: info.error, message: info.message, retryable: info.retryable },
+      };
+    }
+    state = applyServerMeta(state, res.data, now());
+    const r = res.data.results[0];
+    if (r?.ok) {
+      const item = r.item;
+      state = withBuildEntry(state, id, { version: item?.version ?? server.version + 1, hash: '', serverUpdatedAt: item?.updatedAt ?? iso(), deleted: true, title: item?.title ?? server.title });
+      state = clearIdFlags(state, id);
       commit();
       return { state, status: 'ok' };
     }
-    const info = classifyCloudError(res);
-    if (info.kind === 'auth') {
-      commit();
-      return { state, status: 'unauthorized', error: { error: info.error, message: info.message, retryable: false } };
-    }
-    if (info.kind === 'conflict' && res.server) {
+    if (r?.status === 409 && r.server) {
       const updated: CloudConflict = {
         ...conflict,
         local: null,
-        server: res.server,
-        reason: 'delete_conflict',
+        server: r.server,
+        reason: r.server.deletedAt ? conflict.reason : 'delete_conflict',
         detectedAt: iso(),
       };
+      if (r.server.deletedAt) {
+        state = clearIdFlags(withBuildEntry(state, id, { version: r.server.version, hash: '', serverUpdatedAt: r.server.updatedAt, deleted: true, title: r.server.title }), id);
+        commit();
+        return { state, status: 'ok' };
+      }
       state = withConflict(state, updated);
       commit();
       return { state, status: 'conflict', conflict: updated, message: 'The cloud copy changed again — review and choose again.' };
     }
-    if (res.status === 404 || res.error === 'build_not_found') {
-      state = withoutBuildEntry(state, id);
-      state = withoutConflict(state, id);
-      state = withoutFailure(state, id);
+    if (r && (r.status === 404 || r.error === 'build_not_found')) {
+      state = clearIdFlags(withoutBuildEntry(state, id), id);
       commit();
       return { state, status: 'ok' };
     }
-    if (info.retryable) {
+    if (r && (r.status === 429 || r.status === 503 || r.status >= 500)) {
+      const pause = pauseFromFailure({ ok: false, error: r.error ?? `http_${r.status}`, status: r.status, message: r.message }, now());
+      if (pause) state = { ...state, pause };
       commit();
-      return { state, status: 'offline', error: { error: info.error, message: info.message, retryable: true } };
+      return { state, status: 'offline', error: { error: r.error ?? 'http_error', message: r.message || 'Cloud sync is temporarily unavailable — retry in a moment.', retryable: true } };
     }
-    return { state, status: 'error', error: { error: info.error, message: info.message, retryable: false } };
+    const info = describeAccountError({ ok: false, error: r?.error ?? 'delete_failed', status: r?.status, message: r?.message });
+    return { state, status: 'error', error: { error: r?.error ?? 'delete_failed', message: info, retryable: false } };
   }
 
   // Local build exists; keeping it.
   if (server.deletedAt) {
-    // Tombstoned ids cannot be resurrected: keep local content under a fresh id.
+    // Server copy was deleted: keep local content under a fresh id (cloud deletions restore via Trash).
     const existingIds = new Set(host.readBuilds().map((build) => build.id));
     existingIds.add(id);
     const newId = generateLocalBuildId(existingIds);
@@ -1606,60 +2339,80 @@ export async function resolveCloudConflict(
     if (!(await host.applyMutations([{ type: 'upsert', build: copy }, { type: 'remove', id }]))) {
       return { state, status: 'error', message: 'Could not save synced builds on this device. Free some space and retry.' };
     }
-    state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true });
-    state = withoutConflict(state, id);
-    state = withoutFailure(state, id);
-    state = withoutDismissed(state, id);
+    state = withBuildEntry(state, id, { version: server.version, hash: '', serverUpdatedAt: server.updatedAt, deleted: true, title: server.title });
+    state = clearIdFlags(state, id);
     commit();
     return { state, status: 'ok', message: 'Local build kept as a new build; it will upload under a new id.' };
   }
 
-  const validation = validateBuildForCloud(local, host.limits);
+  const validation = validateBuildForCloud(local, resolveLimits(state.limits ?? host.limits));
   if (!validation.ok) {
     const message = validation.message ?? 'This build can’t be uploaded.';
     return { state, status: 'error', error: { error: 'build_too_large', message, retryable: false } };
   }
   if (!isActive()) return { state, status: 'ok' };
   const hash = hashBuild(local);
-  const res = await host.api.putBuild(id, {
-    title: validation.title,
+  const mutation: BackupSyncMutation = {
+    clientMutationId: makeClientMutationId(now()),
+    op: 'put',
+    buildId: id,
+    title: validation.title || 'Untitled build',
     build: local,
     meta: {},
     baseVersion: server.version,
-  });
+  };
+  const res = await host.api.sync({ since: state.cursor, mutations: [mutation] });
   if (!isActive()) return { state, status: 'ok' };
-  if (res.ok) {
-    const item = res.data.item;
-    state = withBuildEntry(state, id, { version: item.version, hash, serverUpdatedAt: item.updatedAt, deleted: false });
-    state = withoutConflict(state, id);
-    state = withoutFailure(state, id);
-    state = withoutDismissed(state, id);
+  if (!res.ok) {
+    state = mergeFailureMeta(state, res, now());
+    const info = classifyCloudError(res);
+    commit();
+    return {
+      state,
+      status: info.kind === 'auth' ? 'unauthorized' : info.retryable ? 'offline' : 'error',
+      error: { error: info.error, message: info.message, retryable: info.retryable },
+    };
+  }
+  state = applyServerMeta(state, res.data, now());
+  const r = res.data.results[0];
+  if (r?.ok) {
+    const item = r.item;
+    state = withBuildEntry(state, id, {
+      version: item?.version ?? server.version + 1,
+      hash,
+      serverUpdatedAt: item?.updatedAt ?? iso(),
+      deleted: false,
+      title: item?.title ?? validation.title,
+    });
+    state = clearIdFlags(state, id);
     commit();
     return { state, status: 'ok' };
   }
-  const info = classifyCloudError(res);
-  if (info.kind === 'auth') {
-    commit();
-    return { state, status: 'unauthorized', error: { error: info.error, message: info.message, retryable: false } };
-  }
-  if (info.kind === 'conflict' && res.server) {
+  if (r?.status === 409 && r.server) {
     const updated: CloudConflict = {
       ...conflict,
       local,
-      server: res.server,
-      reason: res.server.deletedAt ? 'remote_deleted' : 'both_changed',
+      server: r.server,
+      reason: r.server.deletedAt ? 'remote_deleted' : 'both_changed',
       detectedAt: iso(),
     };
     state = withConflict(state, updated);
     commit();
     return { state, status: 'conflict', conflict: updated, message: 'The cloud copy changed again — review and choose again.' };
   }
-  if (info.retryable) {
+  if (r && (r.status >= 500 || r.status === 429 || r.status === 503)) {
     commit();
-    return { state, status: 'offline', error: { error: info.error, message: info.message, retryable: true } };
+    return { state, status: 'offline', error: { error: r.error ?? 'http_error', message: r.message || 'Cloud sync is temporarily unavailable — retry in a moment.', retryable: true } };
   }
+  const message = r?.message || describeAccountError({
+    ok: false,
+    error: r?.error ?? 'sync_failed',
+    status: r?.status,
+    ...(r?.scope ? { scope: r.scope } : {}),
+    limits: state.limits ?? undefined,
+  });
   commit();
-  return { state, status: 'error', error: { error: info.error, message: info.message, retryable: false } };
+  return { state, status: 'error', error: { error: r?.error ?? 'sync_failed', message, retryable: false } };
 }
 
 /** Exported for tests that want to assert the routed API surface. */

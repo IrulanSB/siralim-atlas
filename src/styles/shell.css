@@ -429,3 +429,116 @@
   .app-shell .build-nav-mobile-btn { height: 36px !important; min-height: 36px !important; padding: 0 9px; }
   .app-shell .build-nav-mobile-item { min-height: 40px !important; padding-top: 6px; padding-bottom: 6px; }
 }
+
+/* ==========================================================================
+   v4.8 topbar Save chip (approved exception to icon-only topbar) + install hint banner
+   ========================================================================== */
+.topbar-tools .topbar-save-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  flex: none;
+  border: 1px solid var(--obs-line, #3a3d2c);
+  border-radius: var(--radius-sm, 3px);
+  background: #141813;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  transition: background var(--obs-d1) ease, color var(--obs-d1) ease, border-color var(--obs-d1) ease;
+}
+.topbar-tools .topbar-save-chip svg { width: 13px; height: 13px; flex: none; }
+.topbar-tools .topbar-save-chip:hover { background: #1b211c; border-color: var(--obs-gold-line, #5a5639); color: var(--gold-bright, #e2c47a); }
+.topbar-tools .topbar-save-chip:focus-visible { outline: 2px solid var(--gold-bright, #e2c47a); outline-offset: 1px; }
+.topbar-tools .topbar-save-chip.is-saved { color: #9ec28d; border-color: rgba(143, 179, 127, 0.4); }
+.topbar-tools .topbar-save-chip.is-saving { color: var(--gold-bright, #e2c47a); }
+.topbar-tools .topbar-save-chip.is-journal { color: var(--warning, #d9a95c); border-color: rgba(217, 169, 92, 0.5); }
+.topbar-tools .topbar-save-chip.is-error { color: var(--danger, #d7766a); border-color: rgba(215, 118, 106, 0.55); background: rgba(215, 118, 106, 0.12); }
+.topbar-save-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+
+.install-hint-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: var(--shell-max);
+  margin: 0 auto;
+  padding: 8px max(var(--shell-gutter), var(--shell-safe-right)) 8px max(var(--shell-gutter), var(--shell-safe-left));
+  border-bottom: 1px solid var(--obs-gold-line, #5a5639);
+  background: #171a13;
+  color: var(--ink-soft);
+}
+.install-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--obs-gold-line, #5a5639);
+  border-radius: 2px;
+  color: var(--gold-bright, #e2c47a);
+}
+.install-hint-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.install-hint-title {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.install-hint-steps {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.install-hint-warning {
+  color: var(--warning, #d9a95c);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.install-hint-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--muted);
+}
+.install-hint-dismiss:hover { color: var(--ink); border-color: var(--obs-gold-line, #5a5639); background: #1b211c; }
+.install-hint-dismiss:focus-visible { outline: 2px solid var(--gold-bright, #e2c47a); outline-offset: 1px; }
+
+@media (max-width: 960px) {
+  .install-hint-banner {
+    padding-left: max(12px, var(--shell-safe-left));
+    padding-right: max(12px, var(--shell-safe-right));
+  }
+}
+@media (max-width: 720px) {
+  /* Keep the topbar within 390px: icon-only chip, status stays in aria-label/InfoTip. */
+  .topbar-tools .topbar-save-chip { width: 36px; height: 36px; min-width: 36px; padding: 0; }
+  .topbar-tools .topbar-save-chip svg { width: 16px; height: 16px; }
+  .topbar-save-chip-label { display: none; }
+  .install-hint-banner {
+    padding: 8px max(10px, var(--shell-safe-right)) 8px max(10px, var(--shell-safe-left));
+  }
+  .install-hint-dismiss { width: 40px; height: 40px; }
+}

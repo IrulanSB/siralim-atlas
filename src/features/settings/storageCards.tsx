@@ -1,6 +1,7 @@
-import { ShieldCheck } from 'lucide-react';
+import { Download, Smartphone, ShieldCheck } from 'lucide-react';
 import type { BuildsSnapshot } from '../../lib/buildsIdb';
 import { estimateBuildsSnapshotBytes, snapshotReasonLabel } from '../../lib/buildsIdb';
+import type { InstallHintContent, InstallPromptState } from '../../lib/storageHints';
 import { InfoTip } from './SettingsControls';
 import { formatBytes, formatDateTime, pluralize } from './settingsUtils';
 import {
@@ -125,6 +126,92 @@ export function BrowserStorageCard({
         </button>
       </div>
       {note ? <p className="settings-hint settings-persist-note" role="status">{note}</p> : null}
+    </div>
+  );
+}
+
+export interface InstallAppCardProps {
+  install: InstallPromptState;
+  hint: InstallHintContent | null;
+  hintDismissed: boolean;
+  busy: boolean;
+  note: string | null;
+  showDismissedHint: boolean;
+  onInstall: () => void;
+  onDismissHint: () => void;
+  onShowHint: () => void;
+}
+
+/** Install-app row: native prompt when available, contextual Safari/iOS steps + backup-first warning otherwise. */
+export function InstallAppCard({
+  install, hint, hintDismissed, busy, note, showDismissedHint, onInstall, onDismissHint, onShowHint,
+}: InstallAppCardProps) {
+  const hiddenHint = hint !== null && hintDismissed && !showDismissedHint;
+  return (
+    <div
+      className="settings-usage settings-install-card"
+      role="group"
+      aria-label="Install app"
+      data-install-app
+      data-install-platform={install.platform}
+    >
+      <div className="settings-usage-head">
+        <span className="settings-usage-title">
+          <Smartphone size={12} aria-hidden="true" /> Install app
+        </span>
+        <InfoTip label="Install app">
+          Installing adds Siralim Atlas to your home screen or dock with its own window. If the browser offers an install
+          prompt, Install app opens it. On Safari / iOS the steps are shown instead. Always export a backup or turn on
+          cloud backup first — a newly installed Safari app starts with separate, empty storage.
+        </InfoTip>
+        <span className="settings-usage-value settings-install-status">
+          {install.installed
+            ? 'Installed'
+            : install.canPrompt
+              ? 'Ready to install'
+              : hint
+                ? 'Manual steps'
+                : 'Use browser menu'}
+        </span>
+      </div>
+      {install.installed ? (
+        <p className="settings-hint">Siralim Atlas is installed and running as an app on this device.</p>
+      ) : install.canPrompt ? (
+        <div className="settings-install-actions">
+          <button type="button" className="btn btn-sm btn-gold settings-install-btn" onClick={onInstall} disabled={busy}>
+            <Download size={13} aria-hidden="true" /> {busy ? 'Opening prompt…' : 'Install app'}
+          </button>
+          <span className="settings-hint">Back up or sync your builds first so the installed app can restore them.</span>
+        </div>
+      ) : hint ? (
+        hiddenHint ? (
+          <div className="settings-install-actions">
+            <span className="settings-hint">Install steps hidden on this device.</span>
+            <button type="button" className="btn btn-sm btn-ghost settings-install-show" onClick={onShowHint}>
+              Show install steps
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="settings-install-title">{hint.title}</div>
+            <ol className="settings-install-steps">
+              {hint.steps.map((step) => <li key={step}>{step}</li>)}
+            </ol>
+            <p className="settings-install-warning" role="note">{hint.warning}</p>
+            <div className="settings-install-actions">
+              <button type="button" className="btn btn-sm btn-ghost settings-install-dismiss" onClick={onDismissHint}>
+                Dismiss install hint
+              </button>
+            </div>
+          </>
+        )
+      ) : (
+        <p className="settings-hint">
+          No install prompt is available in this browser. Use your browser menu → Install app / Add to Home Screen.
+          Back up or sync your builds first — a newly installed app can start with separate storage.
+        </p>
+      )}
+      {note ? <p className="settings-hint settings-install-note" role="status">{note}</p> : null}
     </div>
   );
 }

@@ -14,6 +14,8 @@ import { EXTERNAL_LINKS } from './lib/externalLinks';
 import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
 import { CloudSyncProvider } from './features/account/CloudSyncProvider';
 import { AccountMenu } from './features/account/AccountMenu';
+import { SaveChip } from './features/settings/SaveChip';
+import { StorageHintsEffects } from './components/StorageHints';
 import { RiddleSolverModal } from './features/riddles/RiddleSolverModal';
 import { KeywordSearchProvider } from './features/search/KeywordSearchContext';
 import { compareRedirectSearch } from './features/home/homeTabs';
@@ -279,6 +281,7 @@ function Topbar({
           </InfoTip>
         </div>
         <div className="topbar-tools topbar-tools-right">
+          <SaveChip />
           <TopbarJobs />
           <AccountMenu />
           <InfoTip asChild content="Keyboard shortcuts (?)" placement="bottom">
@@ -450,6 +453,7 @@ function RoutedApp() {
         onOpenRiddle={openRiddle}
         onOpenShortcuts={openShortcuts}
       />
+      <StorageHintsEffects />
       <div className={`app-main${inBuild ? ' is-build' : ''}`}>
         <Suspense fallback={<RouteFallback />}>
           <div key={pathname} className="route-stage page-enter">

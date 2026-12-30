@@ -25,15 +25,29 @@ export const ACCOUNT_PASSWORD_MIN = 8;
 export const ACCOUNT_PASSWORD_MAX = 128;
 export const ACCOUNT_RECOVERY_CODE_COUNT = 10;
 
-/** Fallback cloud limits matching the Worker contract (used until GET /v1/me responds). */
+/**
+ * Fallback cloud limits matching the v4.8 Worker contract (used until GET /v1/me or
+ * GET /v1/me/backup/usage responds). All values are free-tier cloud backup limits.
+ */
 export const ACCOUNT_LIMIT_DEFAULTS = {
-  maxBuilds: 50,
-  maxTotalBytes: 2 * 1024 * 1024,
-  maxBuildBytes: 131072,
-  maxMetaBytes: 16384,
+  maxBuilds: 150,
+  maxActiveBuilds: 150,
+  maxActiveBytes: 4 * 1024 * 1024,
+  maxTotalBytes: 16 * 1024 * 1024,
+  maxHistoryBytes: 8 * 1024 * 1024,
+  maxTrashBytes: 4 * 1024 * 1024,
+  maxBuildBytes: 256 * 1024,
+  maxMetaBytes: 32 * 1024,
   maxTitleLength: 120,
   maxImportItems: 50,
   maxPageSize: 200,
+  maxVersionsPerBuild: 5,
+  versionCoalesceMinutes: 15,
+  trashRetentionDays: 30,
+  maxTombstones: 500,
+  maxMutationsPerSync: 10,
+  dailyWriteCredits: 200,
+  dailySyncCalls: 2000,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -55,26 +69,71 @@ export interface AuthSession {
 }
 
 export interface AccountUsage {
+  /** Active (non-deleted) cloud builds. */
   buildsCount: number;
+  /** Active build+meta JSON bytes. */
   bytesUsed: number;
+  versionsCount: number;
+  versionsBytes: number;
+  trashCount: number;
+  trashBytes: number;
+  tombstoneCount: number;
   tombstonedCount: number;
   totalBuilds: number;
+  /** Active + history + trash bytes (account total). */
+  totalBytes: number;
+  rows: number;
 }
 
 export interface AccountLimits {
+  /** Active build slots (= maxActiveBuilds). */
   maxBuilds: number;
+  maxActiveBuilds: number;
+  /** Active build+meta JSON bytes. */
+  maxActiveBytes: number;
+  /** Whole-account bytes (active + history + trash). */
   maxTotalBytes: number;
+  maxHistoryBytes: number;
+  maxTrashBytes: number;
   maxBuildBytes: number;
   maxMetaBytes: number;
   maxTitleLength: number;
   maxImportItems: number;
   maxPageSize: number;
+  maxVersionsPerBuild: number;
+  versionCoalesceMinutes: number;
+  trashRetentionDays: number;
+  maxTombstones: number;
+  maxMutationsPerSync: number;
+  dailyWriteCredits: number;
+  dailySyncCalls: number;
+}
+
+/** Service-wide (all accounts) free-tier guard state; `paused` pauses cloud writes. */
+export interface BackupGlobalStatus {
+  ok: boolean;
+  paused: boolean;
+  resetsAt: string;
+  reason?: string;
+}
+
+/** Per-account daily sync budget state (resets at UTC midnight). */
+export interface BackupDailyStatus {
+  creditsRemaining: number;
+  creditsUsed: number;
+  creditsLimit: number;
+  syncCallsRemaining: number;
+  syncCallsUsed: number;
+  syncCallsLimit: number;
+  resetsAt: string;
 }
 
 export interface AccountMe {
   user: AccountUser;
   usage: AccountUsage;
   limits: AccountLimits;
+  global: BackupGlobalStatus;
+  daily: BackupDailyStatus;
 }
 
 export interface CloudBuildItem {
@@ -139,6 +198,125 @@ export interface AccountItemError {
   fieldErrors?: Record<string, string>;
 }
 
+/** A stored build version (metadata only; fetch the payload with getBuildVersion). */
+export interface CloudBuildVersionMeta {
+  buildId: string;
+  version: number;
+  title: string;
+  sizeBytes: number;
+  buildBytes: number;
+  metaBytes: number;
+  createdAt: string;
+  updatedAt: string;
+  current: boolean;
+}
+
+export interface CloudBuildVersionDetail extends CloudBuildVersionMeta {
+  build: Record<string, unknown> | null;
+  meta: Record<string, unknown> | null;
+}
+
+export interface CloudBuildVersionList {
+  buildId: string;
+  currentVersion: number;
+  deletedAt: string | null;
+  items: CloudBuildVersionMeta[];
+  count: number;
+  limits: { maxVersionsPerBuild: number; versionCoalesceMinutes: number; maxHistoryBytes: number };
+}
+
+export interface CloudTrashItem {
+  id: string;
+  title: string;
+  version: number;
+  sizeBytes: number;
+  buildBytes: number;
+  metaBytes: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string;
+  expiresAt: string;
+}
+
+export interface CloudTrashDetail extends Omit<CloudTrashItem, 'deletedAt' | 'expiresAt'> {
+  build: Record<string, unknown> | null;
+  meta: Record<string, unknown> | null;
+  deletedAt: string;
+  expiresAt: string;
+}
+
+export type BackupMutationOp = 'put' | 'delete' | 'restore' | 'purge';
+
+/** One idempotent cloud-backup mutation sent inside POST /v1/me/backup/sync. */
+export interface BackupSyncMutation {
+  clientMutationId: string;
+  op: BackupMutationOp;
+  buildId: string;
+  baseVersion?: number | null;
+  title?: string;
+  build?: Build | Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  version?: number;
+  fromTrash?: boolean;
+}
+
+/** Per-item result inside a sync response (status 200 = success; 400/404/409/410/413 errors). */
+export interface BackupSyncResultItem {
+  clientMutationId: string;
+  status: number;
+  ok: boolean;
+  error?: string;
+  message?: string;
+  item?: CloudBuildItem;
+  server?: CloudBuildItem;
+  fieldErrors?: Record<string, string>;
+  scope?: string;
+  created?: boolean;
+  alreadyDeleted?: boolean;
+  alreadyPurged?: boolean;
+  purged?: boolean;
+  restored?: boolean;
+  restoredFrom?: { version?: number; fromTrash?: true };
+}
+
+export interface BackupSyncResponse {
+  results: BackupSyncResultItem[];
+  items: CloudBuildItem[];
+  latestUpdatedAt: string | null;
+  hasMore: boolean;
+  nextSince: string | null;
+  usage: AccountUsage;
+  limits: AccountLimits;
+  global: BackupGlobalStatus;
+  daily: BackupDailyStatus;
+}
+
+export interface BackupUsageResponse {
+  usage: AccountUsage;
+  limits: AccountLimits;
+  global: BackupGlobalStatus;
+  daily: BackupDailyStatus;
+}
+
+export interface CloudBuildRestoreInput {
+  version?: number;
+  fromTrash?: boolean;
+  baseVersion: number;
+  clientMutationId: string;
+}
+
+export interface CloudBuildRestoreResult {
+  restored: true;
+  restoredFrom: { version?: number; fromTrash?: true };
+  item: CloudBuildItem;
+}
+
+export interface CloudTrashPurgeResult {
+  purged: boolean;
+  alreadyPurged: boolean;
+  item: CloudBuildItem;
+}
+
 export interface AccountApiFailure {
   ok: false;
   error: string;
@@ -153,6 +331,12 @@ export interface AccountApiFailure {
   usage?: Partial<AccountUsage>;
   limits?: Partial<AccountLimits>;
   itemErrors?: AccountItemError[];
+  /** Cloud-backup pause/budget failure details (429 / 503). */
+  reason?: string;
+  scope?: string;
+  resetsAt?: string;
+  global?: BackupGlobalStatus;
+  daily?: BackupDailyStatus;
 }
 
 export type AccountApiSuccess<T> = { ok: true; data: T; status: number };
@@ -472,6 +656,34 @@ export function accountImportUrl(baseUrl: string): string {
   return `${apiRoot(baseUrl)}/v1/me/builds/import`;
 }
 
+export function accountBackupSyncUrl(baseUrl: string): string {
+  return `${apiRoot(baseUrl)}/v1/me/backup/sync`;
+}
+
+export function accountBackupUsageUrl(baseUrl: string): string {
+  return `${apiRoot(baseUrl)}/v1/me/backup/usage`;
+}
+
+export function accountBuildVersionsUrl(baseUrl: string, id: string): string {
+  return `${apiRoot(baseUrl)}/v1/me/builds/${encodeURIComponent(id)}/versions`;
+}
+
+export function accountBuildVersionUrl(baseUrl: string, id: string, version: number): string {
+  return `${accountBuildVersionsUrl(baseUrl, id)}/${encodeURIComponent(String(version))}`;
+}
+
+export function accountBuildRestoreUrl(baseUrl: string, id: string): string {
+  return `${apiRoot(baseUrl)}/v1/me/builds/${encodeURIComponent(id)}/restore`;
+}
+
+export function accountTrashUrl(baseUrl: string): string {
+  return `${apiRoot(baseUrl)}/v1/me/trash`;
+}
+
+export function accountTrashItemUrl(baseUrl: string, id: string): string {
+  return `${accountTrashUrl(baseUrl)}/${encodeURIComponent(id)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Response normalizers
 // ---------------------------------------------------------------------------
@@ -485,14 +697,27 @@ export function normalizeAccountLimits(raw: unknown): AccountLimits {
     }
     return fallback;
   };
+  const maxActiveBuilds = pick(['maxActiveBuilds', 'maxBuilds'], ACCOUNT_LIMIT_DEFAULTS.maxBuilds);
   return {
-    maxBuilds: pick(['maxBuilds', 'maxActiveBuilds'], ACCOUNT_LIMIT_DEFAULTS.maxBuilds),
-    maxTotalBytes: pick(['maxTotalBytes', 'maxActiveBytes'], ACCOUNT_LIMIT_DEFAULTS.maxTotalBytes),
+    maxBuilds: maxActiveBuilds,
+    maxActiveBuilds,
+    maxActiveBytes: pick(['maxActiveBytes'], ACCOUNT_LIMIT_DEFAULTS.maxActiveBytes),
+    // Legacy fallback: old responses sent maxTotalBytes as the active byte cap (2 MB).
+    maxTotalBytes: pick(['maxTotalBytes'], ACCOUNT_LIMIT_DEFAULTS.maxTotalBytes),
+    maxHistoryBytes: pick(['maxHistoryBytes'], ACCOUNT_LIMIT_DEFAULTS.maxHistoryBytes),
+    maxTrashBytes: pick(['maxTrashBytes'], ACCOUNT_LIMIT_DEFAULTS.maxTrashBytes),
     maxBuildBytes: pick(['maxBuildBytes'], ACCOUNT_LIMIT_DEFAULTS.maxBuildBytes),
     maxMetaBytes: pick(['maxMetaBytes'], ACCOUNT_LIMIT_DEFAULTS.maxMetaBytes),
     maxTitleLength: pick(['maxTitleLength'], ACCOUNT_LIMIT_DEFAULTS.maxTitleLength),
     maxImportItems: pick(['maxImportItems'], ACCOUNT_LIMIT_DEFAULTS.maxImportItems),
     maxPageSize: pick(['maxPageSize'], ACCOUNT_LIMIT_DEFAULTS.maxPageSize),
+    maxVersionsPerBuild: pick(['maxVersionsPerBuild'], ACCOUNT_LIMIT_DEFAULTS.maxVersionsPerBuild),
+    versionCoalesceMinutes: pick(['versionCoalesceMinutes'], ACCOUNT_LIMIT_DEFAULTS.versionCoalesceMinutes),
+    trashRetentionDays: pick(['trashRetentionDays'], ACCOUNT_LIMIT_DEFAULTS.trashRetentionDays),
+    maxTombstones: pick(['maxTombstones'], ACCOUNT_LIMIT_DEFAULTS.maxTombstones),
+    maxMutationsPerSync: pick(['maxMutationsPerSync'], ACCOUNT_LIMIT_DEFAULTS.maxMutationsPerSync),
+    dailyWriteCredits: pick(['dailyWriteCredits'], ACCOUNT_LIMIT_DEFAULTS.dailyWriteCredits),
+    dailySyncCalls: pick(['dailySyncCalls'], ACCOUNT_LIMIT_DEFAULTS.dailySyncCalls),
   };
 }
 
@@ -502,8 +727,89 @@ export function normalizeAccountUsage(raw: unknown): AccountUsage {
   return {
     buildsCount: count('buildsCount'),
     bytesUsed: count('bytesUsed'),
-    tombstonedCount: count('tombstonedCount'),
+    versionsCount: count('versionsCount'),
+    versionsBytes: count('versionsBytes'),
+    trashCount: count('trashCount'),
+    trashBytes: count('trashBytes'),
+    tombstoneCount: count('tombstoneCount'),
+    tombstonedCount: count('tombstonedCount') || count('tombstoneCount'),
     totalBuilds: count('totalBuilds'),
+    totalBytes: count('totalBytes') || count('bytesUsed'),
+    rows: count('rows'),
+  };
+}
+
+function normalizeIsoOr(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+export function normalizeBackupGlobalStatus(raw: unknown): BackupGlobalStatus {
+  const src = isRecord(raw) ? raw : {};
+  const paused = src.paused === true || src.ok === false;
+  const out: BackupGlobalStatus = {
+    ok: src.ok === false ? false : !paused,
+    paused,
+    resetsAt: normalizeIsoOr(src.resetsAt),
+  };
+  const reason = nonEmptyString(src.reason);
+  if (reason) out.reason = reason;
+  return out;
+}
+
+export function normalizeBackupDailyStatus(raw: unknown): BackupDailyStatus {
+  const src = isRecord(raw) ? raw : {};
+  const creditsLimit = Math.max(0, Math.floor(finiteNumber(src.creditsLimit, ACCOUNT_LIMIT_DEFAULTS.dailyWriteCredits)));
+  const syncCallsLimit = Math.max(0, Math.floor(finiteNumber(src.syncCallsLimit, ACCOUNT_LIMIT_DEFAULTS.dailySyncCalls)));
+  return {
+    creditsRemaining: Math.max(0, Math.floor(finiteNumber(src.creditsRemaining, creditsLimit))),
+    creditsUsed: Math.max(0, Math.floor(finiteNumber(src.creditsUsed, 0))),
+    creditsLimit,
+    syncCallsRemaining: Math.max(0, Math.floor(finiteNumber(src.syncCallsRemaining, syncCallsLimit))),
+    syncCallsUsed: Math.max(0, Math.floor(finiteNumber(src.syncCallsUsed, 0))),
+    syncCallsLimit,
+    resetsAt: normalizeIsoOr(src.resetsAt),
+  };
+}
+
+export function normalizeBuildVersionMeta(raw: unknown): CloudBuildVersionMeta | null {
+  if (!isRecord(raw)) return null;
+  const buildId = nonEmptyString(raw.buildId);
+  const version = positiveInt(raw.version);
+  if (!buildId || !version) return null;
+  const buildBytes = Math.max(0, Math.floor(finiteNumber(raw.buildBytes, 0)));
+  const metaBytes = Math.max(0, Math.floor(finiteNumber(raw.metaBytes, 0)));
+  return {
+    buildId,
+    version,
+    title: stringOr(raw.title),
+    sizeBytes: Math.max(0, Math.floor(finiteNumber(raw.sizeBytes, buildBytes + metaBytes))),
+    buildBytes,
+    metaBytes,
+    createdAt: normalizeIsoOr(raw.createdAt),
+    updatedAt: normalizeIsoOr(raw.updatedAt),
+    current: raw.current === true,
+  };
+}
+
+export function normalizeTrashItem(raw: unknown): CloudTrashItem | null {
+  if (!isRecord(raw)) return null;
+  const id = nonEmptyString(raw.id);
+  const version = positiveInt(raw.version);
+  const deletedAt = nonEmptyString(raw.deletedAt);
+  if (!id || !version || !deletedAt) return null;
+  const buildBytes = Math.max(0, Math.floor(finiteNumber(raw.buildBytes, 0)));
+  const metaBytes = Math.max(0, Math.floor(finiteNumber(raw.metaBytes, 0)));
+  return {
+    id,
+    title: stringOr(raw.title),
+    version,
+    sizeBytes: Math.max(0, Math.floor(finiteNumber(raw.sizeBytes, buildBytes + metaBytes))),
+    buildBytes,
+    metaBytes,
+    createdAt: normalizeIsoOr(raw.createdAt),
+    updatedAt: normalizeIsoOr(raw.updatedAt),
+    deletedAt,
+    expiresAt: normalizeIsoOr(raw.expiresAt),
   };
 }
 
@@ -586,7 +892,162 @@ function parseMePayload(raw: unknown): AccountMe | null {
     user,
     usage: normalizeAccountUsage(raw.usage),
     limits: normalizeAccountLimits(raw.limits),
+    global: normalizeBackupGlobalStatus(raw.global),
+    daily: normalizeBackupDailyStatus(raw.daily),
   };
+}
+
+function parseBackupUsagePayload(raw: unknown): BackupUsageResponse | null {
+  if (!isRecord(raw)) return null;
+  if (!isRecord(raw.usage)) return null;
+  return {
+    usage: normalizeAccountUsage(raw.usage),
+    limits: normalizeAccountLimits(raw.limits),
+    global: normalizeBackupGlobalStatus(raw.global),
+    daily: normalizeBackupDailyStatus(raw.daily),
+  };
+}
+
+function parseSyncResultItem(raw: unknown): BackupSyncResultItem | null {
+  if (!isRecord(raw)) return null;
+  const clientMutationId = typeof raw.clientMutationId === 'string' ? raw.clientMutationId : '';
+  const status = Math.floor(finiteNumber(raw.status, 0));
+  const ok = raw.ok === true;
+  const out: BackupSyncResultItem = { clientMutationId, status, ok };
+  const error = nonEmptyString(raw.error);
+  if (error) out.error = error;
+  const message = nonEmptyString(raw.message);
+  if (message) out.message = message;
+  if (raw.item !== undefined && raw.item !== null) {
+    const item = normalizeCloudBuildItem(raw.item);
+    if (item) out.item = item;
+  }
+  if (raw.server !== undefined && raw.server !== null) {
+    const server = normalizeCloudBuildItem(raw.server);
+    if (server) out.server = server;
+  }
+  const fieldErrors = normalizeFieldErrors(raw.fieldErrors);
+  if (fieldErrors) out.fieldErrors = fieldErrors;
+  const scope = nonEmptyString(raw.scope);
+  if (scope) out.scope = scope;
+  if (raw.created === true) out.created = true;
+  if (raw.alreadyDeleted === true) out.alreadyDeleted = true;
+  if (raw.alreadyPurged === true) out.alreadyPurged = true;
+  if (raw.purged === true) out.purged = true;
+  if (raw.restored === true) out.restored = true;
+  if (isRecord(raw.restoredFrom)) {
+    const restoredFrom: { version?: number; fromTrash?: true } = {};
+    const v = positiveInt(raw.restoredFrom.version);
+    if (v) restoredFrom.version = v;
+    if (raw.restoredFrom.fromTrash === true) restoredFrom.fromTrash = true;
+    out.restoredFrom = restoredFrom;
+  }
+  return out;
+}
+
+function parseSyncPayload(raw: unknown): BackupSyncResponse | null {
+  if (!isRecord(raw) || !Array.isArray(raw.results) || !Array.isArray(raw.items)) return null;
+  const results: BackupSyncResultItem[] = [];
+  for (const entry of raw.results) {
+    const item = parseSyncResultItem(entry);
+    if (item) results.push(item);
+  }
+  const items: CloudBuildItem[] = [];
+  for (const entry of raw.items) {
+    const item = normalizeCloudBuildItem(entry);
+    if (item) items.push(item);
+  }
+  return {
+    results,
+    items,
+    latestUpdatedAt: typeof raw.latestUpdatedAt === 'string' ? raw.latestUpdatedAt : null,
+    hasMore: raw.hasMore === true,
+    nextSince: typeof raw.nextSince === 'string' ? raw.nextSince : null,
+    usage: normalizeAccountUsage(raw.usage),
+    limits: normalizeAccountLimits(raw.limits),
+    global: normalizeBackupGlobalStatus(raw.global),
+    daily: normalizeBackupDailyStatus(raw.daily),
+  };
+}
+
+function parseVersionListPayload(raw: unknown): CloudBuildVersionList | null {
+  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
+  const buildId = nonEmptyString(raw.buildId);
+  if (!buildId) return null;
+  const items: CloudBuildVersionMeta[] = [];
+  for (const entry of raw.items) {
+    const item = normalizeBuildVersionMeta(entry);
+    if (item) items.push(item);
+  }
+  const limitsRaw = isRecord(raw.limits) ? raw.limits : {};
+  return {
+    buildId,
+    currentVersion: Math.max(0, Math.floor(finiteNumber(raw.currentVersion, 0))),
+    deletedAt: nonEmptyString(raw.deletedAt),
+    items,
+    count: Math.max(0, Math.floor(finiteNumber(raw.count, items.length))),
+    limits: {
+      maxVersionsPerBuild: Math.max(0, Math.floor(finiteNumber(limitsRaw.maxVersionsPerBuild, ACCOUNT_LIMIT_DEFAULTS.maxVersionsPerBuild))),
+      versionCoalesceMinutes: Math.max(0, Math.floor(finiteNumber(limitsRaw.versionCoalesceMinutes, ACCOUNT_LIMIT_DEFAULTS.versionCoalesceMinutes))),
+      maxHistoryBytes: Math.max(0, Math.floor(finiteNumber(limitsRaw.maxHistoryBytes, ACCOUNT_LIMIT_DEFAULTS.maxHistoryBytes))),
+    },
+  };
+}
+
+function parseVersionDetailPayload(raw: unknown): CloudBuildVersionDetail | null {
+  if (!isRecord(raw)) return null;
+  const item = normalizeBuildVersionMeta(raw.item);
+  if (!item) return null;
+  const src = raw.item as Record<string, unknown>;
+  return {
+    ...item,
+    build: isRecord(src.build) ? src.build : null,
+    meta: isRecord(src.meta) ? src.meta : null,
+  };
+}
+
+function parseTrashListPayload(raw: unknown): { items: CloudTrashItem[]; count: number } | null {
+  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
+  const items: CloudTrashItem[] = [];
+  for (const entry of raw.items) {
+    const item = normalizeTrashItem(entry);
+    if (item) items.push(item);
+  }
+  return { items, count: Math.max(0, Math.floor(finiteNumber(raw.count, items.length))) };
+}
+
+function parseTrashDetailPayload(raw: unknown): { item: CloudTrashDetail } | null {
+  if (!isRecord(raw)) return null;
+  const item = normalizeTrashItem(raw.item);
+  if (!item) return null;
+  const src = raw.item as Record<string, unknown>;
+  return {
+    item: {
+      ...item,
+      build: isRecord(src.build) ? src.build : null,
+      meta: isRecord(src.meta) ? src.meta : null,
+    },
+  };
+}
+
+function parseRestorePayload(raw: unknown): CloudBuildRestoreResult | null {
+  if (!isRecord(raw)) return null;
+  const item = normalizeCloudBuildItem(raw.item);
+  if (!item) return null;
+  const restoredFrom: { version?: number; fromTrash?: true } = {};
+  if (isRecord(raw.restoredFrom)) {
+    const v = positiveInt(raw.restoredFrom.version);
+    if (v) restoredFrom.version = v;
+    if (raw.restoredFrom.fromTrash === true) restoredFrom.fromTrash = true;
+  }
+  return { restored: true, restoredFrom, item };
+}
+
+function parsePurgePayload(raw: unknown): CloudTrashPurgeResult | null {
+  if (!isRecord(raw)) return null;
+  const item = normalizeCloudBuildItem(raw.item);
+  if (!item) return null;
+  return { purged: raw.purged === true, alreadyPurged: raw.alreadyPurged === true, item };
 }
 
 function parseBuildList(raw: unknown): CloudBuildList | null {
@@ -682,7 +1143,22 @@ function parseFailure(status: number, body: unknown, retryAfterHeader?: number):
   if (isRecord(src.limits)) failure.limits = normalizeAccountLimits(src.limits);
   const itemErrors = normalizeItemErrors(src.itemErrors);
   if (itemErrors) failure.itemErrors = itemErrors;
+  const reason = nonEmptyString(src.reason);
+  if (reason) failure.reason = reason;
+  const scope = nonEmptyString(src.scope);
+  if (scope) failure.scope = scope;
+  const resetsAt = nonEmptyString(src.resetsAt);
+  if (resetsAt) failure.resetsAt = resetsAt;
+  if (isRecord(src.global)) failure.global = normalizeBackupGlobalStatus(src.global);
+  if (isRecord(src.daily)) failure.daily = normalizeBackupDailyStatus(src.daily);
   return failure;
+}
+
+function formatCloudBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(bytes % (1024 * 1024) === 0 ? 0 : 1)} MB`;
 }
 
 /** Human-readable copy for an account/sync API failure. Never includes any token. */
@@ -723,16 +1199,37 @@ export function describeAccountError(
       return 'Your session expired — sign in again.';
     case 'version_conflict':
       return 'The cloud copy changed. Review the conflict and choose how to continue.';
-    case 'build_quota_exceeded':
-      return 'Cloud build limit reached (50 active builds). Delete a cloud build or keep this one on this device.';
-    case 'storage_quota_exceeded':
-      return 'Cloud storage is full (2 MB across builds). Delete a cloud build or keep this one on this device.';
-    case 'build_too_large':
-      return 'This build is too large for cloud sync (128 KB max). It remains in your local library.';
+    case 'version_expired':
+      return 'That cloud version or trash item has expired and can no longer be restored.';
+    case 'sync_budget_exceeded':
+      return failure.reason === 'sync_calls'
+        ? 'Daily cloud sync limit reached (2000 calls/day). Sync pauses until the UTC day resets; local saving keeps working.'
+        : 'Daily cloud write budget reached (200 backup credits/day). Sync pauses until the UTC day resets; local saving keeps working.';
+    case 'cloud_backup_paused':
+      return 'Cloud backup is temporarily paused to stay inside free-tier limits. Local saving keeps working; sync resumes after the pause or UTC day reset.';
+    case 'build_quota_exceeded': {
+      const max = failure.limits?.maxActiveBuilds ?? failure.limits?.maxBuilds ?? ACCOUNT_LIMIT_DEFAULTS.maxBuilds;
+      return `Cloud build limit reached (${max} active builds). Delete a cloud build or keep this one on this device.`;
+    }
+    case 'storage_quota_exceeded': {
+      const scope = failure.scope;
+      if (scope === 'history') return 'Cloud version history is full (8 MB). Purge older items or keep this build on this device.';
+      if (scope === 'trash') return 'Cloud trash is full (4 MB). Delete trash items forever or keep this build on this device.';
+      if (scope === 'total') return 'Cloud account storage is full (16 MB total). Delete cloud or trash items, or keep this build on this device.';
+      return `Cloud active storage is full (${formatCloudBytes(failure.limits?.maxActiveBytes ?? ACCOUNT_LIMIT_DEFAULTS.maxActiveBytes)} across builds). Delete a cloud build or keep this one on this device.`;
+    }
+    case 'build_too_large': {
+      const max = failure.limits?.maxBuildBytes ?? ACCOUNT_LIMIT_DEFAULTS.maxBuildBytes;
+      return `This build is too large for cloud sync (${formatCloudBytes(max)} max). It remains in your local library.`;
+    }
     case 'meta_too_large':
       return 'Build metadata is too large for cloud sync. It remains in your local library.';
     case 'payload_too_large':
       return 'The upload is too large for the cloud backend. It remains in your local library.';
+    case 'build_not_found':
+    case 'trash_not_found':
+    case 'version_not_found':
+      return 'That cloud build was not found in your account (it may have been deleted or purged).';
     case 'invalid_build':
     case 'invalid_id':
     case 'invalid_json':
@@ -1069,7 +1566,7 @@ export async function deleteBuild(
   );
 }
 
-/** POST /v1/me/builds/import — idempotent bulk upload of local device builds. */
+/** POST /v1/me/builds/import — idempotent bulk upload of local device builds (legacy endpoint). */
 export async function importBuilds(
   builds: CloudBuildImportItem[],
   options: AccountApiOptions = {},
@@ -1084,5 +1581,126 @@ export async function importBuilds(
     },
     options,
     (body) => parseImportResult(body),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// v4.8 cloud backup: batched idempotent sync, usage, versions, trash
+// ---------------------------------------------------------------------------
+
+/**
+ * POST /v1/me/backup/sync — batched, idempotent mutations (≤10) + incremental delta pull.
+ * `results[i].clientMutationId` maps each per-item outcome back to its intent.
+ */
+export async function backupSync(
+  input: { since?: string | null; mutations?: BackupSyncMutation[] },
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<BackupSyncResponse>> {
+  const payload: Record<string, unknown> = {};
+  if (input.since) payload.since = input.since;
+  if (input.mutations !== undefined) payload.mutations = input.mutations;
+  return accountRequest(
+    {
+      method: 'POST',
+      path: '/v1/me/backup/sync',
+      body: payload,
+      auth: true,
+      timeoutMs: Math.max(options.timeoutMs ?? 0, 15000),
+    },
+    options,
+    (body) => parseSyncPayload(body),
+  );
+}
+
+/** GET /v1/me/backup/usage — per-account usage/limits, daily budget and global pause state. */
+export async function getBackupUsage(
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<BackupUsageResponse>> {
+  return accountRequest(
+    { method: 'GET', path: '/v1/me/backup/usage', auth: true },
+    options,
+    (body) => parseBackupUsagePayload(body),
+  );
+}
+
+/** GET /v1/me/builds/:id/versions — last N stored versions (metadata only). */
+export async function listBuildVersions(
+  id: string,
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<CloudBuildVersionList>> {
+  return accountRequest(
+    { method: 'GET', path: `/v1/me/builds/${encodeURIComponent(id)}/versions`, auth: true },
+    options,
+    (body) => parseVersionListPayload(body),
+  );
+}
+
+/** GET /v1/me/builds/:id/versions/:version — full payload of one stored version. */
+export async function getBuildVersion(
+  id: string,
+  version: number,
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<{ item: CloudBuildVersionDetail }>> {
+  return accountRequest(
+    { method: 'GET', path: `/v1/me/builds/${encodeURIComponent(id)}/versions/${encodeURIComponent(String(version))}`, auth: true },
+    options,
+    (body) => {
+      const item = parseVersionDetailPayload(body);
+      return item ? { item } : null;
+    },
+  );
+}
+
+/** POST /v1/me/builds/:id/restore — restore a stored version or a trash item (idempotent). */
+export async function restoreBuild(
+  id: string,
+  input: CloudBuildRestoreInput,
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<CloudBuildRestoreResult>> {
+  const payload: Record<string, unknown> = {
+    clientMutationId: input.clientMutationId,
+    baseVersion: input.baseVersion,
+  };
+  if (input.fromTrash === true) payload.fromTrash = true;
+  else if (input.version !== undefined) payload.version = input.version;
+  return accountRequest(
+    { method: 'POST', path: `/v1/me/builds/${encodeURIComponent(id)}/restore`, body: payload, auth: true },
+    options,
+    (body) => parseRestorePayload(body),
+  );
+}
+
+/** GET /v1/me/trash — deleted builds retained for 30 days. */
+export async function listTrash(
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<{ items: CloudTrashItem[]; count: number }>> {
+  return accountRequest(
+    { method: 'GET', path: '/v1/me/trash', auth: true },
+    options,
+    (body) => parseTrashListPayload(body),
+  );
+}
+
+/** GET /v1/me/trash/:id — trash item metadata + payload. */
+export async function getTrashItem(
+  id: string,
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<{ item: CloudTrashDetail }>> {
+  return accountRequest(
+    { method: 'GET', path: `/v1/me/trash/${encodeURIComponent(id)}`, auth: true },
+    options,
+    (body) => parseTrashDetailPayload(body),
+  );
+}
+
+/** DELETE /v1/me/trash/:id — purge a trash item forever (idempotent). */
+export async function purgeTrashItem(
+  id: string,
+  options: AccountApiOptions = {},
+): Promise<AccountApiResult<CloudTrashPurgeResult>> {
+  return accountRequest(
+    { method: 'DELETE', path: `/v1/me/trash/${encodeURIComponent(id)}`, auth: true },
+    options,
+    (body) => parsePurgePayload(body),
   );
 }

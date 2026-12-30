@@ -1,9 +1,18 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChangeEvent } from 'react';
-import { AlertTriangle, Database, Download, FileJson, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, Cloud, Database, Download, FileJson, HardDrive, Sparkles, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../../components/ui';
-import { useBuilds } from '../../lib/store';
+import { useBuilds, useBuildsPersistenceMode } from '../../lib/store';
 import type { Build } from '../../lib/types';
+import { readSaveIndicatorFromStorage } from '../../lib/saveStatus';
+import {
+  dismissInstallHint, ensureInstallPromptCapture, getInstallHintContent, getInstallPromptSnapshot,
+  initInstallPromptCapture, isInstallHintDismissed, promptInstallApp, subscribeInstallPrompt,
+} from '../../lib/storageHints';
+import { useCloudSync } from '../account/CloudSyncProvider';
+import { describeCloudStatus, formatResetsAt } from '../account/accountHelpers';
+import { buildCloudHealthRows, buildStorageHealthTiles, cloudDailyLine, persistenceModeLabel, summarizeCloudUsage } from './storageHealth';
 import { cancelAllAndClearOptimizerData } from '../../lib/optimizeJobs';
 import { clearPersistedOptimizeJobsIdb } from '../../lib/optimizeJobsCore';
 import { clearIruApiCache } from '../../lib/iruApi';
@@ -35,7 +44,7 @@ import {
 import {
   InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
 } from './SettingsControls';
-import { BrowserStorageCard, SnapshotsList } from './storageCards';
+import { BrowserStorageCard, InstallAppCard, SnapshotsList } from './storageCards';
 import { settingsSectionDomId } from './settingsSections';
 
 function reloadHome(): void {
@@ -75,8 +84,16 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const {
     builds, deleteBuild, saveStatuses, replaceAllBuilds, flushPendingBuilds, createSnapshot, listSnapshots,
   } = useBuilds();
+  const persistenceMode = useBuildsPersistenceMode();
+  const cloud = useCloudSync();
   const saveStatusesRef = useRef(saveStatuses);
   saveStatusesRef.current = saveStatuses;
+  const installState = useSyncExternalStore(subscribeInstallPrompt, getInstallPromptSnapshot, getInstallPromptSnapshot);
+  const [hintDismissed, setHintDismissed] = useState(() => isInstallHintDismissed());
+  const [showDismissedHint, setShowDismissedHint] = useState(false);
+  const [installBusy, setInstallBusy] = useState(false);
+  const [installNote, setInstallNote] = useState<string | null>(null);
+  const [, setHealthTick] = useState(0);
 
   const [rev, setRev] = useState(0);
   const [idbStats, setIdbStats] = useState<IdbStorageStats | null>(null);
@@ -166,6 +183,18 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   }), []);
 
+  useEffect(() => ensureInstallPromptCapture(), []);
+
+  // Light tick so journal/save indicator + relative cloud status stay current while Settings is open.
+  useEffect(() => {
+    const id = window.setInterval(() => setHealthTick((n) => n + 1), 1500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => subscribeInstallPrompt(() => {
+    setHintDismissed(isInstallHintDismissed());
+  }), []);
+
   useEffect(() => {
     let alive = true;
     void listSnapshots().then(
@@ -213,8 +242,75 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const breakdown = mergeStorageBreakdownWithIdb(readStorageBreakdown(local), idbStats);
   const usage = readLocalStorageUsage(local);
   const lastExport = readLastExport(local);
-  const exportReminder = readExportReminder(local, Date.now());
+  const nowMs = Date.now();
+  const exportReminder = readExportReminder(local, nowMs);
   const sessionStats = readSessionStorageStats(session);
+  const saveIndicator = readSaveIndicatorFromStorage(local, saveStatuses);
+  const cloudStatus = describeCloudStatus({
+    signedIn: !!cloud.session,
+    autoBackup: cloud.autoBackup,
+    syncing: cloud.syncing,
+    initialized: cloud.syncState.initialized,
+    lastSyncedAt: cloud.syncState.lastSyncedAt,
+    outboxPending: cloud.outboxPending,
+    pause: cloud.syncState.pause,
+    global: cloud.global,
+    lastError: cloud.lastError,
+    daily: cloud.daily,
+    now: nowMs,
+  });
+  const healthTiles = buildStorageHealthTiles({
+    saveIndicator,
+    persistStatus,
+    persistenceMode,
+    buildCount: builds.length,
+    snapshotCount: snapshots.length,
+    snapshotLimit: BUILDS_SNAPSHOT_LIMIT,
+    exportReminder,
+    cloudStatus: {
+      signedIn: !!cloud.session,
+      autoBackup: cloud.autoBackup,
+      syncing: cloud.syncing,
+      initialized: cloud.syncState.initialized,
+      lastSyncedAt: cloud.syncState.lastSyncedAt,
+      outboxPending: cloud.outboxPending,
+      pause: cloud.syncState.pause,
+      global: cloud.global,
+      lastError: cloud.lastError,
+      daily: cloud.daily,
+      now: nowMs,
+    },
+    now: nowMs,
+  });
+  const cloudUsageRows = cloud.usage ? buildCloudHealthRows(cloud.usage, cloud.limits) : [];
+  const cloudSummary = summarizeCloudUsage(cloud.usage, cloud.limits);
+  const cloudPauseActive = cloud.global?.paused === true
+    || (!!cloud.syncState.pause && (cloud.syncState.pause.until === null || cloud.syncState.pause.until > nowMs));
+  const cloudPauseUntil = formatResetsAt(cloud.syncState.pause?.resetsAt ?? cloud.global?.resetsAt);
+  const installHint = getInstallHintContent(installState.platform);
+  const savePipelineStates: { id: string; label: string; active: boolean }[] = [
+    { id: 'saved', label: 'Saved', active: saveIndicator.kind === 'saved' },
+    { id: 'saving', label: 'Saving…', active: saveIndicator.kind === 'saving' },
+    { id: 'journal', label: saveIndicator.kind === 'journal' ? `Journal ${saveIndicator.pendingJournalOps} pending` : 'Journal pending', active: saveIndicator.kind === 'journal' },
+    { id: 'error', label: 'Not saved', active: saveIndicator.kind === 'error' },
+  ];
+
+  const handleInstall = async () => {
+    if (installBusy) return;
+    setInstallBusy(true);
+    setInstallNote(null);
+    const outcome = await promptInstallApp();
+    setInstallBusy(false);
+    if (outcome === 'accepted') setInstallNote('Installed — opening as an app. Back up or sync builds so the installed app can restore them.');
+    else if (outcome === 'dismissed') setInstallNote('Install prompt dismissed. You can install later from this panel.');
+    else setInstallNote('Install prompt is not available right now — use your browser menu.');
+  };
+
+  const handleDismissInstallHint = () => {
+    dismissInstallHint();
+    setHintDismissed(true);
+    setShowDismissedHint(false);
+  };
 
   const tableRows: TableRowModel[] = breakdown.rows.map((row) => {
     const stats: StorageGroupStats = { count: row.count, bytes: row.bytes, keys: row.keys };
@@ -664,9 +760,40 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         icon={<Database size={14} />}
         title="Storage & backup"
         titleId="settings-storage-heading"
-        helper="Saved builds, preferences, caches and storage cleanup."
+        helper="Storage Health: local saves, copies, off-device backup, browser storage and cleanup."
         tip="Backups include saved builds and essential preferences only; importing replaces local builds and preferences and ignores excluded legacy entries."
       />
+
+      <div className="settings-health" data-storage-health>
+        <div className="settings-health-head">
+          <div className="settings-health-title">
+            <span className="settings-health-eyebrow">Storage Health</span>
+            <span className="settings-health-sub">
+              Your builds are saved locally first, then optionally backed up off-device.
+            </span>
+          </div>
+          <span className={`settings-health-chip is-${saveIndicator.tone}`} data-save-indicator={saveIndicator.kind} role="status">
+            {saveIndicator.label}
+          </span>
+        </div>
+        <ol className="settings-save-pipeline" aria-label="Local save states">
+          {savePipelineStates.map((step) => (
+            <li key={step.id} className={`settings-save-step${step.active ? ' is-active' : ''}`} data-save-step={step.id} aria-current={step.active ? 'step' : undefined}>
+              {step.label}
+            </li>
+          ))}
+        </ol>
+        <p className="settings-hint settings-save-detail">{saveIndicator.detail}</p>
+        <div className="settings-health-tiles" role="group" aria-label="Storage Health status">
+          {healthTiles.map((tile) => (
+            <div key={tile.id} className={`settings-health-tile is-${tile.tone}`} data-health-tile={tile.id}>
+              <span className="settings-health-tile-label">{tile.label}</span>
+              <span className="settings-health-tile-value">{tile.value}</span>
+              {tile.detail ? <span className="settings-health-tile-detail">{tile.detail}</span> : null}
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="settings-storage-summary" role="group" aria-label="Local data summary">
         <div className="settings-summary-cell">
@@ -700,7 +827,182 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         </div>
       </div>
 
-      <div className="settings-usage-grid">
+      <div className="settings-subblock settings-local-copies" data-local-copies>
+        <div className="settings-sub-label">
+          Local copies
+          <span className="settings-local-copies-meta">
+            {pluralize(builds.length, 'build')} · {snapshotsLoaded ? `${snapshots.length} of ${BUILDS_SNAPSHOT_LIMIT} snapshots` : 'loading snapshots…'}
+          </span>
+        </div>
+        <p className="settings-hint">
+          Stored on this device ({persistenceModeLabel(persistenceMode)}). Snapshots are rolling local
+          copies that restore the whole library after an accidental change, delete or import.
+        </p>
+        <div className="settings-snapshots" data-settings-snapshots>
+          <div className="settings-sub-label">
+            Build snapshots
+            <InfoTip label="Build snapshots">
+              Rolling local copies of your saved-build library stored in IndexedDB (last {BUILDS_SNAPSHOT_LIMIT} kept).
+              Automatic snapshots run at launch when the library changed and the newest snapshot is over an hour old,
+              and before import, restore, deleting builds or deleting a single build. Snapshots are not included in backup files; restoring
+              replaces current builds after saving a safety snapshot.
+            </InfoTip>
+            <span className="settings-snapshots-meta">
+              {snapshotsLoaded ? `${snapshots.length} of ${BUILDS_SNAPSHOT_LIMIT} kept` : 'Loading…'}
+            </span>
+          </div>
+          <SnapshotsList
+            snapshots={snapshots}
+            loaded={snapshotsLoaded}
+            busyId={restoreBusy ? restoreTarget?.id ?? null : null}
+            onRestore={openRestoreSnapshot}
+          />
+        </div>
+      </div>
+
+      <div className="settings-subblock settings-offdevice" data-offdevice-backup>
+        <div className="settings-sub-label">
+          Off-device backup
+          <InfoTip label="Off-device backup">
+            A backup file stays safe if this device is lost. Cloud backup (optional account) keeps a copy in your
+            account with limited free-tier storage. Both are separate from local snapshots.
+          </InfoTip>
+        </div>
+        <div className="settings-offdevice-grid">
+          <div className="settings-usage settings-export-card">
+            <div className="settings-usage-head">
+              <span className="settings-usage-title">Backup file</span>
+              <span className="settings-usage-value">
+                {lastExport ? `Last export ${formatDateTime(lastExport)}` : 'Never exported'}
+              </span>
+            </div>
+            {exportReminder.warning ? (
+              <p className="settings-warn settings-export-warn">
+                <AlertTriangle size={13} aria-hidden="true" /> <span>{exportReminder.warning}</span>
+              </p>
+            ) : (
+              <p className="settings-hint">Backup export is current (within {EXPORT_REMINDER_DAYS} days).</p>
+            )}
+            <div className="settings-actions">
+              <button type="button" className="btn btn-sm btn-gold" onClick={handleExport} aria-label="Export backup now">
+                <Download size={13} aria-hidden="true" /> Export now
+              </button>
+              <span className="settings-hint">JSON file with saved builds + essential preferences.</span>
+            </div>
+          </div>
+
+          <div className="settings-usage settings-cloud-health" data-cloud-health>
+            <div className="settings-usage-head">
+              <span className="settings-usage-title">
+                <Cloud size={12} aria-hidden="true" /> Cloud backup
+              </span>
+              <InfoTip label="Cloud backup">
+                Optional account cloud backup with fixed free-tier limits (150 active builds, 4 MB active storage,
+                16 MB account total including 8 MB history and 4 MB trash, last 5 versions per build, 30-day trash,
+                200 write credits/day and 2000 sync calls/day reset at 00:00 UTC). Cloud storage is limited and never
+                unlimited; local builds are never touched when cloud pauses or fills.
+              </InfoTip>
+              <span className={`settings-usage-value settings-cloud-status is-${cloudStatus.tone}` } data-cloud-status={cloudStatus.tone}>
+                {cloudStatus.label}
+              </span>
+            </div>
+            <p className="settings-hint">{cloudStatus.detail}</p>
+            {cloudPauseActive ? (
+              <p className="settings-warn" role="status" data-cloud-paused>
+                <AlertTriangle size={13} aria-hidden="true" />
+                <span>
+                  Cloud backup paused{cloudPauseUntil ? ` until ${cloudPauseUntil}` : ''}. Auto-retry stops until then; local saving keeps working.
+                </span>
+              </p>
+            ) : null}
+            {cloud.session ? (
+              <>
+                {cloudUsageRows.length > 0 ? (
+                  <div className="settings-cloud-usage" aria-label="Cloud usage">
+                    {cloudUsageRows.map((row) => (
+                      <div key={row.id} className="settings-cloud-usage-row" data-cloud-usage-row={row.id}>
+                        <div className="settings-cloud-usage-head">
+                          <span>{row.label}</span>
+                          <span className="settings-cloud-usage-value">{row.value}</span>
+                        </div>
+                        <div
+                          className="settings-usage-bar"
+                          role="progressbar"
+                          aria-label={`Cloud ${row.label} used`}
+                          aria-valuemin={0}
+                          aria-valuemax={row.limit}
+                          aria-valuenow={row.used}
+                        >
+                          <span
+                            className={`settings-usage-fill${row.percent >= 90 ? ' is-high' : row.percent >= 75 ? ' is-warn' : ''}`}
+                            style={{ width: `${Math.max(0, Math.min(100, row.percent))}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                    <dl className="settings-cloud-summary">
+                      <div><dt>Builds</dt><dd>{cloudSummary.builds}</dd></div>
+                      <div><dt>Storage</dt><dd>{cloudSummary.storage}</dd></div>
+                      <div><dt>Versions</dt><dd>{cloudSummary.versions}</dd></div>
+                      <div><dt>Trash</dt><dd>{cloudSummary.trash}</dd></div>
+                    </dl>
+                    <p className="settings-hint">{cloudDailyLine(cloud.daily, cloud.limits)}</p>
+                  </div>
+                ) : (
+                  <p className="settings-hint">Cloud usage loads after the next sync or refresh.</p>
+                )}
+                {cloud.outboxPending > 0 ? (
+                  <p className="settings-warn" role="status">
+                    <AlertTriangle size={13} aria-hidden="true" /> <span>{pluralize(cloud.outboxPending, 'queued change')} in the local outbox — they send automatically and replay idempotently.</span>
+                  </p>
+                ) : null}
+                <div className="settings-actions settings-cloud-actions">
+                  {cloud.autoBackup !== 'enabled' ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-gold settings-cloud-enable"
+                      disabled={cloud.busyAction !== null || cloud.syncing}
+                      onClick={() => { void cloud.setAutoBackup('enabled'); }}
+                    >
+                      <Cloud size={13} aria-hidden="true" />
+                      {cloud.autoBackup === 'local_only' ? 'Turn on automatic backup' : 'Enable automatic backup'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm settings-cloud-sync"
+                      disabled={cloud.syncing || cloud.busyAction !== null}
+                      onClick={() => { void cloud.syncNow(); }}
+                    >
+                      {cloud.syncing ? 'Syncing…' : 'Sync now'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost settings-cloud-refresh"
+                    disabled={cloud.meLoading}
+                    onClick={() => { void cloud.refreshUsage(); }}
+                  >
+                    Refresh usage
+                  </button>
+                  <Link to="/profile" className="btn btn-sm btn-ghost settings-cloud-account-link">
+                    Account: versions &amp; trash
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <div className="settings-actions">
+                <Link to="/profile" className="btn btn-sm">Sign in on Account</Link>
+                <span className="settings-hint">Optional: sync builds across devices with limited free-tier cloud storage.</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="settings-subblock">
+        <div className="settings-sub-label">Browser storage</div>
+        <div className="settings-usage-grid">
         <div className="settings-usage" role="group" aria-label="Estimated localStorage usage">
           <div className="settings-usage-head">
             <span className="settings-usage-title">Estimated localStorage usage</span>
@@ -738,6 +1040,18 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           busy={persistBusy}
           note={persistNote}
           onProtect={() => { void handleProtect(); }}
+        />
+        </div>
+        <InstallAppCard
+          install={installState}
+          hint={installHint}
+          hintDismissed={hintDismissed}
+          busy={installBusy}
+          note={installNote}
+          showDismissedHint={showDismissedHint}
+          onInstall={() => { void handleInstall(); }}
+          onDismissHint={handleDismissInstallHint}
+          onShowHint={() => setShowDismissedHint(true)}
         />
       </div>
 
@@ -808,27 +1122,6 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           </div>
         </div>
       ) : null}
-
-      <div className="settings-subblock settings-snapshots" data-settings-snapshots>
-        <div className="settings-sub-label">
-          Build snapshots
-          <InfoTip label="Build snapshots">
-            Rolling local copies of your saved-build library stored in IndexedDB (last {BUILDS_SNAPSHOT_LIMIT} kept).
-            Automatic snapshots run at launch when the library changed and the newest snapshot is over an hour old,
-            and before import, restore, deleting builds or deleting a single build. Snapshots are not included in backup files; restoring
-            replaces current builds after saving a safety snapshot.
-          </InfoTip>
-          <span className="settings-snapshots-meta">
-            {snapshotsLoaded ? `${snapshots.length} of ${BUILDS_SNAPSHOT_LIMIT} kept` : 'Loading…'}
-          </span>
-        </div>
-        <SnapshotsList
-          snapshots={snapshots}
-          loaded={snapshotsLoaded}
-          busyId={restoreBusy ? restoreTarget?.id ?? null : null}
-          onRestore={openRestoreSnapshot}
-        />
-      </div>
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Local data by group</div>

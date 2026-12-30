@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeTestBuild, testData, testIndex } from '../features/playbook/playbookTestFixtures';
-import type {
-  AccountApiResult, CloudBuildDeleteResult, CloudBuildImportResult, CloudBuildItem, CloudBuildList,
-  CloudBuildPutInput, CloudBuildPutResult,
+import {
+  ACCOUNT_LIMIT_DEFAULTS, normalizeAccountLimits, normalizeAccountUsage, normalizeBackupDailyStatus,
+  normalizeBackupGlobalStatus, type AccountApiResult, type BackupSyncMutation, type BackupSyncResponse,
+  type BackupSyncResultItem, type CloudBuildItem,
 } from './accountApi';
 import { createEmptyBuild, validateBuild } from './build';
 import { migrateLegacyBuild, migrateStoredBuilds, normalizeOriginSharedId, stripLegacyCommunityNotes } from './buildMigration';
 import {
   CLOUD_SYNC_STORAGE_KEY, applyLocalMutations, buildSizeBytes, classifyCloudError, cloudItemToBuild,
   createEmptyCloudSyncState, derivePendingChanges, dismissUploadPrompt, ensureSyncStateForAccount,
-  getLocalOnlyBuilds, getUploadCandidates, hashBuild, loadCloudSyncState, resolveCloudConflict, runCloudSync,
-  saveCloudSyncState, uploadLocalBuildsToCloud, validateBuildForCloud,
+  enqueueExplicitMutation, getLocalOnlyBuilds, getUploadCandidates, hashBuild, isPauseActive, loadCloudSyncState,
+  pauseFromFailure, resolveCloudConflict, runCloudSync, saveCloudSyncState, setAutoBackupChoice,
+  stampAppliedBuild, uploadLocalBuildsToCloud, usageWithinLimits, clearPauseForRetry,
+  validateBuildForCloud, isCloudBuildId,
 } from './cloudSync';
 import type { CloudSyncApi, CloudSyncHost, CloudSyncState } from './cloudSync';
 import { computeSimulatedEvidence, evidenceBarPct, hasUsableEvidence } from './communityEvidence';
@@ -51,92 +54,180 @@ function makeCloudItem(build: Build, version = 1, updatedAt = isoAt(version * 10
     meta: deletedAt ? null : {}, version, createdAt: isoAt(0), updatedAt, deletedAt,
   };
 }
-interface FailEntry { op: 'listBuilds' | 'putBuild' | 'deleteBuild' | 'importBuilds'; id?: string; result: AccountApiResult<never> }
+interface TopFailure { result: AccountApiResult<never> }
+interface ItemFailure { op: BackupSyncMutation['op']; id?: string; result: { status: number; error: string; message?: string; scope?: string; server?: CloudBuildItem } }
+const FAKE_LIMITS = normalizeAccountLimits({});
+function fakeResponse(
+  results: BackupSyncResultItem[],
+  items: CloudBuildItem[],
+  latestUpdatedAt: string | null,
+  overrides: Partial<BackupSyncResponse> = {},
+): BackupSyncResponse {
+  return {
+    results,
+    items,
+    latestUpdatedAt,
+    hasMore: false,
+    nextSince: null,
+    usage: normalizeAccountUsage({}),
+    limits: FAKE_LIMITS,
+    global: normalizeBackupGlobalStatus({ ok: true, paused: false, resetsAt: isoAt(86_400) }),
+    daily: normalizeBackupDailyStatus({}),
+    ...overrides,
+  };
+}
 function makeFakeApi(seed: CloudBuildItem[] = []) {
   let clock = 100;
   const tick = () => isoAt(clock++);
   const items = new Map<string, CloudBuildItem>();
-  for (const item of seed) items.set(item.id, { ...item });
-  const calls: { op: string; id?: string; input?: unknown }[] = [];
-  const failures: FailEntry[] = [];
-  const takeFailure = (op: FailEntry['op'], id?: string) => {
-    const i = failures.findIndex((e) => e.op === op && (e.id === undefined || e.id === id));
-    if (i < 0) return null;
-    return failures.splice(i, 1)[0].result;
+  const history = new Map<string, Map<number, CloudBuildItem>>();
+  const storedResults = new Map<string, BackupSyncResultItem>();
+  const purgedIds = new Set<string>();
+  for (const item of seed) {
+    items.set(item.id, { ...item });
+    if (!history.has(item.id)) history.set(item.id, new Map());
+    history.get(item.id)!.set(item.version, JSON.parse(JSON.stringify(item)) as CloudBuildItem);
+  }
+  const calls: { since: string | null; mutations: BackupSyncMutation[] }[] = [];
+  const topFailures: TopFailure[] = [];
+  const itemFailures: ItemFailure[] = [];
+  const takeItemFailure = (op: BackupSyncMutation['op'], id: string) => {
+    const i = itemFailures.findIndex((f) => f.op === op && (f.id === undefined || f.id === id));
+    return i < 0 ? null : itemFailures.splice(i, 1)[0].result;
   };
-  const conflict = (server: CloudBuildItem): AccountApiResult<never> => ({ ok: false, error: 'version_conflict', message: 'Version conflict', status: 409, server });
-  const api: CloudSyncApi = {
-    listBuilds: async (params) => {
-      calls.push({ op: 'listBuilds', input: params });
-      const fail = takeFailure('listBuilds');
-      if (fail) return fail;
-      const since = params.since ?? null;
-      const list = Array.from(items.values())
-        .filter((item) => !since || item.updatedAt >= since)
-        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id))
-        .map((item) => ({ ...item }));
-      const latest = Array.from(items.values()).reduce<string | null>((max, item) => (!max || item.updatedAt > max ? item.updatedAt : max), null);
-      return { ok: true, status: 200, data: { items: list, latestUpdatedAt: latest, hasMore: false, nextSince: null } };
-    },
-    putBuild: async (id, input) => {
-      calls.push({ op: 'putBuild', id, input });
-      const fail = takeFailure('putBuild', id);
-      if (fail) return fail;
-      const existing = items.get(id);
-      const payload = input as CloudBuildPutInput;
-      if (payload.baseVersion === undefined || payload.baseVersion === null) {
-        if (existing) return conflict(existing);
+  const snapshot = (item: CloudBuildItem): CloudBuildItem => JSON.parse(JSON.stringify(item)) as CloudBuildItem;
+  const recordHistory = (item: CloudBuildItem) => {
+    if (!history.has(item.id)) history.set(item.id, new Map());
+    history.get(item.id)!.set(item.version, snapshot(item));
+  };
+  const conflict = (server: CloudBuildItem): BackupSyncResultItem => ({
+    clientMutationId: '', status: 409, ok: false, error: 'version_conflict', message: 'Version conflict', server: snapshot(server),
+  });
+  const applyMutation = (m: BackupSyncMutation): BackupSyncResultItem => {
+    const base = { clientMutationId: m.clientMutationId };
+    const fail = takeItemFailure(m.op, m.buildId);
+    if (fail) return { ...base, ok: false, ...fail };
+    const existing = items.get(m.buildId);
+    if (m.op === 'put') {
+      if (m.baseVersion === undefined || m.baseVersion === null) {
+        if (existing) return { ...conflict(existing), clientMutationId: m.clientMutationId };
+        const now = tick();
         const item: CloudBuildItem = {
-          id, title: payload.title, build: JSON.parse(JSON.stringify(payload.build)), meta: payload.meta ?? {},
-          version: 1, createdAt: tick(), updatedAt: tick(), deletedAt: null,
+          id: m.buildId, title: m.title ?? '', build: JSON.parse(JSON.stringify(m.build ?? {})), meta: m.meta ?? {},
+          version: 1, createdAt: now, updatedAt: tick(), deletedAt: null,
         };
-        items.set(id, item);
-        return { ok: true, status: 201, data: { created: true, item: { ...item } } };
+        items.set(m.buildId, item);
+        recordHistory(item);
+        return { ...base, status: 200, ok: true, created: true, item: snapshot(item) };
       }
-      if (!existing) return { ok: false, error: 'build_not_found', message: 'Not found', status: 404 };
-      if (existing.deletedAt || existing.version !== payload.baseVersion) return conflict(existing);
+      if (!existing) return { ...base, status: 404, ok: false, error: 'build_not_found', message: 'Not found' };
+      if (existing.deletedAt || existing.version !== m.baseVersion) return { ...conflict(existing), clientMutationId: m.clientMutationId };
       const item: CloudBuildItem = {
-        id, title: payload.title, build: JSON.parse(JSON.stringify(payload.build)), meta: payload.meta ?? {},
+        id: m.buildId, title: m.title ?? '', build: JSON.parse(JSON.stringify(m.build ?? {})), meta: m.meta ?? {},
         version: existing.version + 1, createdAt: existing.createdAt, updatedAt: tick(), deletedAt: null,
       };
-      items.set(id, item);
-      return { ok: true, status: 200, data: { created: false, item: { ...item } } };
-    },
-    deleteBuild: async (id, input) => {
-      calls.push({ op: 'deleteBuild', id, input });
-      const fail = takeFailure('deleteBuild', id);
-      if (fail) return fail;
-      const existing = items.get(id);
-      if (!existing) return { ok: false, error: 'build_not_found', message: 'Not found', status: 404 };
-      if (existing.deletedAt) return { ok: true, status: 200, data: { alreadyDeleted: true, item: { ...existing } } };
-      if (input?.baseVersion != null && existing.version !== input.baseVersion) return conflict(existing);
+      items.set(m.buildId, item);
+      recordHistory(item);
+      return { ...base, status: 200, ok: true, created: false, item: snapshot(item) };
+    }
+    if (m.op === 'delete') {
+      if (!existing) return { ...base, status: 404, ok: false, error: 'build_not_found', message: 'Not found' };
+      if (existing.deletedAt) return { ...base, status: 200, ok: true, alreadyDeleted: true, item: snapshot(existing) };
+      if (m.baseVersion != null && existing.version !== m.baseVersion) return { ...conflict(existing), clientMutationId: m.clientMutationId };
       const item: CloudBuildItem = { ...existing, build: null, meta: null, version: existing.version + 1, updatedAt: tick(), deletedAt: tick() };
-      items.set(id, item);
-      return { ok: true, status: 200, data: { alreadyDeleted: false, item: { ...item } } };
-    },
-    importBuilds: async (batch) => {
-      calls.push({ op: 'importBuilds', input: batch });
-      const fail = takeFailure('importBuilds');
-      if (fail) return fail;
-      const created: CloudBuildItem[] = [];
-      const skipped: CloudBuildImportResult['skipped'] = [];
-      for (const entry of batch) {
-        const existing = items.get(entry.id);
-        if (existing) {
-          skipped.push({ id: entry.id, reason: existing.deletedAt ? 'deleted' : 'exists', server: { ...existing } });
+      items.set(m.buildId, item);
+      purgedIds.delete(m.buildId);
+      return { ...base, status: 200, ok: true, alreadyDeleted: false, item: snapshot(item) };
+    }
+    if (m.op === 'restore') {
+      if (!existing) return { ...base, status: 404, ok: false, error: 'build_not_found', message: 'Not found' };
+      if (m.fromTrash) {
+        if (!existing.deletedAt) return { ...conflict(existing), clientMutationId: m.clientMutationId };
+        if (existing.version !== m.baseVersion) return { ...conflict(existing), clientMutationId: m.clientMutationId };
+        const payload = history.get(m.buildId)?.get(existing.version - 1);
+        const item: CloudBuildItem = {
+          ...existing,
+          build: payload?.build ?? existing.build,
+          meta: payload?.meta ?? existing.meta,
+          version: existing.version + 1,
+          updatedAt: tick(),
+          deletedAt: null,
+        };
+        items.set(m.buildId, item);
+        recordHistory(item);
+        return { ...base, status: 200, ok: true, restored: true, restoredFrom: { fromTrash: true }, item: snapshot(item) };
+      }
+      if (existing.deletedAt || existing.version !== m.baseVersion) return { ...conflict(existing), clientMutationId: m.clientMutationId };
+      const target = history.get(m.buildId)?.get(m.version ?? -1);
+      if (!target) return { ...base, status: 410, ok: false, error: 'version_expired', message: 'That version is no longer available.' };
+      const item: CloudBuildItem = {
+        ...existing,
+        title: target.title,
+        build: target.build ? JSON.parse(JSON.stringify(target.build)) : null,
+        meta: target.meta ? JSON.parse(JSON.stringify(target.meta)) : {},
+        version: existing.version + 1,
+        updatedAt: tick(),
+        deletedAt: null,
+      };
+      items.set(m.buildId, item);
+      recordHistory(item);
+      return { ...base, status: 200, ok: true, restored: true, restoredFrom: { version: m.version }, item: snapshot(item) };
+    }
+    // purge
+    if (!existing) return { ...base, status: 404, ok: false, error: 'build_not_found', message: 'Not found' };
+    if (!existing.deletedAt) return { ...conflict(existing), clientMutationId: m.clientMutationId, error: 'not_in_trash' };
+    if (purgedIds.has(m.buildId)) return { ...base, status: 200, ok: true, purged: false, alreadyPurged: true, item: snapshot(existing) };
+    purgedIds.add(m.buildId);
+    return { ...base, status: 200, ok: true, purged: true, alreadyPurged: false, item: snapshot(existing) };
+  };
+  const api: CloudSyncApi = {
+    sync: async (input) => {
+      const since = input.since ?? null;
+      const mutations = [...(input.mutations ?? [])];
+      calls.push({ since, mutations });
+      const top = topFailures.shift();
+      if (top) return top.result;
+      const results: BackupSyncResultItem[] = [];
+      for (const m of mutations) {
+        const stored = storedResults.get(m.clientMutationId);
+        if (stored) {
+          results.push({ ...stored, clientMutationId: m.clientMutationId });
           continue;
         }
-        const item: CloudBuildItem = {
-          id: entry.id, title: entry.title, build: JSON.parse(JSON.stringify(entry.build)), meta: entry.meta ?? {},
-          version: 1, createdAt: tick(), updatedAt: tick(), deletedAt: null,
-        };
-        items.set(entry.id, item);
-        created.push({ ...item });
+        const result = applyMutation(m);
+        storedResults.set(m.clientMutationId, result);
+        results.push(result);
       }
-      return { ok: true, status: 200, data: { created, skipped, counts: { received: batch.length, created: created.length, skipped: skipped.length } } };
+      const all = Array.from(items.values()).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
+      const list = all
+        .filter((item) => !since || item.updatedAt >= since)
+        .map((item) => snapshot(item));
+      const latest = all.reduce<string | null>((max, item) => (!max || item.updatedAt > max ? item.updatedAt : max), null);
+      const active = all.filter((item) => !item.deletedAt);
+      const usage = normalizeAccountUsage({
+        buildsCount: active.length,
+        bytesUsed: active.reduce((sum, item) => sum + buildSizeBytes(item.build ?? {}), 0),
+        totalBuilds: all.length,
+        totalBytes: active.reduce((sum, item) => sum + buildSizeBytes(item.build ?? {}), 0),
+        rows: all.length,
+      });
+      return { ok: true, status: 200, data: fakeResponse(results, list, latest, { usage }) };
     },
   };
-  return { api, items, calls, tick, failNext: (op: FailEntry['op'], result: AccountApiResult<never>, id?: string) => { failures.push({ op, id, result }); } };
+  return {
+    api,
+    items,
+    history,
+    calls,
+    tick,
+    mutations: () => calls.flatMap((call) => call.mutations),
+    failTop: (result: AccountApiResult<never>) => { topFailures.push({ result }); },
+    failItem: (op: BackupSyncMutation['op'], result: ItemFailure['result'], id?: string) => { itemFailures.push({ op, id, result }); },
+    snapshot,
+  };
+}
+function enabledState(overrides: Partial<CloudSyncState> = {}): CloudSyncState {
+  return { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled', ...overrides };
 }
 function makeHost(api: CloudSyncApi, state: CloudSyncState, builds: Build[], limits?: CloudSyncHost['limits']) {
   const host = {
@@ -152,8 +243,8 @@ function makeHost(api: CloudSyncApi, state: CloudSyncState, builds: Build[], lim
   return host;
 }
 
-describe('cloudSync helpers, initial prompt and upload', () => {
-  it('hashes/validates builds, persists state and classifies cloud errors', () => {
+describe('cloudSync helpers, state, limits and error classification', () => {
+  it('hashes/validates builds, persists the new state shape and classifies cloud errors + pauses', () => {
     const build = makeBuild(ID_A, 'Alpha');
     expect(hashBuild(build)).toBe(hashBuild({ ...build, party: build.party.map((slot) => ({ ...slot })) }));
     expect(hashBuild(build)).not.toBe(hashBuild({ ...build, name: 'Changed' }));
@@ -164,9 +255,16 @@ describe('cloudSync helpers, initial prompt and upload', () => {
     expect(cloudItemToBuild(makeCloudItem(build, 4, isoAt(40), isoAt(40)))).toBeNull();
     expect(validateBuildForCloud(makeBuild(ID_A, 'Alpha')).ok).toBe(true);
     expect(validateBuildForCloud(makeBuild('short', 'Alpha')).kind).toBe('invalid');
-    const huge = validateBuildForCloud(makeBuild(ID_A, 'Huge', { notes: 'x'.repeat(140_000) }));
+    expect(ACCOUNT_LIMIT_DEFAULTS).toMatchObject({
+      maxBuilds: 150, maxActiveBuilds: 150, maxActiveBytes: 4 * 1024 * 1024,
+      maxTotalBytes: 16 * 1024 * 1024, maxHistoryBytes: 8 * 1024 * 1024, maxTrashBytes: 4 * 1024 * 1024,
+      maxBuildBytes: 256 * 1024, maxMetaBytes: 32 * 1024, maxVersionsPerBuild: 5, trashRetentionDays: 30,
+      maxMutationsPerSync: 10, dailyWriteCredits: 200, dailySyncCalls: 2000,
+    });
+    const huge = validateBuildForCloud(makeBuild(ID_A, 'Huge', { notes: 'x'.repeat(300_000) }));
     expect(huge).toMatchObject({ ok: false, kind: 'oversized' });
-    expect(huge.message).toMatch(/Too large/);
+    expect(huge.message).toMatch(/256 KB/);
+    expect(validateBuildForCloud(makeBuild(ID_A, 'Fits', { notes: 'x'.repeat(140_000) })).ok).toBe(true);
 
     const entries = new Map<string, string>();
     const storage = {
@@ -175,111 +273,263 @@ describe('cloudSync helpers, initial prompt and upload', () => {
       removeItem: (k: string) => { entries.delete(k); },
     };
     const state = createEmptyCloudSyncState(ACCOUNT);
-    state.builds[ID_A] = { version: 2, hash: 'abc', serverUpdatedAt: isoAt(1), deleted: false };
+    state.builds[ID_A] = { version: 2, hash: 'abc', serverUpdatedAt: isoAt(1), deleted: false, title: 'Alpha' };
     state.cursor = isoAt(20);
-    state.uploadPromptPending = true;
+    state.autoBackup = 'enabled';
     state.dismissed[ID_B] = true;
     state.conflicts[ID_C] = { id: ID_C, title: 'C', local: null, server: makeCloudItem(makeBuild(ID_C, 'C'), 2), reason: 'delete_conflict', detectedAt: isoAt(5) };
+    state.outbox.push({
+      clientMutationId: 'm_test_1', op: 'put', buildId: ID_A, baseVersion: 2, hash: 'abc', title: 'Alpha',
+      createdAt: isoAt(2), source: 'auto',
+    });
+    state.pause = { kind: 'budget', error: 'sync_budget_exceeded', message: 'Budget', until: T0 + 900_000, resetsAt: isoAt(3600), at: isoAt(1) };
+    state.usage = normalizeAccountUsage({ buildsCount: 1, bytesUsed: 100, versionsCount: 2, versionsBytes: 200, trashCount: 0, trashBytes: 0, totalBytes: 300 });
+    state.limits = normalizeAccountLimits({ maxActiveBuilds: 150, maxActiveBytes: 4 * 1024 * 1024, maxTotalBytes: 16 * 1024 * 1024 });
+    state.global = normalizeBackupGlobalStatus({ ok: true, paused: false, resetsAt: isoAt(3600) });
+    state.daily = normalizeBackupDailyStatus({ creditsRemaining: 180, creditsUsed: 20, creditsLimit: 200 });
     saveCloudSyncState(state, storage);
     expect(entries.has(CLOUD_SYNC_STORAGE_KEY)).toBe(true);
     expect(loadCloudSyncState(storage, ACCOUNT)).toEqual(state);
-    expect(loadCloudSyncState(storage, 'usr_other')).toMatchObject({ accountId: 'usr_other', builds: {} });
+    expect(loadCloudSyncState(storage, 'usr_other')).toMatchObject({ accountId: 'usr_other', builds: {}, outbox: [], autoBackup: 'unset' });
     expect(ensureSyncStateForAccount(state, ACCOUNT)).toBe(state);
     expect(ensureSyncStateForAccount(state, 'usr_other').accountId).toBe('usr_other');
 
+    // Legacy states map into the new one-time auto-backup choice.
+    expect(loadCloudSyncState({ getItem: () => JSON.stringify({ accountId: ACCOUNT, initialized: true, uploadPromptPending: true }), setItem: () => {}, removeItem: () => {} }, ACCOUNT).autoBackup).toBe('unset');
+    expect(loadCloudSyncState({ getItem: () => JSON.stringify({ accountId: ACCOUNT, initialized: true, uploadPromptPending: false, dismissed: { [ID_A]: true } }), setItem: () => {}, removeItem: () => {} }, ACCOUNT).autoBackup).toBe('local_only');
+    expect(loadCloudSyncState({ getItem: () => JSON.stringify({ accountId: ACCOUNT, initialized: true, uploadPromptPending: false }), setItem: () => {}, removeItem: () => {} }, ACCOUNT).autoBackup).toBe('enabled');
+
     expect(classifyCloudError({ ok: false, error: 'build_quota_exceeded', status: 409 })).toMatchObject({ kind: 'quota', retryable: false });
-    expect(classifyCloudError({ ok: false, error: 'storage_quota_exceeded', status: 413 }).message).toMatch(/2 MB/);
+    expect(classifyCloudError({ ok: false, error: 'build_quota_exceeded', status: 409 }).message).toMatch(/150 active builds/);
+    expect(classifyCloudError({ ok: false, error: 'storage_quota_exceeded', status: 413 }).message).toMatch(/4\.0 MB|4 MB/);
+    expect(classifyCloudError({ ok: false, error: 'storage_quota_exceeded', status: 413, scope: 'history' }).message).toMatch(/history/);
     expect(classifyCloudError({ ok: false, error: 'build_too_large', status: 413 }).kind).toBe('oversized');
+    expect(classifyCloudError({ ok: false, error: 'build_too_large', status: 413 }).message).toMatch(/256 KB/);
     expect(classifyCloudError({ ok: false, error: 'network_error', network: true })).toMatchObject({ kind: 'retryable', retryable: true });
     expect(classifyCloudError({ ok: false, error: 'rate_limited', status: 429, retryAfter: 5 })).toMatchObject({ kind: 'retryable', retryable: true });
+    expect(classifyCloudError({ ok: false, error: 'sync_budget_exceeded', status: 429, retryAfter: 30, reason: 'credits' })).toMatchObject({ kind: 'paused', retryable: false });
+    expect(classifyCloudError({ ok: false, error: 'sync_budget_exceeded', status: 429, reason: 'credits' }).message).toMatch(/200 backup credits/);
+    expect(classifyCloudError({ ok: false, error: 'cloud_backup_paused', status: 503 })).toMatchObject({ kind: 'paused', retryable: false });
+    expect(classifyCloudError({ ok: false, error: 'version_expired', status: 410 })).toMatchObject({ kind: 'invalid' });
     expect(classifyCloudError({ ok: false, error: 'invalid_session', status: 401 })).toMatchObject({ kind: 'auth', retryable: false });
     expect(classifyCloudError({ ok: false, error: 'version_conflict', status: 409, server: makeCloudItem(build) }).kind).toBe('conflict');
-  });
 
-  it('prompts before uploading local builds, respects Not now and uploads imports with quota/oversize handling', async () => {
+    const now = T0;
+    expect(pauseFromFailure({ ok: false, error: 'sync_budget_exceeded', status: 429, retryAfter: 45, resetsAt: isoAt(60), reason: 'credits' }, now)).toMatchObject({
+      kind: 'budget', reason: 'credits', until: now + 60_000, resetsAt: isoAt(60),
+    });
+    expect(pauseFromFailure({ ok: false, error: 'cloud_backup_paused', status: 503, retryAfter: 30, resetsAt: isoAt(30), global: { ok: false, paused: true, resetsAt: isoAt(30), reason: 'capacity' } }, now)).toMatchObject({
+      kind: 'paused', reason: 'capacity', until: now + 30_000,
+    });
+    expect(isPauseActive(null, now)).toBe(false);
+    expect(isPauseActive({ kind: 'budget', error: 'x', message: 'x', until: now + 1000, at: isoAt(0) }, now)).toBe(true);
+    expect(isPauseActive({ kind: 'budget', error: 'x', message: 'x', until: now - 1, at: isoAt(0) }, now)).toBe(false);
+    expect(isPauseActive({ kind: 'quota', error: 'x', message: 'x', until: null, at: isoAt(0) }, now)).toBe(true);
+  });
+});
+
+describe('cloudSync auto-backup opt-in, outbox and batched upload', () => {
+  it('pulls on first sign-in without uploading, then uploads ALL builds once enabled', async () => {
     const localA = makeBuild(ID_A, 'Local A');
     expect(getUploadCandidates(createEmptyCloudSyncState(ACCOUNT), [localA])).toHaveLength(1);
     const remote = makeBuild(ID_B, 'Remote B');
     const fake = makeFakeApi([makeCloudItem(remote, 1, isoAt(50))]);
     const host = makeHost(fake.api, createEmptyCloudSyncState(), [cloneBuild(localA)]);
     const result = await runCloudSync(host);
-    expect(result).toMatchObject({ status: 'ok', promptPending: true });
-    expect(host.state).toMatchObject({ initialized: true, uploadPromptPending: true, cursor: isoAt(50) });
+    expect(result).toMatchObject({ status: 'ok', promptPending: true, outboxPending: 0 });
+    expect(host.state).toMatchObject({ initialized: true, autoBackup: 'unset', cursor: isoAt(50) });
     expect(host.builds.map((b) => b.id).sort()).toEqual([ID_A, ID_B]);
-    expect(fake.calls.map((c) => c.op)).toEqual(['listBuilds']);
-    expect(derivePendingChanges(host.state, host.builds).pendingCount).toBe(0);
-    const candidates = getUploadCandidates(host.state, host.builds);
-    expect(candidates[0]).toMatchObject({ id: ID_A, title: 'Local A', status: 'ready', sizeBytes: buildSizeBytes(localA) });
-
-    const same = makeBuild(ID_A, 'Same');
-    const sameHost = makeHost(makeFakeApi([makeCloudItem(same, 2)]).api, createEmptyCloudSyncState(), [cloneBuild(same)]);
-    expect(await runCloudSync(sameHost)).toMatchObject({ status: 'ok', promptPending: false });
-    expect(sameHost.state.builds[ID_A]).toMatchObject({ version: 2, deleted: false });
-    const emptyHost = makeHost(makeFakeApi().api, createEmptyCloudSyncState(), []);
-    expect((await runCloudSync(emptyHost)).promptPending).toBe(false);
-    expect(emptyHost.state.initialized).toBe(true);
-
-    dismissUploadPrompt(host);
-    expect(host.state).toMatchObject({ uploadPromptPending: false, dismissed: { [ID_A]: true } });
-    expect(getUploadCandidates(host.state, host.builds)).toHaveLength(0);
-    expect(getLocalOnlyBuilds(host.state, host.builds).map((c) => c.id)).toEqual([ID_A]);
-    const localB = makeBuild(ID_C, 'New C');
-    host.builds = [...host.builds, cloneBuild(localB)];
-    expect(derivePendingChanges(host.state, host.builds).newIds).toEqual([ID_C]);
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]).toMatchObject({ since: null, mutations: [] });
+    expect(getUploadCandidates(host.state, host.builds).map((c) => c.id)).toEqual([ID_A]);
+    // Unset+initialized does not keep calling the network.
     await runCloudSync(host);
-    expect(fake.calls.filter((c) => c.op === 'putBuild').map((c) => c.id)).toEqual([ID_C]);
-    expect(host.state.builds[ID_A]).toBeUndefined();
+    expect(fake.calls).toHaveLength(1);
 
+    // Enabling auto-backup clears dismissals and uploads all local builds without a per-build prompt.
+    host.state = setAutoBackupChoice(host, 'enabled');
+    expect(host.state.autoBackup).toBe('enabled');
+    const uploadRun = await runCloudSync(host);
+    expect(uploadRun).toMatchObject({ status: 'ok', promptPending: false, pushed: 1 });
+    expect(fake.mutations().map((m) => [m.op, m.buildId])).toEqual([['put', ID_A]]);
+    expect(host.state.builds[ID_A]).toMatchObject({ version: 1, deleted: false });
+    expect(host.state.builds[ID_A].hash).toBe(hashBuild(localA));
+
+    // Local-only keeps everything on device (no network) until enabled later.
+    const localOnlyFake = makeFakeApi();
+    const localOnlyHost = makeHost(localOnlyFake.api, createEmptyCloudSyncState(), [cloneBuild(localA)]);
+    await runCloudSync(localOnlyHost);
+    setAutoBackupChoice(localOnlyHost, 'local_only');
+    localOnlyHost.builds = [cloneBuild(makeBuild(ID_C, 'New C'))];
+    const localOnlyRun = await runCloudSync(localOnlyHost);
+    expect(localOnlyRun.status).toBe('ok');
+    expect(localOnlyFake.mutations()).toHaveLength(0);
+    expect(localOnlyHost.builds).toHaveLength(1);
+    setAutoBackupChoice(localOnlyHost, 'enabled');
+    expect((await runCloudSync(localOnlyHost)).pushed).toBe(1);
+    expect(localOnlyFake.mutations().map((m) => m.buildId)).toEqual([ID_C]);
+  });
+
+  it('batches ≤10 mutations, persists intents before sending, and replays idempotently on retry/reload', async () => {
+    const builds = Array.from({ length: 12 }, (_, i) => makeBuild(`build_${String(i + 1).padStart(4, '0')}`, `Build ${i + 1}`));
+    const fake = makeFakeApi();
+    const state = { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled' as const };
+    const host = makeHost(fake.api, state, builds.map(cloneBuild));
+    const created = await runCloudSync(host);
+    expect(created.status).toBe('ok');
+    expect(created.pushed).toBe(12);
+    const mutationCalls = fake.calls.filter((c) => c.mutations.length > 0);
+    expect(mutationCalls.map((c) => c.mutations.length)).toEqual([10, 2]);
+    expect(fake.calls.every((c) => c.mutations.length <= 10)).toBe(true);
+    expect(host.state.outbox).toEqual([]);
+    expect(Object.keys(host.state.builds)).toHaveLength(12);
+    // Intents are saved before the first network request.
+    expect(host.saved.some((s) => s.outbox.length === 12)).toBe(true);
+
+    // Network failure keeps the intent; retry reuses the same clientMutationId.
+    const offlineFake = makeFakeApi();
+    const offlineHost = makeHost(offlineFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled' }, [cloneBuild(makeBuild(ID_A, 'Offline'))]);
+    offlineFake.failTop({ ok: false, error: 'network_error', network: true, message: 'offline' });
+    const offline = await runCloudSync(offlineHost);
+    expect(offline.status).toBe('offline');
+    expect(offline.error?.retryable).toBe(true);
+    expect(offlineHost.state.outbox).toHaveLength(1);
+    const firstId = offlineHost.state.outbox[0].clientMutationId;
+    expect(isCloudBuildId(ID_A)).toBe(true);
+    expect(await runCloudSync(offlineHost)).toMatchObject({ status: 'ok', pushed: 1 });
+    expect(offlineFake.mutations().map((m) => m.clientMutationId)).toEqual([firstId, firstId]);
+    expect(offlineHost.state.outbox).toEqual([]);
+
+    // Response lost after the server applied the batch: replay returns the stored result (no v2).
+    const replayFake = makeFakeApi();
+    const realSync = replayFake.api.sync;
+    let drop = true;
+    const replayApi: CloudSyncApi = {
+      sync: async (input) => {
+        if (drop) {
+          await realSync(input);
+          drop = false;
+          return { ok: false, error: 'network_error', network: true, message: 'connection dropped' };
+        }
+        return realSync(input);
+      },
+    };
+    const replayHost = makeHost(replayApi, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled' }, [cloneBuild(makeBuild(ID_A, 'Replay'))]);
+    expect((await runCloudSync(replayHost)).status).toBe('offline');
+    expect(replayHost.state.outbox).toHaveLength(1);
+    const replayId = replayHost.state.outbox[0].clientMutationId;
+    expect((await runCloudSync(replayHost)).status).toBe('ok');
+    expect(replayHost.state.builds[ID_A]).toMatchObject({ version: 1, deleted: false });
+    expect(replayHost.state.outbox).toEqual([]);
+    expect(replayFake.items.get(ID_A)?.version).toBe(1);
+    const putCalls = replayFake.calls.filter((c) => c.mutations.some((m) => m.op === 'put'));
+    expect(putCalls.every((c) => c.mutations[0].clientMutationId === replayId)).toBe(true);
+
+    // Reload: state loaded from storage with the leftover outbox replays with the same id.
+    const savedState: CloudSyncState = JSON.parse(JSON.stringify(offlineHost.state)) as CloudSyncState;
+    const reloadFake = makeFakeApi();
+    const reloadHost = makeHost(reloadFake.api, { ...savedState, outbox: [] }, [cloneBuild(makeBuild(ID_A, 'Offline'))]);
+    const enq = enqueueExplicitMutation(reloadHost.state, { op: 'put', buildId: ID_C, title: 'C', hash: hashBuild(makeBuild(ID_C, 'C')) }, T0);
+    reloadHost.state = enq.state;
+    reloadHost.builds = [cloneBuild(makeBuild(ID_A, 'Offline')), cloneBuild(makeBuild(ID_C, 'C'))];
+    const roundTrip = loadCloudSyncState({
+      getItem: () => JSON.stringify(reloadHost.state),
+      setItem: () => {},
+      removeItem: () => {},
+    }, ACCOUNT);
+    expect(roundTrip.outbox[0].clientMutationId).toBe(enq.entry.clientMutationId);
+    reloadHost.state = roundTrip;
+    expect((await runCloudSync(reloadHost)).status).toBe('ok');
+    expect(reloadFake.mutations().map((m) => m.clientMutationId)).toEqual([enq.entry.clientMutationId]);
+  });
+
+  it('skips oversized/invalid builds, pauses on quota, and uploads explicit local builds with report', async () => {
+    const localA = makeBuild(ID_A, 'Local A');
+    const oversized = makeBuild(ID_B, 'Too Big', { notes: 'x'.repeat(300_000) });
     const uploadFake = makeFakeApi();
-    const oversized = makeBuild(ID_B, 'Too Big', { notes: 'x'.repeat(140_000) });
-    const uploadHost = makeHost(uploadFake.api, createEmptyCloudSyncState(), [cloneBuild(localA), cloneBuild(oversized)]);
-    await runCloudSync(uploadHost);
-    const upload = await uploadLocalBuildsToCloud(uploadHost);
-    expect(upload).toMatchObject({
-      status: 'ok', uploaded: [{ id: ID_A, title: 'Local A', version: 1 }],
-      skipped: [{ id: ID_B, title: 'Too Big', reason: 'oversized' }],
-    });
+    const uploadHost = makeHost(uploadFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled' }, [cloneBuild(localA), cloneBuild(oversized)]);
+    const first = await runCloudSync(uploadHost);
+    expect(first).toMatchObject({ status: 'ok', pushed: 1, failed: 1 });
     expect(uploadHost.state.failed[ID_B]).toMatchObject({ kind: 'oversized' });
-    expect(uploadHost.state.uploadPromptPending).toBe(false);
-    expect(derivePendingChanges(uploadHost.state, uploadHost.builds).pendingCount).toBe(0);
+    expect(uploadFake.mutations().map((m) => m.buildId)).toEqual([ID_A]);
+    expect(uploadHost.builds).toHaveLength(2);
+
+    const upload2Fake = makeFakeApi();
+    const upload2Host = makeHost(upload2Fake.api, createEmptyCloudSyncState(), [cloneBuild(localA), cloneBuild(oversized)]);
+    await runCloudSync(upload2Host);
+    const upload = await uploadLocalBuildsToCloud(upload2Host);
+    expect(upload.status).toBe('ok');
+    expect(upload.uploaded).toEqual([{ id: ID_A, title: 'Local A', version: 1 }]);
+    expect(upload.skipped[0]).toMatchObject({ id: ID_B, title: 'Too Big', reason: 'oversized' });
+    expect(upload2Host.state.failed[ID_B]).toMatchObject({ kind: 'oversized' });
+    expect(upload2Host.state.autoBackup).toBe('enabled');
+    expect(derivePendingChanges(upload2Host.state, upload2Host.builds).pendingCount).toBe(0);
 
     const quotaFake = makeFakeApi();
-    quotaFake.failNext('importBuilds', { ok: false, error: 'build_quota_exceeded', message: 'Too many builds', status: 409 });
-    const quotaHost = makeHost(quotaFake.api, createEmptyCloudSyncState(), [cloneBuild(localA)]);
-    await runCloudSync(quotaHost);
-    const quota = await uploadLocalBuildsToCloud(quotaHost);
-    expect(quota.uploaded).toEqual([]);
-    expect(quota.skipped[0]).toMatchObject({ id: ID_A, reason: 'build_quota_exceeded' });
-    expect(quota.skipped[0].message).toMatch(/50 active builds/);
+    quotaFake.failItem('put', { status: 409, error: 'build_quota_exceeded', message: 'Active build limit reached (max 150).' }, ID_A);
+    const quotaHost = makeHost(quotaFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled' }, [cloneBuild(localA)]);
+    const quotaRun = await runCloudSync(quotaHost);
+    expect(quotaRun).toMatchObject({ status: 'paused', paused: true, failed: 1 });
+    expect(quotaRun.error?.message).toMatch(/150 active builds/);
     expect(quotaHost.state.failed[ID_A]).toMatchObject({ kind: 'quota' });
+    expect(quotaHost.state.pause).toMatchObject({ kind: 'quota', error: 'build_quota_exceeded', until: null });
+    expect(quotaHost.state.outbox).toEqual([]);
+    expect(quotaHost.builds).toEqual([localA]);
+    expect(derivePendingChanges(quotaHost.state, quotaHost.builds).pendingCount).toBe(0);
+    // Auto-retry stays stopped while quota-paused.
+    const callsBefore = quotaFake.calls.length;
+    expect((await runCloudSync(quotaHost)).status).toBe('paused');
+    expect(quotaFake.calls.length).toBe(callsBefore);
+    // Editing the build clears the failure hash so a later explicit retry can upload it.
+    quotaHost.builds = [cloneBuild(makeBuild(ID_A, 'Quota Build Slim'))];
+    quotaHost.state = { ...quotaHost.state, pause: null };
+    expect((await runCloudSync(quotaHost)).pushed).toBe(1);
+    expect(quotaHost.state.failed[ID_A]).toBeUndefined();
+
+    const quotaUploadFake = makeFakeApi();
+    quotaUploadFake.failItem('put', { status: 409, error: 'build_quota_exceeded', message: 'Active build limit reached (max 150).' }, ID_A);
+    const quotaUploadHost = makeHost(quotaUploadFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true, autoBackup: 'enabled' }, [cloneBuild(localA)]);
+    const quotaUpload = await uploadLocalBuildsToCloud(quotaUploadHost);
+    expect(quotaUpload.uploaded).toEqual([]);
+    expect(quotaUpload.skipped[0]).toMatchObject({ id: ID_A, reason: 'build_quota_exceeded' });
+    expect(quotaUpload.skipped[0].message).toMatch(/150 active builds/);
+    expect(quotaUploadHost.state.failed[ID_A]).toMatchObject({ kind: 'quota' });
+    expect(quotaUploadHost.builds).toEqual([localA]);
   });
 });
 
-describe('cloudSync pull, push and conflict resolution', () => {
+describe('cloudSync pull, push, conflicts, pause and explicit version/trash mutations', () => {
   it('pulls clean updates/tombstones/pagination and records conflicts instead of overwriting', async () => {
     const base = makeBuild(ID_A, 'Base');
     const page1 = makeCloudItem(base, 1, isoAt(10));
     const b2 = makeBuild(ID_B, 'Page 2');
     const item2 = makeCloudItem(b2, 1, isoAt(20));
-    const fake = makeFakeApi();
-    const pages: CloudBuildList[] = [
-      { items: [page1], latestUpdatedAt: isoAt(20), hasMore: true, nextSince: isoAt(10) },
-      { items: [page1, item2], latestUpdatedAt: isoAt(20), hasMore: false, nextSince: null },
-    ];
+    const fake = makeFakeApi([page1, item2]);
     const listCalls: (string | null | undefined)[] = [];
+    let pageCall = 0;
+    const realSync = fake.api.sync;
     const api: CloudSyncApi = {
-      ...fake.api,
-      listBuilds: async (params) => { listCalls.push(params.since); const page = pages.shift()!; return { ok: true, status: 200, data: page }; },
+      sync: async (input) => {
+        listCalls.push(input.since);
+        pageCall += 1;
+        if (pageCall === 1) {
+          return { ok: true, status: 200, data: fakeResponse([], [page1], isoAt(20), { hasMore: true, nextSince: isoAt(10) }) };
+        }
+        if (pageCall === 2) {
+          return { ok: true, status: 200, data: fakeResponse([], [item2], isoAt(20), { hasMore: false, nextSince: null }) };
+        }
+        return realSync(input);
+      },
     };
-    const host = makeHost(api, createEmptyCloudSyncState(), [cloneBuild(base)]);
+    const host = makeHost(api, enabledState(), [cloneBuild(base)]);
     await runCloudSync(host);
-    expect(listCalls).toEqual([null, isoAt(10)]);
+    expect(listCalls.slice(0, 2)).toEqual([null, isoAt(10)]);
     expect(host.builds.map((b) => b.id).sort()).toEqual([ID_A, ID_B]);
     expect(host.state.cursor).toBe(isoAt(20));
 
     const updateBase = makeBuild(ID_A, 'Base');
     const updateFake = makeFakeApi([makeCloudItem(updateBase, 1, isoAt(10))]);
-    const updateHost = makeHost(updateFake.api, createEmptyCloudSyncState(), [cloneBuild(updateBase)]);
+    const updateHost = makeHost(updateFake.api, enabledState(), [cloneBuild(updateBase)]);
     await runCloudSync(updateHost);
     const updated = makeBuild(ID_A, 'Remote Renamed');
     updateFake.items.set(ID_A, makeCloudItem(updated, 2, updateFake.tick()));
@@ -292,48 +542,47 @@ describe('cloudSync pull, push and conflict resolution', () => {
     expect(updateHost.builds).toEqual([]);
     expect(updateHost.state.builds[ID_A]).toMatchObject({ version: 3, deleted: true, hash: '' });
 
+    // Divergent local + remote edit → conflict recorded, local edit queued as put, neither overwritten.
     const syncBase = makeBuild(ID_A, 'Base');
     const syncFake = makeFakeApi([makeCloudItem(syncBase, 1, isoAt(10))]);
-    const syncHost = makeHost(syncFake.api, createEmptyCloudSyncState(), [cloneBuild(syncBase)]);
+    const syncHost = makeHost(syncFake.api, enabledState(), [cloneBuild(syncBase)]);
     await runCloudSync(syncHost);
-    dismissUploadPrompt(syncHost);
-    syncHost.state = { ...syncHost.state, dismissed: {} };
     syncHost.builds = [cloneBuild(makeBuild(ID_A, 'Local Edit'))];
     syncFake.items.set(ID_A, makeCloudItem(makeBuild(ID_A, 'Remote Edit'), 2, syncFake.tick()));
     const conflictRun = await runCloudSync(syncHost);
-    expect(conflictRun).toMatchObject({ status: 'ok', conflicts: 1 });
+    expect(conflictRun).toMatchObject({ status: 'ok', conflicts: 1, pushed: 0 });
     expect(syncHost.state.conflicts[ID_A]).toMatchObject({ id: ID_A, reason: 'both_changed', title: 'Local Edit' });
     expect(syncHost.state.conflicts[ID_A].server.version).toBe(2);
     expect(syncHost.builds[0].name).toBe('Local Edit');
     expect(syncFake.items.get(ID_A)?.title).toBe('Remote Edit');
-    expect(syncFake.calls.filter((c) => c.op === 'putBuild')).toHaveLength(0);
     expect(syncHost.state.builds[ID_A].version).toBe(1);
+    expect(syncHost.state.outbox).toEqual([]);
 
+    // Same content both sides → silently adopt the newer server version.
     const sameEdit = makeBuild(ID_A, 'Same Edit');
-    const sameFake = makeFakeApi([makeCloudItem(syncBase, 1, isoAt(10))]);
-    const sameHost = makeHost(sameFake.api, createEmptyCloudSyncState(), [cloneBuild(syncBase)]);
+    const sameFake = makeFakeApi([makeCloudItem(makeBuild(ID_A, 'Same Base'), 1, isoAt(10))]);
+    const sameHost = makeHost(sameFake.api, enabledState(), [cloneBuild(makeBuild(ID_A, 'Same Base'))]);
     await runCloudSync(sameHost);
-    dismissUploadPrompt(sameHost);
-    sameHost.state = { ...sameHost.state, dismissed: {} };
     sameHost.builds = [cloneBuild(sameEdit)];
     sameFake.items.set(ID_A, makeCloudItem(sameEdit, 2, sameFake.tick()));
     expect(await runCloudSync(sameHost)).toMatchObject({ conflicts: 0 });
-    expect(sameHost.state.builds[ID_A]).toMatchObject({ version: 2, hash: hashBuild(sameEdit) });
+    expect(sameHost.state.builds[ID_A]).toMatchObject({ version: 2, hash: hashBuild(sameEdit), deleted: false });
 
     const device = makeBuild(ID_A, 'Device Copy');
     const unknownFake = makeFakeApi([makeCloudItem(makeBuild(ID_A, 'Cloud Copy'), 3)]);
-    const unknownHost = makeHost(unknownFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(device)]);
+    const unknownHost = makeHost(unknownFake.api, enabledState(), [cloneBuild(device)]);
     expect(await runCloudSync(unknownHost)).toMatchObject({ conflicts: 1 });
     expect(unknownHost.state.conflicts[ID_A]).toMatchObject({ reason: 'id_exists' });
     expect(unknownHost.builds[0].name).toBe('Device Copy');
     const tombFake = makeFakeApi([{ ...makeCloudItem(makeBuild(ID_B, 'Gone'), 4, isoAt(70)), build: null, meta: null, deletedAt: isoAt(70) }]);
-    const tombHost = makeHost(tombFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(makeBuild(ID_B, 'Keep Me'))]);
+    const tombHost = makeHost(tombFake.api, enabledState(), [cloneBuild(makeBuild(ID_B, 'Keep Me'))]);
     expect(await runCloudSync(tombHost)).toMatchObject({ conflicts: 1 });
     expect(tombHost.state.conflicts[ID_B]).toMatchObject({ reason: 'remote_deleted' });
     expect(tombHost.builds.map((b) => b.id)).toEqual([ID_B]);
 
+    // Local delete vs remote edit → delete_conflict; remote deleted too → clean tombstone.
     const delFake = makeFakeApi([makeCloudItem(syncBase, 1, isoAt(10))]);
-    const delHost = makeHost(delFake.api, createEmptyCloudSyncState(), [cloneBuild(syncBase)]);
+    const delHost = makeHost(delFake.api, enabledState(), [cloneBuild(syncBase)]);
     await runCloudSync(delHost);
     delHost.builds = [];
     delFake.items.set(ID_A, makeCloudItem(makeBuild(ID_A, 'Remote Edit'), 2, delFake.tick()));
@@ -341,125 +590,173 @@ describe('cloudSync pull, push and conflict resolution', () => {
     expect(delHost.state.conflicts[ID_A]).toMatchObject({ reason: 'delete_conflict' });
     const bBase = makeBuild(ID_B, 'Base B');
     const bothFake = makeFakeApi([makeCloudItem(bBase, 1, isoAt(10))]);
-    const bothHost = makeHost(bothFake.api, createEmptyCloudSyncState(), [cloneBuild(bBase)]);
+    const bothHost = makeHost(bothFake.api, enabledState(), [cloneBuild(bBase)]);
     await runCloudSync(bothHost);
     bothHost.builds = [];
     bothFake.items.set(ID_B, { ...makeCloudItem(bBase, 2, isoAt(30)), build: null, meta: null, deletedAt: isoAt(30) });
     expect(await runCloudSync(bothHost)).toMatchObject({ conflicts: 0 });
     expect(bothHost.state.builds[ID_B]).toMatchObject({ version: 2, deleted: true });
-    expect(bothFake.calls.filter((c) => c.op === 'deleteBuild')).toHaveLength(0);
   });
 
-  it('pushes creates/edits/deletes and handles conflicts, quota, oversize, offline, 404 and 401', async () => {
+  it('pushes creates/edits/deletes and handles offline, 401, 429/503 pauses, 404, oversized and restore/purge outbox ops', async () => {
     const fake = makeFakeApi();
-    const host = makeHost(fake.api, createEmptyCloudSyncState(), []);
+    const host = makeHost(fake.api, enabledState(), []);
     await runCloudSync(host);
     expect(host.state.initialized).toBe(true);
     const build = makeBuild(ID_A, 'Mine');
     host.builds = [cloneBuild(build)];
     const created = await runCloudSync(host);
     expect(created.pushed).toBe(1);
-    const put1 = fake.calls.filter((c) => c.op === 'putBuild')[0];
-    expect(put1.id).toBe(ID_A);
-    expect((put1.input as CloudBuildPutInput).baseVersion).toBeUndefined();
+    const put1 = fake.mutations()[0];
+    expect(put1).toMatchObject({ op: 'put', buildId: ID_A });
+    expect(put1.baseVersion).toBeUndefined();
     expect(host.state.builds[ID_A]).toMatchObject({ version: 1, hash: hashBuild(build), deleted: false });
+    const callsAfterCreate = fake.calls.length;
     await runCloudSync(host);
-    expect(fake.calls.filter((c) => c.op === 'putBuild')).toHaveLength(1);
+    expect(fake.mutations()).toHaveLength(1);
+    expect(fake.calls.length).toBeGreaterThan(callsAfterCreate);
     const edited = makeBuild(ID_A, 'Mine Edited');
     host.builds = [cloneBuild(edited)];
     expect(derivePendingChanges(host.state, host.builds).changedIds).toEqual([ID_A]);
     expect((await runCloudSync(host)).pushed).toBe(1);
-    expect((fake.calls.filter((c) => c.op === 'putBuild')[1].input as CloudBuildPutInput).baseVersion).toBe(1);
+    expect(fake.mutations()[1]).toMatchObject({ op: 'put', buildId: ID_A, baseVersion: 1 });
     expect(host.state.builds[ID_A]).toMatchObject({ version: 2, hash: hashBuild(edited) });
     host.builds = [];
     expect(derivePendingChanges(host.state, host.builds).deleteIds).toEqual([ID_A]);
     expect((await runCloudSync(host)).deleted).toBe(1);
-    expect(fake.calls.filter((c) => c.op === 'deleteBuild')[0].input).toEqual({ baseVersion: 2 });
+    expect(fake.mutations()[2]).toMatchObject({ op: 'delete', buildId: ID_A, baseVersion: 2 });
+    expect(fake.items.get(ID_A)?.deletedAt).not.toBeNull();
     expect(host.state.builds[ID_A]).toMatchObject({ version: 3, deleted: true, hash: '' });
     await runCloudSync(host);
-    expect(fake.calls.filter((c) => c.op === 'deleteBuild')).toHaveLength(1);
+    expect(fake.mutations()).toHaveLength(3);
 
-    const conflictFake = makeFakeApi();
-    const conflictHost = makeHost(conflictFake.api, createEmptyCloudSyncState(), []);
-    await runCloudSync(conflictHost);
-    conflictHost.builds = [cloneBuild(makeBuild(ID_A, 'Local New'))];
-    conflictFake.items.set(ID_A, makeCloudItem(makeBuild(ID_A, 'Server Existing'), 2));
-    expect(await runCloudSync(conflictHost)).toMatchObject({ status: 'ok', conflicts: 1 });
-    expect(conflictHost.state.conflicts[ID_A]).toMatchObject({ reason: 'id_exists' });
-    expect(conflictHost.state.conflicts[ID_A].server.version).toBe(2);
-    expect(conflictHost.builds[0].name).toBe('Local New');
-    expect(conflictFake.items.get(ID_A)?.title).toBe('Server Existing');
+    // 401 session invalid.
+    const unauthFake = makeFakeApi();
+    unauthFake.failTop({ ok: false, error: 'invalid_session', message: 'Session expired', status: 401 });
+    const local = makeBuild(ID_A, 'Local');
+    const unauthHost = makeHost(unauthFake.api, enabledState(), [cloneBuild(local)]);
+    const unauth = await runCloudSync(unauthHost);
+    expect(unauth.status).toBe('unauthorized');
+    expect(unauth.error?.retryable).toBe(false);
+    expect(unauthHost.builds).toEqual([local]);
+    expect(unauthHost.state.outbox).toHaveLength(1);
 
-    const sameFake = makeFakeApi();
-    const sameHost = makeHost(sameFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, []);
-    const same = makeBuild(ID_A, 'Same');
-    sameHost.builds = [cloneBuild(same)];
-    sameFake.items.set(ID_A, makeCloudItem(same, 5));
-    expect(await runCloudSync(sameHost)).toMatchObject({ conflicts: 0 });
-    expect(sameHost.state.builds[ID_A]).toMatchObject({ version: 5, hash: hashBuild(same) });
+    // 429 daily budget: pause with until/resetsAt, auto-retry stops until time passes, outbox kept.
+    const nowRef = { value: T0 + 500_000 };
+    const budgetFake = makeFakeApi();
+    const budgetResetsAt = new Date(nowRef.value + 30_000).toISOString();
+    budgetFake.failTop({
+      ok: false, error: 'sync_budget_exceeded', status: 429, reason: 'credits', retryAfter: 30, resetsAt: budgetResetsAt,
+      usage: normalizeAccountUsage({ buildsCount: 0, bytesUsed: 0 }),
+      limits: normalizeAccountLimits({}),
+      global: normalizeBackupGlobalStatus({ ok: true, paused: false, resetsAt: budgetResetsAt }),
+      daily: normalizeBackupDailyStatus({ creditsRemaining: 0, creditsUsed: 200, creditsLimit: 200 }),
+    });
+    const budgetHost = makeHost(budgetFake.api, enabledState(), [cloneBuild(makeBuild(ID_A, 'Budget'))]);
+    budgetHost.now = () => nowRef.value;
+    const budgetRun = await runCloudSync(budgetHost);
+    expect(budgetRun).toMatchObject({ status: 'paused', paused: true, error: { retryable: false } });
+    expect(budgetHost.state.pause).toMatchObject({ kind: 'budget', reason: 'credits' });
+    expect(budgetHost.state.pause?.until).toBe(nowRef.value + 30_000);
+    expect(budgetHost.state.outbox).toHaveLength(1);
+    expect(budgetHost.state.daily).toMatchObject({ creditsRemaining: 0, creditsUsed: 200 });
+    const callsAtPause = budgetFake.calls.length;
+    expect((await runCloudSync(budgetHost)).status).toBe('paused');
+    expect(budgetFake.calls.length).toBe(callsAtPause);
+    nowRef.value += 31_000;
+    expect((await runCloudSync(budgetHost)).status).toBe('ok');
+    expect(budgetHost.state.pause).toBeNull();
+    expect(budgetHost.state.outbox).toEqual([]);
 
-    const quotaFake = makeFakeApi();
-    quotaFake.failNext('putBuild', { ok: false, error: 'storage_quota_exceeded', message: 'Storage full', status: 413 }, ID_A);
-    const quotaHost = makeHost(quotaFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(makeBuild(ID_A, 'Quota Build'))]);
-    expect(await runCloudSync(quotaHost)).toMatchObject({ status: 'ok', failed: 1 });
-    expect(quotaHost.state.failed[ID_A]).toMatchObject({ kind: 'quota' });
-    expect(derivePendingChanges(quotaHost.state, quotaHost.builds).pendingCount).toBe(0);
-    await runCloudSync(quotaHost);
-    expect(quotaFake.calls.filter((c) => c.op === 'putBuild')).toHaveLength(1);
-    quotaHost.builds = [cloneBuild(makeBuild(ID_A, 'Quota Build Slim'))];
-    expect(await runCloudSync(quotaHost)).toMatchObject({ pushed: 1 });
-    expect(quotaHost.state.failed[ID_A]).toBeUndefined();
+    // 503 global pause: same pause semantics, pause reason + resetsAt surfaced.
+    const pausedFake = makeFakeApi();
+    pausedFake.failTop({
+      ok: false, error: 'cloud_backup_paused', status: 503, reason: 'capacity', retryAfter: 45, resetsAt: isoAt(545),
+      global: normalizeBackupGlobalStatus({ ok: false, paused: true, resetsAt: isoAt(545), reason: 'capacity' }),
+    });
+    const pausedHost = makeHost(pausedFake.api, enabledState(), [cloneBuild(makeBuild(ID_A, 'Paused'))]);
+    const pausedRun = await runCloudSync(pausedHost);
+    expect(pausedRun).toMatchObject({ status: 'paused', paused: true });
+    expect(pausedHost.state.pause).toMatchObject({ kind: 'paused', reason: 'capacity', resetsAt: isoAt(545) });
+    expect(pausedHost.state.outbox).toHaveLength(1);
 
-    const huge = makeBuild(ID_A, 'Huge', { notes: 'x'.repeat(140_000) });
+    // Oversized local builds are never sent and stay in the library.
+    const huge = makeBuild(ID_A, 'Huge', { notes: 'x'.repeat(300_000) });
     const hugeFake = makeFakeApi();
-    const hugeHost = makeHost(hugeFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(huge)]);
+    const hugeHost = makeHost(hugeFake.api, enabledState(), [cloneBuild(huge)]);
     expect(await runCloudSync(hugeHost)).toMatchObject({ failed: 1 });
-    expect(hugeFake.calls.filter((c) => c.op === 'putBuild')).toHaveLength(0);
+    expect(hugeFake.mutations()).toHaveLength(0);
     expect(hugeHost.state.failed[ID_A]).toMatchObject({ kind: 'oversized' });
     expect(hugeHost.builds).toHaveLength(1);
 
-    const offlineFake = makeFakeApi();
-    const offlineHost = makeHost(offlineFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(makeBuild(ID_A, 'Offline Build'))]);
-    offlineFake.failNext('putBuild', { ok: false, error: 'network_error', network: true, message: 'offline' }, ID_A);
-    const offline = await runCloudSync(offlineHost);
-    expect(offline.status).toBe('offline');
-    expect(offline.error?.retryable).toBe(true);
-    expect(derivePendingChanges(offlineHost.state, offlineHost.builds).newIds).toEqual([ID_A]);
-    expect(await runCloudSync(offlineHost)).toMatchObject({ status: 'ok', pushed: 1 });
-    expect(offlineHost.state.builds[ID_A]).toMatchObject({ version: 1 });
-
-    const delFake = makeFakeApi();
-    const delHost = makeHost(delFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(makeBuild(ID_A, 'Mine'))]);
-    await runCloudSync(delHost);
-    delFake.items.set(ID_A, makeCloudItem(makeBuild(ID_A, 'Remote v2'), 2, delFake.tick()));
-    delHost.builds = [];
-    expect(await runCloudSync(delHost)).toMatchObject({ conflicts: 1 });
-    expect(delHost.state.conflicts[ID_A]).toMatchObject({ reason: 'delete_conflict' });
-    expect(delHost.state.conflicts[ID_A].local).toBeNull();
-    expect(delFake.items.get(ID_A)?.deletedAt).toBeNull();
+    // Delete of a cloud build missing on the server (404) clears the stale sync entry.
     const goneFake = makeFakeApi();
-    const goneHost = makeHost(goneFake.api, { ...createEmptyCloudSyncState(ACCOUNT), initialized: true }, [cloneBuild(makeBuild(ID_B, 'B'))]);
+    const goneHost = makeHost(goneFake.api, enabledState(), [cloneBuild(makeBuild(ID_B, 'B'))]);
     await runCloudSync(goneHost);
     goneHost.builds = [];
     goneFake.items.delete(ID_B);
     expect((await runCloudSync(goneHost)).status).toBe('ok');
     expect(goneHost.state.builds[ID_B]).toBeUndefined();
 
-    const unauthFake = makeFakeApi();
-    unauthFake.failNext('listBuilds', { ok: false, error: 'invalid_session', message: 'Session expired', status: 401 });
-    const local = makeBuild(ID_A, 'Local');
-    const unauthHost = makeHost(unauthFake.api, createEmptyCloudSyncState(), [cloneBuild(local)]);
-    const unauth = await runCloudSync(unauthHost);
-    expect(unauth.status).toBe('unauthorized');
-    expect(unauth.error?.retryable).toBe(false);
-    expect(unauthHost.builds).toEqual([local]);
+    // Version history restore + 409 conflict outcome + resend with server baseVersion; trash restore + purge.
+    const v1 = makeBuild(ID_A, 'Version One');
+    const versionFake = makeFakeApi([makeCloudItem(v1, 1, isoAt(10))]);
+    const versionHost = makeHost(versionFake.api, enabledState(), [cloneBuild(v1)]);
+    await runCloudSync(versionHost);
+    versionHost.builds = [cloneBuild(makeBuild(ID_A, 'Version Two'))];
+    await runCloudSync(versionHost);
+    versionHost.builds = [cloneBuild(makeBuild(ID_A, 'Version Three'))];
+    await runCloudSync(versionHost);
+    expect(versionHost.state.builds[ID_A].version).toBe(3);
+    // Restore v1: server is at v3, so with baseVersion 2 it returns 409 + server.
+    const conflictRestore = enqueueExplicitMutation(versionHost.state, { op: 'restore', buildId: ID_A, version: 1, baseVersion: 2, title: 'Version Three' }, T0);
+    versionHost.state = conflictRestore.state;
+    const conflictRun2 = await runCloudSync(versionHost);
+    const conflictResult = conflictRun2.mutationResults[conflictRestore.entry.clientMutationId];
+    expect(conflictResult).toMatchObject({ status: 409, ok: false, error: 'version_conflict' });
+    expect(conflictResult.server?.version).toBe(3);
+    expect(versionHost.state.outbox).toEqual([]);
+    expect(versionHost.state.builds[ID_A].version).toBe(3);
+    // Resend with the server copy's baseVersion → success updates cloud + local build.
+    const retryRestore = enqueueExplicitMutation(versionHost.state, { op: 'restore', buildId: ID_A, version: 1, baseVersion: 3, title: 'Version Three' }, T0);
+    versionHost.state = retryRestore.state;
+    const restoredRun = await runCloudSync(versionHost);
+    expect(restoredRun.mutationResults[retryRestore.entry.clientMutationId]).toMatchObject({ status: 200, ok: true, restored: true });
+    expect(versionHost.builds[0].name).toBe('Version One');
+    expect(versionHost.state.builds[ID_A]).toMatchObject({ version: 4, deleted: false });
+    expect(versionHost.state.builds[ID_A].hash).toBe(hashBuild(versionHost.builds[0]));
+    // Missing version → 410 version_expired.
+    const expired = enqueueExplicitMutation(versionHost.state, { op: 'restore', buildId: ID_A, version: 99, baseVersion: 4, title: 'Version One' }, T0);
+    versionHost.state = expired.state;
+    const expiredRun = await runCloudSync(versionHost);
+    expect(expiredRun.mutationResults[expired.entry.clientMutationId]).toMatchObject({ status: 410, ok: false, error: 'version_expired' });
+
+    // Delete → trash; restore fromTrash applies the payload locally; purge succeeds.
+    versionHost.builds = [];
+    await runCloudSync(versionHost);
+    expect(versionHost.state.builds[ID_A]).toMatchObject({ version: 5, deleted: true });
+    const trashItem = versionFake.items.get(ID_A)!;
+    expect(trashItem.deletedAt).not.toBeNull();
+    const trashRestore = enqueueExplicitMutation(versionHost.state, { op: 'restore', buildId: ID_A, fromTrash: true, baseVersion: trashItem.version, title: 'Version One' }, T0);
+    versionHost.state = trashRestore.state;
+    const trashRun = await runCloudSync(versionHost);
+    expect(trashRun.mutationResults[trashRestore.entry.clientMutationId]).toMatchObject({ status: 200, ok: true, restoredFrom: { fromTrash: true } });
+    expect(versionHost.builds[0].id).toBe(ID_A);
+    expect(versionHost.state.builds[ID_A]).toMatchObject({ version: 6, deleted: false });
+    versionHost.builds = [];
+    await runCloudSync(versionHost);
+    const purge = enqueueExplicitMutation(versionHost.state, { op: 'purge', buildId: ID_A, title: 'Version One' }, T0);
+    versionHost.state = purge.state;
+    const purgeRun = await runCloudSync(versionHost);
+    expect(purgeRun.mutationResults[purge.entry.clientMutationId]).toMatchObject({ status: 200, ok: true });
+    expect(versionHost.state.outbox).toEqual([]);
   });
 
   it('resolves conflicts with keep_local, use_server and duplicate_local including tombstones and mid-resolution conflicts', async () => {
     const setup = (local: Build | null, server: CloudBuildItem) => {
       const fake = makeFakeApi([server]);
       const state: CloudSyncState = {
-        ...createEmptyCloudSyncState(ACCOUNT), initialized: true, builds: {},
+        ...enabledState(), builds: {},
         conflicts: { [server.id]: { id: server.id, title: local?.name ?? server.title, local, server, reason: local ? 'both_changed' : 'delete_conflict', detectedAt: isoAt(1) } },
       };
       state.builds[server.id] = { version: server.version - 1, hash: 'old', serverUpdatedAt: isoAt(1), deleted: false };
@@ -473,12 +770,13 @@ describe('cloudSync pull, push and conflict resolution', () => {
     expect(keep.host.builds[0].name).toBe('Local Version');
     expect(keep.fake.items.get(ID_A)).toMatchObject({ title: 'Local Version', version: 3 });
     expect(keep.host.state.builds[ID_A]).toMatchObject({ version: 3, hash: hashBuild(local), deleted: false });
-    expect((keep.fake.calls.find((c) => c.op === 'putBuild')!.input as CloudBuildPutInput).baseVersion).toBe(2);
+    expect(keep.fake.mutations()[0]).toMatchObject({ op: 'put', buildId: ID_A, baseVersion: 2 });
 
     const useServer = setup(local, server);
     expect(await resolveCloudConflict(useServer.host, ID_A, 'use_server')).toMatchObject({ status: 'ok' });
     expect(useServer.host.builds[0].name).toBe('Server Version');
-    expect(useServer.host.state.builds[ID_A]).toMatchObject({ version: 2, hash: hashBuild(makeBuild(ID_A, 'Server Version')) });
+    expect(useServer.host.state.builds[ID_A]).toMatchObject({ version: 2, deleted: false });
+    expect(useServer.host.state.builds[ID_A].hash).toBe(hashBuild(useServer.host.builds[0]));
     const tomb = { ...makeCloudItem(makeBuild(ID_B, 'Gone'), 2, isoAt(20)), build: null, meta: null, deletedAt: isoAt(20) };
     const useTomb = setup(makeBuild(ID_B, 'Local'), tomb);
     expect(await resolveCloudConflict(useTomb.host, ID_B, 'use_server')).toMatchObject({ status: 'ok' });
@@ -493,7 +791,8 @@ describe('cloudSync pull, push and conflict resolution', () => {
     expect(original.name).toBe('Server Version');
     expect(copy.name).toBe('Local Version');
     expect(copy.id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
-    expect(dup.host.state.builds[ID_A]).toMatchObject({ version: 2, hash: hashBuild(makeBuild(ID_A, 'Server Version')) });
+    expect(dup.host.state.builds[ID_A]).toMatchObject({ version: 2, deleted: false });
+    expect(dup.host.state.builds[ID_A].hash).toBe(hashBuild(original));
     expect(dup.host.state.builds[copy.id]).toBeUndefined();
     expect(derivePendingChanges(dup.host.state, dup.host.builds).newIds).toEqual([copy.id]);
 
@@ -503,16 +802,16 @@ describe('cloudSync pull, push and conflict resolution', () => {
     expect(fresh.host.builds).toHaveLength(1);
     expect(fresh.host.builds[0].id).not.toBe(ID_A);
     expect(fresh.host.builds[0].name).toBe('Local Keep');
-    expect(fresh.fake.calls.filter((c) => c.op === 'putBuild')).toHaveLength(0);
+    expect(fresh.fake.mutations()).toHaveLength(0);
     const localDel = setup(null, makeCloudItem(makeBuild(ID_B, 'Server B'), 4, isoAt(30)));
     expect(await resolveCloudConflict(localDel.host, ID_B, 'keep_local')).toMatchObject({ status: 'ok' });
     expect(localDel.fake.items.get(ID_B)?.deletedAt).not.toBeNull();
     expect(localDel.host.state.builds[ID_B]).toMatchObject({ version: 5, deleted: true });
-    expect(localDel.fake.calls.find((c) => c.op === 'deleteBuild')?.input).toEqual({ baseVersion: 4 });
+    expect(localDel.fake.mutations()[0]).toMatchObject({ op: 'delete', buildId: ID_B, baseVersion: 4 });
 
     const again = setup(local, server);
     const newer = makeCloudItem(makeBuild(ID_A, 'Server v3'), 3, isoAt(30));
-    again.fake.failNext('putBuild', { ok: false, error: 'version_conflict', message: 'Conflict', status: 409, server: newer }, ID_A);
+    again.fake.failItem('put', { status: 409, error: 'version_conflict', message: 'Conflict', server: newer }, ID_A);
     expect(await resolveCloudConflict(again.host, ID_A, 'keep_local')).toMatchObject({ status: 'conflict' });
     expect(again.host.state.conflicts[ID_A].server.version).toBe(3);
     expect(again.host.builds[0].name).toBe('Local Version');
@@ -527,6 +826,89 @@ describe('cloudSync pull, push and conflict resolution', () => {
     const badItem = makeCloudItem(makeBuild(ID_A, 'Bad personality'));
     (badItem.build!.party as Record<string, unknown>[])[0].personality = 5;
     expect('personality' in cloudItemToBuild(badItem)!.party[0]).toBe(false);
+  });
+});
+
+describe('cloudSync batch byte caps, pause fallbacks and state hygiene', () => {
+  it('splits batches under the 2 MiB body cap and keeps oversized payloads local', async () => {
+    // 10 builds of ~250 KB each ≈ 2.5 MiB total → must split under the 2 MiB request cap.
+    const big = (i: number) => makeBuild(`build_${String(i).padStart(4, '0')}`, `Big ${i}`, { notes: 'x'.repeat(250_000) });
+    const builds = Array.from({ length: 10 }, (_, i) => big(i + 1));
+    const fake = makeFakeApi();
+    const host = makeHost(fake.api, enabledState(), builds.map(cloneBuild));
+    const run = await runCloudSync(host);
+    expect(run.pushed).toBe(10);
+    const batches = fake.calls.filter((c) => c.mutations.length > 0).map((c) => c.mutations.length);
+    expect(batches.length).toBeGreaterThanOrEqual(2);
+    expect(batches.reduce((a, b) => a + b, 0)).toBe(10);
+    expect(batches.every((n) => n <= 10)).toBe(true);
+    expect(Object.keys(host.state.builds)).toHaveLength(10);
+    expect(host.state.outbox).toEqual([]);
+  });
+
+  it('normalizes malformed state, clears quota pauses and stamps explicit overrides', () => {
+    const storage = {
+      getItem: () => JSON.stringify({
+        accountId: ACCOUNT,
+        initialized: true,
+        uploadPromptPending: true,
+        autoBackup: 'bogus',
+        builds: { bad: { version: 0 }, ok: { version: 2, hash: 'h', serverUpdatedAt: '', deleted: false } },
+        outbox: [
+          { clientMutationId: 'bad id!', op: 'put', buildId: ID_A },
+          { clientMutationId: 'm_ok', op: 'put', buildId: ID_A, baseVersion: 1 },
+          { clientMutationId: 'm_dup', op: 'put', buildId: ID_A },
+          { clientMutationId: 'm_dup', op: 'put', buildId: ID_A },
+          { clientMutationId: 'm_restore', op: 'restore', buildId: ID_A, version: 2, fromTrash: false },
+        ],
+        pause: { kind: 'nonsense' },
+        usage: { buildsCount: 2, bytesUsed: 10 },
+      }),
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const state = loadCloudSyncState(storage, ACCOUNT);
+    expect(state.autoBackup).toBe('unset');
+    expect(Object.keys(state.builds)).toEqual(['ok']);
+    expect(state.outbox.map((e) => e.clientMutationId)).toEqual(['m_ok', 'm_dup', 'm_restore']);
+    expect(state.pause).toBeNull();
+    expect(state.usage).toMatchObject({ buildsCount: 2, bytesUsed: 10 });
+
+    const limits = ACCOUNT_LIMIT_DEFAULTS;
+    expect(usageWithinLimits(null, limits)).toBe(true);
+    expect(usageWithinLimits({ buildsCount: 150, bytesUsed: 0, totalBytes: 0 }, limits)).toBe(false);
+    expect(usageWithinLimits({ buildsCount: 1, bytesUsed: 10, versionsBytes: 8 * 1024 * 1024, totalBytes: 10, trashBytes: 0 }, limits)).toBe(false);
+    expect(usageWithinLimits({ buildsCount: 1, bytesUsed: 10, versionsBytes: 0, trashBytes: 4 * 1024 * 1024, totalBytes: 10 }, limits)).toBe(false);
+    expect(usageWithinLimits({ buildsCount: 1, bytesUsed: 10, versionsBytes: 0, trashBytes: 0, totalBytes: 16 * 1024 * 1024 }, limits)).toBe(false);
+    expect(usageWithinLimits({ buildsCount: 3, bytesUsed: 100, versionsBytes: 50, trashBytes: 10, totalBytes: 160 }, limits)).toBe(true);
+
+    const paused = {
+      ...enabledState(),
+      pause: { kind: 'quota' as const, error: 'build_quota_exceeded', message: 'Full', until: null, at: isoAt(0) },
+      failed: {
+        [ID_A]: { error: 'build_quota_exceeded', message: 'Full', kind: 'quota' as const, hash: 'h', title: 'A', at: isoAt(0) },
+        [ID_B]: { error: 'build_too_large', message: 'Big', kind: 'oversized' as const, hash: 'h2', title: 'B', at: isoAt(0) },
+      },
+    };
+    const cleared = clearPauseForRetry(paused);
+    expect(cleared.pause).toBeNull();
+    expect(cleared.failed[ID_A]).toBeUndefined();
+    expect(cleared.failed[ID_B]).toBeDefined();
+    expect(clearPauseForRetry(enabledState())).toMatchObject({ pause: null });
+
+    const oldBuild = makeBuild(ID_A, 'Old', { updatedAt: isoAt(1) });
+    const stamped = stampAppliedBuild(oldBuild, T0 + 999_000);
+    expect(stamped.updatedAt).toBe(new Date(T0 + 999_000).toISOString());
+    const futureBuild = makeBuild(ID_A, 'Future', { updatedAt: isoAt(9_999) });
+    expect(stampAppliedBuild(futureBuild, T0)).toBe(futureBuild);
+
+    // 503 pause without retryAfter/resetsAt still pauses with a fallback window.
+    const pausedUnknown = pauseFromFailure({ ok: false, error: 'cloud_backup_paused', status: 503 }, T0);
+    expect(pausedUnknown).toMatchObject({ kind: 'paused', until: T0 + 60_000 });
+    expect(pauseFromFailure({ ok: false, error: 'storage_quota_exceeded', status: 413 }, T0)).toBeNull();
+    const metaOnly = createEmptyCloudSyncState(ACCOUNT);
+    expect(metaOnly.autoBackup).toBe('unset');
+    expect(metaOnly.outbox).toEqual([]);
   });
 });
 

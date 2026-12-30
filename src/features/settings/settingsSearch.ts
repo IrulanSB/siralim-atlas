@@ -67,6 +67,9 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
     { id: 'base-mode', label: 'Compare base', keywords: ['base settings', 'sim defaults', 'custom base'] },
   ],
   storage: [
+    { id: 'storage-health', label: 'Storage Health', keywords: ['save status', 'saved', 'saving', 'journal', 'local save', 'protected', 'persistence', 'last local commit'] },
+    { id: 'cloud-backup', label: 'Cloud backup + versions & trash', keywords: ['cloud', 'sync', 'versions', 'trash', 'off-device', 'limits', 'quota', 'usage', 'automatic backup', 'local-only'] },
+    { id: 'install-app', label: 'Install app', keywords: ['install', 'pwa', 'home screen', 'dock', 'safari', 'ios'] },
     { id: 'storage-usage', label: 'Storage usage', keywords: ['usage', 'meter', 'quota', 'full', 'estimate', 'browser storage'] },
     { id: 'build-snapshots', label: 'Build snapshots', keywords: ['snapshot', 'restore', 'undo', 'backup', 'history'] },
     { id: 'protect-storage', label: 'Protect storage', keywords: ['persistent', 'persisted', 'eviction', 'browser storage', 'storage protection'] },
@@ -95,8 +98,10 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
   ],
   account: [
     { id: 'account-status', label: 'Account status', keywords: ['profile', 'signed in', 'guest', 'username', 'display name'] },
-    { id: 'cloud-sync', label: 'Cloud build sync', keywords: ['sync now', 'pending', 'last synced', 'upload local builds', 'conflicts', 'offline'] },
-    { id: 'cloud-usage', label: 'Usage & limits', keywords: ['50 builds', '2 MB', 'storage', 'quota'] },
+    { id: 'cloud-sync', label: 'Cloud build sync', keywords: ['sync now', 'pending', 'last synced', 'upload local builds', 'conflicts', 'offline', 'automatic backup', 'local-only', 'outbox'] },
+    { id: 'cloud-versions', label: 'Cloud version history', keywords: ['versions', 'history', 'restore', 'preview', 'last 5'] },
+    { id: 'cloud-trash', label: 'Cloud trash', keywords: ['trash', 'restore', 'delete forever', 'purge', '30 days'] },
+    { id: 'cloud-usage', label: 'Usage & limits', keywords: ['150 builds', '4 MB', '16 MB', 'storage', 'quota', 'versions', 'trash', 'daily credits'] },
     { id: 'account-password', label: 'Change password & log out', keywords: ['password', 'recovery codes', 'sign out', 'log out', 'session'] },
   ],
   shortcuts: [

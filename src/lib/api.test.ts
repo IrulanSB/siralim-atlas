@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  AUTH_STORAGE_KEY, changePassword, clearAuthSession, deleteBuild, describeAccountError, getBuild,
-  importBuilds, listBuilds, loadAuthSession, login, logout, me, normalizeAccountLimits, pruneAuthSession,
-  putBuild, recover, register, saveAuthSession, subscribeAuthSession, validateDisplayName,
-  validatePassword, validateUsername,
+  AUTH_STORAGE_KEY, backupSync, changePassword, clearAuthSession, deleteBuild, describeAccountError, getBackupUsage,
+  getBuild, getBuildVersion, getTrashItem, importBuilds, listBuildVersions, listBuilds, listTrash, loadAuthSession, login,
+  logout, me, normalizeAccountLimits, pruneAuthSession, purgeTrashItem, putBuild, recover, register, restoreBuild,
+  saveAuthSession, subscribeAuthSession, validateDisplayName, validatePassword, validateUsername,
 } from './accountApi';
 import type { AccountUser, AuthSession } from './accountApi';
 import {
@@ -758,7 +758,17 @@ describe('accountApi auth flows', () => {
     expect(describeAccountError(failure('rate_limited', { retryAfter: 12 }), 'login')).toMatch(/12s/);
     expect(describeAccountError(failure('invalid_recovery'), 'recover')).toMatch(/single-use/);
     expect(describeAccountError(failure('disabled', { disabled: true }))).toMatch(/not configured/);
-    expect(describeAccountError(failure('build_quota_exceeded'))).toMatch(/50 active builds/);
+    expect(describeAccountError(failure('build_quota_exceeded'))).toMatch(/150 active builds/);
+    expect(describeAccountError(failure('storage_quota_exceeded'))).toMatch(/4\.0 MB|4 MB/);
+    expect(describeAccountError(failure('storage_quota_exceeded', { scope: 'history' }))).toMatch(/history/);
+    expect(describeAccountError(failure('storage_quota_exceeded', { scope: 'trash' }))).toMatch(/trash/);
+    expect(describeAccountError(failure('storage_quota_exceeded', { scope: 'total' }))).toMatch(/16 MB/);
+    expect(describeAccountError(failure('build_too_large'))).toMatch(/256 KB/);
+    expect(describeAccountError(failure('version_expired'))).toMatch(/expired/);
+    expect(describeAccountError(failure('sync_budget_exceeded', { reason: 'credits' }))).toMatch(/200 backup credits/);
+    expect(describeAccountError(failure('sync_budget_exceeded', { reason: 'sync_calls' }))).toMatch(/2000 calls/);
+    expect(describeAccountError(failure('cloud_backup_paused'))).toMatch(/paused/i);
+    expect(describeAccountError(failure('build_not_found'))).toMatch(/not found/i);
   });
 });
 
@@ -767,17 +777,37 @@ describe('accountApi profile + cloud builds', () => {
     const storage = makeStorage();
     saveAuthSession({ token: 'tok_me', expiresAt: FUTURE, user: USER }, storage);
     const mock = mockFetch(() => jsonResponse({
-      ok: true, user: USER, usage: { buildsCount: 3, bytesUsed: 4096, tombstonedCount: 1, totalBuilds: 4 },
-      limits: { maxActiveBuilds: 50, maxActiveBytes: 2097152, maxBuildBytes: 131072, maxMetaBytes: 16384, maxTitleLength: 120, maxImportItems: 50, maxPageSize: 200 },
+      ok: true, user: USER,
+      usage: {
+        buildsCount: 3, bytesUsed: 4096, versionsCount: 2, versionsBytes: 2048, trashCount: 1, trashBytes: 512,
+        tombstoneCount: 1, tombstonedCount: 1, totalBuilds: 4, totalBytes: 6656, rows: 6,
+      },
+      limits: {
+        maxActiveBuilds: 150, maxActiveBytes: 4194304, maxBuildBytes: 262144, maxMetaBytes: 32768,
+        maxTitleLength: 120, maxImportItems: 50, maxPageSize: 200, maxVersionsPerBuild: 5,
+        versionCoalesceMinutes: 15, trashRetentionDays: 30, maxTotalBytes: 16777216,
+        maxHistoryBytes: 8388608, maxTrashBytes: 4194304, maxTombstones: 500, maxMutationsPerSync: 10,
+        dailyWriteCredits: 200, dailySyncCalls: 2000,
+      },
+      global: { ok: true, paused: false, resetsAt: FUTURE },
+      daily: { creditsRemaining: 180, creditsUsed: 20, creditsLimit: 200, syncCallsRemaining: 1990, syncCallsUsed: 10, syncCallsLimit: 2000, resetsAt: FUTURE },
     }));
     const res = await me({ ...BASE_OPTIONS, storage, fetchImpl: mock.fetchImpl });
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.data.usage).toEqual({ buildsCount: 3, bytesUsed: 4096, tombstonedCount: 1, totalBuilds: 4 });
-      expect(res.data.limits).toMatchObject({ maxBuilds: 50, maxTotalBytes: 2097152, maxBuildBytes: 131072 });
+      expect(res.data.usage).toMatchObject({ buildsCount: 3, bytesUsed: 4096, versionsCount: 2, versionsBytes: 2048, trashCount: 1, trashBytes: 512, totalBytes: 6656, rows: 6 });
+      expect(res.data.limits).toMatchObject({
+        maxBuilds: 150, maxActiveBuilds: 150, maxActiveBytes: 4194304, maxTotalBytes: 16777216,
+        maxBuildBytes: 262144, maxMetaBytes: 32768, maxVersionsPerBuild: 5, dailyWriteCredits: 200,
+      });
+      expect(res.data.global).toMatchObject({ ok: true, paused: false, resetsAt: FUTURE });
+      expect(res.data.daily).toMatchObject({ creditsRemaining: 180, creditsLimit: 200, syncCallsLimit: 2000 });
     }
     expect(mock.calls[0]).toMatchObject({ url: `${BASE}/v1/me`, headers: { Authorization: 'Bearer tok_me' } });
     expect(normalizeAccountLimits({ maxBuilds: 12, maxTotalBytes: 99 }).maxBuilds).toBe(12);
+    expect(normalizeAccountLimits({ maxActiveBuilds: 120 }).maxActiveBuilds).toBe(120);
+    expect(normalizeAccountLimits({}).maxActiveBytes).toBe(4 * 1024 * 1024);
+    expect(normalizeAccountLimits({}).maxTotalBytes).toBe(16 * 1024 * 1024);
 
     const seen: (AuthSession | null)[] = [];
     const unsubscribe = subscribeAuthSession((session) => seen.push(session));
@@ -892,6 +922,194 @@ describe('accountApi profile + cloud builds', () => {
     expect(del).toMatchObject({ ok: true, data: { alreadyDeleted: false } });
     const deleteCall = calls.find((c) => c.method === 'DELETE')!;
     expect(deleteCall).toMatchObject({ url: `${BASE}/v1/me/builds/build_0001`, body: { baseVersion: 5 } });
+  });
+});
+
+describe('accountApi v4.8 cloud backup endpoints', () => {
+  it('syncs batches, reads usage, versions and trash, restores/purges and parses pause/quota failures', async () => {
+    const storage = makeStorage();
+    saveAuthSession({ token: 'tok_backup', expiresAt: FUTURE, user: USER }, storage);
+    const item = {
+      id: 'build_0001', title: 'Mine', build: { id: 'build_0001', party: [] }, meta: {}, version: 3,
+      createdAt: '2026-12-27T00:00:00.000Z', updatedAt: '2026-12-27T03:00:00.000Z', deletedAt: null,
+    };
+    const server = { ...item, title: 'Server copy', version: 4 };
+    const limits = {
+      maxActiveBuilds: 150, maxActiveBytes: 4194304, maxBuildBytes: 262144, maxMetaBytes: 32768,
+      maxTitleLength: 120, maxImportItems: 50, maxPageSize: 200, maxVersionsPerBuild: 5,
+      versionCoalesceMinutes: 15, trashRetentionDays: 30, maxTotalBytes: 16777216,
+      maxHistoryBytes: 8388608, maxTrashBytes: 4194304, maxTombstones: 500, maxMutationsPerSync: 10,
+      dailyWriteCredits: 200, dailySyncCalls: 2000,
+    };
+    const usage = {
+      buildsCount: 1, bytesUsed: 2048, versionsCount: 2, versionsBytes: 1024, trashCount: 1, trashBytes: 512,
+      tombstoneCount: 0, tombstonedCount: 0, totalBuilds: 2, totalBytes: 3584, rows: 4,
+    };
+    const global = { ok: true, paused: false, resetsAt: FUTURE };
+    const daily = {
+      creditsRemaining: 184, creditsUsed: 16, creditsLimit: 200, syncCallsRemaining: 1999, syncCallsUsed: 1,
+      syncCallsLimit: 2000, resetsAt: FUTURE,
+    };
+    const { fetchImpl, calls } = mockFetch((call) => {
+      if (call.url.endsWith('/v1/me/backup/sync')) {
+        if ((call.body as { since?: string }).since === 'pause') {
+          return jsonResponse({
+            ok: false, error: 'sync_budget_exceeded', reason: 'credits', retryAfter: 120, resetsAt: FUTURE,
+            usage, limits, global, daily,
+          }, 429);
+        }
+        if ((call.body as { since?: string }).since === 'quota') {
+          return jsonResponse({ ok: false, error: 'storage_quota_exceeded', scope: 'history', message: 'History full', limits, usage }, 413);
+        }
+        if ((call.body as { since?: string }).since === 'paused') {
+          return jsonResponse({
+            ok: false, error: 'cloud_backup_paused', reason: 'capacity', retryAfter: 60, resetsAt: FUTURE,
+            global: { ok: false, paused: true, resetsAt: FUTURE, reason: 'capacity' },
+          }, 503);
+        }
+        if ((call.body as { since?: string }).since === 'expired') {
+          return jsonResponse({ ok: false, error: 'version_expired', message: 'Gone' }, 410);
+        }
+        return jsonResponse({
+          ok: true,
+          results: [
+            { clientMutationId: 'cm_ok', status: 200, ok: true, item, created: false },
+            { clientMutationId: 'cm_conflict', status: 409, ok: false, error: 'version_conflict', message: 'Conflict', server },
+            { clientMutationId: 'cm_quota', status: 413, ok: false, error: 'storage_quota_exceeded', scope: 'active', message: 'Full', limits, usage },
+          ],
+          items: [item],
+          latestUpdatedAt: item.updatedAt,
+          hasMore: false,
+          nextSince: null,
+          usage, limits, global, daily,
+        });
+      }
+      if (call.url.endsWith('/v1/me/backup/usage')) {
+        return jsonResponse({ ok: true, usage, limits, global, daily });
+      }
+      if (call.url.endsWith('/v1/me/builds/build_0001/versions')) {
+        return jsonResponse({
+          ok: true, buildId: 'build_0001', currentVersion: 3, deletedAt: null,
+          items: [{ buildId: 'build_0001', version: 3, title: 'Mine', sizeBytes: 300, buildBytes: 250, metaBytes: 50, createdAt: item.createdAt, updatedAt: item.updatedAt, current: true }],
+          count: 1, limits: { maxVersionsPerBuild: 5, versionCoalesceMinutes: 15, maxHistoryBytes: 8388608 },
+        });
+      }
+      if (call.url.endsWith('/v1/me/builds/build_0001/versions/3')) {
+        return jsonResponse({
+          ok: true,
+          item: { buildId: 'build_0001', version: 3, title: 'Mine', build: { id: 'build_0001', party: [] }, meta: { a: 1 }, sizeBytes: 300, buildBytes: 250, metaBytes: 50, createdAt: item.createdAt, updatedAt: item.updatedAt, current: true },
+        });
+      }
+      if (call.url.endsWith('/v1/me/builds/build_0001/restore')) {
+        if ((call.body as { version?: number }).version === 99) {
+          return jsonResponse({ ok: false, error: 'version_conflict', message: 'Conflict', server }, 409);
+        }
+        return jsonResponse({ ok: true, restored: true, restoredFrom: { version: 2 }, item: { ...item, version: 4 } });
+      }
+      if (call.url.endsWith('/v1/me/trash')) {
+        return jsonResponse({
+          ok: true, count: 1,
+          items: [{ id: 'build_0002', title: 'Gone', version: 3, sizeBytes: 512, buildBytes: 500, metaBytes: 12, createdAt: item.createdAt, updatedAt: item.updatedAt, deletedAt: item.updatedAt, expiresAt: FUTURE }],
+        });
+      }
+      if (call.url.includes('/v1/me/trash/build_0002') && call.method === 'GET') {
+        return jsonResponse({
+          ok: true,
+          item: { id: 'build_0002', title: 'Gone', build: { id: 'build_0002', party: [] }, meta: {}, version: 3, sizeBytes: 512, buildBytes: 500, metaBytes: 12, createdAt: item.createdAt, updatedAt: item.updatedAt, deletedAt: item.updatedAt, expiresAt: FUTURE },
+        });
+      }
+      if (call.url.endsWith('/v1/me/trash/build_0002') && call.method === 'DELETE') {
+        return jsonResponse({ ok: true, purged: true, alreadyPurged: false, item: { ...item, id: 'build_0002', verbose: undefined } });
+      }
+      return jsonResponse({ ok: false, error: 'not_found' }, 404);
+    });
+    const base = { ...BASE_OPTIONS, storage, fetchImpl };
+
+    const sync = await backupSync({
+      since: '2026-12-27T00:00:00.000Z',
+      mutations: [
+        { clientMutationId: 'cm_ok', op: 'put', buildId: 'build_0001', title: 'Mine', build: { id: 'build_0001', party: [] }, meta: {}, baseVersion: 2 },
+        { clientMutationId: 'cm_conflict', op: 'delete', buildId: 'build_0001', baseVersion: 2 },
+        { clientMutationId: 'cm_quota', op: 'restore', buildId: 'build_0001', version: 2, baseVersion: 3 },
+      ],
+    }, base);
+    expect(sync.ok).toBe(true);
+    if (sync.ok) {
+      expect(sync.data.results[0]).toMatchObject({ clientMutationId: 'cm_ok', status: 200, ok: true, item: { version: 3 } });
+      expect(sync.data.results[1]).toMatchObject({ status: 409, ok: false, error: 'version_conflict', server: { title: 'Server copy', version: 4 } });
+      expect(sync.data.results[2]).toMatchObject({ status: 413, ok: false, error: 'storage_quota_exceeded', scope: 'active' });
+      expect(sync.data.items[0]).toMatchObject({ id: 'build_0001', version: 3 });
+      expect(sync.data.usage).toMatchObject({ buildsCount: 1, versionsCount: 2, trashCount: 1, totalBytes: 3584, rows: 4 });
+      expect(sync.data.limits).toMatchObject({ maxActiveBuilds: 150, maxActiveBytes: 4194304, maxTotalBytes: 16777216, dailyWriteCredits: 200 });
+      expect(sync.data.global).toMatchObject({ ok: true, paused: false });
+      expect(sync.data.daily).toMatchObject({ creditsRemaining: 184, creditsUsed: 16, creditsLimit: 200 });
+    }
+    expect(calls[0]).toMatchObject({
+      url: `${BASE}/v1/me/backup/sync`, method: 'POST', headers: { Authorization: 'Bearer tok_backup' },
+      body: {
+        since: '2026-12-27T00:00:00.000Z',
+        mutations: [
+          { clientMutationId: 'cm_ok', op: 'put', buildId: 'build_0001', title: 'Mine', build: { id: 'build_0001', party: [] }, meta: {}, baseVersion: 2 },
+          { clientMutationId: 'cm_conflict', op: 'delete', buildId: 'build_0001', baseVersion: 2 },
+          { clientMutationId: 'cm_quota', op: 'restore', buildId: 'build_0001', version: 2, baseVersion: 3 },
+        ],
+      },
+    });
+
+    const budget = await backupSync({ since: 'pause' }, base);
+    expect(budget).toMatchObject({ ok: false, status: 429, error: 'sync_budget_exceeded', reason: 'credits', retryAfter: 120, resetsAt: FUTURE });
+    if (!budget.ok) {
+      expect(budget.usage).toMatchObject({ buildsCount: 1, totalBytes: 3584 });
+      expect(budget.limits).toMatchObject({ maxActiveBuilds: 150 });
+      expect(budget.daily).toMatchObject({ creditsRemaining: 184 });
+      expect(budget.global).toMatchObject({ paused: false });
+    }
+    const quota = await backupSync({ since: 'quota' }, base);
+    expect(quota).toMatchObject({ ok: false, status: 413, error: 'storage_quota_exceeded', scope: 'history' });
+    if (!quota.ok) expect(describeAccountError(quota)).toMatch(/history/);
+    const paused = await backupSync({ since: 'paused' }, base);
+    expect(paused).toMatchObject({ ok: false, status: 503, error: 'cloud_backup_paused', reason: 'capacity', global: { paused: true, reason: 'capacity' } });
+    const expired = await backupSync({ since: 'expired' }, base);
+    expect(expired).toMatchObject({ ok: false, status: 410, error: 'version_expired' });
+
+    const usageRes = await getBackupUsage(base);
+    expect(usageRes.ok).toBe(true);
+    if (usageRes.ok) {
+      expect(usageRes.data.usage).toMatchObject({ buildsCount: 1, totalBytes: 3584 });
+      expect(usageRes.data.limits.maxTotalBytes).toBe(16777216);
+      expect(usageRes.data.daily.creditsRemaining).toBe(184);
+    }
+    expect(calls.some((c) => c.url === `${BASE}/v1/me/backup/usage` && c.method === 'GET')).toBe(true);
+
+    const versions = await listBuildVersions('build_0001', base);
+    expect(versions.ok).toBe(true);
+    if (versions.ok) {
+      expect(versions.data).toMatchObject({ buildId: 'build_0001', currentVersion: 3, count: 1, limits: { maxVersionsPerBuild: 5, versionCoalesceMinutes: 15 } });
+      expect(versions.data.items[0]).toMatchObject({ version: 3, sizeBytes: 300, current: true });
+    }
+    const version = await getBuildVersion('build_0001', 3, base);
+    expect(version.ok).toBe(true);
+    if (version.ok) expect(version.data.item).toMatchObject({ version: 3, build: { id: 'build_0001' }, meta: { a: 1 } });
+
+    const restore = await restoreBuild('build_0001', { version: 2, baseVersion: 3, clientMutationId: 'cm_restore' }, base);
+    expect(restore).toMatchObject({ ok: true, data: { restored: true, restoredFrom: { version: 2 }, item: { version: 4 } } });
+    expect(calls.find((c) => c.url.endsWith('/restore') && c.method === 'POST')).toMatchObject({
+      body: { clientMutationId: 'cm_restore', baseVersion: 3, version: 2 },
+    });
+    const restoreConflict = await restoreBuild('build_0001', { version: 99, baseVersion: 3, clientMutationId: 'cm_r2' }, base);
+    expect(restoreConflict).toMatchObject({ ok: false, status: 409, error: 'version_conflict', server: { version: 4 } });
+
+    const trash = await listTrash(base);
+    expect(trash.ok).toBe(true);
+    if (trash.ok) {
+      expect(trash.data).toMatchObject({ count: 1 });
+      expect(trash.data.items[0]).toMatchObject({ id: 'build_0002', title: 'Gone', version: 3, expiresAt: FUTURE });
+    }
+    const trashDetail = await getTrashItem('build_0002', base);
+    expect(trashDetail.ok).toBe(true);
+    if (trashDetail.ok) expect(trashDetail.data.item).toMatchObject({ id: 'build_0002', build: { id: 'build_0002' } });
+    const purge = await purgeTrashItem('build_0002', base);
+    expect(purge).toMatchObject({ ok: true, data: { purged: true, alreadyPurged: false } });
   });
 });
 

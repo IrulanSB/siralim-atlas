@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StorageLike } from '../../lib/playbookStore';
 import type { BackupStorage } from '../../lib/backup';
 import { BUILDS_STORAGE_KEY } from '../../lib/backup';
+import { normalizeAccountLimits } from '../../lib/accountApi';
 import { applyBackup, estimateAppDataBytes, exportBackup, validateBackup } from '../../lib/backup';
 import { normalizeSimOptions } from '../../lib/sim/settings';
 import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../lib/sim/types';
@@ -47,7 +48,25 @@ import {
   createBuildsSnapshot, createMemoryBuildsBackend, listBuildsSnapshots, replaceAllBuildsInDb,
   resetBuildsIdbForTests, setBuildsIdbBackendForTests, type BuildsSnapshot,
 } from '../../lib/buildsIdb';
-import { BrowserStorageCard, SnapshotsList } from './storageCards';
+import { BrowserStorageCard, InstallAppCard, SnapshotsList } from './storageCards';
+import {
+  STORAGE_PERSIST_ASKED_KEY, INSTALL_HINT_DISMISSED_KEY, detectInstallPlatform, dismissInstallHint,
+  getInstallHintContent, getInstallPromptSnapshot, getInstallPromptState, initInstallPromptCapture,
+  isInstallHintDismissed, maybeAutoRequestPersistence, promptInstallApp, readPersistAsked,
+  resetInstallPromptCaptureForTests, resetInstallPromptForTests, shouldAutoRequestPersistence,
+  shouldShowInstallHintBanner, type BeforeInstallPromptEventLike,
+} from '../../lib/storageHints';
+import {
+  deriveSaveIndicator, latestSaveTimestamp, readJournalSummary, readSaveIndicatorFromStorage, summarizeJournal,
+} from '../../lib/saveStatus';
+import {
+  buildCloudHealthRows, buildStorageHealthTiles, cloudDailyLine, persistenceModeLabel, summarizeCloudUsage,
+} from './storageHealth';
+import {
+  autoBackupStateCopy, buildCloudUsageRows, describeCloudStatus, formatRelativeTime, formatResetsAt,
+  listCloudFailures, trashExpiryLabel, trashItemActive, versionMetaLabel,
+} from '../account/accountHelpers';
+import { writeBuildsJournalTab, clearBuildsJournal, readBuildsPriorStateMarker, writeBuildsPriorStateMarker } from '../../lib/buildsJournal';
 import type { Build } from '../../lib/types';
 import {
   BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY,
@@ -578,8 +597,9 @@ describe('settings sections, search, shortcuts and helpers', () => {
     expect(searchSettings('api cache').matches[0].fields.map((f) => f.label)).toContain('API cache');
     expect(searchSettings('ctrl k')).toMatchObject({ sectionIds: ['shortcuts'] });
     expect(searchSettings('ctrl k').matches[0].fields.map((f) => f.label)).toContain('Command palette');
-    expect(searchSettings('version')).toMatchObject({ sectionIds: ['about'] });
-    expect(searchSettings('version').matches[0].fields.map((f) => f.label)).toContain('Version');
+    expect(searchSettings('version').sectionIds).toContain('about');
+    const aboutMatch = searchSettings('version').matches.find((m) => m.section.id === 'about')!;
+    expect(aboutMatch.fields.map((f) => f.label)).toContain('Version');
     const multi = searchSettings('storage export');
     expect(multi).toMatchObject({ sectionIds: ['storage'] });
     expect(multi.matches[0].fields.map((f) => f.label)).toContain('Export backup');
@@ -1327,3 +1347,327 @@ describe('v4.8 settings storage protection + Command Palette export reminder', (
     });
   });
 });
+
+describe('v4.8 Storage Health edge states and install card fallbacks', () => {
+  it('renders installed/other-browser install cards and handles malformed helper inputs', () => {
+    const installedHtml = renderToStaticMarkup(createElement(InstallAppCard, {
+      install: { canPrompt: false, installed: true, platform: 'chromium' },
+      hint: null, hintDismissed: false, busy: false, note: 'Installed', showDismissedHint: false,
+      onInstall: () => {}, onDismissHint: () => {}, onShowHint: () => {},
+    }));
+    expect(installedHtml).toContain('running as an app');
+    expect(installedHtml).not.toContain('settings-install-btn');
+    const otherHtml = renderToStaticMarkup(createElement(InstallAppCard, {
+      install: { canPrompt: false, installed: false, platform: 'other' },
+      hint: null, hintDismissed: false, busy: false, note: null, showDismissedHint: false,
+      onInstall: () => {}, onDismissHint: () => {}, onShowHint: () => {},
+    }));
+    expect(otherHtml).toContain('Use browser menu');
+    expect(otherHtml).toContain('newly installed app can start with separate storage');
+
+    expect(formatResetsAt('not-a-date')).toBe('');
+    expect(formatRelativeTime(null, 1000)).toBe('');
+    expect(formatRelativeTime('bogus', 1000)).toBe('');
+    expect(trashExpiryLabel('bogus', 1000)).toBe('Expiry unknown');
+    expect(formatResetsAt(new Date(Date.parse('2026-12-29T23:59:00.000Z')).toISOString())).toBe('11:59 PM UTC');
+    expect(getInstallHintContent('other')).toBeNull();
+    expect(getInstallHintContent('chromium')).toBeNull();
+    const tiles = buildStorageHealthTiles({
+      saveIndicator: deriveSaveIndicator({ saveStatuses: { b: { state: 'error', error: 'Quota full' } }, pendingJournalOps: 2 }),
+      persistStatus: 'unsupported',
+      persistenceMode: 'localStorage',
+      buildCount: 0,
+      snapshotCount: 0,
+      snapshotLimit: 3,
+      exportReminder: { lastExport: '2026-12-29T00:00:00.000Z', overdue: false, ageDays: 0, warning: null },
+      cloudStatus: { signedIn: false, autoBackup: 'unset', syncing: false, initialized: false, lastSyncedAt: null, outboxPending: 0, pause: null, global: null },
+      now: 1000,
+    });
+    expect(tiles.find((t) => t.id === 'save')).toMatchObject({ value: 'Not saved', tone: 'danger' });
+    expect(tiles.find((t) => t.id === 'protected')).toMatchObject({ value: 'Protected: Unsupported', tone: 'idle' });
+    expect(tiles.find((t) => t.id === 'persistence')).toMatchObject({ value: 'localStorage fallback', tone: 'warn' });
+    expect(tiles.find((t) => t.id === 'export')).toMatchObject({ tone: 'ok' });
+    expect(tiles.find((t) => t.id === 'cloud')).toMatchObject({ value: 'Signed out', tone: 'idle' });
+    expect(summarizeCloudUsage(null, null)).toMatchObject({ builds: '0 / 150 builds', trash: '0 items · 0 KB / 4.0 MB' });
+    expect(buildCloudHealthRows(null, null).every((r) => r.percent === 0 && r.used === 0)).toBe(true);
+  });
+});
+
+describe('v4.8 save indicator, storage hints, Storage Health and account helpers', () => {
+  it('derives Saved / Saving / Journal N / Not saved indicator states with timestamps', () => {
+    expect(deriveSaveIndicator({ saveStatuses: {} })).toMatchObject({ kind: 'saved', label: 'Saved', tone: 'ok' });
+    const saving = deriveSaveIndicator({ saveStatuses: { b1: { state: 'saving', at: 1000 } }, pendingJournalOps: 2 });
+    expect(saving).toMatchObject({ kind: 'saving', label: 'Saving…', tone: 'idle', pendingJournalOps: 2 });
+    expect(saving.detail).toMatch(/recovery journal/);
+    const journal = deriveSaveIndicator({ saveStatuses: { b1: { state: 'saved', at: 2000 } }, pendingJournalOps: 3 });
+    expect(journal).toMatchObject({ kind: 'journal', label: 'Journal 3', tone: 'warn', pendingJournalOps: 3, lastSavedAt: 2000 });
+    expect(journal.detail).toMatch(/replay automatically/);
+    const error = deriveSaveIndicator({ saveStatuses: { b1: { state: 'error', error: 'Quota full', at: 1000 } }, pendingJournalOps: 1 });
+    expect(error).toMatchObject({ kind: 'error', label: 'Not saved', tone: 'danger' });
+    expect(error.detail).toMatch(/Quota full/);
+    expect(latestSaveTimestamp({ a: { state: 'saved', at: 5 }, b: { state: 'saved', at: 9 }, c: { state: 'saved' } })).toBe(9);
+
+    const storage = new MemoryStorage();
+    const build1 = { id: 'build_0001', name: 'A', party: [] } as unknown as Build;
+    writeBuildsJournalTab(storage, 'tab1', {
+      seq: 1, updatedAt: 1234, order: ['build_0001'], ops: [{ kind: 'upsert', id: 'build_0001', seq: 1, at: 1234, build: build1 }],
+    });
+    const journalSummary = readJournalSummary(storage);
+    expect(journalSummary).toMatchObject({ pendingOps: 1, updatedAt: 1234 });
+    expect(summarizeJournal(null)).toEqual({ pendingOps: 0, updatedAt: null });
+    writeBuildsPriorStateMarker(storage, 1, 5678);
+    expect(readBuildsPriorStateMarker(storage)).toMatchObject({ count: 1, updatedAt: 5678 });
+    const fromStorage = readSaveIndicatorFromStorage(storage, { build_0001: { state: 'saved', at: 999 } });
+    expect(fromStorage).toMatchObject({ kind: 'journal', label: 'Journal 1', lastSavedAt: 999 });
+    clearBuildsJournal(storage);
+    const storedSaved = readSaveIndicatorFromStorage(storage, { build_0001: { state: 'saved', at: 999 } });
+    expect(storedSaved).toMatchObject({ kind: 'saved', label: 'Saved', lastSavedAt: 999 });
+    expect(storedSaved.detail).toMatch(/saved locally/);
+    expect(deriveSaveIndicator({ saveStatuses: {}, markerUpdatedAt: 444 }).lastSavedAt).toBe(444);
+  });
+
+  it('requests persistent storage once after the first saved build and remembers the attempt (grant/deny/unsupported)', async () => {
+    const storage = new MemoryStorage();
+    expect(shouldAutoRequestPersistence(storage, 0)).toBe(false);
+    expect(shouldAutoRequestPersistence(storage, 1)).toBe(true);
+    const calls = { persisted: 0, persist: 0 };
+    const granted = { persisted: async () => { calls.persisted += 1; return false; }, persist: async () => { calls.persist += 1; return true; } };
+    expect(await maybeAutoRequestPersistence({ storage, manager: granted, now: 111 })).toBe('granted');
+    expect(calls).toEqual({ persisted: 1, persist: 1 });
+    expect(readPersistAsked(storage)).toBe(true);
+    expect(storage.getItem(STORAGE_PERSIST_ASKED_KEY)).toContain('111');
+    expect(shouldAutoRequestPersistence(storage, 3)).toBe(false);
+    // Remembered: never prompts again.
+    expect(await maybeAutoRequestPersistence({ storage, manager: granted, now: 222 })).toBe('skipped');
+    expect(calls.persist).toBe(1);
+
+    // Already persisted → skips persist() but remembers the check.
+    const storage2 = new MemoryStorage();
+    const already = { persisted: async () => true, persist: async () => { throw new Error('should not call'); } };
+    expect(await maybeAutoRequestPersistence({ storage: storage2, manager: already, now: 10 })).toBe('skipped');
+    expect(readPersistAsked(storage2)).toBe(true);
+
+    // Denied prompt is remembered so Firefox is not asked every launch.
+    const storage3 = new MemoryStorage();
+    let denyCalls = 0;
+    const denied = { persisted: async () => false, persist: async () => { denyCalls += 1; return false; } };
+    expect(await maybeAutoRequestPersistence({ storage: storage3, manager: denied, now: 20 })).toBe('denied');
+    expect(await maybeAutoRequestPersistence({ storage: storage3, manager: denied, now: 30 })).toBe('skipped');
+    expect(denyCalls).toBe(1);
+
+    // Unsupported browsers mark the attempt and never throw.
+    const storage4 = new MemoryStorage();
+    expect(await maybeAutoRequestPersistence({ storage: storage4, manager: null, now: 40 })).toBe('unsupported');
+    expect(readPersistAsked(storage4)).toBe(true);
+    const throwing = { persisted: async () => { throw new Error('nope'); }, persist: async () => { throw new Error('denied'); } };
+    expect(await maybeAutoRequestPersistence({ storage: new MemoryStorage(), manager: throwing, now: 50 })).toBe('denied');
+  });
+
+  it('detects install platforms, builds Safari/iOS hints with backup-first warning, and captures beforeinstallprompt', async () => {
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    const ipadDesktop = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+    const macSafari = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+    const androidChrome = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+    const firefox = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0';
+    const iosChrome = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1';
+    expect(detectInstallPlatform({ userAgent: iphone, platform: 'iPhone', maxTouchPoints: 5 })).toBe('ios-safari');
+    expect(detectInstallPlatform({ userAgent: macSafari, platform: 'MacIntel', maxTouchPoints: 5 })).toBe('ios-safari');
+    expect(detectInstallPlatform({ userAgent: ipadDesktop, platform: 'MacIntel', maxTouchPoints: 0 })).toBe('macos-safari');
+    expect(detectInstallPlatform({ userAgent: chrome, platform: 'Win32', maxTouchPoints: 0 })).toBe('chromium');
+    expect(detectInstallPlatform({ userAgent: androidChrome, platform: 'Linux armv8l', maxTouchPoints: 5 })).toBe('chromium');
+    expect(detectInstallPlatform({ userAgent: firefox, platform: 'Win32', maxTouchPoints: 0 })).toBe('other');
+    expect(detectInstallPlatform({ userAgent: iosChrome, platform: 'iPhone', maxTouchPoints: 5 })).toBe('other');
+
+    const iosHint = getInstallHintContent('ios-safari')!;
+    expect(iosHint.steps.join(' ')).toMatch(/Share/);
+    expect(iosHint.steps.join(' ')).toMatch(/Add to Home Screen/);
+    expect(iosHint.warning).toMatch(/Back up or sync/i);
+    expect(iosHint.warning).toMatch(/separate, empty storage/i);
+    const macHint = getInstallHintContent('macos-safari')!;
+    expect(macHint.steps.join(' ')).toMatch(/File/);
+    expect(macHint.steps.join(' ')).toMatch(/Add to Dock/);
+    expect(macHint.warning).toMatch(/Back up or sync/i);
+    expect(getInstallHintContent('chromium')).toBeNull();
+
+    // Dismissible hint remembered per device.
+    const hintStore = new MemoryStorage();
+    expect(isInstallHintDismissed(hintStore)).toBe(false);
+    expect(shouldShowInstallHintBanner('ios-safari', hintStore, 1, false)).toBe(true);
+    expect(shouldShowInstallHintBanner('ios-safari', hintStore, 0, false)).toBe(false);
+    expect(shouldShowInstallHintBanner('chromium', hintStore, 1, false)).toBe(false);
+    expect(shouldShowInstallHintBanner('ios-safari', hintStore, 1, true)).toBe(false);
+    dismissInstallHint(hintStore, 99);
+    expect(isInstallHintDismissed(hintStore)).toBe(true);
+    expect(hintStore.getItem(INSTALL_HINT_DISMISSED_KEY)).toContain('99');
+    expect(shouldShowInstallHintBanner('ios-safari', hintStore, 1, false)).toBe(false);
+
+    // beforeinstallprompt capture + appinstalled refresh + prompt().
+    resetInstallPromptForTests();
+    resetInstallPromptCaptureForTests();
+    const listeners = new Map<string, ((event: Event) => void)[]>();
+    const fakeWindow = {
+      addEventListener: (type: string, listener: (event: Event) => void) => {
+        listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+      },
+      removeEventListener: (type: string, listener: (event: Event) => void) => {
+        listeners.set(type, (listeners.get(type) ?? []).filter((l) => l !== listener));
+      },
+    };
+    const cleanup = initInstallPromptCapture(fakeWindow);
+    expect(listeners.get('beforeinstallprompt')).toHaveLength(1);
+    let prevented = false;
+    let prompted = 0;
+    const event = {
+      preventDefault: () => { prevented = true; },
+      prompt: async () => { prompted += 1; },
+      userChoice: Promise.resolve({ outcome: 'accepted' as const }),
+    } as unknown as BeforeInstallPromptEventLike;
+    for (const listener of listeners.get('beforeinstallprompt') ?? []) listener(event);
+    expect(prevented).toBe(true);
+    expect(getInstallPromptSnapshot().canPrompt).toBe(true);
+    expect(getInstallPromptState()).toBe(getInstallPromptSnapshot());
+    expect(await promptInstallApp()).toBe('accepted');
+    expect(prompted).toBe(1);
+    expect(getInstallPromptSnapshot()).toMatchObject({ canPrompt: false, installed: true });
+    for (const listener of listeners.get('appinstalled') ?? []) listener(new Event('appinstalled'));
+    expect(getInstallPromptSnapshot().installed).toBe(true);
+    expect(await promptInstallApp()).toBe('unavailable');
+    cleanup();
+    expect(listeners.get('beforeinstallprompt')).toHaveLength(0);
+    resetInstallPromptForTests();
+
+    // Install card markup: native prompt, Safari hint + warning, and installed state.
+    const promptHtml = renderToStaticMarkup(createElement(InstallAppCard, {
+      install: { canPrompt: true, installed: false, platform: 'chromium' },
+      hint: null, hintDismissed: false, busy: false, note: null, showDismissedHint: false,
+      onInstall: () => {}, onDismissHint: () => {}, onShowHint: () => {},
+    }));
+    expect(promptHtml).toContain('data-install-app');
+    expect(promptHtml).toContain('Install app');
+    expect(promptHtml).toContain('settings-install-btn');
+    const safariHtml = renderToStaticMarkup(createElement(InstallAppCard, {
+      install: { canPrompt: false, installed: false, platform: 'ios-safari' },
+      hint: iosHint, hintDismissed: false, busy: false, note: null, showDismissedHint: false,
+      onInstall: () => {}, onDismissHint: () => {}, onShowHint: () => {},
+    }));
+    expect(safariHtml).toContain('Add to Home Screen');
+    expect(safariHtml).toContain('Back up or sync your builds FIRST');
+    expect(safariHtml).toContain('settings-install-dismiss');
+    const hiddenHtml = renderToStaticMarkup(createElement(InstallAppCard, {
+      install: { canPrompt: false, installed: false, platform: 'ios-safari' },
+      hint: iosHint, hintDismissed: true, busy: false, note: null, showDismissedHint: false,
+      onInstall: () => {}, onDismissHint: () => {}, onShowHint: () => {},
+    }));
+    expect(hiddenHtml).toContain('Show install steps');
+    expect(hiddenHtml).not.toContain('settings-install-warning');
+  });
+
+  it('builds Storage Health tiles, cloud health rows and Account helper copy from live status', () => {
+    const now = Date.parse('2026-12-29T12:00:00.000Z');
+    const saveIndicator = deriveSaveIndicator({ saveStatuses: { b: { state: 'saved', at: now - 5000 } } });
+    const cloudInput = {
+      signedIn: true, autoBackup: 'enabled' as const, syncing: false, initialized: true,
+      lastSyncedAt: new Date(now - 120_000).toISOString(), outboxPending: 0, pause: null,
+      global: { ok: true, paused: false, resetsAt: new Date(now + 3600_000).toISOString() },
+      lastError: null, daily: null, now,
+    };
+    const tiles = buildStorageHealthTiles({
+      saveIndicator,
+      persistStatus: 'protected',
+      persistenceMode: 'indexeddb',
+      buildCount: 3,
+      snapshotCount: 2,
+      snapshotLimit: 3,
+      exportReminder: { lastExport: null, overdue: true, ageDays: null, warning: 'Never - export a backup' },
+      cloudStatus: cloudInput,
+      now,
+    });
+    expect(tiles.map((t) => t.id)).toEqual(['save', 'protected', 'persistence', 'lastSaved', 'builds', 'export', 'cloud']);
+    expect(tiles.find((t) => t.id === 'save')).toMatchObject({ label: 'Local save', value: 'Saved', tone: 'ok' });
+    expect(tiles.find((t) => t.id === 'protected')).toMatchObject({ value: 'Protected: Yes', tone: 'ok' });
+    expect(tiles.find((t) => t.id === 'persistence')).toMatchObject({ value: 'IndexedDB', tone: 'ok' });
+    expect(tiles.find((t) => t.id === 'builds')?.detail).toBe('2 of 3 local snapshots kept');
+    expect(tiles.find((t) => t.id === 'export')).toMatchObject({ value: 'Never exported', tone: 'danger' });
+    expect(tiles.find((t) => t.id === 'cloud')).toMatchObject({ value: 'Synced 2 min ago', tone: 'ok' });
+    expect(persistenceModeLabel('indexeddb')).toBe('IndexedDB');
+    expect(persistenceModeLabel('localStorage')).toBe('localStorage fallback');
+
+    const usage = {
+      buildsCount: 3, bytesUsed: 1024 * 1024, versionsCount: 4, versionsBytes: 512 * 1024,
+      trashCount: 1, trashBytes: 64 * 1024, totalBytes: 1024 * 1024 + 512 * 1024 + 64 * 1024,
+      tombstoneCount: 0, tombstonedCount: 0, totalBuilds: 5, rows: 8,
+    };
+    const limits = normalizeAccountLimits({});
+    const rows = buildCloudHealthRows(usage, limits);
+    expect(rows.map((r) => r.id)).toEqual(['builds', 'active', 'total', 'history', 'trash']);
+    expect(rows[0]).toMatchObject({ label: 'Active cloud builds', value: '3 / 150', used: 3, limit: 150 });
+    expect(rows[1].value).toMatch(/1\.00 MB \/ 4\.00 MB/);
+    expect(rows[3].value).toMatch(/4 versions/);
+    expect(rows.every((r) => r.percent >= 0 && r.percent <= 100)).toBe(true);
+    expect(summarizeCloudUsage(usage, limits)).toMatchObject({
+      builds: '3 / 150 builds',
+      versions: '4 versions · 512 KB / 8.0 MB',
+      trash: '1 item · 64 KB / 4.0 MB',
+    });
+    expect(cloudDailyLine(null, limits)).toMatch(/200 \/ day/);
+    expect(cloudDailyLine({ creditsRemaining: 150, creditsLimit: 200, syncCallsRemaining: 1990, syncCallsLimit: 2000 }, limits)).toBe('Daily credits: 150 / 200 left · sync calls 1990 / 2000');
+
+    // Cloud status lines: signed out / off / unset / synced / syncing / outbox / paused / quota / error.
+    expect(describeCloudStatus({ ...cloudInput, signedIn: false })).toMatchObject({ label: 'Signed out', tone: 'idle' });
+    expect(describeCloudStatus({ ...cloudInput, autoBackup: 'local_only' })).toMatchObject({ label: 'Off — local-only', tone: 'idle' });
+    expect(describeCloudStatus({ ...cloudInput, autoBackup: 'unset' })).toMatchObject({ label: 'Not chosen yet', tone: 'warn' });
+    expect(describeCloudStatus({ ...cloudInput, syncing: true })).toMatchObject({ label: 'Syncing…', tone: 'idle' });
+    expect(describeCloudStatus({ ...cloudInput, outboxPending: 2 })).toMatchObject({ label: '2 changes pending', tone: 'warn' });
+    expect(describeCloudStatus({ ...cloudInput, initialized: false })).toMatchObject({ label: 'Not synced yet' });
+    expect(describeCloudStatus({ ...cloudInput, lastError: { message: 'Offline', retryable: true } })).toMatchObject({ label: 'Offline — pending', tone: 'warn' });
+    const pausedLine = describeCloudStatus({
+      ...cloudInput,
+      pause: { kind: 'budget', error: 'sync_budget_exceeded', message: 'Daily write budget reached.', until: now + 60_000, resetsAt: new Date(now + 60_000).toISOString(), at: new Date(now).toISOString() },
+      global: { ok: true, paused: false, resetsAt: new Date(now + 60_000).toISOString() },
+    });
+    expect(pausedLine.label).toBe('Paused');
+    expect(pausedLine.detail).toMatch(/resumes after/);
+    const quotaLine = describeCloudStatus({
+      ...cloudInput,
+      pause: { kind: 'quota', error: 'build_quota_exceeded', message: 'Cloud build limit reached.', until: null, at: new Date(now).toISOString() },
+    });
+    expect(quotaLine).toMatchObject({ label: 'Cloud full — paused', tone: 'warn' });
+    expect(quotaLine.detail).toMatch(/Local saving keeps working/);
+    const pausedGlobal = describeCloudStatus({ ...cloudInput, global: { ok: false, paused: true, resetsAt: new Date(now + 3600_000).toISOString(), reason: 'capacity' } });
+    expect(pausedGlobal.label).toBe('Paused');
+    expect(pausedGlobal.detail).toMatch(/temporarily paused/);
+
+    const usageRows = buildCloudUsageRows(usage, limits);
+    expect(usageRows[2]).toMatchObject({ id: 'total', label: 'Account total' });
+    expect(usageRows[2].valueLabel).toMatch(/\/ 16\.00 MB/);
+    expect(usageRows[1].detail).toMatch(/active builds/);
+
+    expect(formatResetsAt(new Date(now).toISOString())).toBe('12:00 PM UTC');
+    expect(formatResetsAt(null)).toBe('');
+    expect(formatRelativeTime(new Date(now - 20_000).toISOString(), now)).toBe('just now');
+    expect(formatRelativeTime(new Date(now - 5 * 60_000).toISOString(), now)).toBe('5 min ago');
+    expect(formatRelativeTime(new Date(now - 3 * 3600_000).toISOString(), now)).toBe('3 h ago');
+    expect(formatRelativeTime(new Date(now - 2 * 86400_000).toISOString(), now)).toBe('2 d ago');
+    expect(trashExpiryLabel(new Date(now + 3 * 86400_000).toISOString(), now)).toBe('3 days left');
+    expect(trashExpiryLabel(new Date(now + 3 * 3600_000).toISOString(), now)).toBe('3 hours left');
+    expect(trashExpiryLabel(new Date(now - 1000).toISOString(), now)).toBe('Expired');
+    expect(trashExpiryLabel(null, now)).toBe('Expiry unknown');
+    const trashItem = {
+      id: 'build_0001', title: 'Gone', version: 2, sizeBytes: 100, buildBytes: 90, metaBytes: 10,
+      createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+      deletedAt: new Date(now).toISOString(), expiresAt: new Date(now + 1000).toISOString(),
+    };
+    expect(trashItemActive(trashItem, now)).toBe(true);
+    expect(trashItemActive(trashItem, now + 2000)).toBe(false);
+    expect(versionMetaLabel({ version: 3, current: true })).toBe('v3 · current');
+    expect(versionMetaLabel({ version: 2, current: false })).toBe('v2');
+    expect(autoBackupStateCopy('enabled', 2)).toMatchObject({ label: 'Automatic backup on', tone: 'ok' });
+    expect(autoBackupStateCopy('local_only', 2)).toMatchObject({ label: 'Local-only', tone: 'idle' });
+    expect(autoBackupStateCopy('unset', 0)).toMatchObject({ label: 'Backup not chosen yet', tone: 'warn' });
+    expect(listCloudFailures({
+      build_0001: { error: 'build_too_large', message: 'Too large', kind: 'oversized', hash: 'h', title: 'Big', at: '' },
+    })).toEqual([{ id: 'build_0001', title: 'Big', message: 'Too large', kind: 'oversized' }]);
+  });
+});
+

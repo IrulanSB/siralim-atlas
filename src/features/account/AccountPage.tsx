@@ -6,9 +6,10 @@ import {
 } from 'lucide-react';
 import { getIruApiConfig } from '../../lib/iruApi';
 import {
-  changePassword, describeAccountError, login, logout, recover, register, saveAuthSession,
+  ACCOUNT_LIMIT_DEFAULTS, changePassword, describeAccountError, login, logout, recover, register, saveAuthSession,
   validateDisplayName, validatePassword, validateUsername,
-  type AccountMe, type AuthSession, type AuthWithRecoveryCodes,
+  type AccountLimits, type AccountUsage, type AuthSession, type AuthWithRecoveryCodes,
+  type BackupDailyStatus, type BackupGlobalStatus,
 } from '../../lib/accountApi';
 import { formatByteSize, type CloudConflict, type ConflictResolution } from '../../lib/cloudSync';
 import { formatDateTime, formatNumber, initials, pluralize } from '../../lib/format';
@@ -16,6 +17,10 @@ import { useBuilds } from '../../lib/store';
 import { Accordion, InfoTip } from '../../components/obsidian';
 import { useAccountSyncSummary, useCloudSync } from './CloudSyncProvider';
 import { ConflictCard, UploadCandidateList, UploadResultList } from './AccountCards';
+import { CloudTrashPanel, CloudVersionsPanel } from './CloudBackupPanels';
+import {
+  autoBackupStateCopy, buildCloudUsageRows, describeCloudStatus, formatResetsAt,
+} from './accountHelpers';
 import { MySubmissionsPanel } from './MySubmissionsPanel';
 import { ProfileLocalReceipts } from './ProfileLocalReceipts';
 import './account.css';
@@ -729,8 +734,29 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
   const { builds } = useBuilds();
   const summary = useAccountSyncSummary();
   const [loggingOut, setLoggingOut] = useState(false);
-  const { user: contextUser, syncState, syncing, busyAction, lastError, pending, conflicts, localOnly, uploadCandidates, me, meLoading, meError, refreshMe } = cloud;
+  const {
+    user: contextUser, syncState, syncing, busyAction, lastError, pending, outboxPending, conflicts, localOnly,
+    uploadCandidates, me, meLoading, meError, refreshMe, autoBackup, usage, limits, global, daily, paused,
+  } = cloud;
   const user = contextUser ?? session.user;
+  const backupCopy = autoBackupStateCopy(autoBackup, builds.length);
+  const cloudStatus = describeCloudStatus({
+    signedIn: true,
+    autoBackup,
+    syncing,
+    initialized: syncState.initialized,
+    lastSyncedAt: syncState.lastSyncedAt,
+    outboxPending,
+    pause: syncState.pause,
+    global,
+    lastError,
+    daily,
+    now: Date.now(),
+  });
+  const usageLimits = limits ?? ACCOUNT_LIMIT_DEFAULTS;
+  const pauseNotice = paused && syncState.pause
+    ? formatResetsAt(syncState.pause.resetsAt ?? global?.resetsAt)
+    : (global?.paused ? formatResetsAt(global.resetsAt) : '');
 
   const effectiveApiBase = apiBase || '';
 
@@ -746,31 +772,63 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
 
   return (
     <div className="account-dashboard">
-      {cloud.uploadCandidates.length > 0 && syncState.uploadPromptPending ? (
-        <section className="obs-panel account-panel account-prompt" aria-labelledby="account-upload-prompt-title">
+      {autoBackup === 'unset' ? (
+        <section className="obs-panel account-panel account-prompt" aria-labelledby="account-backup-optin-title" data-auto-backup-optin>
           <header className="account-panel-head">
             <span className="account-panel-icon" aria-hidden="true"><Upload size={16} /></span>
             <div>
-              <h2 id="account-upload-prompt-title">Upload local builds to your account?</h2>
+              <h2 id="account-backup-optin-title">Turn on automatic backup?</h2>
               <p className="account-note">
-                {pluralize(uploadCandidates.length, 'build is', 'builds are')} not in your account. Nothing uploads until you choose.
+                One-time choice for this account on this device. Nothing uploads until you choose.
               </p>
             </div>
           </header>
-          <UploadCandidateList candidates={uploadCandidates} />
+          <p className="account-note">
+            Automatic backup uploads <strong>all {pluralize(builds.length, 'local build')}</strong> and syncs every edit.
+            Free-tier cloud storage is limited (150 builds, 4 MB active, 16 MB total), usage is shown below, and your local library is never touched.
+            Local-only keeps every build in this browser; you can turn backup on later.
+          </p>
+          {uploadCandidates.length > 0 ? <UploadCandidateList candidates={uploadCandidates} /> : null}
           <div className="account-actions">
             <button
               type="button"
               className="btn btn-primary"
-              disabled={busyAction === 'upload'}
-              onClick={() => { void cloud.uploadLocal(uploadCandidates.map((c) => c.id)); }}
+              disabled={busyAction !== null || syncing}
+              onClick={() => { void cloud.setAutoBackup('enabled'); }}
             >
               <Upload size={13} aria-hidden="true" />
-              {busyAction === 'upload' ? 'Uploading…' : `Upload ${uploadCandidates.length} build${uploadCandidates.length === 1 ? '' : 's'}`}
+              {busyAction === 'upload' || syncing ? 'Uploading…' : 'Turn on automatic backup'}
             </button>
-            <button type="button" className="btn btn-ghost" disabled={busyAction === 'upload'} onClick={cloud.dismissPrompt}>
-              Not now
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busyAction !== null || syncing}
+              onClick={() => { void cloud.setAutoBackup('local_only'); }}
+            >
+              Local-only
             </button>
+          </div>
+        </section>
+      ) : autoBackup === 'local_only' ? (
+        <section className="obs-panel account-panel account-prompt" aria-labelledby="account-backup-local-title" data-auto-backup-local>
+          <header className="account-panel-head">
+            <span className="account-panel-icon" aria-hidden="true"><HardDrive size={16} /></span>
+            <div>
+              <h2 id="account-backup-local-title">Local-only — automatic backup is off</h2>
+              <p className="account-note">{backupCopy.detail}</p>
+            </div>
+          </header>
+          <div className="account-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busyAction !== null || syncing}
+              onClick={() => { void cloud.setAutoBackup('enabled'); }}
+            >
+              <Upload size={13} aria-hidden="true" />
+              {busyAction === 'upload' || syncing ? 'Uploading…' : `Turn on automatic backup (${pluralize(builds.length, 'build')})`}
+            </button>
+            <span className="account-hint">Uploads every local build, then new edits sync automatically.</span>
           </div>
         </section>
       ) : null}
@@ -795,12 +853,28 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                 <dd>{syncState.lastSyncedAt ? formatDateTime(syncState.lastSyncedAt) : 'Not yet'}</dd>
               </div>
               <div>
+                <dt>Automatic backup</dt>
+                <dd>{backupCopy.label}</dd>
+              </div>
+              <div>
                 <dt>Pending changes</dt>
                 <dd>{pending.pendingCount}</dd>
               </div>
               <div>
+                <dt>Outbox</dt>
+                <dd>{outboxPending === 0 ? 'Empty' : `${outboxPending} queued`}</dd>
+              </div>
+              <div>
                 <dt>Conflicts</dt>
                 <dd>{conflicts.length}</dd>
+              </div>
+              <div>
+                <dt>Daily credits</dt>
+                <dd>
+                  {daily
+                    ? `${formatNumber(daily.creditsRemaining)} / ${formatNumber(daily.creditsLimit)} left`
+                    : '—'}
+                </dd>
               </div>
               <div>
                 <dt>Account</dt>
@@ -818,21 +892,39 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                 <RefreshCw size={13} aria-hidden="true" className={syncing ? 'is-spinning' : undefined} />
                 {syncing ? 'Syncing…' : 'Sync now'}
               </button>
+              {autoBackup === 'enabled' ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  disabled={syncing || busyAction !== null}
+                  onClick={() => { void cloud.setAutoBackup('local_only'); }}
+                >
+                  Switch to local-only
+                </button>
+              ) : null}
               <span className="account-hint">
                 {syncing
                   ? 'Checking your account for changes…'
-                  : pending.pendingCount > 0
-                    ? `${pluralize(pending.pendingCount, 'change')} waiting to sync from this device.`
-                    : 'Sync runs automatically after edits and on reconnect.'}
+                  : cloudStatus.detail}
               </span>
             </div>
 
-            {lastError ? (
+            {paused || syncState.pause ? (
+              <div className="account-alert is-warn" role="status" data-cloud-paused>
+                <AlertTriangle size={13} aria-hidden="true" />
+                <span>
+                  {syncState.pause?.message ?? cloudStatus.detail}
+                  {pauseNotice ? ` Resets at ${pauseNotice}.` : ''} Local builds are safe; auto-retry stops
+                  until the pause clears{pauseNotice ? ' or you press Sync now' : ''}.
+                </span>
+              </div>
+            ) : null}
+            {lastError && !paused ? (
               <div className={`account-alert ${lastError.retryable ? 'is-warn' : 'is-error'}`} role="alert">
                 <AlertTriangle size={13} aria-hidden="true" />
                 <span>
                   {lastError.message}
-                  {lastError.retryable ? ' Your builds are safe on this device; sync will retry.' : ''}
+                  {lastError.retryable ? ' Your builds are safe on this device; sync will retry with backoff.' : ''}
                 </span>
               </div>
             ) : null}
@@ -868,15 +960,39 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
             </section>
           ) : null}
 
+          <CloudVersionsPanel />
+
+          <CloudTrashPanel />
+
           <section className="obs-panel account-panel" aria-labelledby="account-local-title">
             <header className="account-panel-head">
               <span className="account-panel-icon" aria-hidden="true"><HardDrive size={16} /></span>
               <div>
                 <h2 id="account-local-title">On this device only</h2>
-                <p className="account-note">Local builds not in your cloud library.</p>
+                <p className="account-note">
+                  {autoBackup === 'local_only'
+                    ? 'Automatic backup is off; every build stays in this browser.'
+                    : 'Local builds not in your cloud library (too large, invalid, local-only or failed).'}
+                </p>
               </div>
             </header>
-            {localOnly.length === 0 ? (
+            {autoBackup === 'local_only' ? (
+              <>
+                <p className="account-empty">
+                  {pluralize(builds.length, 'local build')} kept on this device. Turn on automatic backup to upload them.
+                </p>
+                <div className="account-actions">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={busyAction !== null || syncing}
+                    onClick={() => { void cloud.setAutoBackup('enabled'); }}
+                  >
+                    <Upload size={13} aria-hidden="true" /> {busyAction === 'upload' || syncing ? 'Uploading…' : 'Turn on automatic backup'}
+                  </button>
+                </div>
+              </>
+            ) : localOnly.length === 0 ? (
               <p className="account-empty">All device builds are in your cloud library.</p>
             ) : (
               <>
@@ -885,13 +1001,13 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={busyAction === 'upload'}
+                    disabled={busyAction === 'upload' || syncing}
                     onClick={() => { void cloud.uploadLocal(localOnly.map((c) => c.id)); }}
                   >
                     <Upload size={13} aria-hidden="true" /> {busyAction === 'upload' ? 'Uploading…' : 'Upload all local builds'}
                   </button>
                   <span className="account-hint">
-                    Dismissed builds stay local until uploaded here; oversized or over-quota builds are skipped.
+                    Local-only builds remain in this browser until uploaded here; oversized or over-quota builds are skipped and reported.
                   </span>
                 </div>
               </>
@@ -900,17 +1016,17 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
         </div>
 
         <div className="account-col-side">
-          <section className="obs-panel account-panel" aria-labelledby="account-usage-title">
+          <section className="obs-panel account-panel" aria-labelledby="account-usage-title" data-account-usage>
             <header className="account-panel-head">
               <span className="account-panel-icon" aria-hidden="true"><Cloud size={16} /></span>
               <div>
                 <h2 id="account-usage-title">Usage &amp; limits</h2>
-                <p className="account-note">Active cloud builds count toward your quota.</p>
+                <p className="account-note">Free-tier cloud backup is limited and never unlimited.</p>
               </div>
               <InfoTip
                 label="Cloud usage limits"
                 placement="left"
-                content="Free: 50 active builds, 2 MB total, 128 KB per build; deleted builds become tombstones and free quota."
+                content={`Free tier: ${formatNumber(usageLimits.maxActiveBuilds)} active builds, ${formatByteSize(usageLimits.maxActiveBytes)} active storage, ${formatByteSize(usageLimits.maxBuildBytes)} per build, ${formatByteSize(usageLimits.maxTotalBytes)} total per account (${formatByteSize(usageLimits.maxHistoryBytes)} version history, ${formatByteSize(usageLimits.maxTrashBytes)} trash kept ${usageLimits.trashRetentionDays} days), last ${usageLimits.maxVersionsPerBuild} versions per build, ${formatNumber(usageLimits.dailyWriteCredits)} write credits/day and ${formatNumber(usageLimits.dailySyncCalls)} sync calls/day (UTC reset).`}
               />
             </header>
             {meError ? (
@@ -918,15 +1034,29 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                 <AlertTriangle size={13} aria-hidden="true" /> <span>{meError}</span>
               </div>
             ) : null}
-            {me ? (
-              <UsageBars me={me} />
+            {usage ? (
+              <UsageBars
+                usage={usage}
+                limits={usageLimits}
+                global={global}
+                daily={daily}
+                usageUpdatedAt={syncState.usageUpdatedAt}
+              />
             ) : (
               <p className="account-note">{meLoading ? 'Loading usage…' : 'Usage is not loaded yet.'}</p>
             )}
             <div className="account-actions">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { void refreshMe(); }} disabled={meLoading}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => { void cloud.refreshUsage().then((ok) => { if (!ok) void refreshMe(); }); }}
+                disabled={meLoading}
+              >
                 <RefreshCw size={13} aria-hidden="true" /> {meLoading ? 'Refreshing…' : 'Refresh usage'}
               </button>
+              {syncState.usageUpdatedAt ? (
+                <span className="account-hint">Updated {formatDateTime(syncState.usageUpdatedAt)}</span>
+              ) : null}
             </div>
           </section>
 
@@ -959,58 +1089,73 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
   );
 }
 
-function pct(used: number, limit: number): number {
-  if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) return 0;
-  return Math.max(0, Math.min(100, Math.round((used / limit) * 100)));
-}
-
-function UsageBars({ me }: { me: AccountMe }) {
-  const { usage, limits } = me;
-  const buildsPct = pct(usage.buildsCount, limits.maxBuilds);
-  const bytesPct = pct(usage.bytesUsed, limits.maxTotalBytes);
+function UsageBars({
+  usage, limits, global, daily, usageUpdatedAt,
+}: {
+  usage: AccountUsage;
+  limits: AccountLimits;
+  global: BackupGlobalStatus | null;
+  daily: BackupDailyStatus | null;
+  usageUpdatedAt: string | null;
+}) {
+  const rows = buildCloudUsageRows(usage, limits);
   return (
     <div className="account-usage">
-      <div className="account-usage-row">
-        <div className="account-usage-head">
-          <span className="account-usage-label">Cloud builds</span>
-          <span className="account-usage-value">
-            {formatNumber(usage.buildsCount)} / {formatNumber(limits.maxBuilds)}
+      {global?.paused ? (
+        <div className="account-alert is-warn" role="status">
+          <AlertTriangle size={13} aria-hidden="true" />
+          <span>
+            Cloud backup is temporarily paused{global.reason ? ` (${global.reason})` : ''}
+            {formatResetsAt(global.resetsAt) ? ` — resets at ${formatResetsAt(global.resetsAt)}` : ''}. Local saving keeps working.
           </span>
         </div>
-        <div
-          className={`account-bar${buildsPct >= 90 ? ' is-high' : ''}`}
-          role="progressbar"
-          aria-label="Cloud builds used"
-          aria-valuemin={0}
-          aria-valuemax={limits.maxBuilds}
-          aria-valuenow={usage.buildsCount}
-        >
-          <span style={{ width: `${buildsPct}%` }} />
+      ) : null}
+      {rows.map((row) => (
+        <div key={row.id} className="account-usage-row" data-usage-row={row.id}>
+          <div className="account-usage-head">
+            <span className="account-usage-label">{row.label}</span>
+            <span className="account-usage-value">{row.valueLabel}</span>
+          </div>
+          <div
+            className={`account-bar${row.percent >= 90 ? ' is-high' : row.percent >= 75 ? ' is-warn' : ''}`}
+            role="progressbar"
+            aria-label={`${row.label} used`}
+            aria-valuemin={0}
+            aria-valuemax={row.limit}
+            aria-valuenow={row.used}
+          >
+            <span style={{ width: `${row.percent}%` }} />
+          </div>
         </div>
-      </div>
-      <div className="account-usage-row">
-        <div className="account-usage-head">
-          <span className="account-usage-label">Storage</span>
-          <span className="account-usage-value">
-            {formatByteSize(usage.bytesUsed)} / {formatByteSize(limits.maxTotalBytes)}
-          </span>
-        </div>
-        <div
-          className={`account-bar${bytesPct >= 90 ? ' is-high' : ''}`}
-          role="progressbar"
-          aria-label="Cloud storage used"
-          aria-valuemin={0}
-          aria-valuemax={limits.maxTotalBytes}
-          aria-valuenow={usage.bytesUsed}
-        >
-          <span style={{ width: `${bytesPct}%` }} />
-        </div>
-      </div>
+      ))}
       <dl className="account-usage-facts">
         <div><dt>Per-build cap</dt><dd>{formatByteSize(limits.maxBuildBytes)}</dd></div>
+        <div><dt>Last versions</dt><dd>{limits.maxVersionsPerBuild} / build</dd></div>
+        <div><dt>Trash retention</dt><dd>{limits.trashRetentionDays} days</dd></div>
+        <div>
+          <dt>Daily credits</dt>
+          <dd>
+            {daily
+              ? `${formatNumber(daily.creditsRemaining)} / ${formatNumber(daily.creditsLimit)} left`
+              : `${formatNumber(limits.dailyWriteCredits)} / day`}
+          </dd>
+        </div>
+        <div>
+          <dt>Daily sync calls</dt>
+          <dd>
+            {daily
+              ? `${formatNumber(daily.syncCallsRemaining)} / ${formatNumber(daily.syncCallsLimit)} left`
+              : `${formatNumber(limits.dailySyncCalls)} / day`}
+          </dd>
+        </div>
+        <div>
+          <dt>Resets</dt>
+          <dd>{daily ? (formatResetsAt(daily.resetsAt) || '00:00 UTC') : '00:00 UTC'}</dd>
+        </div>
         <div><dt>Tombstones</dt><dd>{formatNumber(usage.tombstonedCount)}</dd></div>
-        <div><dt>Total rows</dt><dd>{formatNumber(usage.totalBuilds)}</dd></div>
+        <div><dt>Total rows</dt><dd>{formatNumber(usage.rows || usage.totalBuilds)}</dd></div>
       </dl>
+      {usageUpdatedAt ? <p className="account-hint">Usage snapshot from {formatDateTime(usageUpdatedAt)}.</p> : null}
     </div>
   );
 }

@@ -2375,6 +2375,12 @@ export function useSaveStatuses(): Record<string, BuildSaveStatus> {
   return useSyncExternalStore(store.subscribe, store.getSaveStatuses, store.getSaveStatuses);
 }
 
+/** Active persistence backend for saved builds (`indexeddb`, or `localStorage` fallback). */
+export function useBuildsPersistenceMode(): BuildsPersistenceMode {
+  const store = useBuildStore();
+  return store.getPersistenceMode();
+}
+
 /** True only when a build with this id exists; stable across content-only edits. */
 export function useHasBuild(id: string | undefined | null): boolean {
   const store = useBuildStore();
