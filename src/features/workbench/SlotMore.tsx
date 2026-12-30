@@ -10,7 +10,7 @@ import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
 import { NetherEditor } from './NetherEditor';
 import { gemSlotLimit } from '../../lib/gems';
-import type { GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
+import type { GearTab, MaxPulse, OpenPicker, PatchSlot } from './types';
 
 // ---------------------------------------------------------------------------
 // Slot tools (copy/paste/swap/move/clear…) — shared by the gear panel and shortcuts
@@ -101,7 +101,6 @@ export interface SlotMoreProps {
   issues: ValidationIssue[];
   patchSlot: PatchSlot;
   openPicker: OpenPicker;
-  openSources: OpenSources;
   onOpenChecks: () => void;
   tools: SlotTools;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
@@ -280,7 +279,7 @@ function MoreCard({
  * the compact gear action row (copy/paste/duplicate/clear/slot menu).
  */
 export function SlotMore({
-  slot, slotIndex, slotCount, slotLabel, build, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, tools,
+  slot, slotIndex, slotCount, slotLabel, build, data, index, issues, patchSlot, openPicker, onOpenChecks, tools,
   onRunMax, maxPulse, activeTab, onOpenCategory,
 }: SlotMoreProps) {
   const tab: GearTab = activeTab ?? 'artifact';
@@ -338,7 +337,6 @@ export function SlotMore({
               index={index}
               patch={padPatch}
               openPicker={openPicker}
-              openSources={openSources}
               issues={artIssues}
               onOpenChecks={onOpenChecks}
               onRequestMax={onRunMax}
@@ -365,7 +363,6 @@ export function SlotMore({
               index={index}
               patch={padPatch}
               openPicker={openPicker}
-              openSources={openSources}
               onRequestMax={onRunMax}
             />
           </div>
@@ -381,7 +378,6 @@ export function SlotMore({
               index={index}
               patch={padPatch}
               openPicker={openPicker}
-              openSources={openSources}
               issues={gemIssues}
               onOpenChecks={onOpenChecks}
               onDuplicateGem={(gi) => tools.duplicateGem(slotIndex, gi)}

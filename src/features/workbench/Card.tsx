@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
 import type { SourceClaim } from '../../lib/types';
+import type { SourceEntry } from '../../lib/sourceLabels';
 import { SectionHead } from '../../components/obsidian';
+import { InfoTip, type InfoTipPlacement } from '../../components/InfoTip';
+import { SourcesBlock } from '../../components/SourceCard';
 import { claimsSourceLabel } from './sources';
 
 interface CardProps {
@@ -53,13 +56,50 @@ export function SectionIssues({ errors, warnings, label = 'this section' }: { er
   );
 }
 
-/** Visible source pill: Game / Wiki / Game + Wiki / Unknown only. */
-export function SourceChip({ claims }: { claims?: SourceClaim[] | null }) {
-  const label = claimsSourceLabel(claims);
+/**
+ * Visible source pill (Game / Wiki / Game + Wiki / Unknown) that opens its
+ * sources in the shared InfoTip dialog on hover, focus and tap.
+ */
+export function SourceChip({
+  claims, entries, role, title, subtitle, emptyText, placement = 'top',
+}: {
+  claims?: SourceClaim[] | null;
+  entries?: SourceEntry[];
+  role?: string;
+  title?: string;
+  subtitle?: string;
+  emptyText?: string;
+  placement?: InfoTipPlacement;
+}) {
+  const allClaims = Array.isArray(entries) ? entries.flatMap((entry) => entry.claims ?? []) : (claims ?? []);
+  const label = claimsSourceLabel(allClaims);
+  const subject = title || role || 'item';
   return (
-    <span className="wb-source" data-src={label}>
-      <span className="sr-only">Source: </span>
-      {label}
-    </span>
+    <InfoTip
+      plain
+      variant="dialog"
+      hoverOpen
+      placement={placement}
+      maxWidth={380}
+      contentClassName="wb-source-tip-pop"
+      triggerClassName="wb-source-trigger"
+      label={`Sources for ${subject}: ${label}`}
+      content={(
+        <SourcesBlock
+          claims={Array.isArray(entries) ? undefined : claims ?? []}
+          entries={entries}
+          role={role}
+          title={title}
+          subtitle={subtitle}
+          emptyText={emptyText}
+          compact
+        />
+      )}
+    >
+      <span className="wb-source" data-src={label}>
+        <span className="sr-only">Source: </span>
+        {label}
+      </span>
+    </InfoTip>
   );
 }

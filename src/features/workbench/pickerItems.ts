@@ -57,6 +57,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
       badges: badges.length ? badges : undefined,
       accent: c.klass || undefined,
       group: c.klass || 'Other',
+      claims: c.acquisition,
       searchText: [
         c.traitName,
         traitText,
@@ -81,6 +82,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
     badges: t.doesNotStack ? [{ label: 'No-stack', tone: 'warning' }] : undefined,
     accent: t.class || undefined,
     group: t.class || 'Other',
+    claims: t.acquisition,
     searchText: `${t.name} ${t.text} ${t.creature} ${t.materialName} ${t.family} ${t.class} ${claimSearch(t.acquisition)}`,
   }));
 
@@ -98,6 +100,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
         descriptionText: m.text,
         icon: m.stats[0] && hasGameIcon('stat', m.stats[0]) ? { kind: 'stat', id: m.stats[0] } : undefined,
         group: 'Stat materials',
+        claims: m.acquisition,
         searchText: `${m.name} ${m.text} ${m.key} ${m.materialName} ${m.stats.join(' ')} ${m.slotType} ${claimSearch(m.acquisition)}`,
       });
     } else if (m.category === 'trick') {
@@ -110,6 +113,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
         icon: hasGameIcon('material', m.materialName) ? { kind: 'material', id: m.materialName } : undefined,
         badges: m.key === 'SPELLGEMSLOTS' ? [{ label: '+1 gem slot', tone: 'gold' }] : undefined,
         group: 'Trick materials',
+        claims: m.acquisition,
         searchText: `${m.name} ${m.text} ${m.key} ${m.materialName} ${m.slotType} ${claimSearch(m.acquisition)}`,
       });
     }
@@ -136,6 +140,7 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
         icon: hasGameIcon('material', p.materialName) ? { kind: 'material', id: p.materialName } : undefined,
         badges: isUnknownMaterial(p.materialName) ? [{ label: 'Unknown jewel', tone: 'neutral' }] : undefined,
         group: family,
+        claims: p.acquisition,
         searchText: `${p.name} ${effectText} ${p.text} ${p.materialName} ${p.god} ${p.key} ${family} ${claimSearch(p.acquisition)}`,
       };
     });

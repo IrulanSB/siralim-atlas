@@ -59,6 +59,8 @@
 .wb-source[data-src='Wiki'] { color: #e0c88f; border: 1px solid rgba(217, 169, 92, 0.42); background: rgba(217, 169, 92, 0.1); }
 .wb-source[data-src='Game + Wiki'] { color: #d8c08a; border: 1px solid rgba(180, 160, 100, 0.45); background: rgba(192, 162, 92, 0.12); }
 .wb-source[data-src='Unknown'] { color: var(--muted, #9aa08e); border-style: dashed; }
+.wb-source-trigger[aria-expanded='true'] { text-decoration: none; }
+.wb-source-tip-pop .source-block-scroll { max-height: 240px; }
 
 /* Workbench editors render GlossaryText inside dense 11px text: keep triggers inline. */
 .wb-picked-text .gloss-text,

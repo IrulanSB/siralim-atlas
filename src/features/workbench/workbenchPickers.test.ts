@@ -13,6 +13,8 @@ import {
 } from '../../lib/pickerUtils';
 import { buildPickerItemSets, type PickerItemSets } from './pickerItems';
 import { buildSpellPickerConfig, spellPickerItem } from './spellPicker';
+import { describePicker } from './pickerConfig';
+import { createEmptyBuild } from '../../lib/build';
 import {
   RECENT_QUERY_LIMIT, clearCreaturePickerMemory, emptyCreaturePickerMemory, loadCreaturePickerMemory,
   pickerMemoryKey, rememberSearchQuery, sanitizeCreatureFilters, saveCreaturePickerMemory,
@@ -116,6 +118,38 @@ describe('picker item sets + creature search index', () => {
     const acidBreath = sets.spells.find((it) => it.title === 'Acid Breath') as PickerRowItem;
     expect(acidBreath.descriptionText).toContain('Burning');
     expect(pickerItemMatches(acidBreath, 'acid burning')).toBe(true);
+  });
+
+  it('populates source claims on every claim-bearing picker row without changing search', () => {
+    const pyro = sets.creatures.find((it) => it.id === 'creature:pyro-grimoire')!;
+    expect(Array.isArray(pyro.claims)).toBe(true);
+    expect(sets.creatures.find((it) => it.id === aegis.id)!.claims).toEqual(aegis.acquisition);
+    for (const list of [sets.creatures, sets.traits, sets.spells, sets.statMods, sets.trickMods, sets.gemProps]) {
+      expect(list.length).toBeGreaterThan(0);
+      for (const row of list) expect(Array.isArray(row.claims), row.id).toBe(true);
+    }
+    const trait = sets.traits.find((it) => it.title === 'Book of the Arsonist')!;
+    expect(trait.claims).toEqual(data.traits.find((t) => t.name === 'Book of the Arsonist')!.acquisition);
+    for (const m of data.artifactMods) {
+      const row = [...sets.statMods, ...sets.trickMods].find((it) => it.id === m.id);
+      if (row) expect(row.claims).toEqual(m.acquisition);
+    }
+    const prop = data.gemProps[0]!;
+    expect(sets.gemProps.find((it) => it.id === prop.id)!.claims).toEqual(prop.acquisition);
+    const fireball = spells.find((s) => s.name === 'Fireball')!;
+    expect(spellPickerItem(fireball).claims).toEqual(fireball.acquisition);
+    expect(buildSpellPickerConfig({ kind: 'gem', spells, spellById }).items.every((it) => Array.isArray(it.claims))).toBe(true);
+    const build = createEmptyBuild(data.meta.snapshot, 'Picker Claims');
+    const relicItems = describePicker({ kind: 'teamRelic', slotIndex: 0 }, build, data, index, sets)!.items;
+    expect(relicItems.length).toBe(data.relics.length);
+    for (const item of relicItems) {
+      expect(item.claims).toEqual(data.relics.find((r) => r.id === item.id)!.acquisition);
+    }
+    const cardItems = describePicker({ kind: 'teamCard', slotIndex: 0 }, build, data, index, sets)!.items;
+    expect(cardItems.length).toBe(data.cards.length);
+    for (const item of cardItems) {
+      expect(item.claims).toEqual(data.cards.find((c) => c.id === item.id)!.acquisition);
+    }
   });
 
   it('indexes every creature once and searches burning/multi-term queries with ranked hits', () => {

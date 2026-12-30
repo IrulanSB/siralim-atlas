@@ -21,7 +21,7 @@ import { MacrosDetail } from './MacroBuilder';
 import type { SlotTools } from './SlotMore';
 import { GlossaryText } from './glossary';
 import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
-import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
+import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, PatchSlot } from './types';
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
@@ -38,7 +38,6 @@ export interface BoxInspectorProps {
   issues: ValidationIssue[];
   patchSlot: PatchSlot;
   openPicker: OpenPicker;
-  openSources: OpenSources;
   onOpenChecks: () => void;
   tools: SlotTools;
   onUpdate: (updater: (b: Build) => Build, message?: string, coalesceKey?: string) => void;
@@ -70,9 +69,9 @@ function DetailSection({ kicker, title, meta, children }: {
   );
 }
 
-function ArtifactDetail({ build, data, index, slotIndex, issues, patchSlot, openPicker, openSources, onOpenChecks, onRunMax, maxPulse, onItemNoteChange, onFocusBox }: {
+function ArtifactDetail({ build, data, index, slotIndex, issues, patchSlot, openPicker, onOpenChecks, onRunMax, maxPulse, onItemNoteChange, onFocusBox }: {
   build: Build; data: AppData; index: DataIndexes; slotIndex: number; issues: ValidationIssue[];
-  patchSlot: PatchSlot; openPicker: OpenPicker; openSources: OpenSources; onOpenChecks: () => void;
+  patchSlot: PatchSlot; openPicker: OpenPicker; onOpenChecks: () => void;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void; maxPulse?: MaxPulse | null;
   onItemNoteChange: (key: string, value: string) => void;
   onFocusBox?: (box: BoxKind, itemId?: string | null) => void;
@@ -92,7 +91,6 @@ function ArtifactDetail({ build, data, index, slotIndex, issues, patchSlot, open
         index={index}
         patch={padPatch}
         openPicker={openPicker}
-        openSources={openSources}
         issues={artIssues}
         onOpenChecks={onOpenChecks}
         onRequestMax={onRunMax}
@@ -110,9 +108,9 @@ function ArtifactDetail({ build, data, index, slotIndex, issues, patchSlot, open
   );
 }
 
-function GemsDetail({ build, data, index, slotIndex, issues, patchSlot, openPicker, openSources, onOpenChecks, tools, onRunMax, maxPulse, onItemNoteChange }: {
+function GemsDetail({ build, data, index, slotIndex, issues, patchSlot, openPicker, onOpenChecks, tools, onRunMax, maxPulse, onItemNoteChange }: {
   build: Build; data: AppData; index: DataIndexes; slotIndex: number; issues: ValidationIssue[];
-  patchSlot: PatchSlot; openPicker: OpenPicker; openSources: OpenSources; onOpenChecks: () => void;
+  patchSlot: PatchSlot; openPicker: OpenPicker; onOpenChecks: () => void;
   tools: SlotTools; onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void; maxPulse?: MaxPulse | null;
   onItemNoteChange: (key: string, value: string) => void;
 }) {
@@ -135,7 +133,6 @@ function GemsDetail({ build, data, index, slotIndex, issues, patchSlot, openPick
         index={index}
         patch={padPatch}
         openPicker={openPicker}
-        openSources={openSources}
         issues={gemIssues}
         onOpenChecks={onOpenChecks}
         onDuplicateGem={(gi) => tools.duplicateGem(slotIndex, gi)}
@@ -157,9 +154,9 @@ function GemsDetail({ build, data, index, slotIndex, issues, patchSlot, openPick
   );
 }
 
-function NetherDetail({ build, data, index, slotIndex, patchSlot, openPicker, openSources, onRunMax, onItemNoteChange }: {
+function NetherDetail({ build, data, index, slotIndex, patchSlot, openPicker, onRunMax, onItemNoteChange }: {
   build: Build; data: AppData; index: DataIndexes; slotIndex: number;
-  patchSlot: PatchSlot; openPicker: OpenPicker; openSources: OpenSources;
+  patchSlot: PatchSlot; openPicker: OpenPicker;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   onItemNoteChange: (key: string, value: string) => void;
 }) {
@@ -176,7 +173,6 @@ function NetherDetail({ build, data, index, slotIndex, patchSlot, openPicker, op
       index={index}
       patch={padPatch}
       openPicker={openPicker}
-      openSources={openSources}
       onRequestMax={onRunMax}
       noteValue={note}
       onNoteChange={(next) => onItemNoteChange(key, next)}
@@ -607,7 +603,7 @@ function areBoxInspectorPropsEqual(prev: BoxInspectorProps, next: BoxInspectorPr
 
 function BoxInspectorComponent(props: BoxInspectorProps) {
   const {
-    build, data, index, boxFocus, activeSlot, issues, patchSlot, openPicker, openSources, onOpenChecks,
+    build, data, index, boxFocus, activeSlot, issues, patchSlot, openPicker, onOpenChecks,
     tools, onUpdate, onItemNoteChange, onBuildNotesChange, onRunMax, maxPulse, onFocusBox,
     setupFirstRun, onSetupConfirm, onSetupSaveExit, onSetupSkip,
   } = props;
@@ -639,7 +635,6 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
           issues={issues}
           patchSlot={patchSlot}
           openPicker={openPicker}
-          openSources={openSources}
           onOpenChecks={onOpenChecks}
           onRunMax={onRunMax}
           maxPulse={maxPulse}
@@ -656,7 +651,6 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
           slotIndex={slotIndex}
           patchSlot={patchSlot}
           openPicker={openPicker}
-          openSources={openSources}
           onRunMax={onRunMax}
           onItemNoteChange={onItemNoteChange}
         />
@@ -671,7 +665,6 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
           issues={issues}
           patchSlot={patchSlot}
           openPicker={openPicker}
-          openSources={openSources}
           onOpenChecks={onOpenChecks}
           tools={tools}
           onRunMax={onRunMax}

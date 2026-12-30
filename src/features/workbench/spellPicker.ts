@@ -84,6 +84,7 @@ export function spellPickerItem(spell: Spell, opts?: { searchSuffix?: string }):
     badges: badges.length ? badges : undefined,
     accent: spell.klass || undefined,
     group: spell.klass || 'Other',
+    claims: spell.acquisition,
     searchText: [
       spell.name,
       spell.text,
@@ -443,6 +444,7 @@ export function decorateSpellPickerItem(spell: Spell, existing?: PickerItem): Pi
   return {
     ...existing,
     badges: existing.badges ?? fresh.badges,
+    claims: existing.claims ?? fresh.claims,
     searchText: `${existing.searchText ?? ''} ${fresh.searchText ?? ''}`.trim(),
     sortText: extra.why && extra.sortText ? extra.sortText : spell.name,
     why: extra.why,

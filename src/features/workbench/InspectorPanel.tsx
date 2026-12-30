@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  AlertTriangle, ArrowLeft, BookOpen, Dna, Gem, Info, ListChecks, PanelRightClose, Search, Sparkles,
+  AlertTriangle, ArrowLeft, Dna, Gem, Info, ListChecks, PanelRightClose, Search, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import type { AdvicePickerTarget } from '../../lib/advisor';
@@ -16,14 +16,15 @@ import { personalityEffectText, personalityRuleOf } from '../../lib/personality'
 import { formulaCodexHref } from '../../lib/formulaCodex';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { AdvisorPanelView } from './AdvisorPanel';
-import { ChecksBody, SourcesBody } from './SourcesAside';
-import type { IssueQuickAction } from './SourcesAside';
-import { buildSlotSourceEntries, traitFocus } from './sources';
+import { ChecksBody } from './ChecksBody';
+import type { IssueQuickAction } from './ChecksBody';
+import { buildSlotSourceEntries } from './sources';
+import { SourceChip } from './Card';
 import { boxFocusHeader } from './BoxInspector';
 import { acquisitionProgressForBox } from '../../lib/acquisitionSelectors';
 import type { AcquisitionBoxKind } from '../../lib/acquisition';
 import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
-import type { AsideTab, BoxFocus, MaxPulse, PickerRequest, SourceFocus, TraitSlotKind } from './types';
+import type { AsideTab, BoxFocus, MaxPulse, PickerRequest, TraitSlotKind } from './types';
 import {
   NOOP_HOVER_SUBSCRIBE, NULL_HOVER_SNAPSHOT, type TraitHoverStore,
 } from './traitHover';
@@ -57,9 +58,6 @@ export interface InspectorPanelProps {
   issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
   onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
   issueGoLabel?: (issue: ValidationIssue) => string;
-  sourceFocus: SourceFocus | null;
-  onClearFocus: () => void;
-  onOpenSources: (focus: SourceFocus) => void;
   advisorCount: number;
   advisorHook: UseAdvisorReportResult;
   onAdvisorApplyBuild: (nextBuild: Build, message: string) => void;
@@ -101,7 +99,6 @@ interface TraitInfo {
   promptLine: string;
   pickerReq: PickerRequest;
   pickerCta: string;
-  focus: SourceFocus;
 }
 
 function resolveTraitInfo(
@@ -130,9 +127,6 @@ function resolveTraitInfo(
       promptLine: 'Choose a primary creature to see its innate trait here.',
       pickerReq: { kind: 'creature', slotIndex },
       pickerCta: creature ? 'Change creature' : 'Choose creature',
-      focus: traitFocus('Innate trait', trait, {
-        name, materialName: material, creature: creature?.name, claims: creature?.acquisition,
-      }),
     };
   }
   if (kind === 'fused') {
@@ -158,9 +152,6 @@ function resolveTraitInfo(
         : 'A partner’s innate trait becomes this slot’s Fused trait and sets the effective class.',
       pickerReq: { kind: 'fusion', slotIndex },
       pickerCta: fused ? 'Change partner' : '＋ Choose fusion partner',
-      focus: traitFocus('Fused trait', trait, {
-        name, materialName: material, creature: fusion?.name, claims: fusion?.acquisition,
-      }),
     };
   }
   const trait = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
@@ -182,7 +173,6 @@ function resolveTraitInfo(
     promptLine: 'Socket a trait material into the Artifact Trait Slot — it adds one extra trait to this creature.',
     pickerReq: { kind: 'artifactTrait', slotIndex },
     pickerCta: slot.artifactTraitId ? 'Choose another trait' : '＋ Choose artifact trait',
-    focus: traitFocus('Artifact Trait Slot', trait, { name }),
   };
 }
 
@@ -211,14 +201,13 @@ function StatGrid({ stats, fused }: { stats: EffectiveBaseStats; fused: boolean 
 }
 
 function TraitInfoBlock({
-  info, active, timedTarget, creatureKlass, onOpenPicker, onOpenSources,
+  info, active, timedTarget, creatureKlass, onOpenPicker,
 }: {
   info: TraitInfo;
   active: boolean;
   timedTarget?: boolean;
   creatureKlass?: string;
   onOpenPicker: (req: PickerRequest) => void;
-  onOpenSources: (focus: SourceFocus) => void;
 }) {
   const blockClass = `wb-insp-trait-block is-${info.kind}${active ? ' is-active' : ''}`;
   const blockProps = timedTarget ? { 'data-insp-trait-block': info.kind } : { 'data-insp-preview': info.kind };
@@ -233,9 +222,12 @@ function TraitInfoBlock({
           meta={(
             <span className="wb-insp-trait-meta">
               <span><span className="wb-mat-label">Material</span> <b>{info.material || 'not documented'}</b></span>
-              <button type="button" className="wb-src-link" onClick={() => onOpenSources(info.focus)}>
-                <BookOpen size={11} aria-hidden="true" /> Sources
-              </button>
+              <SourceChip
+                claims={info.claims}
+                role={info.kicker}
+                title={info.name}
+                subtitle={info.subline || undefined}
+              />
               <button type="button" className="link-btn wb-insp-trait-change" onClick={() => onOpenPicker(info.pickerReq)}>
                 {info.pickerCta}
               </button>
@@ -288,7 +280,7 @@ function SlotNoteEditor({ build, slotIndex, number, onNoteChange }: {
 
 const InspectorBody = React.memo(function InspectorBody({
   build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index,
-  onOpenPicker, onOpenSources, onItemNoteChange, onPersonalityChange, onChooseSpec, hasSpec,
+  onOpenPicker, onItemNoteChange, onPersonalityChange, onChooseSpec, hasSpec,
 }: {
   build: Build;
   slot: PartySlot;
@@ -299,7 +291,6 @@ const InspectorBody = React.memo(function InspectorBody({
   data: AppData;
   index: DataIndexes;
   onOpenPicker: (req: PickerRequest) => void;
-  onOpenSources: (focus: SourceFocus) => void;
   onItemNoteChange?: (key: string, value: string) => void;
   onPersonalityChange?: (value: string | null) => void;
   onChooseSpec?: () => void;
@@ -313,6 +304,7 @@ const InspectorBody = React.memo(function InspectorBody({
   const effectiveStats = effectiveBaseStats(slot, index);
   const personalityRule = personalityRuleOf(data, slot.personality);
   const personalityOptions = data.rules.personalities ?? [];
+  const slotSourceEntries = buildSlotSourceEntries(slot, data, index);
 
   const hoverValid = !!hoverTrait && !!hoverSlot;
   const targetSlotIndex = hoverValid && hoverTrait ? hoverTrait.slotIndex : slotIndex;
@@ -445,7 +437,6 @@ const InspectorBody = React.memo(function InspectorBody({
               active={false}
               creatureKlass={previewCreature?.klass}
               onOpenPicker={onOpenPicker}
-              onOpenSources={onOpenSources}
             />
           </div>
         ) : null}
@@ -458,7 +449,6 @@ const InspectorBody = React.memo(function InspectorBody({
               timedTarget
               creatureKlass={creature.klass}
               onOpenPicker={onOpenPicker}
-              onOpenSources={onOpenSources}
             />
           ))}
         </div>
@@ -492,7 +482,12 @@ const InspectorBody = React.memo(function InspectorBody({
         <div className="wb-insp-gear-line">
           <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length} gems socketed</span>
           {slot.nether.enabled ? <span><Sparkles size={12} aria-hidden="true" /> Nether blueprint on</span> : null}
-          <span><BookOpen size={12} aria-hidden="true" /> {buildSlotSourceEntries(slot, data, index).length} sources</span>
+          <SourceChip
+            entries={slotSourceEntries}
+            role={`Slot ${number}`}
+            title="Collected sources"
+            placement="top"
+          />
         </div>
       </section>
 
@@ -505,12 +500,6 @@ function sameBoxFocus(a: BoxFocus | null, b: BoxFocus | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a.box === b.box && a.slotIndex === b.slotIndex && (a.itemId ?? null) === (b.itemId ?? null);
-}
-
-function sameSourceFocus(a: SourceFocus | null, b: SourceFocus | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.title === b.title && (a.subtitle ?? '') === (b.subtitle ?? '') && a.claims === b.claims;
 }
 
 function sameHoverTarget(
@@ -545,14 +534,13 @@ function areInspectorPanelPropsEqual(prev: InspectorPanelProps, next: InspectorP
   if (prev.tab === 'advisor' && prev.advisorHook !== next.advisorHook) return false;
   if (prev.hoverStore !== next.hoverStore) return false;
   if (!sameHoverTarget(prev.hoverTrait, next.hoverTrait)) return false;
-  if (!sameSourceFocus(prev.sourceFocus, next.sourceFocus)) return false;
   return true;
 }
 
 function InspectorPanelComponent({
   build, data, index, activeSlot, activeTrait, hoverTrait: hoverTraitProp, hoverStore, tab, onTabChange, onOpenPicker, onItemNoteChange, patchSlot,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
-  sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
+  advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
   onChooseSpec, hasSpec, onCollapse, boxFocus = null, boxDetail = null, boxSetupFirstRun = false, boxPulse = null, onExitBoxFocus,
 }: InspectorPanelProps) {
@@ -571,7 +559,6 @@ function InspectorPanelComponent({
   const advisorPending = !!advisorHook.pending;
   const safeSlotIndex = Math.max(0, Math.min(build.party.length - 1, activeSlot));
   const slot = build.party[safeSlotIndex];
-  const sourceCount = sourceFocus ? 1 : slot ? buildSlotSourceEntries(slot, data, index).length : 0;
   const activeTab: AsideTab = tab;
   const focusHeader = boxFocus ? boxFocusHeader(boxFocus, build, index) : null;
   const focusAcq = React.useMemo(() => {
@@ -597,7 +584,7 @@ function InspectorPanelComponent({
   ), [patchSlot, safeSlotIndex]);
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
-    const order: AsideTab[] = ['inspector', 'advisor', 'checks', 'sources'];
+    const order: AsideTab[] = ['inspector', 'advisor', 'checks'];
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
     const i = order.indexOf(current);
@@ -626,16 +613,12 @@ function InspectorPanelComponent({
       id: 'checks', label: 'Checks', icon: <AlertTriangle size={13} aria-hidden="true" />,
       count: <span className={`wb-tab-count${issues.length > 0 ? ' is-warn' : ' is-ok'}`}>{issues.length}</span>,
     },
-    {
-      id: 'sources', label: 'Sources', icon: <BookOpen size={13} aria-hidden="true" />,
-      count: <span className="wb-tab-count">{sourceCount}</span>,
-    },
   ];
 
   return (
     <div className="wb-dock-panel wb-inspector-panel" role="region" aria-label="Inspector panel">
       <div className="wb-dock-tabbar">
-        <div className="wb-dock-tabs" role="tablist" aria-label="Inspector, advisor, checks and sources">
+        <div className="wb-dock-tabs" role="tablist" aria-label="Inspector, advisor and checks">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -703,7 +686,6 @@ function InspectorPanelComponent({
             data={data}
             index={index}
             onOpenPicker={onOpenPicker}
-            onOpenSources={onOpenSources}
             onItemNoteChange={onItemNoteChange}
             onPersonalityChange={onPersonalityChange}
             onChooseSpec={onChooseSpec}
@@ -740,16 +722,6 @@ function InspectorPanelComponent({
             issueQuickActions={issueQuickActions}
             onIssueQuickAction={onIssueQuickAction}
             issueGoLabel={issueGoLabel}
-          />
-        ) : null}
-        {activeTab === 'sources' ? (
-          <SourcesBody
-            build={build}
-            data={data}
-            index={index}
-            activeSlot={safeSlotIndex}
-            sourceFocus={sourceFocus}
-            onClearFocus={onClearFocus}
           />
         ) : null}
       </div>

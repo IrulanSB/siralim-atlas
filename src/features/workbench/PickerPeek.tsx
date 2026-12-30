@@ -6,6 +6,7 @@ import type { CreatureSearchEntry } from '../../lib/pickerUtils';
 import { pickerItemExtra } from '../../lib/pickerUtils';
 import { formatNumber } from '../../lib/format';
 import { useTipPosition } from '../../components/InfoTip';
+import { SourcesBlock } from '../../components/SourceCard';
 import { GlossaryText } from './glossary';
 
 type PickerPeekData =
@@ -37,6 +38,23 @@ function CreaturePeek({ kind, entry, index, label }: { kind: 'creature' | 'fusio
   const trait = creature ? index.traitById.get(creature.traitId) ?? null : null;
   const stats = creature && creature.hasStats ? creature.baseStats : null;
   const familyLine = entry.family === entry.race ? entry.family : `${entry.family} · ${entry.race}`;
+  const traitName = trait?.name ?? entry.traitName ?? 'Trait not documented';
+  const peekSources = [
+    {
+      key: 'creature',
+      role: kind === 'fusion' ? 'Fusion partner' : 'Creature',
+      title: entry.name,
+      subtitle: `${entry.klass || 'Unknown class'} · ${familyLine}${entry.realmDepth != null ? ` · RD ${entry.realmDepth}` : ''}`,
+      claims: creature?.acquisition ?? [],
+    },
+    {
+      key: 'trait-innate',
+      role: kind === 'fusion' ? 'Fused trait' : 'Innate trait',
+      title: traitName,
+      subtitle: trait?.materialName ? `Material: ${trait.materialName || 'not documented'}` : undefined,
+      claims: trait?.acquisition ?? [],
+    },
+  ];
   return (
     <>
       <div className="wb-pick-peek-head">
@@ -69,6 +87,9 @@ function CreaturePeek({ kind, entry, index, label }: { kind: 'creature' | 'fusio
             ? <GlossaryText text={trait.text}  iconSize={11} />
             : 'Trait text is not documented in this snapshot.'}
         </p>
+      </div>
+      <div className="wb-pick-peek-sources">
+        <SourcesBlock entries={peekSources} compact />
       </div>
     </>
   );
@@ -103,6 +124,9 @@ function ItemPeek({ item, label }: { item: PickerItem; label: string }) {
       ) : null}
       {extras.why ? <div className="wb-pick-peek-why">{extras.why}</div> : null}
       {item.meta ? <span className="wb-pick-peek-note">{item.meta}</span> : null}
+      <div className="wb-pick-peek-sources">
+        <SourcesBlock claims={item.claims ?? []} compact />
+      </div>
     </>
   );
 }

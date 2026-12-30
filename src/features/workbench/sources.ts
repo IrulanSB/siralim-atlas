@@ -1,39 +1,11 @@
 import type {
-  AppData, DataIndexes, GemProp, PartySlot, SourceClaim, Spell, Trait,
+  AppData, DataIndexes, PartySlot,
 } from '../../lib/types';
-import { evidenceKind } from '../../lib/sourceLabels';
-import type { SourceLabel } from '../../lib/sourceLabels';
-import type { SourceFocus } from './types';
+import type { SourceEntry } from '../../lib/sourceLabels';
+import type { TraitSlotKind } from './types';
 
-/** Visible source label (Game / Wiki / Game + Wiki / Unknown) summarized from claims. */
-export function claimsSourceLabel(claims: SourceClaim[] | null | undefined): SourceLabel {
-  let game = false;
-  let wiki = false;
-  for (const claim of claims ?? []) {
-    const input = claim.evidence && claim.evidence !== 'none' ? claim.evidence : claim.confidence;
-    const kind = evidenceKind(input);
-    if (kind === 'game') game = true;
-    else if (kind === 'wiki') wiki = true;
-    else if (kind === 'both') {
-      game = true;
-      wiki = true;
-    }
-  }
-  if (game && wiki) return 'Game + Wiki';
-  if (game) return 'Game';
-  if (wiki) return 'Wiki';
-  return 'Unknown';
-}
-
-/** One collected source group in the Sources tab. */
-export interface SourceEntry {
-  key: string;
-  /** Short label for where this piece sits, e.g. "Innate trait", "Gem 2 · property 1". */
-  role: string;
-  title: string;
-  subtitle?: string;
-  claims: SourceClaim[];
-}
+export { claimsSourceLabel } from '../../lib/sourceLabels';
+export type { SourceEntry } from '../../lib/sourceLabels';
 
 function joinBits(bits: (string | undefined | false)[]): string | undefined {
   const out = bits.filter((b): b is string => !!b && b.trim().length > 0);
@@ -44,82 +16,85 @@ function materialNameOf(name: string | null | undefined): string {
   return name && name.trim() ? name : 'not documented';
 }
 
-export function traitFocus(
-  role: string,
-  trait: Trait | null | undefined,
-  fallback: { name: string; materialName?: string; creature?: string; claims?: SourceClaim[] },
-): SourceFocus {
-  const material = trait?.materialName || fallback.materialName || '';
-  const creature = trait?.creature || fallback.creature || '';
-  return {
-    title: trait?.name || fallback.name || 'Trait',
-    subtitle: joinBits([role, material ? `material: ${material}` : undefined, creature]),
-    claims: trait ? trait.acquisition ?? [] : fallback.claims ?? [],
-  };
-}
-
-export function spellFocus(role: string, spell: Spell, extra?: string): SourceFocus {
-  return {
-    title: spell.name,
-    subtitle: joinBits([role, `${spell.klass || 'Unknown class'} · ${spell.charges ?? '?'} charges`, extra]),
-    claims: spell.acquisition ?? [],
-  };
-}
-
-export function propFocus(role: string, prop: GemProp): SourceFocus {
-  return {
-    title: prop.name,
-    subtitle: joinBits([role, `material: ${materialNameOf(prop.materialName)}`, prop.god || undefined]),
-    claims: prop.acquisition ?? [],
-  };
+/** Filter collected slot source groups down to what a scoped hover card describes. */
+export function scopeSourceEntries(entries: SourceEntry[], kind: TraitSlotKind | null): SourceEntry[] {
+  if (kind === null) return entries;
+  if (kind === 'innate') return entries.filter((e) => e.key === 'creature' || e.key === 'trait-innate');
+  if (kind === 'fused') return entries.filter((e) => e.key === 'fusion' || e.key === 'trait-fused');
+  return entries.filter((e) => (
+    e.key === 'artifact-trait'
+    || e.key === 'artifact-spell'
+    || e.key.startsWith('stat-')
+    || e.key.startsWith('trick-')
+  ));
 }
 
 /**
  * Collects the source claims of every selected piece in one slot, in editor order:
  * creature → traits → artifact slots → Nether Stone → Spell Gems.
- * The Sources tab renders these as compact collapsible groups.
+ * Rendered inside scoped hover cards, picker tooltips and the Inspector slot chip.
  */
 export function buildSlotSourceEntries(slot: PartySlot, data: AppData, index: DataIndexes): SourceEntry[] {
   const out: SourceEntry[] = [];
 
-  const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) : undefined;
-  if (creature) {
-    const familyLine = creature.family === creature.race ? creature.family : `${creature.family} · ${creature.race}`;
-    out.push({
-      key: 'creature',
-      role: 'Creature',
-      title: creature.name,
-      subtitle: joinBits([creature.klass || undefined, familyLine]),
-      claims: creature.acquisition ?? [],
-    });
-    const trait = index.traitById.get(creature.traitId);
-    out.push({
-      key: 'trait-innate',
-      role: 'Innate trait',
-      title: trait?.name || creature.traitName || 'Innate trait',
-      subtitle: trait ? `Material: ${materialNameOf(trait.materialName)}` : undefined,
-      claims: trait?.acquisition ?? [],
-    });
+  if (slot.creatureId) {
+    const creature = index.creatureById.get(slot.creatureId);
+    if (creature) {
+      const familyLine = creature.family === creature.race ? creature.family : `${creature.family} · ${creature.race}`;
+      out.push({
+        key: 'creature',
+        role: 'Creature',
+        title: creature.name,
+        subtitle: joinBits([creature.klass || undefined, familyLine]),
+        claims: creature.acquisition ?? [],
+      });
+      const trait = index.traitById.get(creature.traitId);
+      out.push({
+        key: 'trait-innate',
+        role: 'Innate trait',
+        title: trait?.name || creature.traitName || 'Innate trait',
+        subtitle: trait ? `Material: ${materialNameOf(trait.materialName)}` : undefined,
+        claims: trait?.acquisition ?? [],
+      });
+    } else {
+      out.push({
+        key: 'creature',
+        role: 'Creature',
+        title: 'Unknown creature',
+        subtitle: 'Not in this data snapshot',
+        claims: [],
+      });
+    }
   }
 
-  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) : undefined;
-  if (fusion) {
-    const familyLine = fusion.family === fusion.race ? fusion.family : `${fusion.family} · ${fusion.race}`;
-    out.push({
-      key: 'fusion',
-      role: 'Fusion partner',
-      title: fusion.name,
-      subtitle: joinBits([fusion.klass || undefined, familyLine]),
-      claims: fusion.acquisition ?? [],
-    });
-    const trait = index.traitById.get(fusion.traitId);
-    out.push({
-      key: 'trait-fused',
-      role: 'Fused trait',
-      title: trait?.name || fusion.traitName || 'Fused trait',
-      subtitle: trait ? `Material: ${materialNameOf(trait.materialName)}` : undefined,
-      claims: trait?.acquisition ?? [],
-    });
+  if (slot.fusionId) {
+    const fusion = index.creatureById.get(slot.fusionId);
+    if (fusion) {
+      const familyLine = fusion.family === fusion.race ? fusion.family : `${fusion.family} · ${fusion.race}`;
+      out.push({
+        key: 'fusion',
+        role: 'Fusion partner',
+        title: fusion.name,
+        subtitle: joinBits([fusion.klass || undefined, familyLine]),
+        claims: fusion.acquisition ?? [],
+      });
+      const trait = index.traitById.get(fusion.traitId);
+      out.push({
+        key: 'trait-fused',
+        role: 'Fused trait',
+        title: trait?.name || fusion.traitName || 'Fused trait',
+        subtitle: trait ? `Material: ${materialNameOf(trait.materialName)}` : undefined,
+        claims: trait?.acquisition ?? [],
+      });
+    } else {
+      out.push({
+        key: 'fusion',
+        role: 'Fusion partner',
+        title: 'Unknown fusion partner',
+        subtitle: 'Not in this data snapshot',
+        claims: [],
+      });
+    }
   }
 
   // Artifact fields follow the canonical order: Stat Slots 1..n -> Trick Slots -> Trait Slot -> Spell Slot -> Nether.

@@ -2,10 +2,11 @@ import {
   ExternalLink, MapPin, Coins, LockKeyhole, Dices, CheckCircle2, Info, Hammer, Gift, BookOpen, Sparkles,
 } from 'lucide-react';
 import type { SourceClaim } from '../lib/types';
-import { useAppData } from '../lib/data';
+import { useOptionalAppData } from '../lib/data';
 import { EVIDENCE_KINDS } from '../lib/format';
 import {
-  confidenceLabel, formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel, sourceTone,
+  claimsSourceLabel, confidenceLabel, formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel, sourceTone,
+  type SourceEntry,
 } from '../lib/sourceLabels';
 import { resolveClaimEvidenceUrl } from '../lib/wikiLinks';
 
@@ -59,15 +60,18 @@ function usefulConfidenceNote(confidence: unknown, evidence: unknown, label: str
 }
 
 export function ClaimCard({
-  claim, compact = false,
+  claim, compact = false, links = true,
 }: {
   claim: SourceClaim;
   compact?: boolean;
+  /** Render the evidence URL as a clickable link (false keeps it as plain text). */
+  links?: boolean;
   /** @deprecated Native `title` is never emitted; accepted for compatibility. */
   nativeTitle?: boolean;
 }) {
-  const { data } = useAppData();
-  const registry = formatSourceRegistry(data.meta.sourceRegistry ?? data.rules.sourceRegistry ?? []);
+  const appData = useOptionalAppData();
+  const data = appData?.data;
+  const registry = formatSourceRegistry(data?.meta.sourceRegistry ?? data?.rules.sourceRegistry ?? []);
   const evidence = registry.find((s) => s.id === claim.evidence);
   const evidenceUrl = resolveClaimEvidenceUrl(claim) ?? safeSourceUrl(evidence?.url);
   const kindLabel = neutralizeWording(EVIDENCE_KINDS[claim.kind] ?? claim.kind);
@@ -99,10 +103,12 @@ export function ClaimCard({
       )}
       <div className="claim-foot">
         {confidenceNote && <span className="claim-confidence-note">{confidenceNote}</span>}
-        {evidenceUrl ? (
+        {evidenceUrl && links ? (
           <a href={evidenceUrl} target="_blank" rel="noreferrer noopener" className="evidence-link">
             {siteLabel(evidenceUrl)} <ExternalLink size={11} aria-hidden="true" />
           </a>
+        ) : evidenceUrl ? (
+          <span className="evidence-name">{siteLabel(evidenceUrl)}</span>
         ) : evidence ? (
           <span className="evidence-name">{evidence.label}</span>
         ) : tone === 'unknown' ? (
@@ -136,4 +142,99 @@ export function SourceList({
 export function SourceCount({ claims }: { claims: SourceClaim[] }) {
   const known = claims.filter((c) => c.confidence !== 'unknown' && c.evidence !== 'none').length;
   return <span className="source-count">{known > 0 ? `${known} source${known === 1 ? '' : 's'}` : 'Source unknown'}</span>;
+}
+
+/**
+ * Compact, scrollable source summary shared by tooltips, scoped hover cards and
+ * picker peeks/previews. Accepts either one entity's claims or grouped slot/row
+ * entries (role + title + subtitle + claims). Empty claims always show the
+ * honest Unknown chip and the "No sources recorded for this item." wording.
+ */
+export function SourcesBlock({
+  claims,
+  entries,
+  compact = false,
+  links = true,
+  emptyText = 'No sources recorded for this item.',
+  role,
+  title,
+  subtitle,
+  className = '',
+}: {
+  claims?: SourceClaim[] | null;
+  entries?: SourceEntry[];
+  compact?: boolean;
+  links?: boolean;
+  emptyText?: string;
+  role?: string;
+  title?: string;
+  subtitle?: string;
+  /** @deprecated Native `title` is never emitted; accepted for compatibility. */
+  nativeTitle?: boolean;
+  className?: string;
+}) {
+  const grouped = Array.isArray(entries);
+  const allClaims = grouped ? entries.flatMap((entry) => entry.claims ?? []) : (claims ?? []);
+  const label = claimsSourceLabel(allClaims);
+  const count = allClaims.length;
+  const hasSubject = !!(role || title || subtitle);
+  return (
+    <div
+      className={`source-block${compact ? ' is-compact' : ''}${className ? ` ${className}` : ''}`}
+      data-source-block=""
+      data-source-label={label}
+      data-source-count={String(count)}
+    >
+      <div className="source-block-head">
+        <SourceBadge source={label} small />
+        <span className="source-block-count">{count} source{count === 1 ? '' : 's'}</span>
+        {grouped && entries.length > 0 ? (
+          <span className="source-block-count">{entries.length} group{entries.length === 1 ? '' : 's'}</span>
+        ) : null}
+      </div>
+      {hasSubject ? (
+        <div className="source-block-subject">
+          {role ? <span className="source-block-role">{role}</span> : null}
+          {title ? <strong className="source-block-title">{title}</strong> : null}
+          {subtitle ? <span className="source-block-sub">{subtitle}</span> : null}
+        </div>
+      ) : null}
+      <div className="source-block-scroll">
+        {grouped ? (
+          entries.length === 0 ? (
+            <div className="source-empty"><Dices size={16} aria-hidden="true" /> {emptyText}</div>
+          ) : entries.map((entry) => {
+            const entryClaims = entry.claims ?? [];
+            return (
+              <section key={entry.key} className="source-block-group" data-source-group={entry.key}>
+                <header className="source-block-group-head">
+                  <span className="source-block-role">{entry.role}</span>
+                  <strong className="source-block-title">{entry.title}</strong>
+                  {entry.subtitle ? <span className="source-block-sub">{entry.subtitle}</span> : null}
+                  <SourceBadge source={claimsSourceLabel(entryClaims)} small />
+                </header>
+                {entryClaims.length > 0 ? (
+                  <div className="source-list">
+                    {entryClaims.map((c, i) => (
+                      <ClaimCard key={`${c.kind}-${c.label}-${i}`} claim={c} links={links} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="source-empty"><Dices size={16} aria-hidden="true" /> {emptyText}</div>
+                )}
+              </section>
+            );
+          })
+        ) : allClaims.length === 0 ? (
+          <div className="source-empty"><Dices size={16} aria-hidden="true" /> {emptyText}</div>
+        ) : (
+          <div className="source-list">
+            {allClaims.map((c, i) => (
+              <ClaimCard key={`${c.kind}-${c.label}-${i}`} claim={c} links={links} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }

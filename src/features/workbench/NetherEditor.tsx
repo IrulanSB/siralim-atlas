@@ -7,8 +7,7 @@ import { formatNumber } from '../../lib/format';
 import { Stepper } from '../../components/ui';
 import { SourceChip } from './Card';
 import { GlossaryText } from './glossary';
-import { spellFocus, traitFocus } from './sources';
-import type { OpenPicker, OpenSources } from './types';
+import type { OpenPicker } from './types';
 import {
   menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
 } from '../../components/ContextMenu';
@@ -29,7 +28,7 @@ interface NetherTileProps {
   onClear: () => void;
 }
 
-function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
+function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, onClear }: NetherTileProps & { i: number }) {
   const trait = valueId ? dataIndex.traitById.get(valueId) ?? null : null;
   const change = () => openPicker({ kind: 'netherTrait', slotIndex, index: i });
   const menu = useContextMenu();
@@ -56,21 +55,18 @@ function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
           <div className="wb-ntile-name">
             <span>{trait?.name ?? 'Unknown trait'}</span>
             {trait?.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-            {trait ? <SourceChip claims={trait.acquisition} /> : null}
+            {trait ? (
+              <SourceChip
+                claims={trait.acquisition}
+                role={`Nether Stone trait ${i + 1} · random roll`}
+                title={trait.name}
+              />
+            ) : null}
           </div>
           {trait ? <div className="wb-ntile-sub">Material · {trait.materialName || 'not documented'}</div> : null}
           {trait?.text ? <p className="wb-ntile-text"><GlossaryText text={trait.text} iconSize={13} /></p> : null}
           {!trait ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
           <div className="wb-ntile-actions">
-            {trait ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm wb-src-btn"
-                onClick={() => openSources(traitFocus(`Nether Stone trait ${i + 1} · random roll`, trait, { name: trait.name }))}
-              >
-                <BookOpen size={13} aria-hidden="true" /> Sources
-              </button>
-            ) : null}
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
               Change
             </button>
@@ -88,7 +84,7 @@ function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
   );
 }
 
-function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
+function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, onClear }: NetherTileProps & { i: number }) {
   const spell = valueId ? dataIndex.spellById.get(valueId) ?? null : null;
   const change = () => openPicker({ kind: 'netherSpell', slotIndex, index: i });
   const menu = useContextMenu();
@@ -115,21 +111,18 @@ function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
           <div className="wb-ntile-name">
             <span>{spell?.name ?? 'Unknown spell'}</span>
             {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-            {spell ? <SourceChip claims={spell.acquisition} /> : null}
+            {spell ? (
+              <SourceChip
+                claims={spell.acquisition}
+                role={`Nether Stone spell ${i + 1} · random trigger`}
+                title={spell.name}
+              />
+            ) : null}
           </div>
           {spell ? <div className="wb-ntile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div> : null}
           {spell?.text ? <p className="wb-ntile-text"><GlossaryText text={spell.text} iconSize={13} /></p> : null}
           {!spell ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
           <div className="wb-ntile-actions">
-            {spell ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm wb-src-btn"
-                onClick={() => openSources(spellFocus(`Nether Stone spell ${i + 1}`, spell, 'random trigger'))}
-              >
-                <BookOpen size={13} aria-hidden="true" /> Sources
-              </button>
-            ) : null}
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
               Change
             </button>
@@ -154,11 +147,10 @@ export interface NetherEditorProps {
   index: DataIndexes;
   patch: (updater: (slot: PartySlot) => PartySlot) => void;
   openPicker: OpenPicker;
-  openSources: OpenSources;
   onRequestMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
 }
 
-export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, onRequestMax }: NetherEditorProps) {
+export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, onRequestMax }: NetherEditorProps) {
   const art = slot.artifact;
   const nether = slot.nether;
   const rules = data.rules.netherStoneRules;
@@ -293,7 +285,6 @@ export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, 
                   dataIndex={index}
                   valueId={nether.traitIds[i] ?? null}
                   openPicker={openPicker}
-                  openSources={openSources}
                   onClear={() => setTraitAt(i, null)}
                 />
               ))}
@@ -314,7 +305,6 @@ export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, 
                   dataIndex={index}
                   valueId={nether.spellIds[i] ?? null}
                   openPicker={openPicker}
-                  openSources={openSources}
                   onClear={() => setSpellAt(i, null)}
                 />
               ))}

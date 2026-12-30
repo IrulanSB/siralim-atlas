@@ -10,7 +10,7 @@
  * `resolveClaimEvidenceUrl` upgrades acquisition/source claims whose stored URL points at
  * a generic table page (for example `.../wiki/Creatures` on an Assassination Mission
  * claim that names its target creature) to the exact page for the named thing. It is used
- * by SourceCard (Sources tab + Codex), the Data explorer and the Acquisition checklist.
+ * by SourceCard (source tooltips, peeks + Codex), the Data explorer and the Acquisition checklist.
  */
 import { safeSourceUrl } from './sourceLabels';
 

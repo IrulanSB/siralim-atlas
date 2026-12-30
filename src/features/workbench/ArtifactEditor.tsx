@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  AlertTriangle, BookOpen, Check, ChevronDown, Footprints, HardHat, Hammer, Info, Lock, Plus, Shield, Sparkles, Sword, Swords,
+  AlertTriangle, Check, ChevronDown, Footprints, HardHat, Hammer, Info, Lock, Plus, Shield, Sparkles, Sword, Swords,
   Trash2, Wand2, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -19,8 +19,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { InfoTip } from '../../components/InfoTip';
 import { Card, SectionIssues, SourceChip } from './Card';
 import { GlossaryTerm, GlossaryText, codexHref } from './glossary';
-import { spellFocus, traitFocus } from './sources';
-import type { MaxPulse, OpenPicker, OpenSources } from './types';
+import type { MaxPulse, OpenPicker } from './types';
 import {
   menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
 } from '../../components/ContextMenu';
@@ -149,7 +148,6 @@ export interface ArtifactEditorProps {
   index: DataIndexes;
   patch: (updater: (slot: PartySlot) => PartySlot) => void;
   openPicker: OpenPicker;
-  openSources: OpenSources;
   /** Issues already filtered to this slot (drives the header count / tick). */
   issues?: ValidationIssue[];
   onOpenChecks?: () => void;
@@ -161,7 +159,7 @@ export interface ArtifactEditorProps {
   maxPulse?: MaxPulse | null;
 }
 
-export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse, onOpenNetherTab }: ArtifactEditorProps) {
+export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, issues, onRequestMax, maxPulse, onOpenNetherTab }: ArtifactEditorProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [artifactSlotsOpen, setArtifactSlotsOpen] = useState(true);
   const [unlockFlash, setUnlockFlash] = useState<Set<string>>(() => new Set());
@@ -323,7 +321,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           {valueId && mod ? (
             <Picked
               name={mod.name}
-              badges={<SourceChip claims={mod.acquisition} />}
+              badges={<SourceChip claims={mod.acquisition} role={`Stat Slot ${i + 1}`} title={mod.name} />}
               sub={`${mod.materialName}${mod.stats.length ? ` · ${mod.stats.join(' / ')}` : ''}`}
               text={mod.text}
             />
@@ -360,7 +358,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
               name={mod.name}
               badges={(
                 <>
-                  <SourceChip claims={mod.acquisition} />
+                  <SourceChip claims={mod.acquisition} role={`Trick Slot ${i + 1}`} title={mod.name} />
                   {isGemTrick ? <span className="mini-tag mini-gold">+1 Spell Gem slot</span> : null}
                 </>
               )}
@@ -398,7 +396,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
               name={trait.name}
               badges={(
                 <>
-                  <SourceChip claims={trait.acquisition} />
+                  <SourceChip claims={trait.acquisition} role="Artifact Trait Slot" title={trait.name} />
                   {trait.doesNotStack ? <span className="mini-tag mini-warning">Does not stack</span> : null}
                 </>
               )}
@@ -437,7 +435,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
               name={spell.name}
               badges={(
                 <>
-                  <SourceChip claims={spell.acquisition} />
+                  <SourceChip claims={spell.acquisition} role="Artifact Spell Slot" title={spell.name} />
                   {spell.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
                 </>
               )}

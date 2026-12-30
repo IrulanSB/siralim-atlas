@@ -201,6 +201,11 @@ export function useAppData(): DataContextValue {
   return ctx;
 }
 
+/** Optional variant for shared cards rendered in isolated SSR/tests without DataProvider. */
+export function useOptionalAppData(): DataContextValue | null {
+  return useContext(DataContext);
+}
+
 export interface EnsureAppDataShardsResult {
   /** All requested lazy shards are merged into `data`/`index`. */
   ready: boolean;

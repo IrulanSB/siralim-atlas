@@ -20,6 +20,7 @@ import type { PickerRequest, TraitSlotKind } from './types';
 import type { TraitSlotRef } from './workbenchHelpers';
 import { buildPeekCardModel } from './peekModel';
 import { GlossaryText } from './glossary';
+import { SourcesBlock } from '../../components/SourceCard';
 import {
   menuItem, menuSeparator, menuSubmenu, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
 } from '../../components/ContextMenu';
@@ -328,6 +329,11 @@ function PeekCard({
           </div>
         );
       })}
+      {model.sources.length > 0 ? (
+        <div className="wb-peek-sources">
+          <SourcesBlock entries={model.sources} compact />
+        </div>
+      ) : null}
     </div>
   );
 }

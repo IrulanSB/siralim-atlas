@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ClipboardPaste, Copy, Eye, Footprints, HardHat, Hammer, Plus, ScrollText, Shield, Sparkles, Sword, Trash2, Wand2,
+  BookOpen, ClipboardPaste, Copy, Eye, Footprints, Gem, HardHat, Hammer, Layers, Plus, ScrollText, Shield, Sparkles, Sword, Trash2, Trophy, Wand2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AppData, Build, DataIndexes, ValidationIssue } from '../../lib/types';
@@ -18,7 +18,7 @@ import { MACRO_MAX_LINES, addMacro, newMacroId, renderMacroLine } from '../../li
 import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
 import { specMeta } from './specChooserHelpers';
 import type { SlotTools } from './SlotMore';
-import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
+import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, PatchSlot } from './types';
 import {
   menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
 } from '../../components/ContextMenu';
@@ -32,7 +32,6 @@ export interface TeamWorkspaceProps {
   issues: ValidationIssue[];
   onUpdate: (updater: (b: Build) => Build, message?: string) => void;
   onOpenPicker: OpenPicker;
-  openSources: OpenSources;
   onOpenChecks: () => void;
   patchSlot: PatchSlot;
   tools: SlotTools;
@@ -92,6 +91,16 @@ function BoxShell({
   );
 }
 
+/** Dashed placeholder tile shown inside empty boxes (fills the whole click target). */
+function BoxEmpty({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <span className="wb-box-empty">
+      <span className="wb-box-empty-ico" aria-hidden="true">{icon}</span>
+      <strong>{label}</strong>
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Build-wide — Spec & Perks (last box)
 // ---------------------------------------------------------------------------
@@ -143,9 +152,7 @@ function SpecBox({ build, data, index, selected, onFocus }: {
           </span>
         </>
       ) : (
-        <span className="wb-box-empty">
-          <strong>No specialization</strong>
-        </span>
+        <BoxEmpty icon={<Sparkles size={18} />} label="No specialization" />
       )}
     />
   );
@@ -239,9 +246,7 @@ function ArtifactBox({ build, index, data, slotIndex, selected, onFocus }: {
           ) : null}
         </>
       ) : (
-        <span className="wb-box-empty">
-          <strong>No Artifact planned</strong>
-        </span>
+        <BoxEmpty icon={<Hammer size={18} />} label="No Artifact planned" />
       )}
     />
   );
@@ -310,9 +315,7 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus }: {
           </span>
         </>
       ) : (
-        <span className="wb-box-empty">
-          <strong>Netherstone off</strong>
-        </span>
+        <BoxEmpty icon={<Sparkles size={18} />} label="Netherstone off" />
       )}
     />
   );
@@ -357,9 +360,7 @@ function GemsBox({ build, index, data, slotIndex, selected, onFocus }: {
               </span>
             </>
           ) : (
-            <span className="wb-box-empty">
-              <strong>No Spell Gems socketed</strong>
-            </span>
+            <BoxEmpty icon={<Gem size={18} />} label="No Spell Gems socketed" />
           )}
           <span className="wb-box-pips-row">
             <span className="wb-box-kicker">Slots</span>
@@ -440,9 +441,7 @@ function RelicsBox({ build, data, index, selected, onFocus }: {
           <span className="wb-box-sub">{formatNumber(total)} Piety total</span>
         </>
       ) : (
-        <span className="wb-box-empty">
-          <strong>No Relics planned</strong>
-        </span>
+        <BoxEmpty icon={<Trophy size={18} />} label="No Relics planned" />
       )}
     />
   );
@@ -487,9 +486,7 @@ function CardsBox({ build, index, selected, onFocus }: {
           {entries.length > 3 ? <span className="wb-box-row-more">+{entries.length - 3} more</span> : null}
         </span>
       ) : (
-        <span className="wb-box-empty">
-          <strong>No card sets targeted</strong>
-        </span>
+        <BoxEmpty icon={<Layers size={18} />} label="No card sets targeted" />
       )}
     />
   );
@@ -531,9 +528,7 @@ function GuildsBox({ build, data, selected, onFocus }: {
           {entries.length > 3 ? <span className="wb-box-row-more">+{entries.length - 3} more</span> : null}
         </span>
       ) : (
-        <span className="wb-box-empty">
-          <strong>No Guild targets</strong>
-        </span>
+        <BoxEmpty icon={<Shield size={18} />} label="No Guild targets" />
       )}
     />
   );
@@ -578,9 +573,7 @@ function MacrosBox({ build, data, index, selected, onFocus }: {
           </span>
         </>
       ) : (
-        <span className="wb-box-empty">
-          <strong>No macros saved</strong>
-        </span>
+        <BoxEmpty icon={<ScrollText size={18} />} label="No macros saved" />
       )}
     />
   );
@@ -597,8 +590,10 @@ function BuildNotesBox({ build, selected, onFocus }: {
       selected={selected}
       onOpen={onFocus}
       anchor="notes"
-      summary={(
-        <span className={`wb-box-note-preview${chars > 0 ? '' : ' is-empty'}`}>{build.notes.trim() || 'No build notes'}</span>
+      summary={chars > 0 ? (
+        <span className="wb-box-note-preview">{build.notes.trim()}</span>
+      ) : (
+        <BoxEmpty icon={<BookOpen size={18} />} label="No build notes" />
       )}
     />
   );

@@ -515,6 +515,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
           description: sorted.slice(0, 3).map((x) => `Rank ${x.rank}: ${x.text}`).join(' · '),
           badges,
           meta: `+${relicRules.statBonusPerRankPct}% ${r.statBonus}/rank`,
+          claims: r.acquisition,
           searchText: `${r.name} ${r.title} ${r.god} ${r.statBonus} ${r.ranks.map((x) => x.text).join(' ')}`,
         };
       });
@@ -543,6 +544,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
           description: tiers.map((t) => `Tier ${t.tier}: ${t.text}`).join(' · '),
           badges,
           meta: target > 0 ? `Tier ${target}` : undefined,
+          claims: c.acquisition,
           searchText: `${c.family} cards ${tiers.map((t) => t.text).join(' ')}`,
         };
       });

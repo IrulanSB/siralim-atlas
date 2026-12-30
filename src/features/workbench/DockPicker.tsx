@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import {
   AlertTriangle, Check, ChevronLeft, Clock, Search, SlidersHorizontal, Sparkles, X,
 } from 'lucide-react';
-import type { AppData, Build, DataIndexes, PickerItem, PartySlot } from '../../lib/types';
+import type { AppData, Build, DataIndexes, PickerItem, PartySlot, SourceClaim } from '../../lib/types';
+import type { SourceEntry } from '../../lib/sourceLabels';
 import type { PickerQuickFilter } from '../../lib/pickerUtils';
 import { fusionPreview } from '../../lib/fusionPlan';
 import type { FusionPreview } from '../../lib/fusionPlan';
@@ -21,6 +22,8 @@ import { Chip, IconWell } from '../../components/obsidian';
 import {
   HOVER_BRIDGE_RETRY_MS, HOVER_LEAVE_GRACE_MS, InfoTip, isPointNearTipCluster, type TipPoint,
 } from '../../components/InfoTip';
+import { SourcesBlock } from '../../components/SourceCard';
+import { SourceChip } from './Card';
 import { buildCreatureUsageContext } from './pickerConfig';
 import type { PickerView } from './pickerConfig';
 import {
@@ -360,7 +363,15 @@ function PreviewWell({ children }: { children: ReactNode }) {
   return <div className="dp-preview-well" aria-hidden="true">{children}</div>;
 }
 
-function PreviewTrait({ text, label, missing }: { text: string | null | undefined; label: string; missing: string }) {
+function PreviewTrait({
+  text, label, missing, entries, claims,
+}: {
+  text: string | null | undefined;
+  label: string;
+  missing: string;
+  entries?: SourceEntry[];
+  claims?: SourceClaim[];
+}) {
   if (!text) return <div className="dp-preview-trait-text is-missing">{missing}</div>;
   return (
     <InfoTip
@@ -368,10 +379,21 @@ function PreviewTrait({ text, label, missing }: { text: string | null | undefine
       variant="dialog"
       hoverOpen
       placement="top"
+      maxWidth={380}
       className="dp-preview-trait-tip"
       triggerClassName="dp-preview-trait-text"
-      label={`${label} — full text`}
-      content={<span className="dp-preview-fulltext"><GlossaryText text={text} iconSize={12} /></span>}
+      contentClassName="dp-preview-trait-pop"
+      label={`${label} — full text and sources`}
+      content={(
+        <span className="dp-preview-full-dialog">
+          <span className="dp-preview-fulltext"><GlossaryText text={text} iconSize={12} /></span>
+          <SourcesBlock
+            entries={entries}
+            claims={entries ? undefined : claims ?? []}
+            compact
+          />
+        </span>
+      )}
     >
       {renderPickerStatusText(text, 12)}
     </InfoTip>
@@ -441,6 +463,25 @@ const CreaturePreview = React.memo(function CreaturePreview({
     const primaryId = slot.creatureId ?? null;
     const preview = fusionPreview(primaryId, candidate.id, slot, index, data, { build, slotIndex });
     const trait = preview.fusedTrait;
+    const candidateCreature = index.creatureById.get(candidate.id) ?? null;
+    const fusedTraitRecord = trait.traitId ? index.traitById.get(trait.traitId) ?? null : null;
+    const familyLine = candidate.family === candidate.race ? candidate.family : `${candidate.family} · ${candidate.race}`;
+    const previewSources: SourceEntry[] = [
+      {
+        key: 'creature',
+        role: 'Fusion partner',
+        title: candidate.name,
+        subtitle: `${candidate.klass || 'Unknown class'} · ${familyLine}${candidate.realmDepth != null ? ` · RD ${candidate.realmDepth}` : ''}`,
+        claims: candidateCreature?.acquisition ?? [],
+      },
+      {
+        key: 'trait-innate',
+        role: 'Fused trait',
+        title: trait.name ?? candidate.traitName ?? 'Trait not documented',
+        subtitle: fusedTraitRecord?.materialName ? `Material: ${fusedTraitRecord.materialName || 'not documented'}` : undefined,
+        claims: fusedTraitRecord?.acquisition ?? [],
+      },
+    ];
     return (
       <section className="dp-preview is-fusion is-full" aria-label="Fusion preview">
         <PreviewWell>
@@ -463,12 +504,16 @@ const CreaturePreview = React.memo(function CreaturePreview({
             <span className="dp-innate">Fused · via {candidate.name}</span>
             <span className="dp-preview-trait-name">{trait.name ?? candidate.traitName ?? 'Trait not documented'}</span>
             {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+            <span className="dp-preview-source">
+              <SourceChip entries={previewSources} role="Fusion candidate" title={candidate.name} />
+            </span>
           </div>
         </div>
         <PreviewTrait
           text={trait.text}
           label={`Full fused trait text: ${trait.name ?? candidate.traitName ?? 'trait'}`}
           missing="Trait text is not documented in this snapshot."
+          entries={previewSources}
         />
         <div className="dp-preview-side">
           {preview.baseStats
@@ -487,6 +532,23 @@ const CreaturePreview = React.memo(function CreaturePreview({
   const preview = fusionPreview(candidate.id, partnerId, slot, index, data, { build, slotIndex });
   const trait = creature ? index.traitById.get(creature.traitId) ?? null : null;
   const stats = creature && creature.hasStats ? creature.baseStats : null;
+  const familyLine = candidate.family === candidate.race ? candidate.family : `${candidate.family} · ${candidate.race}`;
+  const previewSources: SourceEntry[] = [
+    {
+      key: 'creature',
+      role: 'Creature',
+      title: candidate.name,
+      subtitle: `${candidate.klass || 'Unknown class'} · ${familyLine}${candidate.realmDepth != null ? ` · RD ${candidate.realmDepth}` : ''}`,
+      claims: creature?.acquisition ?? [],
+    },
+    {
+      key: 'trait-innate',
+      role: 'Innate trait',
+      title: trait?.name ?? candidate.traitName ?? 'Trait not documented',
+      subtitle: trait?.materialName ? `Material: ${trait.materialName || 'not documented'}` : undefined,
+      claims: trait?.acquisition ?? [],
+    },
+  ];
   return (
     <section className="dp-preview is-creature is-full" aria-label="Creature preview">
       <PreviewWell>
@@ -508,12 +570,16 @@ const CreaturePreview = React.memo(function CreaturePreview({
           <span className="dp-innate">Innate</span>
           <span className="dp-preview-trait-name">{trait?.name ?? candidate.traitName ?? 'Trait not documented'}</span>
           {trait?.doesNotStack || candidate.traitDoesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+          <span className="dp-preview-source">
+            <SourceChip entries={previewSources} role="Creature candidate" title={candidate.name} />
+          </span>
         </div>
       </div>
       <PreviewTrait
         text={trait?.text}
         label={`Full innate trait text: ${trait?.name ?? candidate.traitName ?? 'trait'}`}
         missing="Trait text is not documented in this snapshot."
+        entries={previewSources}
       />
       <div className="dp-preview-side">
         {stats
@@ -535,6 +601,7 @@ function GenericPreview({ item }: { item: PickerItem | null }) {
   }
   const extras = pickerItemExtra(item);
   const desc = extras.descriptionText ?? item.description;
+  const itemClaims = item.claims ?? [];
   return (
     <section className="dp-preview is-generic is-full" aria-label="Item preview">
       <PreviewWell>
@@ -564,17 +631,19 @@ function GenericPreview({ item }: { item: PickerItem | null }) {
         text={desc}
         label={`Full ${extras.descriptionTitle ? `${extras.descriptionTitle} ` : ''}text`}
         missing="Text is not documented in this snapshot."
+        claims={itemClaims}
       />
-      {extras.why || item.meta ? (
-        <div className="dp-preview-side">
-          {extras.why ? (
-            <div className="dp-preview-why">
-              <Sparkles size={10} aria-hidden="true" />
-              <span className="dp-preview-tag-text">{extras.why}</span>
-            </div>
-          ) : <span className="dp-preview-note">{item.meta}</span>}
-        </div>
-      ) : null}
+      <div className="dp-preview-side dp-preview-side-generic">
+        {extras.why ? (
+          <div className="dp-preview-why">
+            <Sparkles size={10} aria-hidden="true" />
+            <span className="dp-preview-tag-text">{extras.why}</span>
+          </div>
+        ) : item.meta ? <span className="dp-preview-note">{item.meta}</span> : null}
+        <span className="dp-preview-source">
+          <SourceChip claims={itemClaims} title={item.title} />
+        </span>
+      </div>
     </section>
   );
 }

@@ -49,11 +49,10 @@ import {
 import type { TraitSlotRef } from './workbenchHelpers';
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import { setItemNote } from '../../lib/itemNotes';
-import type { AsideTab, BoxFocus, BoxKind, GearTab, MaxPulse, PickerRequest, SourceFocus, TeamTab, TraitSlotKind } from './types';
+import type { AsideTab, BoxFocus, BoxKind, GearTab, MaxPulse, PickerRequest, TeamTab, TraitSlotKind } from './types';
 import { readRememberedBox, writeTeamTab } from './teamTabMemory';
 import { BoxInspector } from './BoxInspector';
-import type { IssueQuickAction } from './SourcesAside';
-import { traitFocus } from './sources';
+import type { IssueQuickAction } from './ChecksBody';
 import './workbench.css';
 import './dockPicker.css';
 
@@ -600,7 +599,6 @@ export function WorkbenchPage() {
   const [narrowViewport, setNarrowViewport] = useState<boolean>(() => isNarrowDock());
   const [flash, setFlash] = useState<RosterFlash | null>(null);
   const [asideTab, setAsideTab] = useState<AsideTab>('inspector');
-  const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -815,7 +813,6 @@ export function WorkbenchPage() {
     setMobileDockOpen(false);
     setFlash(null);
     setAsideTab('inspector');
-    setSourceFocus(null);
     const remembered = readRememberedBox();
     setBoxFocusState(remembered && remembered !== 'slot' ? { box: remembered, slotIndex: 0 } : null);
     setPicker(null);
@@ -900,9 +897,7 @@ export function WorkbenchPage() {
     clearHoverTrait();
     if (kind) setActiveTrait(kind);
     setPicker(null);
-    setSourceFocus(null);
     setBoxFocus(null);
-    setAsideTab((prev) => (prev === 'sources' ? 'inspector' : prev));
   }, [setBoxFocus, clearHoverTrait]);
 
   /** Select a slot without opening the mobile Inspector sheet (keyboard slot cycling, category jumps). */
@@ -910,7 +905,6 @@ export function WorkbenchPage() {
     lastSlotRef.current = slotIndex;
     setActiveSlot(slotIndex);
     clearHoverTrait();
-    setSourceFocus(null);
     setPicker(null);
     setBoxFocusState((prev) => (prev ? { ...prev, slotIndex, itemId: null } : prev));
     setMobileDockOpen(false);
@@ -927,7 +921,6 @@ export function WorkbenchPage() {
     noteDockBeforePicker();
     setActiveSlot(req.slotIndex);
     clearHoverTrait();
-    setSourceFocus(null);
     setDockCollapsed(false);
     setPicker(req);
     if (isNarrowDock()) setMobileDockOpen(true);
@@ -952,7 +945,6 @@ export function WorkbenchPage() {
   const focusCategories = useCallback(() => {
     setPicker(null);
     clearHoverTrait();
-    setSourceFocus(null);
     setMobileDockOpen(false);
   }, [clearHoverTrait]);
 
@@ -975,7 +967,6 @@ export function WorkbenchPage() {
       setBoxFocus({ box, slotIndex, itemId });
     }
     setAsideTab('inspector');
-    setSourceFocus(null);
     setPicker(null);
     clearHoverTrait();
     setDockCollapsed(false);
@@ -1020,7 +1011,6 @@ export function WorkbenchPage() {
     clearHoverTrait();
     if (kind) setActiveTrait(kind);
     setPicker(null);
-    setSourceFocus(null);
     setBoxFocus(null);
     setAsideTab('inspector');
     setDockCollapsed(false);
@@ -1035,16 +1025,6 @@ export function WorkbenchPage() {
       if (target) flashAndScroll(target, null);
     }, 120);
   }, [setBoxFocus, clearHoverTrait]);
-
-  const openSources = useCallback((focus: SourceFocus) => {
-    setPicker(null);
-    setAsideTab('sources');
-    setSourceFocus(focus);
-    setDockCollapsed(false);
-    if (isNarrowDock()) setMobileDockOpen(true);
-  }, []);
-
-  const clearFocus = useCallback(() => setSourceFocus(null), []);
 
   // --- Spec & Perks workspace flow ---
   /** Save valid setup picks; a spec switch to a signature spec auto-inserts its unique creature in the same build update. */
@@ -1081,7 +1061,6 @@ export function WorkbenchPage() {
       ? `${specName} saved — choose the Slot 01 creature to get started.`
       : `${specName} saved — Slot 01 selected on the Sheet.`);
     showNotice(message, { undo: saved.changed });
-    setSourceFocus(null);
     clearHoverTrait();
     setBoxFocus(null);
     const targetSlot = signatureSlot ?? 0;
@@ -1106,7 +1085,6 @@ export function WorkbenchPage() {
     if (!draft.specId && !currentBuild.specializationId) setSpecSkipMarker(buildId);
     const saved = saveSetup(draft);
     setPicker(null);
-    setSourceFocus(null);
     setBoxFocus(null);
     setAsideTab('inspector');
     setMobileDockOpen(false);
@@ -1121,7 +1099,6 @@ export function WorkbenchPage() {
     if ((setupFirstRun || !hadSpec) && buildId) setSpecSkipMarker(buildId);
     setSetupFirstRun(false);
     setPicker(null);
-    setSourceFocus(null);
     setBoxFocus(null);
     setAsideTab('inspector');
     setMobileDockOpen(false);
@@ -1311,7 +1288,6 @@ export function WorkbenchPage() {
           : true;
     const applied = applyPickerValue(req, value);
     setPicker(null);
-    setSourceFocus(null);
     setMobileDockOpen(false);
     flashForPicker(req, changed && !!applied);
   };
@@ -1341,7 +1317,6 @@ export function WorkbenchPage() {
     }
     applyPickerValue(req, null);
     setPicker(null);
-    setSourceFocus(null);
     setMobileDockOpen(false);
   };
 
@@ -2046,7 +2021,6 @@ export function WorkbenchPage() {
     lastSlotRef.current = req.slotIndex;
     noteDockBeforePicker();
     setActiveSlot(req.slotIndex);
-    setSourceFocus(null);
     setDockCollapsed(false);
     setPicker(req);
     if (isNarrowDock()) setMobileDockOpen(true);
@@ -2512,7 +2486,6 @@ export function WorkbenchPage() {
       issues={issues}
       patchSlot={patchSlot}
       openPicker={handleOpenPicker}
-      openSources={openSources}
       onOpenChecks={openChecks}
       tools={tools}
       onUpdate={handleRunToolUpdate}
@@ -2743,7 +2716,6 @@ export function WorkbenchPage() {
                 issues={issues}
                 onUpdate={handleRunToolUpdate}
                 onOpenPicker={handleOpenPicker}
-                openSources={openSources}
                 onOpenChecks={openChecks}
                 patchSlot={patchSlot}
                 tools={tools}
@@ -2809,7 +2781,7 @@ export function WorkbenchPage() {
                 hoverTrait={picker ? null : undefined}
                 hoverStore={traitHoverStore}
                 tab={asideTab}
-                onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
+                onTabChange={setAsideTab}
                 onOpenPicker={handleOpenPicker}
                 onItemNoteChange={handleItemNoteChange}
                 patchSlot={patchSlot}
@@ -2819,9 +2791,6 @@ export function WorkbenchPage() {
                 issueQuickActions={quickActionsForIssue}
                 onIssueQuickAction={runIssueQuickAction}
                 issueGoLabel={issueGoLabel}
-                sourceFocus={sourceFocus}
-                onClearFocus={clearFocus}
-                onOpenSources={openSources}
                 advisorCount={advisorCount}
                 advisorHook={advisorHook}
                 onAdvisorApplyBuild={handleAdvisorApplyBuild}

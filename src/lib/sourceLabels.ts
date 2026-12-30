@@ -7,6 +7,8 @@
  * pipeline terms never leak into visible UI.
  */
 
+import type { SourceClaim } from './types';
+
 export type SourceLabel = 'Game' | 'Wiki' | 'Game + Wiki' | 'Unknown';
 export type SourceTone = 'game' | 'wiki' | 'both' | 'unknown';
 export type EvidenceKind = SourceTone;
@@ -102,6 +104,36 @@ export function evidenceKind(value: unknown): EvidenceKind {
   if (game) return 'game';
   if (wiki) return 'wiki';
   return 'unknown';
+}
+
+/** One collected source group rendered inside tooltips, peeks and picker previews. */
+export interface SourceEntry {
+  key: string;
+  /** Short label for where this piece sits, e.g. "Innate trait", "Gem 2 · property 1". */
+  role: string;
+  title: string;
+  subtitle?: string;
+  claims: SourceClaim[];
+}
+
+/** Visible source label (Game / Wiki / Game + Wiki / Unknown) summarized from claims. */
+export function claimsSourceLabel(claims: SourceClaim[] | null | undefined): SourceLabel {
+  let game = false;
+  let wiki = false;
+  for (const claim of claims ?? []) {
+    const input = claim.evidence && claim.evidence !== 'none' ? claim.evidence : claim.confidence;
+    const kind = evidenceKind(input);
+    if (kind === 'game') game = true;
+    else if (kind === 'wiki') wiki = true;
+    else if (kind === 'both') {
+      game = true;
+      wiki = true;
+    }
+  }
+  if (game && wiki) return 'Game + Wiki';
+  if (game) return 'Game';
+  if (wiki) return 'Wiki';
+  return 'Unknown';
 }
 
 /** Visible source label: Game, Wiki, Game + Wiki or Unknown. */

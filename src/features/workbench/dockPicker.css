@@ -964,7 +964,11 @@
 }
 .dp-row-side.is-current { justify-content: flex-start; }
 .dp-preview-trait-text.is-missing { display: block; color: var(--faint, #7a8172); font-style: italic; -webkit-line-clamp: 2; }
+.dp-preview-full-dialog { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: min(340px, calc(100vw - 34px)); }
 .dp-preview-fulltext { display: block; max-width: 300px; color: var(--ink-soft, #c9c7b8); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.dp-preview-full-dialog .dp-preview-fulltext { max-width: none; }
+.dp-preview-source { flex: none; margin-left: auto; display: inline-flex; align-items: center; }
+.dp-preview-side-generic { align-items: center; gap: 5px; }
 
 /* Rich hover card (Option A): beside the hovered row, never over it; pointer-interactive
    so it stays hovered and its glossary terms / Codex links can be clicked. */
@@ -1019,6 +1023,8 @@
 .wb-pick-peek-badges .mini-tag { height: 16px; padding: 0 4px; font-size: 11px; }
 .wb-pick-peek-why { color: var(--gold-bright, #e0c88f); font-size: 11px; line-height: 1.35; }
 .wb-pick-peek-note { color: var(--muted, #9aa08e); font-size: 11px; line-height: 1.35; }
+.wb-pick-peek-sources { display: flex; flex-direction: column; min-width: 0; padding-top: 4px; border-top: 1px solid var(--obs-line, #2b3026); }
+.wb-pick-peek-sources .source-block-scroll { max-height: 180px; }
 @media (hover: none) {
   .info-tip-pop.wb-pick-peek { display: none; }
 }

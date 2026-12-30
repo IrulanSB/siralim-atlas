@@ -1,6 +1,7 @@
 import type { AppData, DataIndexes, PartySlot } from '../../lib/types';
 import { formatNumber } from '../../lib/format';
 import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
+import { buildSlotSourceEntries, scopeSourceEntries, type SourceEntry } from './sources';
 import type { TraitSlotKind } from './types';
 
 /** Scoped rows rendered inside a roster PeekCard (full slot or one trait/gear kind). */
@@ -75,6 +76,8 @@ export interface PeekCardModel {
   name: string;
   meta?: string;
   sections: PeekSection[];
+  /** Scoped source groups for exactly what this card describes. */
+  sources: SourceEntry[];
 }
 
 function pad2(n: number): string {
@@ -135,6 +138,7 @@ export function buildPeekCardModel(
     .map((id, i) => (id ? `Trick ${i + 1}: ${index.artModById.get(id)?.name ?? id}` : null))
     .filter(Boolean) as string[];
   const artSpell = slot.artifact.spellSlotId ? index.spellById.get(slot.artifact.spellSlotId) ?? null : null;
+  const allSources = buildSlotSourceEntries(slot, data, index);
   const gemLines = slot.gems.map((g) => {
     const spell = g.spellId ? index.spellById.get(g.spellId) ?? null : null;
     const props = g.propertyIds.filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? pid).join(', ');
@@ -174,6 +178,7 @@ export function buildPeekCardModel(
         name: slot.creatureId ? 'Unknown creature' : 'No creature',
         meta: slot.creatureId ? 'Not in this data snapshot' : undefined,
         sections: [],
+        sources: slot.creatureId ? scopeSourceEntries(allSources, 'innate') : [],
       };
     }
     const stats = statRows(creature.baseStats);
@@ -193,6 +198,7 @@ export function buildPeekCardModel(
           text: innate?.text || MISSING_TRAIT_TEXT,
         },
       ],
+      sources: scopeSourceEntries(allSources, 'innate'),
     };
   }
 
@@ -203,6 +209,7 @@ export function buildPeekCardModel(
         kicker: 'Fused creature',
         name: 'No fusion partner',
         sections: [],
+        sources: slot.fusionId && !fusion ? scopeSourceEntries(allSources, 'fused') : [],
       };
     }
     const stats = statRows(fusion.baseStats);
@@ -221,6 +228,7 @@ export function buildPeekCardModel(
           text: fused?.text || MISSING_TRAIT_TEXT,
         },
       ],
+      sources: scopeSourceEntries(allSources, 'fused'),
     };
   }
 
@@ -231,6 +239,7 @@ export function buildPeekCardModel(
         kicker: `Artifact · Slot ${number}`,
         name: 'No Artifact planned',
         sections: [],
+        sources: scopeSourceEntries(allSources, 'artifact'),
       };
     }
     return {
@@ -241,6 +250,7 @@ export function buildPeekCardModel(
         : 'Artifact',
       meta: creature?.name,
       sections: [artifactSection(null, null)],
+      sources: scopeSourceEntries(allSources, 'artifact'),
     };
   }
 
@@ -304,5 +314,6 @@ export function buildPeekCardModel(
     name,
     meta: creatureMeta(creature),
     sections,
+    sources: allSources,
   };
 }

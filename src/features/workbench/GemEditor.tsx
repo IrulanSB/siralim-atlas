@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, BookOpen, Copy, Gem, Info, Lock, RotateCcw, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Copy, Gem, Info, Lock, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
 import { propSlotsForTier } from '../../lib/build';
 import { gemPropertyDescription } from '../../data/propertyDescriptions';
@@ -14,10 +14,9 @@ import { InfoTip } from '../../components/InfoTip';
 import { BulkSweep, GemFacets } from '../../components/Motion';
 import { Accordion } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
-import { Card, SectionIssues } from './Card';
+import { Card, SectionIssues, SourceChip } from './Card';
 import { GlossaryTerm, GlossaryText } from './glossary';
-import { propFocus, spellFocus } from './sources';
-import type { OpenPicker, OpenSources } from './types';
+import type { OpenPicker } from './types';
 import {
   menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
 } from '../../components/ContextMenu';
@@ -46,11 +45,10 @@ interface GemCardProps {
   onRemove?: (gi: number) => void;
   overCapacity?: boolean;
   openPicker: OpenPicker;
-  openSources: OpenSources;
 }
 
 function GemCard({
-  gem, gi, totalSlots, slotIndex, slotGems, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, onRemove, overCapacity = false, openPicker, openSources,
+  gem, gi, totalSlots, slotIndex, slotGems, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, onRemove, overCapacity = false, openPicker,
 }: GemCardProps) {
   const [propPicker, setPropPicker] = useState<{ mode: 'add' } | { mode: 'change'; index: number } | null>(null);
   const maxTier = data.rules.spellGemRules.maxTier || 15;
@@ -169,13 +167,12 @@ function GemCard({
             </div>
             <div className="wb-spellbox-actions">
               {spell ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm wb-src-btn"
-                  onClick={() => openSources(spellFocus(`Gem ${gi + 1} spell`, spell, creatureName ? `for ${creatureName}` : undefined))}
-                >
-                  <BookOpen size={13} aria-hidden="true" /> Sources
-                </button>
+                <SourceChip
+                  claims={spell.acquisition}
+                  role={`Gem ${gi + 1} spell`}
+                  title={spell.name}
+                  subtitle={creatureName ? `for ${creatureName}` : undefined}
+                />
               ) : null}
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'gemSpell', slotIndex, gemIndex: gi })}>
                 Change
@@ -348,14 +345,11 @@ function GemCard({
                       </div>
                       {prop ? (
                         <div className="wb-prop-actions">
-                          <button
-                            type="button"
-                            className="icon-btn wb-iconbtn-sm"
-                            onClick={() => openSources(propFocus(`Gem ${gi + 1} · property ${pi + 1}`, prop))}
-                            aria-label={`Sources for ${prop.name}`}
-                          >
-                            <BookOpen size={14} aria-hidden="true" />
-                          </button>
+                          <SourceChip
+                            claims={prop.acquisition}
+                            role={`Gem ${gi + 1} · property ${pi + 1}`}
+                            title={prop.name}
+                          />
                         </div>
                       ) : null}
                     </div>
@@ -407,7 +401,6 @@ export interface GemEditorProps {
   index: DataIndexes;
   patch: (updater: (slot: PartySlot) => PartySlot) => void;
   openPicker: OpenPicker;
-  openSources: OpenSources;
   /** Issues already filtered to this slot (drives the header count / tick). */
   issues?: ValidationIssue[];
   onOpenChecks?: () => void;
@@ -428,7 +421,7 @@ export interface GemEditorProps {
 }
 
 export function GemEditor({
-  build, slot, slotIndex, data, index, patch, openPicker, openSources, issues,
+  build, slot, slotIndex, data, index, patch, openPicker, issues,
   onDuplicateGem, onResetGem, onRemoveGem, onRemoveExtraGems, onResetGems, onMaxGems, maxPulseKey,
 }: GemEditorProps) {
   const rules = data.rules.spellGemRules;
@@ -600,7 +593,6 @@ export function GemEditor({
               onRemove={onRemoveGem}
               overCapacity={gi >= total}
               openPicker={openPicker}
-              openSources={openSources}
             />
           ))}
         </div>

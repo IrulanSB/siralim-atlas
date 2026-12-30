@@ -5,7 +5,7 @@
    3. Unified build sheet: roster + docked inspector/picker
    4. Roster rows + trait slots
    5. Inspector panel
-   6. Checks + sources bodies
+   6. Checks body
    7. More expander + ArtifactEditor / GemEditor (dense flat)
    8. Misc: confirm modal, toast, missing, field flash, motion
    ========================================================================== */
@@ -866,19 +866,6 @@
 .wb-insp-trait .obs-trait-text { font-size: 11.5px; line-height: 1.48; }
 .wb-insp-trait-meta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; width: 100%; }
 .wb-mat-label { color: var(--faint); font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; margin-right: 2px; }
-.wb-src-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--gold-bright);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.wb-src-link:hover { text-decoration: underline; }
 .wb-insp-trait-change { font-size: 11px; margin-left: auto; white-space: nowrap; }
 .wb-insp-gear-edit { display: inline-flex; align-items: center; min-height: 24px; padding: 0 4px; }
 .wb-insp-prompt {
@@ -951,7 +938,7 @@
 .wb-insp-more-issues { align-self: flex-start; font-size: 11px; display: inline-flex; align-items: center; gap: 3px; }
 
 /* ==========================================================================
-   6. Checks + sources bodies (inside dock tabs)
+   6. Checks body (inside dock tabs)
    ========================================================================== */
 .wb-checks-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .wb-check-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -1047,41 +1034,6 @@
 .wb-checks-note svg { flex: none; margin-top: 1px; }
 .wb-checks-note p { margin: 0; }
 .wb-checks-note strong { color: var(--muted); }
-
-.wb-focus { display: flex; flex-direction: column; gap: 6px; }
-.wb-focus-back { align-self: flex-start; }
-.wb-focus-head { display: flex; flex-direction: column; gap: 1px; }
-.wb-focus-title { margin: 0; font-family: var(--font-display); font-size: 14px; font-weight: 700; color: var(--ink); }
-.wb-focus-sub { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.wb-aside-hint { display: flex; flex-direction: column; gap: 4px; padding: 9px; border: 1px dashed var(--obs-line-strong); border-radius: var(--radius-sm); color: var(--muted); font-size: 11px; line-height: 1.45; }
-.wb-aside-hint-icon { color: var(--gold); }
-.wb-aside-hint h3 { margin: 0; font-family: var(--font-display); font-size: 13px; color: var(--ink); }
-.wb-aside-hint p { margin: 0; }
-.wb-sources-top { display: flex; flex-direction: column; gap: 2px; margin-bottom: 5px; }
-.wb-sources-lede { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.wb-sources-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 11px; }
-.wb-sources-tools-label { font: 650 11px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin-right: auto; }
-.wb-source-groups { display: flex; flex-direction: column; gap: 4px; }
-.wb-source-group { border: 1px solid var(--obs-line-strong); border-radius: var(--radius-sm); background: #121612; overflow: hidden; }
-.wb-source-group > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 6px;
-  cursor: pointer;
-  list-style: none;
-}
-.wb-source-group > summary::-webkit-details-marker { display: none; }
-.wb-source-group > summary:hover { background: rgba(192, 162, 92, 0.06); }
-.wb-source-summary-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 5px; min-width: 0; }
-.wb-source-role { font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--gold); white-space: nowrap; }
-.wb-source-title { font-size: 11.5px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
-.wb-source-sub { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-.wb-source-summary-side { flex: none; display: inline-flex; align-items: center; gap: 4px; }
-.wb-source-chev { color: var(--faint); transition: transform var(--obs-d2) var(--obs-ease-out); }
-.wb-source-group.is-open .wb-source-chev { transform: rotate(90deg); }
-.wb-source-body { padding: 5px 6px; border-top: 1px solid var(--obs-line); }
 
 /* Advisor wrapper inside dock */
 .wb-advisor { min-width: 0; }
@@ -1295,7 +1247,6 @@
 .wb-ntile-text { margin: 1px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.38; overflow-wrap: anywhere; }
 .wb-ntile-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-top: 1px; }
 .wb-ntile-actions .btn { height: 20px; padding: 0 4px; font-size: 11px; }
-.wb-src-btn { padding: 0 3px !important; }
 .wb-pickbtn {
   display: inline-flex;
   align-items: center;
@@ -1653,7 +1604,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .wb-row-flash, .is-field-flash, .wb-head-more-pop, .wb-help-pop { animation: none !important; }
-  .wb-row, .wb-tslot, .wb-mode-btn, .wb-spec-chip, .wb-dock-tab, .wb-legal-pill, .wb-card, .wb-gem, .wb-artslot, .wb-prop-row, .wb-ntile, .wb-type, .wb-source-chev, .wb-details-chev, .wb-fsc-seal-draw { transition: none !important; }
+  .wb-row, .wb-tslot, .wb-mode-btn, .wb-spec-chip, .wb-dock-tab, .wb-legal-pill, .wb-card, .wb-gem, .wb-artslot, .wb-prop-row, .wb-ntile, .wb-type, .wb-details-chev, .wb-fsc-seal-draw { transition: none !important; }
 }
 
 /* ==========================================================================
@@ -1803,6 +1754,8 @@
 .wb-peek-gems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .wb-peek-gems li { font-size: 11px; line-height: 1.35; color: var(--ink-soft, #c9c7b8); }
 .wb-peek-gems b { font-size: 11px; }
+.wb-peek-sources { display: flex; flex-direction: column; min-width: 0; padding-top: 5px; border-top: 1px solid var(--obs-line, #2b3026); }
+.wb-peek-sources .source-block-scroll { max-height: 200px; }
 
 /* Tabbed gear panel (Team → Gear): Artifact | Nether | Spell Gems | Notes */
 .wb-more-inner { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -2272,7 +2225,6 @@
   .wb-gem-remove-extra { height: auto; min-height: 40px; padding: 0 10px; }
   .wb-rarity .input { height: 40px; font-size: 12px; }
   .wb-details > summary { min-height: 36px; align-items: center; }
-  .wb-source-group > summary { min-height: 36px; }
   .wb-acc-wrap .obs-acc-head { min-height: 40px; }
   .wb-team-panel .teamw > .teamw-panel { -webkit-overflow-scrolling: touch; }
 }

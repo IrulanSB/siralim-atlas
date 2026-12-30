@@ -1,10 +1,10 @@
-import type { PartySlot, SourceClaim } from '../../lib/types';
+import type { PartySlot } from '../../lib/types';
 
 /** Selected party slot index (0..5). */
 export type ActiveSlot = number;
 
 /** Tabs inside the docked Inspector panel. */
-export type AsideTab = 'inspector' | 'advisor' | 'checks' | 'sources';
+export type AsideTab = 'inspector' | 'advisor' | 'checks';
 
 /** Gear pane ids (rendered by SlotMore as flattened top-level Sheet categories). */
 export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
@@ -48,13 +48,6 @@ export type TeamTab = BoxKind;
 /** Trait slot kinds shown side-by-side on every roster row. */
 export type TraitSlotKind = 'innate' | 'fused' | 'artifact';
 
-/** A focused source card: opened from a "Sources" button inside the editor. */
-export interface SourceFocus {
-  title: string;
-  subtitle?: string;
-  claims: SourceClaim[];
-}
-
 /** Which field the docked picker is currently editing. */
 export type PickerRequest = (
   | { kind: 'creature'; slotIndex: number }
@@ -88,4 +81,3 @@ export interface MaxPulse {
 export type PatchSlot = (slotIndex: number, updater: (slot: PartySlot) => PartySlot) => void;
 
 export type OpenPicker = (request: PickerRequest) => void;
-export type OpenSources = (focus: SourceFocus) => void;

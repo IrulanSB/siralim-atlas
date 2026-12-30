@@ -931,4 +931,6 @@ export type PickerItem = {
   sprite?: string | null;
   accent?: string;
   group?: string;
+  /** Source claims for this row's entity (shown in hover peeks and the pinned preview). */
+  claims?: SourceClaim[];
 };

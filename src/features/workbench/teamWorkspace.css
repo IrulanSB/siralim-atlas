@@ -453,10 +453,12 @@
 }
 .wb-box-main {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 5px;
   width: 100%;
   min-width: 0;
+  min-height: 0;
   padding: 8px 9px;
   border: 0;
   background: transparent;
@@ -466,7 +468,7 @@
   font: inherit;
 }
 .wb-box-main:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: -2px; }
-.wb-box-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wb-box-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
 
 .wb-box-spec { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .wb-box-spec-seal {
@@ -518,7 +520,37 @@
 .wb-box-chip.is-anointed { border-color: rgba(167, 139, 250, 0.5); background: rgba(167, 139, 250, 0.1); }
 .wb-box-chip.is-muted { color: var(--faint, #7a8172); border-style: dashed; }
 .wb-box-chip.is-more { color: var(--faint, #7a8172); }
-.wb-box-empty { display: flex; flex-direction: column; gap: 2px; color: var(--muted, #9aa08e); font-size: 11px; line-height: 1.35; }
+.wb-box-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 6px;
+  border: 1px dashed var(--obs-line-strong, #3a3d2c);
+  border-radius: var(--radius-sm, 2px);
+  background: #0e120e;
+  color: var(--muted, #9aa08e);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.wb-box-empty-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 1px solid var(--obs-line, #2b3026);
+  border-radius: var(--radius-sm, 2px);
+  background: #121612;
+  color: var(--faint, #8f9887);
+}
 .wb-box-empty strong { color: var(--ink-soft, #c9c7b8); font-size: 11.5px; font-weight: 700; }
 .wb-box-list { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .wb-box-row { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; line-height: 1.3; }

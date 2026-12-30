@@ -104,7 +104,7 @@ function emptyTools(): SlotTools {
 function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): TeamWorkspaceProps {
   return {
     build, data: testData, index: testIndex, issues: [], onUpdate: () => {}, onOpenPicker: () => {},
-    openSources: () => {}, onOpenChecks: () => {}, patchSlot: () => {}, tools: emptyTools(), activeSlot: 0, ...overrides,
+    onOpenChecks: () => {}, patchSlot: () => {}, tools: emptyTools(), activeSlot: 0, ...overrides,
   };
 }
 

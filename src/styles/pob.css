@@ -140,26 +140,10 @@
 .wb-empty-title { font-family: var(--font-sans); font-size: 20px; }
 .wb-empty-lede { font-size: 13px; }
 
-/* Right aside: Sources / Checks */
-.wb .wb-aside { border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel); box-shadow: none; }
-.wb .wb-tabs { padding: 4px; gap: 4px; background: var(--panel-2); }
-.wb .wb-tab { height: 28px; border-radius: var(--radius-sm); border: 1px solid transparent; font-size: 12px; font-weight: 650; background: transparent; color: var(--muted); }
-.wb .wb-tab:hover { color: var(--ink); background: rgba(232, 235, 240, 0.05); }
-.wb .wb-tab.is-active { background: var(--gold-dim); border-color: rgba(215, 178, 106, 0.4); color: var(--gold-bright); }
-.wb .wb-aside-body { padding: 8px 9px 10px; }
-.wb-sources-lede, .wb-sources-top { font-size: 12px; }
-.wb-focus { padding: 8px 9px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elevated); }
-.wb-focus-title { font-family: var(--font-sans); font-size: 14px; font-weight: 650; }
-.wb-source-title { font-size: 12.5px; }
-.wb-source-summary-main { padding: 6px 7px; border-radius: var(--radius-sm); }
-.wb-source-summary { border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-elevated); }
-.wb-source-body { padding: 6px 7px 8px; }
-.wb-source-role, .wb-sources-tools-label { font-family: var(--font-sans); font-size: 11px; letter-spacing: 0.05em; }
+/* Right dock: Checks */
 .wb-issuecard { border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-elevated); }
 .wb-checks-none { padding: 18px 10px; }
 .wb-checks-none h3 { font-family: var(--font-sans); font-size: 15px; }
-.wb-aside-hint h3 { font-family: var(--font-sans); font-size: 15px; }
-.wb-aside-hint-icon { border-radius: var(--radius-sm); }
 .wb-check-summary { gap: 4px; }
 .wb .wb-scroll-anchor { scroll-margin-top: calc(var(--wb-sticky-top) + 6px); }
 

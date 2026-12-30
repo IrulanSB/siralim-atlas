@@ -12,8 +12,7 @@ import { Stepper } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { SourceChip } from './Card';
 import { GlossaryText } from './glossary';
-import { spellFocus, traitFocus } from './sources';
-import type { OpenPicker, OpenSources } from './types';
+import type { OpenPicker } from './types';
 
 function clampTier(tier: number, maxTier: number): number {
   const n = Number.isFinite(tier) ? Math.round(tier) : 1;
@@ -27,7 +26,6 @@ export interface NetherstoneBuilderProps {
   index: DataIndexes;
   patch: (updater: (slot: PartySlot) => PartySlot) => void;
   openPicker: OpenPicker;
-  openSources: OpenSources;
   onRequestMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   /** Inline nether note value (shared itemNotes model, legacy nether.note mirror). */
   noteValue: string;
@@ -41,7 +39,7 @@ export interface NetherstoneBuilderProps {
  * pips/stepper and the shared inline note.
  */
 export function NetherstoneBuilder({
-  slot, slotIndex, data, index, patch, openPicker, openSources, onRequestMax, noteValue, onNoteChange,
+  slot, slotIndex, data, index, patch, openPicker, onRequestMax, noteValue, onNoteChange,
 }: NetherstoneBuilderProps) {
   const art = slot.artifact;
   const nether = slot.nether;
@@ -213,18 +211,15 @@ export function NetherstoneBuilder({
                           <GameIcon kind="material" id={trait.materialId || trait.id} size={16} decorative />
                           <span>{trait.name}</span>
                           {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-                          <SourceChip claims={trait.acquisition} />
+                          <SourceChip
+                            claims={trait.acquisition}
+                            role={`Nether Stone trait ${i + 1} · random roll`}
+                            title={trait.name}
+                          />
                         </div>
                         <div className="wbn-tile-sub">Material · {trait.materialName || 'not documented'}</div>
                         <p className="wbn-tile-text"><GlossaryText text={trait.text} iconSize={12} /></p>
                         <div className="wbn-tile-actions">
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm wb-src-btn"
-                            onClick={() => openSources(traitFocus(`Nether Stone trait ${i + 1} · random roll`, trait, { name: trait.name }))}
-                          >
-                            <BookOpen size={12} aria-hidden="true" /> Sources
-                          </button>
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
                             Change trait
                           </button>
@@ -282,18 +277,15 @@ export function NetherstoneBuilder({
                           {spell.klass ? <GameIcon kind="class" id={spell.klass} size={15} decorative /> : null}
                           <span>{spell.name}</span>
                           {spell.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-                          <SourceChip claims={spell.acquisition} />
+                          <SourceChip
+                            claims={spell.acquisition}
+                            role={`Nether Stone spell ${i + 1} · random trigger`}
+                            title={spell.name}
+                          />
                         </div>
                         <div className="wbn-tile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div>
                         {spell.text ? <p className="wbn-tile-text"><GlossaryText text={spell.text} iconSize={12} /></p> : null}
                         <div className="wbn-tile-actions">
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm wb-src-btn"
-                            onClick={() => openSources(spellFocus(`Nether Stone spell ${i + 1}`, spell, 'random trigger'))}
-                          >
-                            <BookOpen size={12} aria-hidden="true" /> Sources
-                          </button>
                           <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
                             Change spell
                           </button>
