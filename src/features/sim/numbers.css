@@ -1036,3 +1036,123 @@
   .numbers-tabsbar.numbers-tabsbar-v4 .obs-tab svg { display: none; }
   .numbers-tabsbar.numbers-tabsbar-v4 .obs-tab-count { font-size: 11px; }
 }
+
+/* ==========================================================================
+   Sticky compact toolbar (Numbers header)
+   Full hero at scroll top → tab strip pins under the 34/40px workspace bar and
+   folds into a compact toolbar (build name + key stats + the same 7 tabs).
+   One SegmentedTabs instance keeps tab ids/ARIA/focus targets unique.
+   ========================================================================== */
+.numbers-page { --numbers-sticky-h: 0px; }
+
+.numbers-hero-id {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  margin: 0 0 5px; padding: 0 2px; white-space: nowrap;
+}
+.numbers-hero-spec,
+.numbers-sticky-spec {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+}
+.numbers-hero-title {
+  flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-display); font-size: 13px; font-weight: 700; letter-spacing: -0.005em;
+  line-height: 1.2; color: var(--ink);
+}
+.numbers-hero-tag {
+  flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 4px;
+  border: 1px solid var(--obs-line-strong); border-radius: var(--radius-sm); background: #121612;
+  color: var(--ink-soft); font-family: var(--font-mono); font-size: 11px; font-weight: 650; line-height: 1;
+  white-space: nowrap;
+}
+.numbers-hero-id .numbers-class-chip { margin-left: auto; flex: none; }
+
+.numbers-sticky-bar.numbers-tabsbar {
+  position: sticky;
+  top: var(--workspace-h, 34px);
+  z-index: 46;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  flex-wrap: nowrap; gap: 0;
+  min-width: 0;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  transition:
+    background-color var(--motion-state) var(--obs-ease-out),
+    border-color var(--motion-state) var(--obs-ease-out),
+    box-shadow var(--motion-state) var(--obs-ease-out);
+}
+.numbers-sticky-bar.numbers-tabsbar > .obs-tabs { align-self: flex-start; }
+.numbers-sticky-bar.numbers-tabsbar.is-compact {
+  /* Chrome math: -8px side margins + 2px/6px left and 1px/7px right padding+border
+     expand the frame into the shell gutter with zero horizontal shift or reflow. */
+  margin-left: -8px;
+  margin-right: -8px;
+  padding: 3px 7px 2px 6px;
+  border: 1px solid var(--obs-gold-line);
+  border-left: 2px solid var(--gold);
+  background: #141913;
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.55);
+}
+
+.numbers-sticky-id {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  height: 0; opacity: 0; overflow: hidden;
+  transform: translateY(-3px);
+  transition:
+    height var(--motion-state) var(--obs-ease-out),
+    opacity 160ms ease,
+    transform var(--motion-state) var(--obs-ease-out);
+}
+.numbers-sticky-bar.is-compact .numbers-sticky-id { height: 22px; opacity: 1; transform: none; }
+.numbers-sticky-name {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-display); font-size: 12px; font-weight: 700; letter-spacing: -0.005em;
+  line-height: 1.2; color: var(--ink);
+}
+.numbers-sticky-stats {
+  margin-left: auto; flex: none; display: inline-flex; align-items: baseline;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 650; line-height: 1;
+  color: var(--gold-bright); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.numbers-sticky-stats > i { font-style: normal; color: #5d6457; margin: 0 3px; }
+.numbers-sticky-stats .is-succ { color: #adc9a1; }
+
+/* Sits just above the pinned bar's top edge; IntersectionObserver flips compact when it leaves. */
+.numbers-sticky-sentinel {
+  position: absolute; left: 0; top: -4px; width: 1px; height: 1px;
+  pointer-events: none;
+}
+
+/* Compact mode hides the full hero (kept in flow so pinning never jumps; already scrolled above). */
+.numbers-page.is-stuck .numbers-hero-id,
+.numbers-page.is-stuck .numbers-context,
+.numbers-page.is-stuck .numbers-checks,
+.numbers-page.is-stuck .numbers-hero,
+.numbers-page.is-stuck .numbers-meta-line,
+.numbers-page.is-stuck .numbers-tl-strip,
+.numbers-page.is-stuck .numbers-timeline-disclosure { visibility: hidden; }
+
+/* Keep in-panel sticky bars clear of the compact Numbers toolbar. */
+.numbers-page .up-sticky { top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px)); }
+.numbers-page .opt-config {
+  top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 6px);
+  max-height: max(300px, calc(100vh - var(--workspace-h, 34px) - var(--numbers-sticky-h, 0px) - var(--header-h, 36px) - 74px));
+}
+@media (max-width: 680px) {
+  .numbers-page .opt-mobile-switch { top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 2px); }
+  .numbers-page .opt-stage-slot,
+  .numbers-page .opt-live-panel,
+  .numbers-page .opt-results { scroll-margin-top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 58px); }
+}
+@media (max-width: 640px) {
+  .numbers-hero-spec,
+  .numbers-sticky-spec { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .numbers-sticky-bar.numbers-tabsbar,
+  .numbers-sticky-id,
+  .numbers-sticky-id > * { transition: none !important; animation: none !important; }
+}

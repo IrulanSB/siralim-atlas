@@ -34,6 +34,7 @@ import { EmptyState, CreatureSprite } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
 import { GameIcon } from '../../components/GameIcon';
 import { SegmentedTabs, StatTile, type SegmentedTab } from '../../components/obsidian';
+import { NumbersStickyBar, buildIdentityClass, buildIdentityGoal, numbersStickyStats } from './numbersSticky';
 import { renderStatusText } from '../../lib/statusText';
 import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
 import {
@@ -1244,13 +1245,85 @@ function NumbersCockpit({ id }: { id?: string }) {
     syncUrl({ scenario: key, beat: null });
   }, [build, options, data, index, syncUrl]);
 
+  // Sticky compact toolbar state + scroll-restore helper (used by changeTab).
+  const [stuck, setStuck] = useState(false);
+  const stuckRef = useRef(false);
+  stuckRef.current = stuck;
+  const pageRef = useRef<HTMLDivElement>(null);
+  const stickyBarRef = useRef<HTMLDivElement>(null);
+  const stickySentinelRef = useRef<HTMLSpanElement>(null);
+  const stickyScrollRestoreRef = useRef<{ cleanup: () => void; didScroll: boolean; lastWant: number } | null>(null);
+  const cancelStickyScrollRestore = useCallback(() => {
+    const cur = stickyScrollRestoreRef.current;
+    if (!cur) return;
+    stickyScrollRestoreRef.current = null;
+    cur.cleanup();
+  }, []);
+  useEffect(() => () => cancelStickyScrollRestore(), [cancelStickyScrollRestore]);
+
+  // Keep the compact toolbar stuck when switching tabs mid-scroll: shorter panels clamp
+  // naturally, while lazy Optimize/Upgrade chunks settle and the scroll position is restored.
+  const restoreScrollAfterTab = useCallback((target: number) => {
+    if (typeof window === 'undefined' || target <= 0) return;
+    cancelStickyScrollRestore();
+    const restore = { cleanup: () => {}, didScroll: false, lastWant: 0 };
+    const cancel = () => cancelStickyScrollRestore();
+    const apply = () => {
+      if (stickyScrollRestoreRef.current !== restore) return;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const loading = document.querySelector('.numbers-optimize-loading') != null;
+      const want = Math.min(target, maxScroll);
+      if (want > 0 && Math.abs(window.scrollY - want) > 1) {
+        restore.didScroll = true;
+        restore.lastWant = want;
+        window.scrollTo(0, want);
+      }
+      if (maxScroll >= target && Math.abs(window.scrollY - target) <= 1) {
+        cancelStickyScrollRestore();
+        return;
+      }
+      // Shorter rendered panel with no lazy fallback pending: keep the natural clamp, stop waiting.
+      if (maxScroll < target && !loading) cancelStickyScrollRestore();
+    };
+    // A scroll we did not drive (user scrolling back / a shrinking panel) releases the restore.
+    const onScroll = () => {
+      if (!restore.didScroll) return;
+      if (Math.abs(window.scrollY - restore.lastWant) > 16) cancelStickyScrollRestore();
+    };
+    const cleanup = () => {
+      window.removeEventListener('wheel', cancel);
+      window.removeEventListener('touchstart', cancel);
+      window.removeEventListener('pointerdown', cancel);
+      window.removeEventListener('keydown', cancel);
+      window.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
+      window.clearTimeout(timer);
+    };
+    restore.cleanup = cleanup;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => apply()) : null;
+    ro?.observe(document.documentElement);
+    ro?.observe(document.body);
+    const timer = window.setTimeout(cancel, 12000);
+    window.addEventListener('wheel', cancel, { passive: true });
+    window.addEventListener('touchstart', cancel, { passive: true });
+    window.addEventListener('pointerdown', cancel);
+    window.addEventListener('keydown', cancel);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    stickyScrollRestoreRef.current = restore;
+    // Wait for the tab's first commit (and Suspense fallback) before judging layout height.
+    window.requestAnimationFrame(apply);
+  }, [cancelStickyScrollRestore]);
+
   const changeTab = useCallback((nextTab: NumbersTab) => {
+    if (stuckRef.current && typeof window !== 'undefined' && window.scrollY > 2) {
+      restoreScrollAfterTab(window.scrollY);
+    }
     tabRef.current = nextTab;
     setTab(nextTab);
     if (nextTab === 'optimize') setOptimizeVisited(true);
     if (nextTab === 'upgrade') setUpgradeVisited(true);
     syncUrl({ tab: nextTab });
-  }, [syncUrl]);
+  }, [syncUrl, restoreScrollAfterTab]);
 
   const handleUpgradeTargetChange = useCallback((key: string | null) => {
     upgradeTargetRef.current = key;
@@ -1299,6 +1372,70 @@ function NumbersCockpit({ id }: { id?: string }) {
     }, 30);
   }), [build, data, index, options]);
 
+  // Sticky compact toolbar: the tab strip is sticky under the workspace bar; a sentinel
+  // inside the strip at its top edge flips the compact state once the hero scrolls past.
+  const hasCreatures = !!build && build.party.some((s) => s.creatureId);
+  const credit = sharedMetrics
+    ? { ...sharedMetrics.damage, hasOverkill: sharedMetrics.damage.raw - sharedMetrics.damage.credited > 0.5 || sharedMetrics.damage.overkill > 0.5 }
+    : null;
+  const heroReady = hasCreatures && !!result && !!e && !!credit;
+
+  useEffect(() => {
+    const bar = stickyBarRef.current;
+    const sentinel = stickySentinelRef.current;
+    if (!bar || !sentinel || typeof IntersectionObserver === 'undefined') {
+      setStuck(false);
+      return undefined;
+    }
+    let io: IntersectionObserver | null = null;
+    const connect = () => {
+      io?.disconnect();
+      const rawTop = window.getComputedStyle(bar).top;
+      const pxTop = Number.parseFloat(rawTop);
+      const top = Number.isFinite(pxTop) ? pxTop : 0;
+      io = new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const above = entry.boundingClientRect.bottom <= top + 1;
+        setStuck(!entry.isIntersecting && above);
+      }, { root: null, rootMargin: `-${Math.round(top)}px 0px 0px 0px`, threshold: 0 });
+      io.observe(sentinel);
+    };
+    connect();
+    window.addEventListener('resize', connect);
+    return () => {
+      window.removeEventListener('resize', connect);
+      io?.disconnect();
+    };
+  }, [heroReady]);
+
+  // Publish the bar's live height so in-panel sticky bars (Upgrade apply bar,
+  // Optimize config rail/switch) offset below the compact Numbers toolbar.
+  useEffect(() => {
+    const bar = stickyBarRef.current;
+    const page = pageRef.current;
+    if (!bar || !page) return undefined;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const h = Math.round(bar.getBoundingClientRect().height * 10) / 10;
+      page.style.setProperty('--numbers-sticky-h', `${h}px`);
+    };
+    apply();
+    if (typeof ResizeObserver === 'undefined') {
+      return () => page.style.removeProperty('--numbers-sticky-h');
+    }
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(apply);
+    };
+    const ro = new ResizeObserver(schedule);
+    ro.observe(bar);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [heroReady]);
+
   if (!build) {
     return (
       <div className="sim-page">
@@ -1309,7 +1446,6 @@ function NumbersCockpit({ id }: { id?: string }) {
     );
   }
 
-  const hasCreatures = build.party.some((s) => s.creatureId);
   const maxTurnDamage = e ? Math.max(1, ...e.damagePerTurn) : 1;
   const planErrors = planIssues.filter((issue) => issue.severity === 'error');
   const planWarnings = planIssues.filter((issue) => issue.severity === 'warning');
@@ -1399,7 +1535,17 @@ function NumbersCockpit({ id }: { id?: string }) {
     ? `${displayResolved.id}|${options.horizon}|${options.gearMode}|${options.scenario}|${options.scenarioId ?? ''}|${e.totalDamage}|${e.teamHpRemainingPct}`
     : 'empty';
 
-  const credit = sharedMetrics ? { ...sharedMetrics.damage, hasOverkill: sharedMetrics.damage.raw - sharedMetrics.damage.credited > 0.5 || sharedMetrics.damage.overkill > 0.5 } : null;
+  // Hero identity (full hero top row + compact toolbar metadata), from real build data.
+  const heroSpec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
+  const heroGoalLabel = buildIdentityGoal(build);
+  const heroClass = buildIdentityClass(build, index);
+  const stickyStats = e ? numbersStickyStats({
+    totalDamage: e.totalDamage,
+    isClear,
+    clearTurns,
+    ttkTurns: e.ttkTurns ?? null,
+    teamHpRemainingPct: e.teamHpRemainingPct,
+  }) : null;
 
   // Embedded Optimize sub-tab: lazy-mounts on first visit and stays mounted (hidden) after
   // switching tabs so config/results/pins and the candidate pool survive tab changes.
@@ -1519,9 +1665,21 @@ function NumbersCockpit({ id }: { id?: string }) {
   ];
 
   return (
-    <div className="numbers-page numbers-v4">
+    <div ref={pageRef} className={`numbers-page numbers-v4${stuck ? ' is-stuck' : ''}`}>
       <BuildWorkspaceNav build={build} />
       <div className="sim-page numbers-shell">
+        {heroReady && (
+          <div className="numbers-hero-id">
+            {heroSpec && (
+              <span className="numbers-hero-spec" aria-hidden="true">
+                <GameIcon kind="spec" id={heroSpec.id} size={16} decorative />
+              </span>
+            )}
+            <h1 className="numbers-hero-title">{build.name || 'Untitled build'}</h1>
+            {heroGoalLabel && <span className="numbers-hero-tag">{heroGoalLabel}</span>}
+            {heroClass && <ClassChip klass={heroClass} />}
+          </div>
+        )}
         <header className="numbers-context numbers-context-v4" aria-label="Scenario and run context">
           <div className="numbers-strip-main">
             <div className="numbers-scenario-chip-wrap" ref={scenarioChipRef}>
@@ -1869,15 +2027,17 @@ function NumbersCockpit({ id }: { id?: string }) {
               </div>
             )}
 
-            <div className="numbers-tabsbar numbers-tabsbar-v4">
-              <SegmentedTabs
-                tabs={tabList}
-                value={tab}
-                onChange={(next) => changeTab(parseNumbersTab(next))}
-                ariaLabel="Numbers sections"
-                idPrefix="numbers-tab"
-              />
-            </div>
+            <NumbersStickyBar
+              tabs={tabList}
+              value={tab}
+              onChange={(next) => changeTab(parseNumbersTab(next))}
+              buildName={build.name}
+              specId={heroSpec?.id ?? null}
+              stats={stickyStats}
+              compact={stuck}
+              barRef={stickyBarRef}
+              sentinelRef={stickySentinelRef}
+            />
 
             {tab === 'breakdown' && (
               <div {...tabPanelProps('breakdown')}>
