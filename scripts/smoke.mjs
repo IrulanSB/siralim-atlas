@@ -1,10 +1,14 @@
 // End-to-end smoke checks and screenshots for Siralim Atlas (unreleased main after live v4.10.0):
-// Unreleased main: Upgrade folded into Numbers (7 sub-tabs incl Optimize + Upgrade; workspace nav 4 tabs
-// Sheet/Numbers/Playbook/Acquisition; Upgrade Target -> Review plan -> Apply wizard with Next best
-// upgrades above Changes + Simulated cost/gain chips, Projected impact + Before->After open, URL target
-// persistence, legacy /upgrade redirect preserving search/hash/state, lazy keep-alive, phone 7-tab strip);
-// Workbench Spec & Perks box redesign (real seal + points line, Anointments/Ascension meters, rank pips/
-// bars + numeric rank/max, anointment markers, +N more ranked, empty states).
+// Unreleased main: Numbers sticky compact toolbar (single 7-tab strip pinned under the 34/40px workspace
+// bar, sentinel + IntersectionObserver toggles is-stuck/is-compact, 22px identity row with real Damage/
+// Turns/Survivability readouts, in-panel Upgrade/Optimize sticky offsets via --numbers-sticky-h,
+// scroll-preserving lazy tab switches, reduced-motion instant state, 390px compact/40px touch/no overflow,
+// short/empty pages never stuck); Upgrade folded into Numbers (7 sub-tabs incl Optimize + Upgrade;
+// workspace nav 4 tabs Sheet/Numbers/Playbook/Acquisition; Upgrade Target -> Review plan -> Apply wizard
+// with Next best upgrades above Changes + Simulated cost/gain chips, Projected impact + Before->After
+// open, URL target persistence, legacy /upgrade redirect preserving search/hash/state, lazy keep-alive,
+// phone 7-tab strip); Workbench Spec & Perks box redesign (real seal + points line, Anointments/Ascension
+// meters, rank pips/bars + numeric rank/max, anointment markers, +N more ranked, empty states).
 // v4.9 sources-on-tooltips + boxes (Workbench right dock Inspector/Advisor/Checks only, SourcesBlock on
 // scoped hover cards, picker peeks/previews and SourceChip InfoTip popovers, honest Unknown empty
 // wording, whole-box blank-corner click + dashed empty placeholder tile/icon), Numbers Optimize sub-tab
@@ -23,7 +27,7 @@
 // Workbench motion pack (v4.10.0: sprite chute on pick/swap/undo + fusion socket, active-slot brass rail glider,
 // stat count-up + changed-field flash, trait collapse/stamp with no duplicate info, Checks badge/summary roll, primary/fusion
 // class-color rails, reduced-motion instant end states),
-// Numbers (4 hero tiles + Run overrides, lean stat copy, 7 sub-tabs incl Optimize + Upgrade), Replay route, Optimize (Numbers sub-tab config/session results, IDB job metadata, live-only stage),
+// Numbers (4 hero tiles + Run overrides, lean stat copy, 7 sub-tabs incl Optimize + Upgrade, sticky compact toolbar), Replay route, Optimize (Numbers sub-tab config/session results, IDB job metadata, live-only stage),
 // Playbook (Compact default + 3-format Export sheet),
 // Submit (3 steps + direct backend + interaction-only Turnstile), Compare arena/inline Scenarios & base settings + collapsible Details rail
 // (legacy /compare → Builds Compare tab), Codex (class chips + collapsible rail, 5 categories incl Formulas + Data, Fusion glossary/formula),
@@ -3876,6 +3880,342 @@ try {
     await assertFontFloor(page, 'Numbers');
     ok('Numbers v4.9/main: real auto-picked scenario (not Dummy) + chip popover + Compare handoff, default 20 turns/Benchmark, 4 hero tiles + Expected run objective chip, sequence strip + replay, 7 tabs Breakdown/Replay/Log/Advisor/Coverage/Optimize/Upgrade (Optimize + Upgrade lazy-mount once, switch in place ?tab=optimize/?tab=upgrade with 4-tab workspace nav Numbers active, state kept while hidden, chunks load on first visit; Upgrade starts Target empty state), Breakdown new charts (Worst·Expected·Best, damage types, statuses by turn, event mix, by source, party trace damage share), outcome banner with Expected/Best/Worst mode tags, scenario library modal 1,003 + categories + Gate controls, Run overrides drawer (difficulty/objective/instability/Turn horizon/Gear + Settings link) local-only + run= URL persistence (12 turns/Max after reload) + global defaults untouched, footer Playbook only (old Optimize link removed, no duplicate Compare), 0 native titles');
     await context.close();
+  }
+
+  // ---------------------------------------------------------------- Numbers sticky compact toolbar
+  if (want('numbers-sticky')) {
+    const STICKY_EMPTY = makeBuild({
+      id: 'build_smoke_sticky_empty', name: 'Smoke Sticky Empty', specId: null,
+      creatureIds: [], gear: 'none', updatedAt: '2026-06-09T12:00:00.000Z', notes: '',
+    });
+    const waitNumbersStuck = async (p, wantStuck, timeout = 8000) => {
+      await p.waitForFunction((stuck) => {
+        const pageEl = document.querySelector('.numbers-page');
+        const bar = document.querySelector('.numbers-sticky-bar');
+        const id = document.querySelector('.numbers-sticky-id');
+        if (!pageEl || !bar || !id) return false;
+        const isStuck = pageEl.classList.contains('is-stuck') && bar.dataset.compact === 'true';
+        const isOpen = !pageEl.classList.contains('is-stuck') && bar.dataset.compact === 'false';
+        if (stuck ? !isStuck : !isOpen) return false;
+        // Wait for the 200ms compact transition + ResizeObserver --numbers-sticky-h publish to settle.
+        const idH = id.getBoundingClientRect().height;
+        const barH = bar.getBoundingClientRect().height;
+        const stickyVar = parseFloat(getComputedStyle(pageEl).getPropertyValue('--numbers-sticky-h')) || 0;
+        return stuck
+          ? Math.abs(idH - 22) <= 0.5 && barH > 40 && Math.abs(barH - stickyVar) <= 0.6
+          : Math.abs(idH) <= 0.5 && Math.abs(barH - stickyVar) <= 0.6;
+      }, wantStuck, { timeout });
+    };
+    const stickyMetrics = (p) => p.evaluate(() => {
+      const pageEl = document.querySelector('.numbers-page');
+      const bar = document.querySelector('.numbers-sticky-bar');
+      const id = document.querySelector('.numbers-sticky-id');
+      const context = document.querySelector('.numbers-context');
+      const hero = document.querySelector('.numbers-hero');
+      const barRect = bar.getBoundingClientRect();
+      const idRect = id.getBoundingClientRect();
+      const statSpans = Array.from(bar.querySelectorAll('.numbers-sticky-stats > span'));
+      const statValues = statSpans.map((el) => Array.from(el.childNodes)
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent || '')
+        .join('')
+        .trim());
+      return {
+        stuck: pageEl.classList.contains('is-stuck'),
+        compact: bar.dataset.compact,
+        barTop: Math.round(barRect.top * 10) / 10,
+        barBottom: Math.round(barRect.bottom * 10) / 10,
+        barH: Math.round(barRect.height * 10) / 10,
+        stickyVar: parseFloat(getComputedStyle(pageEl).getPropertyValue('--numbers-sticky-h')) || 0,
+        barPos: getComputedStyle(bar).position,
+        barZ: Number(getComputedStyle(bar).zIndex),
+        idAria: id.getAttribute('aria-hidden'),
+        idH: Math.round(idRect.height * 10) / 10,
+        name: (bar.querySelector('.numbers-sticky-name')?.textContent || '').trim(),
+        statValues,
+        contextVis: getComputedStyle(context).visibility,
+        heroVis: hero ? getComputedStyle(hero).visibility : null,
+        heroFlowH: hero ? Math.round(hero.getBoundingClientRect().height) : 0,
+        heroIdVis: getComputedStyle(document.querySelector('.numbers-hero-id')).visibility,
+        scrollY: Math.round(window.scrollY),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+
+    const { context, page } = await newPage({ width: 1440, height: 760 }, { seedBuilds: [MAIN_BUILD, UPGRADE_TARGET, STICKY_EMPTY] });
+    await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers`);
+    await page.waitForSelector('.numbers-page .numbers-hero');
+    await page.waitForFunction(() => {
+      const els = Array.from(document.querySelectorAll('.numbers-hero-tile .obs-tile-value'));
+      if (els.length !== 4) return false;
+      const now = els.map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim());
+      if (window.__smokeHeroTiles && window.__smokeHeroTiles.join('|') === now.join('|')) return true;
+      window.__smokeHeroTiles = now;
+      return false;
+    }, null, { timeout: 8000, polling: 200 });
+    const heroTileValues = (await page.locator('.numbers-hero-tile .obs-tile-value').allTextContents()).map(norm);
+    assert((await page.locator('.numbers-sticky-bar').count()) === 1 && (await page.locator('.numbers-tabsbar').count()) === 1 && (await page.locator('.numbers-page [role="tablist"]').count()) === 1 && (await page.locator('.numbers-sticky-sentinel').count()) === 1, 'Numbers renders exactly one sticky tab strip with a sentinel (no duplicate tablist/DOM)');
+    const heroIdentity = await page.evaluate(() => ({
+      title: (document.querySelector('.numbers-hero-id .numbers-hero-title')?.textContent || '').trim(),
+      spec: !!document.querySelector('.numbers-hero-id .numbers-hero-spec'),
+      klass: !!document.querySelector('.numbers-hero-id .numbers-class-chip'),
+    }));
+    assert(heroIdentity.title === MAIN_BUILD.name && heroIdentity.spec && heroIdentity.klass, `Numbers hero identity row shows spec seal + build name + dominant party class chip: ${JSON.stringify(heroIdentity)}`);
+    const topMetrics = await stickyMetrics(page);
+    assert(!topMetrics.stuck && topMetrics.compact === 'false' && topMetrics.idAria === 'true' && topMetrics.idH <= 0.5 && topMetrics.heroIdVis === 'visible' && topMetrics.contextVis === 'visible' && topMetrics.heroVis === 'visible' && topMetrics.barPos === 'sticky' && topMetrics.barZ === 46 && topMetrics.barTop > 200 && topMetrics.overflow <= 0 && heroTileValues.length === 4, `Numbers at scroll top shows full hero + identity row, strip in flow below the hero (non-compact, sticky, z 46): ${JSON.stringify({ topMetrics, heroTileValues })}`);
+
+    // Scroll below the hero: sentinel leaves -> compact toolbar pinned under the 34px workspace bar.
+    await page.evaluate(() => window.scrollTo(0, 720));
+    await waitNumbersStuck(page, true);
+    await page.waitForFunction(() => {
+      const bar = document.querySelector('.numbers-sticky-bar');
+      return !!bar && Math.abs(bar.getBoundingClientRect().top - 34) <= 2;
+    }, null, { timeout: 6000 });
+    const stuckMetrics = await stickyMetrics(page);
+    assert(stuckMetrics.stuck && stuckMetrics.compact === 'true' && Math.abs(stuckMetrics.barTop - 34) <= 2 && stuckMetrics.barH > 40 && Math.abs(stuckMetrics.barH - stuckMetrics.stickyVar) <= 1 && stuckMetrics.idAria === 'false' && Math.abs(stuckMetrics.idH - 22) <= 0.6 && stuckMetrics.contextVis === 'hidden' && stuckMetrics.heroVis === 'hidden' && stuckMetrics.heroIdVis === 'hidden' && stuckMetrics.heroFlowH > 0, `scrolling down pins the sticky strip at workspace top and compacts it (hero hidden but flow kept, 22px identity row, --numbers-sticky-h published): ${JSON.stringify(stuckMetrics)}`);
+    assert(stuckMetrics.name === MAIN_BUILD.name && stuckMetrics.statValues.length === 3 && stuckMetrics.statValues[0] === heroTileValues[0] && stuckMetrics.statValues[1] === heroTileValues[1] && stuckMetrics.statValues[2] === heroTileValues[2] && /^[0-9]/.test(stuckMetrics.statValues[0]) && /turn|Not cleared|—/.test(stuckMetrics.statValues[1]) && /%$/.test(stuckMetrics.statValues[2]), `compact identity shows real build name + hero-matching Damage/Turns/Survivability readouts: ${JSON.stringify({ name: stuckMetrics.name, stats: stuckMetrics.statValues, heroTileValues })}`);
+    await shot(page, '11a-numbers-sticky-stuck', false);
+
+    // Back to top: full hero restored, strip un-pins below the hero.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await waitNumbersStuck(page, false);
+    await page.waitForFunction(() => Math.round(window.scrollY) === 0, null, { timeout: 5000 });
+    const restored = await stickyMetrics(page);
+    assert(!restored.stuck && restored.compact === 'false' && restored.idAria === 'true' && restored.idH <= 0.5 && restored.heroIdVis === 'visible' && restored.contextVis === 'visible' && restored.heroVis === 'visible' && restored.barTop > 200, `scrolling back to top restores the full hero and non-compact strip: ${JSON.stringify(restored)}`);
+
+    // Click Optimize while stuck: panel switches (lazy chunk loads), scroll is restored, toolbar stays
+    // compact/stuck, and the config rail offsets below the toolbar via --numbers-sticky-h.
+    await page.evaluate(() => window.scrollTo(0, 720));
+    await waitNumbersStuck(page, true);
+    await page.waitForFunction(() => Math.round(window.scrollY) >= 700, null, { timeout: 5000 });
+    const scrollBeforeOpt = await page.evaluate(() => Math.round(window.scrollY));
+    // DOM click (not Playwright's pointer click, which auto-scrolls the sticky tab into view).
+    await page.evaluate(() => document.getElementById('numbers-tab-tab-optimize')?.click());
+    await page.waitForSelector('#numbers-panel-optimize .optimize-page', { timeout: 15000 });
+    await waitNumbersStuck(page, true);
+    await page.waitForFunction((target) => Math.abs(window.scrollY - target) <= 40, scrollBeforeOpt, { timeout: 8000 });
+    const afterOptTab = await page.evaluate(() => ({
+      y: Math.round(window.scrollY),
+      selected: document.querySelector('#numbers-tab-tab-optimize')?.getAttribute('aria-selected'),
+      panelVisible: !!document.querySelector('#numbers-panel-optimize') && !document.querySelector('#numbers-panel-optimize').hasAttribute('hidden'),
+      stuck: document.querySelector('.numbers-page')?.classList.contains('is-stuck'),
+      compact: document.querySelector('.numbers-sticky-bar')?.getAttribute('data-compact'),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    assert(afterOptTab.selected === 'true' && afterOptTab.panelVisible && afterOptTab.stuck && afterOptTab.compact === 'true' && afterOptTab.y > 200 && Math.abs(afterOptTab.y - scrollBeforeOpt) <= 40 && afterOptTab.overflow <= 0, `clicking Optimize while stuck switches the panel (lazy chunk), restores scroll and stays compact: ${JSON.stringify({ scrollBeforeOpt, afterOptTab })}`);
+    // Scroll to where the Optimize config rail reaches its sticky top (workspace + toolbar + 6px).
+    await page.evaluate(() => {
+      const cfg = document.querySelector('#numbers-panel-optimize .opt-config');
+      const pageEl = document.querySelector('.numbers-page');
+      const stickyH = parseFloat(getComputedStyle(pageEl).getPropertyValue('--numbers-sticky-h')) || 0;
+      const cfgDocTop = cfg.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.max(0, cfgDocTop - (34 + stickyH + 6)));
+    });
+    await waitNumbersStuck(page, true);
+    await page.waitForFunction(() => {
+      const cfg = document.querySelector('#numbers-panel-optimize .opt-config');
+      const bar = document.querySelector('.numbers-sticky-bar');
+      return !!cfg && !!bar && cfg.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom + 3;
+    }, null, { timeout: 8000 });
+    const optMetrics = await page.evaluate(() => {
+      const bar = document.querySelector('.numbers-sticky-bar');
+      const cfg = document.querySelector('#numbers-panel-optimize .opt-config');
+      const barRect = bar.getBoundingClientRect();
+      const cfgRect = cfg.getBoundingClientRect();
+      return {
+        barBottom: Math.round(barRect.bottom * 10) / 10,
+        barH: Math.round(barRect.height * 10) / 10,
+        stickyVar: parseFloat(getComputedStyle(document.querySelector('.numbers-page')).getPropertyValue('--numbers-sticky-h')) || 0,
+        cfgTopComputed: parseFloat(getComputedStyle(cfg).top),
+        cfgTop: Math.round(cfgRect.top * 10) / 10,
+        cfgPos: getComputedStyle(cfg).position,
+        y: Math.round(window.scrollY),
+        selected: document.querySelector('#numbers-tab-tab-optimize')?.getAttribute('aria-selected'),
+        compact: bar.dataset.compact,
+      };
+    });
+    const expectedOptTop = 34 + optMetrics.barH + 6;
+    assert(optMetrics.selected === 'true' && optMetrics.compact === 'true' && optMetrics.cfgPos === 'sticky' && Math.abs(optMetrics.cfgTopComputed - expectedOptTop) <= 1.5 && Math.abs(optMetrics.cfgTop - expectedOptTop) <= 2 && optMetrics.cfgTop >= optMetrics.barBottom + 4 && Math.abs(optMetrics.barH - optMetrics.stickyVar) <= 1, `Optimize config rail offsets below the compact Numbers toolbar via --numbers-sticky-h: ${JSON.stringify({ expectedOptTop, optMetrics })}`);
+
+    await assertNoOverflow(page, 'Numbers sticky desktop');
+    await assertNoNativeTitles(page, 'Numbers sticky desktop');
+    await context.close();
+
+    // Reduced motion: compact state flips instantly with zero transitions/animations.
+    const { context: rmCtx, page: rmPage } = await newPage({ width: 1440, height: 760 }, { seedBuilds: [MAIN_BUILD], reducedMotion: 'reduce' });
+    await gotoRoute(rmPage, `/build/${MAIN_BUILD.id}/numbers`);
+    await rmPage.waitForSelector('.numbers-page .numbers-hero');
+    await rmPage.waitForTimeout(500);
+    assert(await rmPage.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), 'reduced-motion media emulation active on Numbers');
+    await rmPage.evaluate(() => window.scrollTo(0, 720));
+    await waitNumbersStuck(rmPage, true);
+    const rmMetrics = await rmPage.evaluate(() => {
+      const bar = document.querySelector('.numbers-sticky-bar');
+      const id = document.querySelector('.numbers-sticky-id');
+      const child = id.firstElementChild;
+      const barCs = getComputedStyle(bar);
+      const idCs = getComputedStyle(id);
+      const childCs = child ? getComputedStyle(child) : null;
+      return {
+        barDur: barCs.transitionDuration,
+        barProp: barCs.transitionProperty,
+        idDur: idCs.transitionDuration,
+        idProp: idCs.transitionProperty,
+        childDur: childCs ? childCs.transitionDuration : '',
+        childProp: childCs ? childCs.transitionProperty : '',
+        childAnim: childCs ? childCs.animationName : '',
+        idH: Math.round(id.getBoundingClientRect().height * 10) / 10,
+        compact: bar.dataset.compact,
+        stuck: document.querySelector('.numbers-page').classList.contains('is-stuck'),
+        contextVis: getComputedStyle(document.querySelector('.numbers-context')).visibility,
+      };
+    });
+    const zeroDurations = (value) => value.split(',').every((part) => parseFloat(part) === 0);
+    assert(rmMetrics.stuck && rmMetrics.compact === 'true' && Math.abs(rmMetrics.idH - 22) <= 0.6 && rmMetrics.contextVis === 'hidden' && zeroDurations(rmMetrics.barDur) && zeroDurations(rmMetrics.idDur) && (rmMetrics.childDur === '' || zeroDurations(rmMetrics.childDur)) && rmMetrics.childAnim === 'none', `reduced motion jumps straight to the compact 22px state with zero CSS transition/animation: ${JSON.stringify(rmMetrics)}`);
+    await rmPage.evaluate(() => window.scrollTo(0, 0));
+    await waitNumbersStuck(rmPage, false);
+    const rmRestored = await rmPage.evaluate(() => {
+      const bar = document.querySelector('.numbers-sticky-bar');
+      return { compact: bar.dataset.compact, stuck: document.querySelector('.numbers-page').classList.contains('is-stuck'), contextVis: getComputedStyle(document.querySelector('.numbers-context')).visibility };
+    });
+    assert(rmRestored.compact === 'false' && !rmRestored.stuck && rmRestored.contextVis === 'visible', `reduced motion restores the full hero instantly at scroll top: ${JSON.stringify(rmRestored)}`);
+    await rmCtx.close();
+
+    // Phone 390: compact height, 40px touch tabs, icons hidden, active tab auto-scrolls visible, no overflow.
+    const mobileCtx = await newPage({ width: 390, height: 844 }, { seedBuilds: [MAIN_BUILD, UPGRADE_TARGET] });
+    const mp = mobileCtx.page;
+    await gotoRoute(mp, `/build/${MAIN_BUILD.id}/numbers`);
+    await mp.waitForSelector('.numbers-page .numbers-hero');
+    await mp.waitForTimeout(800);
+    await mp.evaluate(() => window.scrollTo(0, 820));
+    await waitNumbersStuck(mp, true);
+    await mp.waitForFunction(() => {
+      const bar = document.querySelector('.numbers-sticky-bar');
+      return !!bar && Math.abs(bar.getBoundingClientRect().top - 40) <= 2;
+    }, null, { timeout: 6000 });
+    const mobileSticky = await mp.evaluate(() => {
+      const pageEl = document.querySelector('.numbers-page');
+      const bar = document.querySelector('.numbers-sticky-bar');
+      const id = document.querySelector('.numbers-sticky-id');
+      const barRect = bar.getBoundingClientRect();
+      const tabs = Array.from(bar.querySelectorAll('.obs-tab')).map((el) => {
+        const r = el.getBoundingClientRect();
+        const svg = el.querySelector('svg');
+        return { id: el.id, h: Math.round(r.height), iconDisplay: svg ? getComputedStyle(svg).display : 'none', selected: el.getAttribute('aria-selected') };
+      });
+      return {
+        stuck: pageEl.classList.contains('is-stuck'),
+        compact: bar.dataset.compact,
+        barTop: Math.round(barRect.top * 10) / 10,
+        barH: Math.round(barRect.height * 10) / 10,
+        stickyVar: parseFloat(getComputedStyle(pageEl).getPropertyValue('--numbers-sticky-h')) || 0,
+        idH: Math.round(id.getBoundingClientRect().height * 10) / 10,
+        tabs,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        stats: bar.querySelectorAll('.numbers-sticky-stats > span').length,
+        name: (bar.querySelector('.numbers-sticky-name')?.textContent || '').trim(),
+      };
+    });
+    assert(mobileSticky.stuck && mobileSticky.compact === 'true' && Math.abs(mobileSticky.barTop - 40) <= 2 && Math.abs(mobileSticky.idH - 22) <= 0.6 && mobileSticky.barH >= 60 && mobileSticky.barH <= 90 && Math.abs(mobileSticky.barH - mobileSticky.stickyVar) <= 1 && mobileSticky.tabs.length === 7 && mobileSticky.tabs.every((t) => t.h >= 40 && t.iconDisplay === 'none') && mobileSticky.overflow <= 0 && mobileSticky.stats === 3 && mobileSticky.name === MAIN_BUILD.name, `390px compact Numbers toolbar: 22px identity, ~compact bar height, 40px touch tabs with hidden icons, no overflow: ${JSON.stringify(mobileSticky)}`);
+    // Activate the last tab via DOM click so the strip's own active-tab auto-scroll must bring it into view.
+    await mp.evaluate(() => document.getElementById('numbers-tab-tab-upgrade')?.click());
+    await mp.waitForFunction(() => /(?:^|[?&])tab=upgrade(?:&|$)/.test(location.hash) && document.getElementById('numbers-tab-tab-upgrade')?.getAttribute('aria-selected') === 'true', null, { timeout: 8000 });
+    await mp.waitForSelector('#numbers-panel-upgrade .upgrade-page', { timeout: 15000 });
+    await mp.waitForTimeout(500);
+    const mobileActive = await mp.evaluate(() => {
+      const barEl = document.querySelector('.numbers-sticky-bar .obs-tabs');
+      const active = document.getElementById('numbers-tab-tab-upgrade');
+      const br = barEl.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      const svg = active.querySelector('svg');
+      const bar = document.querySelector('.numbers-sticky-bar');
+      return {
+        activeVisible: ar.left >= br.left - 1 && ar.right <= br.right + 1,
+        activeH: Math.round(ar.height),
+        iconDisplay: svg ? getComputedStyle(svg).display : 'none',
+        selected: active.getAttribute('aria-selected'),
+        scrollLeft: Math.round(barEl.scrollLeft),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        compact: bar.dataset.compact,
+        idH: Math.round(document.querySelector('.numbers-sticky-id').getBoundingClientRect().height * 10) / 10,
+      };
+    });
+    assert(mobileActive.selected === 'true' && mobileActive.activeVisible && mobileActive.activeH >= 40 && mobileActive.iconDisplay === 'none' && mobileActive.scrollLeft > 0 && mobileActive.overflow <= 0, `390px switching to the last tab auto-scrolls it into view with 40px touch height, hidden icons and no overflow: ${JSON.stringify(mobileActive)}`);
+    await assertNoOverflow(mp, 'Mobile Numbers sticky');
+    // Upgrade review apply bar (.up-sticky is sticky at <=480px) pins below the compact toolbar via --numbers-sticky-h.
+    await mp.waitForSelector('#numbers-panel-upgrade [data-testid="upgrade-target-combobox"]', { timeout: 8000 });
+    await mp.waitForTimeout(350);
+    await mp.locator('#numbers-panel-upgrade [data-testid="upgrade-target-combobox"]').click();
+    await mp.waitForSelector('[data-testid="upgrade-target-panel"]');
+    const mpSavedTab = mp.locator('.up-target-tab', { hasText: /^Saved/ });
+    if ((await mpSavedTab.getAttribute('aria-selected')) !== 'true') await mpSavedTab.click();
+    await mp.waitForSelector('.up-target-option');
+    const mpTargetRe = new RegExp(`^${UPGRADE_TARGET.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+    await mp.locator('.up-target-option').filter({ has: mp.locator('strong', { hasText: mpTargetRe }) }).click();
+    await mp.waitForTimeout(650);
+    await mp.locator('#numbers-panel-upgrade [data-testid="upgrade-next-review"]').click();
+    await mp.waitForSelector('[data-testid="upgrade-step-review"]');
+    await mp.waitForTimeout(450);
+    await mp.evaluate(() => {
+      const stickyEl = document.querySelector('#numbers-panel-upgrade .up-sticky');
+      const pageEl = document.querySelector('.numbers-page');
+      const stickyH = parseFloat(getComputedStyle(pageEl).getPropertyValue('--numbers-sticky-h')) || 0;
+      const expected = 40 + stickyH;
+      const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const natural = stickyEl.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.min(max, Math.max(0, natural - expected + 60)));
+    });
+    await waitNumbersStuck(mp, true);
+    await mp.waitForFunction(() => {
+      const stickyEl = document.querySelector('#numbers-panel-upgrade .up-sticky');
+      const bar = document.querySelector('.numbers-sticky-bar');
+      return !!stickyEl && !!bar && stickyEl.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom - 1;
+    }, null, { timeout: 8000 });
+    const upMetrics = await mp.evaluate(() => {
+      const bar = document.querySelector('.numbers-sticky-bar');
+      const stickyEl = document.querySelector('#numbers-panel-upgrade .up-sticky');
+      const barRect = bar.getBoundingClientRect();
+      const upRect = stickyEl.getBoundingClientRect();
+      return {
+        barBottom: Math.round(barRect.bottom * 10) / 10,
+        barH: Math.round(barRect.height * 10) / 10,
+        stickyVar: parseFloat(getComputedStyle(document.querySelector('.numbers-page')).getPropertyValue('--numbers-sticky-h')) || 0,
+        upTopComputed: parseFloat(getComputedStyle(stickyEl).top),
+        upTop: Math.round(upRect.top * 10) / 10,
+        upPos: getComputedStyle(stickyEl).position,
+        y: Math.round(window.scrollY),
+        compact: bar.dataset.compact,
+        applyBar: stickyEl.getAttribute('data-testid'),
+      };
+    });
+    const expectedUpTop = 40 + upMetrics.barH;
+    assert(upMetrics.compact === 'true' && upMetrics.upPos === 'sticky' && upMetrics.applyBar === 'upgrade-apply-bar' && Math.abs(upMetrics.upTopComputed - expectedUpTop) <= 1.5 && upMetrics.upTop >= upMetrics.barBottom - 1 && Math.abs(upMetrics.barH - upMetrics.stickyVar) <= 1, `Upgrade apply bar (.up-sticky, sticky at <=480px) uses the workspace-h + --numbers-sticky-h offset below the compact Numbers toolbar at 390px: ${JSON.stringify({ expectedUpTop, upMetrics })}`);
+    await assertNoOverflow(mp, 'Mobile Numbers sticky review');
+    await mobileCtx.context.close();
+
+    // Empty / short page: plain 7-tab strip, no sentinel/sticky bar, never gets stuck.
+    const { context: emptyCtx, page: emptyPage } = await newPage({ width: 1440, height: 760 }, { seedBuilds: [STICKY_EMPTY] });
+    await gotoRoute(emptyPage, `/build/${STICKY_EMPTY.id}/numbers`);
+    await emptyPage.waitForSelector('.numbers-page .sim-empty');
+    await emptyPage.waitForTimeout(300);
+    const emptyBefore = await emptyPage.evaluate(() => ({
+      maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+      stickyBar: document.querySelectorAll('.numbers-sticky-bar').length,
+      sentinel: document.querySelectorAll('.numbers-sticky-sentinel').length,
+      stuck: document.querySelector('.numbers-page')?.classList.contains('is-stuck'),
+      tabs: document.querySelectorAll('.numbers-tabsbar .obs-tab').length,
+    }));
+    await emptyPage.evaluate(() => window.scrollTo(0, 700));
+    await emptyPage.waitForTimeout(250);
+    const emptyAfter = await emptyPage.evaluate(() => ({
+      y: Math.round(window.scrollY),
+      stuck: document.querySelector('.numbers-page')?.classList.contains('is-stuck'),
+      compactEls: document.querySelectorAll('[data-compact]').length,
+    }));
+    assert(emptyBefore.stickyBar === 0 && emptyBefore.sentinel === 0 && !emptyBefore.stuck && emptyBefore.tabs === 7 && emptyBefore.maxScroll <= 0 && emptyAfter.y === 0 && !emptyAfter.stuck && emptyAfter.compactEls === 0, `empty short Numbers page renders a plain 7-tab strip with no sentinel/sticky bar and never gets stuck: ${JSON.stringify({ emptyBefore, emptyAfter })}`);
+    await emptyCtx.close();
+
+    ok('Numbers sticky compact toolbar: single tablist + sentinel (no duplicate DOM), full hero + identity row (spec seal, build name, class chip) at top, scroll down pins strip under 34px workspace bar and compacts (hero visibility hidden in flow, 22px identity row with real Damage/Turns/Survivability matching hero tiles, --numbers-sticky-h published), scroll top restores full hero, tab switch while stuck (Optimize lazy chunk) switches panel + preserves scroll + stays stuck, Optimize .opt-config (desktop) and Upgrade .up-sticky (390px) offsets use workspace-h + --numbers-sticky-h (+6px Optimize), reduced motion = instant compact state with 0s transitions, 390px compact bar (40px touch tabs, hidden icons, 22px identity, active last tab auto-scrolls visible, no overflow), empty/short page plain 7-tab strip never stuck, 0 native titles');
   }
 
   // ---------------------------------------------------------------- Direct /build/:id/replay route with query params

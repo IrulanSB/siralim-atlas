@@ -246,9 +246,20 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   reached panel/snapshot/next steps, destructive-confirm modal. Target persists in the URL
   (`?tab=upgrade&target=saved:<id>|shared:<id>`) and memory; invalid/self/pasted keys fall back
   safely and clear; pasted targets stay memory-only; all simulated gain labels stay `Simulated`.
-  Numbers `lastWrittenRef` keeps back/forward to previously written URLs working. Phone 7-tab strip
-  hides icons, keeps 40px touch height, auto-scrolls the active tab and never overflows the
-  document; CSS scoped under `.numbers-page .optimize-page`.
+  Numbers `lastWrittenRef` keeps back/forward to previously written URLs working. **Numbers sticky
+  compact toolbar (unreleased main `5701114`):** one `SegmentedTabs` tablist is sticky at
+  `top: var(--workspace-h)` (34px desktop / 40px ≤720, z-index 46 below `.build-nav`); a 1px
+  `.numbers-sticky-sentinel` + `IntersectionObserver` (`rootMargin: -workspace-h`) toggles
+  `.is-stuck` / `.is-compact`; compact shows a 22px identity row (build name + real Damage/Turns/
+  Survivability readouts matching the hero tiles) while hero blocks keep flow with
+  `visibility: hidden`; `--numbers-sticky-h` offsets `.up-sticky`, `.opt-config` (+6px),
+  `.opt-mobile-switch` and Optimize scroll margins; tab switches while stuck restore scroll across
+  lazy Optimize/Upgrade Suspense (short panels clamp; user input cancels); reduced motion removes
+  transitions/animations; 390px keeps 40px touch tabs, hidden icons, active tab auto-scrolls
+  visible and no overflow; empty/short pages keep the plain 7-tab strip and never stick; never
+  add a second tablist/DOM copy. Phone 7-tab strip hides icons, keeps 40px touch height,
+  auto-scrolls the active tab and never overflows the document; CSS scoped under
+  `.numbers-page .optimize-page`.
 - **Shipped behavior that must stay verified (no regressions):** cross-slot trait drag &
   drop, Alt+Arrow swap, single-step Undo; InfoTip hover persistence, nested glossary and
   Codex deep links; native per-panel mobile scroll with no horizontal overflow; signature
@@ -264,8 +275,9 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Worker `6a08371` (version `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28).
   The v4.8+ frontend requires Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend
   changes deploy/migrate the Worker before the frontend. Version stays 4.10.0 until an explicit
-  bump is requested; unreleased main after v4.10.0 carries the Upgrade fold+wizard (`6e6c693`) and
-  Spec & Perks box redesign (`066533e`) — not deployed, live remains v4.10.0.
+  bump is requested; unreleased main after v4.10.0 carries the Upgrade fold+wizard (`6e6c693`),
+  Spec & Perks box redesign (`066533e`) and Numbers sticky compact toolbar (`5701114`) — not
+  deployed, live remains v4.10.0.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
@@ -316,22 +328,22 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~11s wall, 48 files / 792 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~11s wall, 49 files / 797 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 796 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 50 files / 801 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s (178 tests) |
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~7min (420.4 s on main preview) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~7min (428.9 s on main preview) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (49 files / 796 tests; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (50 files / 801 tests; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
@@ -349,7 +361,7 @@ storage (16-row table, usage meter, Free space safely, Clear optimizer data, sli
 Session-only Optimize results/slim IDB job metadata, Optimize + Upgrade embedded as Numbers sub-tabs (7-tab strip incl
 Optimize + Upgrade, lazy chunks + hidden keep-alive state, legacy /optimize and /upgrade redirects preserving
 search/hash/state, 4-tab Sheet/Numbers/Playbook/Acquisition workspace nav, empty-build Optimize + Upgrade, phone/tablet
-7-tab strip, OptimizeJobsStrip links/fixed-toast suppression, Upgrade Target → Review plan → Apply wizard with Next
+7-tab strip, sticky compact Numbers toolbar (sentinel, `.is-stuck`/`data-compact`, compact identity readouts matching hero tiles, scroll-preserving lazy Optimize switch, Optimize/Upgrade `--numbers-sticky-h` offsets, reduced-motion instant, 390px compact bar/40px touch/active tab visible, empty/short page not stuck), OptimizeJobsStrip links/fixed-toast suppression, Upgrade Target → Review plan → Apply wizard with Next
 best upgrades above Changes + Simulated cost/gain chips, Projected impact + Before→After, step 3 Apply/Save as new/Back,
 Apply/Undo/reached flow, target URL reload/tab/back-forward persistence + invalid/self/pasted fallback), IndexedDB API caches +
 receipt snapshots, boot cleanup, IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked
