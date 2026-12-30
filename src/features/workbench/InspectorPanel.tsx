@@ -25,6 +25,7 @@ import { acquisitionProgressForBox } from '../../lib/acquisitionSelectors';
 import type { AcquisitionBoxKind } from '../../lib/acquisition';
 import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
 import type { AsideTab, BoxFocus, MaxPulse, PickerRequest, TraitSlotKind } from './types';
+import { useCountRoll, useCountUp, useStampCollapse } from './motionPack';
 import {
   NOOP_HOVER_SUBSCRIBE, NULL_HOVER_SNAPSHOT, type TraitHoverStore,
 } from './traitHover';
@@ -35,12 +36,22 @@ function pad2(n: number): string {
 
 const TRAIT_KINDS: readonly TraitSlotKind[] = ['innate', 'fused', 'artifact'];
 
+export interface InspectorMotionCue {
+  slotIndex: number;
+  slotId: string;
+  prevSlot: PartySlot;
+}
+
 export interface InspectorPanelProps {
   build: Build;
   data: AppData;
   index: DataIndexes;
   activeSlot: number;
   activeTrait: TraitSlotKind;
+  /** Pre-change snapshot of the active slot (survives picker open/close remounts). */
+  motionCue?: InspectorMotionCue | null;
+  /** Pre-change issue counts for the Checks tab/summary roll after a picker remount. */
+  motionChecksFrom?: { total: number; error: number; warning: number; info: number } | null;
   /** Explicit hover preview (tests/SSR); omit in Workbench to subscribe to `hoverStore`. */
   hoverTrait?: { slotIndex: number; kind: TraitSlotKind } | null;
   /** External trait hover store so hovering a roster tile does not re-render the Sheet. */
@@ -176,7 +187,22 @@ function resolveTraitInfo(
   };
 }
 
-function StatGrid({ stats, fused }: { stats: EffectiveBaseStats; fused: boolean }) {
+function StatValue({ value, initialFrom }: { value: number; initialFrom?: number | null }) {
+  const { value: shown, flashSeq, flashing } = useCountUp(value, initialFrom ?? null);
+  return (
+    <span key={flashSeq} className={`wb-insp-stat-v${flashing ? ' is-flash' : ''}`}>
+      {shown.toLocaleString('en-US')}
+    </span>
+  );
+}
+
+function StatGrid({
+  stats, fused, fromStats,
+}: {
+  stats: EffectiveBaseStats;
+  fused: boolean;
+  fromStats?: EffectiveBaseStats | null;
+}) {
   const rows: { label: string; key: keyof EffectiveBaseStats; icon?: string }[] = [
     { label: 'Health', key: 'health', icon: 'health' },
     { label: 'Attack', key: 'attack', icon: 'attack' },
@@ -193,64 +219,118 @@ function StatGrid({ stats, fused }: { stats: EffectiveBaseStats; fused: boolean 
             {icon ? <GameIcon kind="stat" id={icon} size={11} decorative /> : <Sparkles size={11} aria-hidden="true" />}
             {label}
           </span>
-          <span className="wb-insp-stat-v">{stats[key].toLocaleString('en-US')}</span>
+          <StatValue value={stats[key]} initialFrom={fromStats?.[key] ?? null} />
         </div>
       ))}
     </div>
   );
 }
 
+function TraitInfoContent({
+  info, active, creatureKlass, onOpenPicker, motionClass = '',
+}: {
+  info: TraitInfo;
+  active: boolean;
+  creatureKlass?: string;
+  onOpenPicker: (req: PickerRequest) => void;
+  motionClass?: string;
+}) {
+  void active;
+  const motion = motionClass ? ` ${motionClass}` : '';
+  if (info.hasTrait && info.trait) {
+    return (
+      <TraitBlock
+        className={`wb-insp-trait${motion}`}
+        kicker={`${info.kicker}${info.subline ? ` · ${info.subline}` : ''}${info.doesNotStack ? ' · Does not stack' : ''}`}
+        name={info.name}
+        text={<GlossaryText text={info.trait.text || info.missingText} iconSize={13} />}
+        meta={(
+          <span className="wb-insp-trait-meta">
+            <span><span className="wb-mat-label">Material</span> <b>{info.material || 'not documented'}</b></span>
+            <SourceChip
+              claims={info.claims}
+              role={info.kicker}
+              title={info.name}
+              subtitle={info.subline || undefined}
+            />
+            <button type="button" className="link-btn wb-insp-trait-change" onClick={() => onOpenPicker(info.pickerReq)}>
+              {info.pickerCta}
+            </button>
+          </span>
+        )}
+        klass={info.kind === 'innate' ? creatureKlass : undefined}
+        tone={info.kind === 'fused' ? 'gold' : info.kind === 'artifact' ? 'violet' : undefined}
+      />
+    );
+  }
+  return (
+    <div className={`wb-insp-prompt is-${info.kind}${motion}`}>
+      <span className="wb-insp-prompt-kicker">{info.kicker}</span>
+      <strong>{info.promptTitle}</strong>
+      <p>{info.promptLine}</p>
+      {info.kind === 'fused' || info.kind === 'artifact' ? (
+        <button type="button" className="btn btn-gold btn-sm" onClick={() => onOpenPicker(info.pickerReq)}>
+          {info.pickerCta}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+interface TraitBlockSnapshot {
+  info: TraitInfo;
+  creatureKlass?: string;
+}
+
+function traitInfoIdentity(info: TraitInfo): string {
+  return `${info.kind}|${info.hasTrait ? (info.trait?.id ?? info.name) : 'none'}|${info.name}|${info.subline}`;
+}
+
 function TraitInfoBlock({
-  info, active, timedTarget, creatureKlass, onOpenPicker,
+  info, active, timedTarget, creatureKlass, onOpenPicker, animate = false, motionFrom = null,
 }: {
   info: TraitInfo;
   active: boolean;
   timedTarget?: boolean;
   creatureKlass?: string;
   onOpenPicker: (req: PickerRequest) => void;
+  /** Main Inspector trait rows animate on trait changes; preview blocks stay static. */
+  animate?: boolean;
+  /** Pre-change trait snapshot when the Inspector remounts after a picker apply. */
+  motionFrom?: { identity: string; value: TraitBlockSnapshot } | null;
 }) {
-  const blockClass = `wb-insp-trait-block is-${info.kind}${active ? ' is-active' : ''}`;
+  const identity = traitInfoIdentity(info);
+  const motion = useStampCollapse<TraitBlockSnapshot>(
+    identity,
+    { info, creatureKlass },
+    { enabled: animate, initialPrevious: motionFrom },
+  );
   const blockProps = timedTarget ? { 'data-insp-trait-block': info.kind } : { 'data-insp-preview': info.kind };
-  if (info.hasTrait && info.trait) {
+  if (motion.leaving) {
     return (
-      <div className={blockClass} {...blockProps}>
-        <TraitBlock
-          className="wb-insp-trait"
-          kicker={`${info.kicker}${info.subline ? ` · ${info.subline}` : ''}${info.doesNotStack ? ' · Does not stack' : ''}`}
-          name={info.name}
-          text={<GlossaryText text={info.trait.text || info.missingText} iconSize={13} />}
-          meta={(
-            <span className="wb-insp-trait-meta">
-              <span><span className="wb-mat-label">Material</span> <b>{info.material || 'not documented'}</b></span>
-              <SourceChip
-                claims={info.claims}
-                role={info.kicker}
-                title={info.name}
-                subtitle={info.subline || undefined}
-              />
-              <button type="button" className="link-btn wb-insp-trait-change" onClick={() => onOpenPicker(info.pickerReq)}>
-                {info.pickerCta}
-              </button>
-            </span>
-          )}
-          klass={info.kind === 'innate' ? creatureKlass : undefined}
-          tone={info.kind === 'fused' ? 'gold' : info.kind === 'artifact' ? 'violet' : undefined}
+      <div className={`wb-insp-trait-block is-${info.kind} is-leaving`} {...blockProps} aria-hidden="true">
+        <TraitInfoContent
+          info={motion.leaving.info}
+          active={false}
+          creatureKlass={motion.leaving.creatureKlass}
+          onOpenPicker={onOpenPicker}
+          motionClass="is-leaving"
         />
       </div>
     );
   }
   return (
-    <div className={blockClass} {...blockProps}>
-      <div className={`wb-insp-prompt is-${info.kind}`}>
-        <span className="wb-insp-prompt-kicker">{info.kicker}</span>
-        <strong>{info.promptTitle}</strong>
-        <p>{info.promptLine}</p>
-        {info.kind === 'fused' || info.kind === 'artifact' ? (
-          <button type="button" className="btn btn-gold btn-sm" onClick={() => onOpenPicker(info.pickerReq)}>
-            {info.pickerCta}
-          </button>
-        ) : null}
-      </div>
+    <div
+      className={`wb-insp-trait-block is-${info.kind}${active ? ' is-active' : ''}${motion.stamping ? ' is-stamp' : ''}`}
+      {...blockProps}
+    >
+      <TraitInfoContent
+        info={info}
+        active={active}
+        creatureKlass={creatureKlass}
+        onOpenPicker={onOpenPicker}
+        motionClass={motion.stamping ? 'is-stamp' : ''}
+      />
     </div>
   );
 }
@@ -279,7 +359,7 @@ function SlotNoteEditor({ build, slotIndex, number, onNoteChange }: {
 }
 
 const InspectorBody = React.memo(function InspectorBody({
-  build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index,
+  build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, motionCue,
   onOpenPicker, onItemNoteChange, onPersonalityChange, onChooseSpec, hasSpec,
 }: {
   build: Build;
@@ -290,6 +370,7 @@ const InspectorBody = React.memo(function InspectorBody({
   hoverSlot: PartySlot | null;
   data: AppData;
   index: DataIndexes;
+  motionCue?: InspectorMotionCue | null;
   onOpenPicker: (req: PickerRequest) => void;
   onItemNoteChange?: (key: string, value: string) => void;
   onPersonalityChange?: (value: string | null) => void;
@@ -346,6 +427,16 @@ const InspectorBody = React.memo(function InspectorBody({
   const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
   const rd = typeof creature.realmDepth === 'number' && Number.isFinite(creature.realmDepth) ? creature.realmDepth : null;
   const traitInfos = TRAIT_KINDS.map((kind) => resolveTraitInfo(slot, slotIndex, kind, index));
+  const prevSlotForMotion = motionCue && motionCue.slotIndex === slotIndex && motionCue.slotId === slot.id
+    ? motionCue.prevSlot
+    : null;
+  const prevStatsForMotion = prevSlotForMotion ? effectiveBaseStats(prevSlotForMotion, index) : null;
+  const prevTraitInfosForMotion = prevSlotForMotion
+    ? TRAIT_KINDS.map((kind) => resolveTraitInfo(prevSlotForMotion, slotIndex, kind, index))
+    : null;
+  const prevCreatureForMotion = prevSlotForMotion?.creatureId
+    ? index.creatureById.get(prevSlotForMotion.creatureId) ?? null
+    : null;
   const previewInfo = previewing && hoverTrait && hoverSlot
     ? resolveTraitInfo(hoverSlot, targetSlotIndex, hoverTrait.kind, index)
     : null;
@@ -383,7 +474,7 @@ const InspectorBody = React.memo(function InspectorBody({
           <span className="wb-insp-sec-meta">{hasFusion && fusion ? `averaged with ${fusion.name}` : 'unfused'}</span>
         </div>
         {effectiveStats ? (
-          <StatGrid stats={effectiveStats} fused={hasFusion} />
+          <StatGrid stats={effectiveStats} fused={hasFusion} fromStats={prevStatsForMotion} />
         ) : (
           <p className="wb-insp-note"><Info size={12} aria-hidden="true" /> Base stats not documented.</p>
         )}
@@ -441,16 +532,24 @@ const InspectorBody = React.memo(function InspectorBody({
           </div>
         ) : null}
         <div className="wb-insp-traits-stack">
-          {traitInfos.map((info) => (
-            <TraitInfoBlock
-              key={info.kind}
-              info={info}
-              active={info.kind === activeTrait}
-              timedTarget
-              creatureKlass={creature.klass}
-              onOpenPicker={onOpenPicker}
-            />
-          ))}
+          {traitInfos.map((info, traitIdx) => {
+            const prevInfo = prevTraitInfosForMotion?.[traitIdx] ?? null;
+            return (
+              <TraitInfoBlock
+                key={info.kind}
+                info={info}
+                active={info.kind === activeTrait}
+                timedTarget
+                animate
+                creatureKlass={creature.klass}
+                onOpenPicker={onOpenPicker}
+                motionFrom={prevInfo ? {
+                  identity: traitInfoIdentity(prevInfo),
+                  value: { info: prevInfo, creatureKlass: prevCreatureForMotion?.klass },
+                } : null}
+              />
+            );
+          })}
         </div>
       </section>
 
@@ -516,10 +615,27 @@ function samePulse(a: MaxPulse | null | undefined, b: MaxPulse | null | undefine
   return a.actionId === b.actionId && a.seq === b.seq && a.slotIndex === b.slotIndex;
 }
 
+function sameMotionCue(a: InspectorMotionCue | null | undefined, b: InspectorMotionCue | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.slotIndex === b.slotIndex && a.slotId === b.slotId && a.prevSlot === b.prevSlot;
+}
+
+function sameChecksFrom(
+  a: InspectorPanelProps['motionChecksFrom'],
+  b: InspectorPanelProps['motionChecksFrom'],
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.total === b.total && a.error === b.error && a.warning === b.warning && a.info === b.info;
+}
+
 function areInspectorPanelPropsEqual(prev: InspectorPanelProps, next: InspectorPanelProps): boolean {
   if (!sameBuildForWorkbench(prev.build, next.build)) return false;
   if (prev.data !== next.data || prev.index !== next.index) return false;
   if (prev.activeSlot !== next.activeSlot || prev.activeTrait !== next.activeTrait) return false;
+  if (!sameMotionCue(prev.motionCue, next.motionCue)) return false;
+  if (!sameChecksFrom(prev.motionChecksFrom, next.motionChecksFrom)) return false;
   if (prev.tab !== next.tab) return false;
   if (prev.issues !== next.issues) return false;
   if (!sameBoxFocus(prev.boxFocus ?? null, next.boxFocus ?? null)) return false;
@@ -538,7 +654,7 @@ function areInspectorPanelPropsEqual(prev: InspectorPanelProps, next: InspectorP
 }
 
 function InspectorPanelComponent({
-  build, data, index, activeSlot, activeTrait, hoverTrait: hoverTraitProp, hoverStore, tab, onTabChange, onOpenPicker, onItemNoteChange, patchSlot,
+  build, data, index, activeSlot, activeTrait, motionCue = null, motionChecksFrom = null, hoverTrait: hoverTraitProp, hoverStore, tab, onTabChange, onOpenPicker, onItemNoteChange, patchSlot,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
@@ -570,6 +686,7 @@ function InspectorPanelComponent({
       : undefined;
     return acquisitionProgressForBox(build, data, index, box as AcquisitionBoxKind, scopedSlot);
   }, [boxFocus, build, data, index, safeSlotIndex]);
+  const checksRoll = useCountRoll(issues.length, { initialFrom: motionChecksFrom?.total ?? null });
   const tabRefs = React.useRef<Record<string, HTMLButtonElement | null>>({});
   const onPersonalityChange = React.useMemo(() => (
     patchSlot
@@ -611,7 +728,14 @@ function InspectorPanelComponent({
     },
     {
       id: 'checks', label: 'Checks', icon: <AlertTriangle size={13} aria-hidden="true" />,
-      count: <span className={`wb-tab-count${issues.length > 0 ? ' is-warn' : ' is-ok'}`}>{issues.length}</span>,
+      count: (
+        <span
+          key={`checks-${checksRoll.seq}`}
+          className={`wb-tab-count${issues.length > 0 ? ' is-warn' : ' is-ok'}${checksRoll.roll ? ' is-roll is-pop' : ''}`}
+        >
+          {issues.length}
+        </span>
+      ),
     },
   ];
 
@@ -677,6 +801,7 @@ function InspectorPanelComponent({
         ) : null}
         {activeTab === 'inspector' && !(boxFocus && boxDetail) && slot ? (
           <InspectorBody
+            key={`${safeSlotIndex}:${slot.id}`}
             build={build}
             slot={slot}
             slotIndex={safeSlotIndex}
@@ -685,6 +810,7 @@ function InspectorPanelComponent({
             hoverSlot={hoverTrait ? build.party[hoverTrait.slotIndex] ?? null : null}
             data={data}
             index={index}
+            motionCue={motionCue}
             onOpenPicker={onOpenPicker}
             onItemNoteChange={onItemNoteChange}
             onPersonalityChange={onPersonalityChange}
@@ -718,6 +844,7 @@ function InspectorPanelComponent({
             index={index}
             activeSlot={safeSlotIndex}
             issues={issues}
+            motionFrom={motionChecksFrom}
             onGoToIssue={onGoToIssue}
             issueQuickActions={issueQuickActions}
             onIssueQuickAction={onIssueQuickAction}

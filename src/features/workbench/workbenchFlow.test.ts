@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { AppData, Build, PartySlot, Perk, SourceClaim, Spec, ValidationIssue } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
-import { createEmptyBuild, createEmptySlot, validateBuild } from '../../lib/build';
+import { createEmptyBuild, createEmptySlot, effectiveBaseStats, validateBuild } from '../../lib/build';
 import { recordBuildEdit, redoBuildHistory, undoBuildHistory } from '../../lib/buildHistory';
 import { createFusionDraft, fusionPreview } from '../../lib/fusionPlan';
 import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
@@ -30,6 +30,10 @@ import {
   specSearchHaystack, specTags,
 } from './specChooserHelpers';
 import { Roster } from './Roster';
+import {
+  CHECK_ROLL_MS, CHUTE_TOTAL_MS, RAIL_GLIDE_MS, STAT_COUNT_MS, STAT_FLASH_MS, TRAIT_COLLAPSE_MS, TRAIT_STAMP_MS,
+  classRailColors, countUpValue, railStyle, shouldAnimateSwap, shouldCountUp,
+} from './motionPack';
 import { buildPeekCardModel } from './peekModel';
 import { SlotMore } from './SlotMore';
 import type { SlotTools } from './SlotMore';
@@ -986,6 +990,141 @@ describe('Roster SSR flows', () => {
     expect(html).not.toContain('>Party roster<');
     expect(html).not.toContain('Open Inspector panel');
     expect(html).not.toContain('wb-insp-open');
+  });
+});
+
+describe('Workbench motion pack', () => {
+  it('keeps timings in the motion budget and lands count-up, rail and class-rail helpers exactly', () => {
+    expect(CHUTE_TOTAL_MS).toBeGreaterThanOrEqual(280);
+    expect(CHUTE_TOTAL_MS).toBeLessThanOrEqual(340);
+    expect(RAIL_GLIDE_MS).toBeGreaterThanOrEqual(200);
+    expect(RAIL_GLIDE_MS).toBeLessThanOrEqual(280);
+    expect(STAT_COUNT_MS).toBeGreaterThanOrEqual(200);
+    expect(STAT_COUNT_MS).toBeLessThanOrEqual(240);
+    expect(STAT_FLASH_MS).toBeLessThanOrEqual(600);
+    expect(TRAIT_COLLAPSE_MS).toBeGreaterThanOrEqual(160);
+    expect(TRAIT_COLLAPSE_MS).toBeLessThanOrEqual(200);
+    expect(TRAIT_STAMP_MS).toBeGreaterThanOrEqual(100);
+    expect(TRAIT_STAMP_MS).toBeLessThanOrEqual(150);
+    expect(CHECK_ROLL_MS).toBeGreaterThanOrEqual(100);
+    expect(CHECK_ROLL_MS).toBeLessThanOrEqual(180);
+
+    // Count-up: starts at the old value, is monotonic, and ends at the exact target.
+    expect(countUpValue(412, 455, 0)).toBe(412);
+    expect(countUpValue(412, 455, 1)).toBe(455);
+    expect(countUpValue(412, 455, 2)).toBe(455);
+    expect(countUpValue(412, 455, -1)).toBe(412);
+    expect(countUpValue(412, 412, 0.5)).toBe(412);
+    let prev = 412;
+    for (let p = 0.1; p < 1; p += 0.1) {
+      const next = countUpValue(412, 455, p);
+      expect(next).toBeGreaterThanOrEqual(prev);
+      expect(next).toBeLessThanOrEqual(455);
+      prev = next;
+    }
+    expect(countUpValue(455, 412, 0.5)).toBeLessThan(455);
+    expect(countUpValue(455, 412, 1)).toBe(412);
+
+    // Initial mount, unchanged values and reduced motion never animate.
+    expect(shouldAnimateSwap(null, 'a', false, false)).toBe(false);
+    expect(shouldAnimateSwap('a', 'a', true, false)).toBe(false);
+    expect(shouldAnimateSwap('a', 'b', true, false)).toBe(true);
+    expect(shouldAnimateSwap('a', 'b', true, true)).toBe(false);
+    expect(shouldAnimateSwap('a', null, true, false)).toBe(true);
+    expect(shouldCountUp(10, 10, true, false)).toBe(false);
+    expect(shouldCountUp(10, 12, false, false)).toBe(false);
+    expect(shouldCountUp(10, 12, true, true)).toBe(false);
+    expect(shouldCountUp(10, 12, true, false)).toBe(true);
+
+    expect(railStyle(116, 58)).toEqual({ transform: 'translateY(116px)', height: '58px' });
+    expect(railStyle(12.345, 57.891)).toEqual({ transform: 'translateY(12.35px)', height: '57.89px' });
+    expect(railStyle(-5, Number.NaN)).toEqual({ transform: 'translateY(0px)', height: '0px' });
+
+    expect(classRailColors('Chaos', 'Life', true)).toEqual({
+      primary: 'var(--class-chaos)', fusion: 'var(--class-life)',
+    });
+    expect(classRailColors('Nature', 'Death', false)).toEqual({
+      primary: 'var(--class-nature)', fusion: null,
+    });
+    expect(classRailColors('Unknown', null, true)).toEqual({
+      primary: 'var(--muted-foreground)', fusion: null,
+    });
+  });
+
+  it('renders rail, class rails, sprite sockets and trait chip bodies on mount with zero motion hooks', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Motion Roster');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    build.party[1] = slotWith(SMOKE.id, null);
+    const html = render(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 1, activeTrait: 'innate', flash: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    expect(html).toContain('class="wb-roster-list-wrap"');
+    expect(html).toMatch(/class="wb-roster-rail is-instant"[^>]*aria-hidden="true"[^>]*data-rail-slot="1"/);
+    expect(html).not.toContain('data-rail-slot="0"');
+    expect((html.match(/class="wb-row-classrail"/g) ?? []).length).toBe(2);
+    const fusedRail = classRailColors(AEGIS.klass, SMOKE.klass, true);
+    expect(html).toContain(`background-color:${fusedRail.primary}`);
+    expect(html).toContain(`background-color:${fusedRail.fusion}`);
+    const singleRail = classRailColors(SMOKE.klass, null, false);
+    expect(html).toContain(`background-color:${singleRail.primary}`);
+    expect((html.match(/wb-row-classrail-seg is-fusion/g) ?? []).length).toBe(1);
+    expect((html.match(/wb-row-sprite-sock/g) ?? []).length).toBe(2);
+    expect((html.match(/wb-tslot-body/g) ?? []).length).toBe(18);
+    for (const hook of ['is-enter', 'is-exit', 'is-leaving', 'is-stamp', 'is-flash', 'is-roll', 'is-pop']) {
+      expect(html, hook).not.toContain(hook);
+    }
+    // Selected-row semantics stay intact with the glider.
+    expect(html).toContain('wb-row is-selected');
+    expect(html).toContain('aria-current="true"');
+    expect(html).toContain('data-slot-index="1"');
+  });
+
+  it('renders Inspector stats at final DOM values and leaves Checks roll hooks off initial mount', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Motion Inspector');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    const stats = effectiveBaseStats(build.party[0], index)!;
+    const html = render(inRouter(createElement(InspectorPanel, inspectorProps({ build, activeSlot: 0 }))));
+    for (const key of ['health', 'attack', 'intelligence', 'defense', 'speed', 'total'] as const) {
+      expect(html).toContain(`>${stats[key].toLocaleString('en-US')}<`);
+    }
+    expect(html).toContain('wb-insp-stat-v');
+    expect(html).not.toContain('is-flash');
+    expect(html).not.toContain('is-stamp');
+    expect(html).not.toContain('is-leaving');
+    expect(html).not.toContain('is-roll');
+    expect(html).not.toContain('is-pop');
+    expect(html).toMatch(/class="wb-tab-count is-ok">0<\/span>/);
+
+    const issue: ValidationIssue = {
+      id: 'slot-1-gems-overflow', severity: 'error', scope: 'slot', slotIndex: 0, field: 'gems',
+      message: 'Slot 1: 4 Spell Gems listed, but only 3 slots are available.',
+    };
+    const withIssue = render(inRouter(createElement(InspectorPanel, inspectorProps({
+      build, activeSlot: 0, issues: [issue], slotIssues: [issue],
+    }))));
+    expect(withIssue).toMatch(/class="wb-tab-count is-warn">1<\/span>/);
+    expect(withIssue).not.toContain('is-roll');
+    const checks = render(inRouter(createElement(ChecksBody, {
+      build, data, index, activeSlot: 0, issues: [issue], onGoToIssue: () => {},
+    })));
+    expect(checks).toMatch(/<strong>1<\/strong>/);
+    expect(checks).not.toContain('is-roll');
+  });
+
+  it('keeps reduced-motion end states in workbench CSS', () => {
+    const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8');
+    const reducedIndex = css.lastIndexOf('@media (prefers-reduced-motion: reduce)');
+    expect(reducedIndex).toBeGreaterThan(0);
+    const reduced = css.slice(reducedIndex);
+    for (const selector of [
+      '.wb-row-chute-sprite.is-enter', '.wb-row-chute-sprite.is-exit', '.wb-tslot-body.is-leaving',
+      '.wb-tslot-body.is-stamp', '.wb-insp-trait.is-leaving', '.wb-insp-trait.is-stamp',
+      '.wb-insp-stat-v.is-flash', '.wb-tab-count.is-roll', '.wb-tab-count.is-pop',
+      '.wb-check-stat strong.is-roll', '.wb-roster-rail', '.wb-row-classrail-seg',
+    ]) expect(reduced, selector).toContain(selector);
+    expect(reduced).toContain('animation: none !important');
+    expect(reduced).toContain('transition: none !important');
   });
 });
 

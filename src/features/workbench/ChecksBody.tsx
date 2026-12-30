@@ -6,6 +6,7 @@ import type { AppData, Build, DataIndexes, IssueSeverity, ValidationIssue } from
 import { issuePriority, summarizeIssues } from '../../lib/build';
 import { EmptyState } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
+import { useCountRoll } from './motionPack';
 import type { ActiveSlot } from './types';
 
 type CheckFilter = 'all' | IssueSeverity;
@@ -33,6 +34,8 @@ export interface ChecksBodyProps {
   index: DataIndexes;
   activeSlot: ActiveSlot;
   issues: ValidationIssue[];
+  /** Pre-change issue counts when the panel remounts after a picker apply. */
+  motionFrom?: { error: number; warning: number; info: number } | null;
   onGoToIssue: (issue: ValidationIssue) => void;
   issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
   onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
@@ -40,11 +43,14 @@ export interface ChecksBodyProps {
 }
 
 export function ChecksBody({
-  activeSlot, issues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
+  activeSlot, issues, motionFrom = null, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
 }: ChecksBodyProps) {
   const [filter, setFilter] = useState<CheckFilter>('all');
   const [scope, setScope] = useState<ScopeFilter>('all');
   const sum = useMemo(() => summarizeIssues(issues), [issues]);
+  const errorRoll = useCountRoll(sum.error, { initialFrom: motionFrom?.error ?? null });
+  const warningRoll = useCountRoll(sum.warning, { initialFrom: motionFrom?.warning ?? null });
+  const infoRoll = useCountRoll(sum.info, { initialFrom: motionFrom?.info ?? null });
   const slotIndex = typeof activeSlot === 'number' ? activeSlot : null;
 
   const scopeCounts = useMemo(() => {
@@ -94,15 +100,15 @@ export function ChecksBody({
       <div className="wb-check-summary" aria-label="Issue counts">
         <div className={`wb-check-stat ${sum.error > 0 ? 'is-error' : 'is-zero'}`}>
           <XCircle size={14} aria-hidden="true" />
-          <div><strong>{sum.error}</strong><span>Errors</span></div>
+          <div><strong key={`error-${errorRoll.seq}`} className={errorRoll.roll ? 'is-roll' : undefined}>{sum.error}</strong><span>Errors</span></div>
         </div>
         <div className={`wb-check-stat ${sum.warning > 0 ? 'is-warn' : 'is-zero'}`}>
           <AlertTriangle size={14} aria-hidden="true" />
-          <div><strong>{sum.warning}</strong><span>Warnings</span></div>
+          <div><strong key={`warning-${warningRoll.seq}`} className={warningRoll.roll ? 'is-roll' : undefined}>{sum.warning}</strong><span>Warnings</span></div>
         </div>
         <div className={`wb-check-stat ${sum.info > 0 ? 'is-info' : 'is-zero'}`}>
           <Info size={14} aria-hidden="true" />
-          <div><strong>{sum.info}</strong><span>Info</span></div>
+          <div><strong key={`info-${infoRoll.seq}`} className={infoRoll.roll ? 'is-roll' : undefined}>{sum.info}</strong><span>Info</span></div>
         </div>
       </div>
 

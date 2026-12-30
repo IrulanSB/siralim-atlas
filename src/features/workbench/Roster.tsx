@@ -16,6 +16,9 @@ import {
   type TipLayout, type TipPoint,
 } from '../../components/InfoTip';
 import { prefersReducedMotionNow } from './animManifest';
+import {
+  classRailColors, railStyle, useChuteSwap, useIsoLayoutEffect, useStampCollapse, type SpriteSnapshot,
+} from './motionPack';
 import type { PickerRequest, TraitSlotKind } from './types';
 import type { TraitSlotRef } from './workbenchHelpers';
 import { buildPeekCardModel } from './peekModel';
@@ -340,6 +343,8 @@ function PeekCard({
 
 interface TraitSlotProps {
   kind: TraitSlotKind;
+  /** Stable identity of the trait content; changes trigger the collapse + stamp motion. */
+  motionKey: string;
   name: string;
   subline: string;
   tag?: string | null;
@@ -377,13 +382,30 @@ interface TraitSlotProps {
   canSwapWith?: (targetSlotIndex: number) => boolean;
 }
 
+interface TraitSlotDisplay {
+  name: string;
+  subline: string;
+  tag: string | null;
+  cue: boolean;
+  empty: boolean;
+  missing: boolean;
+  noStack: boolean;
+}
+
 function TraitSlot({
-  kind, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, disabled = false,
+  kind, motionKey, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, disabled = false,
   canDrag = false, dragging = false, dropState = null,
   onActivate, onChange, onInspect, onHover, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
   slotIndex = 0, slotCount = 0, onClear, onSwapToSlot, canSwapWith,
 }: TraitSlotProps) {
   void onActivate;
+  const display: TraitSlotDisplay = { name, subline, tag: tag ?? null, cue, empty, missing, noStack };
+  const motion = useStampCollapse<TraitSlotDisplay>(motionKey, display);
+  const shown = motion.leaving ?? display;
+  const bodyMotion = motion.leaving ? ' is-leaving' : motion.stamping ? ' is-stamp' : '';
+  const tileEmpty = shown.empty;
+  const tileMissing = shown.missing;
+  const tileCue = shown.cue;
   const traitMenu = useContextMenu();
   const traitTrigger = useContextMenuTrigger(traitMenu, () => {
     const items: ContextMenuEntry[] = [
@@ -439,54 +461,56 @@ function TraitSlot({
   };
   return (
     <div
-      className={`wb-tslot is-${kind}${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}${missing ? ' is-missing' : ''}${cue ? ' is-cue' : ''}${dragging ? ' is-dragging' : ''}${dropState ? ` is-drop-${dropState}` : ''}`}
+      className={`wb-tslot is-${kind}${active ? ' is-active' : ''}${tileEmpty ? ' is-empty' : ''}${tileMissing ? ' is-missing' : ''}${tileCue ? ' is-cue' : ''}${dragging ? ' is-dragging' : ''}${dropState ? ` is-drop-${dropState}` : ''}`}
       data-trait-slot={kind}
     >
-      <span className="wb-tslot-head">
+      <span className={`wb-tslot-body${bodyMotion}`}>
+        <span className="wb-tslot-head">
+          <button
+            type="button"
+            className="wb-tslot-change"
+            onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onChange(); }}
+            aria-label={`Change ${kicker.toLowerCase()} trait — ${shown.name}`}
+            draggable={false}
+          >
+            <span className="wb-tslot-kicker">{kicker}</span>
+            <Pencil size={9} aria-hidden="true" />
+          </button>
+          {shown.tag ? <span className={`wb-tslot-tag${shown.tag === 'FUSE' ? ' is-fuse' : ''}${shown.tag === 'NEXT' ? ' is-next' : ''}`}>{shown.tag}</span> : null}
+          {shown.noStack ? <span className="wb-tslot-tag is-warn">NS</span> : null}
+          {draggable ? <span className="wb-tslot-grip" aria-hidden="true"><GripVertical size={10} /></span> : null}
+        </span>
         <button
           type="button"
-          className="wb-tslot-change"
-          onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onChange(); }}
-          aria-label={`Change ${kicker.toLowerCase()} trait — ${name}`}
-          draggable={false}
+          className="wb-tslot-main"
+          aria-pressed={active}
+          aria-label={`Inspect ${kicker} trait: ${shown.name}${shown.subline ? ` — ${shown.subline}` : ''}${shown.noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto any valid trait slot, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
+          disabled={disabled}
+          draggable={draggable}
+          onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onInspect(); }}
+          onMouseEnter={(e) => { scheduleHoverOpen(e.currentTarget); }}
+          onMouseLeave={closeHover}
+          onFocus={(e) => { openHover(e.currentTarget); }}
+          onBlur={closeHover}
+          onDragStart={draggable ? (e) => { cancelHoverOpen(); onTraitDragStart(e); } : undefined}
+          onDragOver={onTraitDragOver}
+          onDrop={onTraitDrop}
+          onDragEnd={onTraitDragEnd}
+          onDragLeave={onTraitDragLeave}
+          onContextMenu={traitTrigger.onContextMenu}
+          onPointerDown={(e) => { e.stopPropagation(); traitTrigger.onPointerDown(e); }}
+          onClickCapture={traitTrigger.onClickCapture}
+          onKeyDown={(e) => {
+            traitTrigger.onKeyDown(e);
+            if (!e.altKey || !onSwapKey) return;
+            if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
+          }}
         >
-          <span className="wb-tslot-kicker">{kicker}</span>
-          <Pencil size={9} aria-hidden="true" />
+          <span className="wb-tslot-name">{shown.name}</span>
+          <span className="wb-tslot-sub">{shown.subline}</span>
         </button>
-        {tag ? <span className={`wb-tslot-tag${tag === 'FUSE' ? ' is-fuse' : ''}${tag === 'NEXT' ? ' is-next' : ''}`}>{tag}</span> : null}
-        {noStack ? <span className="wb-tslot-tag is-warn">NS</span> : null}
-        {draggable ? <span className="wb-tslot-grip" aria-hidden="true"><GripVertical size={10} /></span> : null}
       </span>
-      <button
-        type="button"
-        className="wb-tslot-main"
-        aria-pressed={active}
-        aria-label={`Inspect ${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto any valid trait slot, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
-        disabled={disabled}
-        draggable={draggable}
-        onClick={(e) => { e.stopPropagation(); cancelHoverOpen(); onInspect(); }}
-        onMouseEnter={(e) => { scheduleHoverOpen(e.currentTarget); }}
-        onMouseLeave={closeHover}
-        onFocus={(e) => { openHover(e.currentTarget); }}
-        onBlur={closeHover}
-        onDragStart={draggable ? (e) => { cancelHoverOpen(); onTraitDragStart(e); } : undefined}
-        onDragOver={onTraitDragOver}
-        onDrop={onTraitDrop}
-        onDragEnd={onTraitDragEnd}
-        onDragLeave={onTraitDragLeave}
-        onContextMenu={traitTrigger.onContextMenu}
-        onPointerDown={(e) => { e.stopPropagation(); traitTrigger.onPointerDown(e); }}
-        onClickCapture={traitTrigger.onClickCapture}
-        onKeyDown={(e) => {
-          traitTrigger.onKeyDown(e);
-          if (!e.altKey || !onSwapKey) return;
-          if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
-          else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
-        }}
-      >
-        <span className="wb-tslot-name">{name}</span>
-        <span className="wb-tslot-sub">{subline}</span>
-      </button>
       {traitMenu.menu}
       {active && canDrag && onSwapKey ? (
         <span className="wb-tslot-move" role="group" aria-label={`Swap ${kicker.toLowerCase()} trait with adjacent slot`}>
@@ -706,6 +730,17 @@ const RosterRow = React.memo(function RosterRow({
     else onSelectSlot(slotIndex, kind);
   };
 
+  // --- Workbench motion pack: sprite chute + class-color rail ---
+  const primarySprite: SpriteSnapshot | null = creature
+    ? { id: creature.id, name: creature.name, sprite: creature.sprite, klass: creature.klass }
+    : null;
+  const fusionSprite: SpriteSnapshot | null = hasFusion && fusion
+    ? { id: fusion.id, name: fusion.name, sprite: fusion.sprite, klass: fusion.klass }
+    : null;
+  const primaryChute = useChuteSwap(primarySprite);
+  const fusionChute = useChuteSwap(fusionSprite);
+  const railColors = creature ? classRailColors(creature.klass, fusion?.klass, hasFusion) : null;
+
   // --- Trait slot content ---
   const innateName = creature
     ? (innateTrait?.name || creature.traitName || 'Innate trait')
@@ -744,6 +779,9 @@ const RosterRow = React.memo(function RosterRow({
     ? `T${slot.artifact.tier}${artType ? ` · ${artType.name.toLowerCase()}` : ' · artifact trait'}`
     : (slot.artifactTraitId ? 'missing in snapshot' : '＋ Choose trait');
   const artifactEmpty = !artTrait;
+  const innateMotionKey = `innate|${slot.creatureId ?? 'none'}|${creature?.id ?? ''}|${innateName}`;
+  const fusedMotionKey = `fused|${hasFusion && fusion ? fusion.id : (slot.fusionId ?? 'none')}|${fusedName}|${fusedMissing ? 'missing' : ''}`;
+  const artifactMotionKey = `artifact|${slot.artifactTraitId ?? 'none'}|${artifactName}`;
 
   const traitWiring = (kind: TraitSlotKind, canDrag: boolean) => {
     const over = traitOver && traitOver.slotIndex === slotIndex && traitOver.kind === kind ? traitOver : null;
@@ -776,6 +814,14 @@ const RosterRow = React.memo(function RosterRow({
       onDrop={(e) => onDrop(slotIndex, e)}
     >
       {rowMenu.menu}
+      {railColors ? (
+        <span className="wb-row-classrail" aria-hidden="true">
+          <span className="wb-row-classrail-seg is-primary" style={{ backgroundColor: railColors.primary }} />
+          {railColors.fusion ? (
+            <span className="wb-row-classrail-seg is-fusion" style={{ backgroundColor: railColors.fusion }} />
+          ) : null}
+        </span>
+      ) : null}
       <div className="wb-row-main">
         <span
           className="wb-row-grip"
@@ -808,13 +854,33 @@ const RosterRow = React.memo(function RosterRow({
             ? `Inspect Slot ${number} creature ${creature.name}${hasFusion && fusion ? ` fused with ${fusion.name}` : ''}`
             : `Inspect Slot ${number} — empty slot`}
         >
-          <span className={`wb-row-sprite-wrap${creature ? '' : ' is-empty'}`}>
-            {creature ? (
+          <span className={`wb-row-sprite-wrap${creature || primaryChute.leaving ? '' : ' is-empty'}`}>
+            {creature || primaryChute.leaving ? (
               <>
-                <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
-                {hasFusion && fusion ? (
+                <span className="wb-row-sprite-sock">
+                  {primaryChute.leaving ? (
+                    <span key={`out-${primaryChute.seq}`} className="wb-row-chute-sprite is-exit" aria-hidden="true">
+                      <CreatureSprite name={primaryChute.leaving.name} sprite={primaryChute.leaving.sprite} klass={primaryChute.leaving.klass} size="sm" />
+                    </span>
+                  ) : null}
+                  {creature ? (
+                    <span key={`in-${primaryChute.seq}`} className={`wb-row-chute-sprite${primaryChute.active ? ' is-enter' : ''}`}>
+                      <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
+                    </span>
+                  ) : null}
+                </span>
+                {hasFusion && fusion || fusionChute.leaving ? (
                   <span className="wb-row-fusion-sprite">
-                    <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                    {fusionChute.leaving ? (
+                      <span key={`out-${fusionChute.seq}`} className="wb-row-chute-sprite is-exit" aria-hidden="true">
+                        <CreatureSprite name={fusionChute.leaving.name} sprite={fusionChute.leaving.sprite} klass={fusionChute.leaving.klass} size="xs" />
+                      </span>
+                    ) : null}
+                    {hasFusion && fusion ? (
+                      <span key={`in-${fusionChute.seq}`} className={`wb-row-chute-sprite${fusionChute.active ? ' is-enter' : ''}`}>
+                        <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                      </span>
+                    ) : null}
                   </span>
                 ) : null}
                 {equipKey != null ? <span key={equipKey} className="wb-row-sprite-equip motion-slot-equip-layer" aria-hidden="true" /> : null}
@@ -856,6 +922,7 @@ const RosterRow = React.memo(function RosterRow({
         <div className="wb-row-traits" role="group" aria-label={`Slot ${number} trait slots`}>
           <TraitSlot
             kind="innate"
+            motionKey={innateMotionKey}
             name={innateName}
             subline={innateSub}
             empty={!creature}
@@ -875,6 +942,7 @@ const RosterRow = React.memo(function RosterRow({
           />
           <TraitSlot
             kind="fused"
+            motionKey={fusedMotionKey}
             name={fusedName}
             subline={fusedSub}
             tag={fusedTag}
@@ -896,6 +964,7 @@ const RosterRow = React.memo(function RosterRow({
           />
           <TraitSlot
             kind="artifact"
+            motionKey={artifactMotionKey}
             name={artifactName}
             subline={artifactSub}
             tag={cue === 'artifact' ? 'NEXT' : null}
@@ -1001,6 +1070,49 @@ function RosterComponent({
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const activeSlotRef = useRef(activeSlot);
+  activeSlotRef.current = activeSlot;
+  const [railGeom, setRailGeom] = useState<{ top: number; height: number } | null>(null);
+  const [railReady, setRailReady] = useState(false);
+  const measureRail = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const row = list.querySelector<HTMLElement>(`[data-slot-index="${activeSlotRef.current}"]`);
+    if (!row) return;
+    const listRect = list.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    const top = rowRect.top - listRect.top + list.scrollTop;
+    const height = rowRect.height;
+    setRailGeom((prev) => (
+      prev && Math.abs(prev.top - top) < 0.5 && Math.abs(prev.height - height) < 0.5
+        ? prev
+        : { top, height }
+    ));
+  }, []);
+  useIsoLayoutEffect(() => {
+    measureRail();
+  }, [measureRail, activeSlot, build.party]);
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setRailReady(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return undefined;
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => measureRail());
+      ro.observe(list);
+      const row = list.querySelector<HTMLElement>(`[data-slot-index="${activeSlot}"]`);
+      if (row) ro.observe(row);
+    }
+    window.addEventListener('resize', measureRail);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', measureRail);
+    };
+  }, [measureRail, activeSlot, build.party]);
   const [traitDrag, setTraitDrag] = useState<TraitSlotRef | null>(null);
   const traitDragRef = useRef<TraitSlotRef | null>(null);
   const swapValidityRef = useRef<Map<string, boolean>>(new Map());
@@ -1485,8 +1597,15 @@ function RosterComponent({
         </button>
       ) : null}
 
-      <div className="wb-roster-list" role="list" aria-label="Slots" onKeyDown={handleRosterListKeyDown}>
-        {build.party.map((slot, idx) => {
+      <div className="wb-roster-list-wrap">
+        <span
+          className={`wb-roster-rail${railReady ? '' : ' is-instant'}`}
+          aria-hidden="true"
+          data-rail-slot={activeSlot}
+          style={railGeom ? railStyle(railGeom.top, railGeom.height) : undefined}
+        />
+        <div ref={listRef} className="wb-roster-list" role="list" aria-label="Slots" onKeyDown={handleRosterListKeyDown}>
+          {build.party.map((slot, idx) => {
           const flashHere = flash && flash.slotIndex === idx ? flash : null;
           return (
             <div key={slot.id} role="listitem">
@@ -1535,7 +1654,8 @@ function RosterComponent({
               />
             </div>
           );
-        })}
+          })}
+        </div>
       </div>
 
       {peek && peekSlot && typeof document !== 'undefined'

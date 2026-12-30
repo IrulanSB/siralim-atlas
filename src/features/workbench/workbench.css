@@ -385,7 +385,35 @@
 .wb-roster-spec-cue strong { color: var(--gold-bright); }
 .wb-roster-spec-cue-cta { margin-left: auto; flex: none; color: var(--gold-bright); font-weight: 700; white-space: nowrap; }
 
+.wb-roster-list-wrap { position: relative; min-width: 0; }
 .wb-roster-list { display: flex; flex-direction: column; }
+/* Active-slot rail glider: one brass indicator measured from the selected row. */
+.wb-roster-rail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--gold-bright);
+  border-radius: 1px;
+  will-change: transform, height;
+  transition: transform 220ms var(--motion-ease-out), height 180ms var(--motion-ease-out);
+}
+.wb-roster-rail.is-instant { transition: none; }
+.wb-roster-rail::before,
+.wb-roster-rail::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  width: 6px;
+  height: 3px;
+  background: var(--gold-bright);
+  border-radius: 1px;
+}
+.wb-roster-rail::before { top: -1px; }
+.wb-roster-rail::after { bottom: -1px; }
 .wb-row {
   position: relative;
   border-bottom: 1px solid var(--obs-line);
@@ -395,15 +423,23 @@
 .wb-row:last-child { border-bottom: 0; }
 .wb-row:hover { background: #181d18; }
 .wb-row.is-selected { background: #192019; }
-.wb-row.is-selected::before {
-  content: '';
+/* 2px class-color accent rail (primary top / fusion bottom when fused). */
+.wb-row-classrail {
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
   width: 2px;
-  z-index: 3;
-  background: var(--gold-bright);
+  display: flex;
+  flex-direction: column;
+  z-index: 2;
+  pointer-events: none;
+}
+.wb-row-classrail-seg {
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  transition: background-color var(--motion-state) var(--motion-ease-out);
 }
 .wb-row.is-dragging { opacity: 0.5; }
 .wb-row.is-drop-target { box-shadow: inset 0 2px 0 var(--gold-bright); }
@@ -462,6 +498,38 @@
   overflow: hidden;
 }
 .wb-row-sprite-wrap .sprite { width: 31px; height: 31px; }
+/* Sprite chute: 31px socket clips the old sprite exiting up and the new entering from above. */
+.wb-row-sprite-sock {
+  position: relative;
+  width: 31px;
+  height: 31px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.wb-row-chute-sprite {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+}
+.wb-row-chute-sprite.is-exit { animation: wb-chute-exit 140ms var(--motion-ease-out) both; }
+.wb-row-chute-sprite.is-enter { animation: wb-chute-enter 200ms var(--motion-ease-out) 100ms both; }
+@keyframes wb-chute-exit {
+  0% { transform: translateY(0); opacity: 1; }
+  75% { opacity: 0.85; }
+  100% { transform: translateY(-115%); opacity: 0; }
+}
+@keyframes wb-chute-enter {
+  0% { transform: translateY(-115%); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translateY(0); opacity: 1; }
+}
 .wb-row-sprite-wrap.is-empty { border: 1px dashed var(--obs-gold-line-strong); background: #121612; }
 .wb-row-sprite-empty { display: inline-flex; color: var(--gold); }
 .wb-row-creature-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -515,6 +583,29 @@
   transition: border-color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
 .wb-tslot:hover { background: #171c17; border-color: #6a623c; }
+.wb-tslot-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
+  transform-origin: left center;
+}
+.wb-tslot-body.is-leaving {
+  animation: wb-chip-collapse 180ms var(--motion-ease-out) both;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wb-tslot-body.is-stamp { animation: wb-chip-stamp 120ms var(--motion-ease-out) both; }
+@keyframes wb-chip-collapse {
+  0% { opacity: 1; transform: none; max-height: 96px; }
+  100% { opacity: 0; transform: scale(0.94); max-height: 0; }
+}
+@keyframes wb-chip-stamp {
+  0% { opacity: 0; transform: scale(0.86); }
+  100% { opacity: 1; transform: none; }
+}
 .wb-tslot.is-innate { border-left: 2px solid #7d8798; }
 .wb-tslot.is-fused { border-left: 2px solid #8d7b47; }
 .wb-tslot.is-artifact { border-left: 2px solid #6d6488; }
@@ -772,11 +863,23 @@
 .wb-dock-tab:hover { color: var(--ink); background: rgba(192, 162, 92, 0.05); }
 .wb-dock-tab.is-active { color: var(--gold-bright); border-bottom-color: var(--gold-bright); font-weight: 700; background: rgba(192, 162, 92, 0.07); }
 .wb-dock-tab svg { flex: none; }
-.wb-tab-count { font: 650 11px/1 var(--font-mono); color: var(--faint); }
+.wb-tab-count { display: inline-block; padding: 0 3px; margin: 0 -3px; border-radius: 2px; font: 650 11px/1 var(--font-mono); color: var(--faint); }
 .wb-dock-tab.is-active .wb-tab-count { color: var(--gold-bright); }
 .wb-tab-count.is-ok { color: var(--success); }
 .wb-tab-count.is-warn { color: var(--warning); }
 .wb-tab-count.is-error { color: var(--danger); }
+.wb-tab-count.is-roll { animation: wb-count-roll 150ms var(--motion-ease-out) both; }
+.wb-tab-count.is-pop {
+  animation: wb-count-roll 150ms var(--motion-ease-out) both, wb-count-pulse 360ms var(--motion-ease-out) both;
+}
+@keyframes wb-count-roll {
+  0% { transform: translateY(55%); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes wb-count-pulse {
+  0% { background-color: rgba(192, 162, 92, 0.24); box-shadow: inset 0 0 0 1px var(--gold); color: var(--gold-bright); }
+  100% { background-color: transparent; box-shadow: inset 0 0 0 1px transparent; }
+}
 .wb-dock-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -830,7 +933,12 @@
 }
 .wb-insp-stat.is-total { border-color: var(--obs-gold-line); background: rgba(192, 162, 92, 0.06); }
 .wb-insp-stat-k { display: inline-flex; align-items: center; gap: 3px; font: 650 11px/1 var(--font-mono); letter-spacing: 0.03em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
-.wb-insp-stat-v { font-family: var(--font-display); font-size: 12.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.wb-insp-stat-v { display: inline-block; padding: 0 2px; margin: 0 -2px; border-radius: 2px; font-family: var(--font-display); font-size: 12.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.wb-insp-stat-v.is-flash { animation: wb-stat-flash 420ms var(--motion-ease-out) both; }
+@keyframes wb-stat-flash {
+  0% { color: var(--gold-bright); background-color: rgba(192, 162, 92, 0.22); box-shadow: inset 0 0 0 1px rgba(226, 196, 122, 0.55); }
+  100% { color: var(--ink); background-color: transparent; box-shadow: inset 0 0 0 1px transparent; }
+}
 .wb-insp-personality { display: flex; flex-direction: column; gap: 3px; margin-top: 2px; padding: 5px 6px; border: 1px solid var(--obs-line-strong); border-radius: var(--radius-sm); background: #121612; }
 .wb-insp-personality-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .wb-insp-personality-label { display: inline-flex; align-items: center; gap: 4px; font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); white-space: nowrap; }
@@ -862,6 +970,21 @@
   color: var(--faint);
 }
 .wb-insp-trait { padding: 6px 8px 7px 9px; }
+.wb-insp-trait.is-leaving,
+.wb-insp-prompt.is-leaving {
+  animation: wb-insp-trait-collapse 180ms var(--motion-ease-out) both;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wb-insp-trait.is-stamp,
+.wb-insp-prompt.is-stamp {
+  animation: wb-chip-stamp 120ms var(--motion-ease-out) both;
+  transform-origin: left center;
+}
+@keyframes wb-insp-trait-collapse {
+  0% { opacity: 1; transform: none; max-height: 600px; }
+  100% { opacity: 0; transform: scale(0.97); max-height: 0; }
+}
 .wb-insp-trait .obs-trait-name { font-size: 13px; }
 .wb-insp-trait .obs-trait-text { font-size: 11.5px; line-height: 1.48; }
 .wb-insp-trait-meta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; width: 100%; }
@@ -954,6 +1077,7 @@
 }
 .wb-check-stat > div { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .wb-check-stat strong { font-family: var(--font-display); font-size: 14px; font-weight: 700; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.wb-check-stat strong.is-roll { animation: wb-count-roll 150ms var(--motion-ease-out) both; }
 .wb-check-stat span { font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); }
 .wb-check-stat.is-error { border-color: rgba(215, 118, 106, 0.42); }
 .wb-check-stat.is-error > svg { color: var(--danger); }
@@ -1694,6 +1818,7 @@
   border: 1px solid #4a4f3c;
   background: #0d110d;
   border-radius: 2px;
+  overflow: hidden;
   pointer-events: none;
 }
 .wb-row-fusion-sprite .sprite { width: 15px !important; height: 15px !important; }
@@ -2238,3 +2363,25 @@
 
 /* Roster keyboard focus: reflect the focused row alongside the active-slot highlight. */
 .wb-row:has(.wb-row-creature:focus-visible) { box-shadow: inset 2px 0 0 var(--gold-bright); }
+
+/* Workbench motion pack — reduced motion lands on end states instantly. */
+@media (prefers-reduced-motion: reduce) {
+  .wb-row-chute-sprite.is-exit,
+  .wb-row-chute-sprite.is-enter,
+  .wb-tslot-body.is-leaving,
+  .wb-tslot-body.is-stamp,
+  .wb-insp-trait.is-leaving,
+  .wb-insp-prompt.is-leaving,
+  .wb-insp-trait.is-stamp,
+  .wb-insp-prompt.is-stamp,
+  .wb-insp-stat-v.is-flash,
+  .wb-tab-count.is-roll,
+  .wb-tab-count.is-pop,
+  .wb-check-stat strong.is-roll {
+    animation: none !important;
+  }
+  .wb-roster-rail,
+  .wb-row-classrail-seg {
+    transition: none !important;
+  }
+}

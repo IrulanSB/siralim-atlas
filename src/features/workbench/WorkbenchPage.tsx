@@ -37,6 +37,8 @@ import { nextFillTarget, supportsUseNext } from '../../lib/pickerFlow';
 import { isTypingTarget } from '../../lib/hotkeys';
 import type { SlotTools } from './SlotMore';
 import { InspectorPanel } from './InspectorPanel';
+import type { InspectorMotionCue } from './InspectorPanel';
+import { useIsoLayoutEffect } from './motionPack';
 import { DockPicker } from './DockPicker';
 import { saveSetupDraft } from './SetupWorkspace';
 import { applySignatureCreature, setupDraftChanged, signatureCreatureNotice } from './setupHelpers';
@@ -558,6 +560,7 @@ export function WorkbenchPage() {
   } = useBuilds();
   const { openKeywordSearch } = useKeywordSearch();
   const buildRef = useRef<Build | null>(null);
+  const prevPartyRef = useRef<PartySlot[] | null>(null);
   const build = useBuild(id);
   buildRef.current = build;
   const buildId = build?.id;
@@ -665,6 +668,34 @@ export function WorkbenchPage() {
     [validationFingerprint, data, index],
   );
   const safeSlotIndex = Math.max(0, Math.min(Math.max(0, (build?.party.length ?? 1) - 1), activeSlot));
+  // Pre-change snapshot of the active slot for Inspector stat count-up / trait stamping.
+  // Computed during the render that carries the new build so it survives the picker
+  // replacing (and unmounting) the InspectorPanel; cleared on the next render.
+  const activeSlotForMotion = build?.party[safeSlotIndex] ?? null;
+  const prevActiveSlotForMotion = prevPartyRef.current && activeSlotForMotion
+    ? prevPartyRef.current.find((s) => s.id === activeSlotForMotion.id) ?? null
+    : null;
+  const inspectorMotionCue: InspectorMotionCue | null = prevActiveSlotForMotion && activeSlotForMotion && (
+    prevActiveSlotForMotion.creatureId !== activeSlotForMotion.creatureId
+    || prevActiveSlotForMotion.fusionId !== activeSlotForMotion.fusionId
+    || prevActiveSlotForMotion.artifactTraitId !== activeSlotForMotion.artifactTraitId
+  )
+    ? { slotIndex: safeSlotIndex, slotId: activeSlotForMotion.id, prevSlot: prevActiveSlotForMotion }
+    : null;
+  useIsoLayoutEffect(() => {
+    prevPartyRef.current = build ? build.party : null;
+  }, [build?.party]);
+  const prevIssuesRef = useRef<ValidationIssue[] | null>(null);
+  const prevIssues = prevIssuesRef.current;
+  const checksMotionFrom = prevIssues && prevIssues !== issues
+    ? (() => {
+      const prevSum = summarizeIssues(prevIssues);
+      return { total: prevIssues.length, error: prevSum.error, warning: prevSum.warning, info: prevSum.info };
+    })()
+    : null;
+  useIsoLayoutEffect(() => {
+    prevIssuesRef.current = issues;
+  }, [issues]);
   const slotIssues = useMemo(
     () => issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex),
     [issues, safeSlotIndex],
@@ -2779,6 +2810,8 @@ export function WorkbenchPage() {
                 index={index}
                 activeSlot={safeSlotIndex}
                 activeTrait={activeTrait}
+                motionCue={inspectorMotionCue}
+                motionChecksFrom={checksMotionFrom}
                 hoverTrait={picker ? null : undefined}
                 hoverStore={traitHoverStore}
                 tab={asideTab}
