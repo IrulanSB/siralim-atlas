@@ -72,26 +72,43 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   **visual preview rail**; Codex and Compare right rails are collapsible and remembered; Compare
   Scenarios & base settings is inline (no drawer).
 - **Storage, backups & quota:** saved builds are **user data** in IndexedDB `siralim-atlas-data`
-  (v1), separate from regenerable cache DB `siralim-atlas-cache`: stores `builds` (per-build
-  records keyed by id), `meta` (`order: string[]` + `migration` marker `{version,state,source,at,count}`)
-  and `snapshots`. Hydration awaits the DB before render (`BuildsProvider` gate); writes are atomic
-  transaction batches. Legacy localStorage `siralim-atlas.builds.v1` migrates atomically with
-  read-back verification (`migrating → ready`), then the legacy key is removed; corrupt legacy
-  payload is copied to `.corrupt-backup` before an empty DB is initialized; failure rolls back
-  and falls back to localStorage. If IndexedDB is unavailable/blocked, builds fall back to
-  localStorage `siralim-atlas.builds.v1` (never memory-only). Corrupt IDB is backed up to
-  `.corrupt-backup` and the session uses localStorage fallback. `.corrupt-backup` stays in
-  localStorage and is never auto-deleted by cleanup/quota/boot/**Reset settings**; only explicit
-  Settings row Clear or Delete everything removes it. **Snapshots** (same `siralim-atlas-data` DB,
-  `snapshots` store): rolling newest **3** `{version:1,id,createdAt,reason,label,builds}`; reasons
-  `auto`, `before-import`, `before-delete-builds`, `before-restore` (labels Automatic / Before
-  import / Before delete builds / Before restore). Boot auto snapshot runs only when non-empty,
-  changed vs the newest snapshot, and newest is ≥1h old; explicit safety snapshots may record
-  empty and run before import, Delete builds and restore. Settings lists `N of 3 kept` rows +
-  Restore modal (saves Before restore first, then replaces builds). Delete everything clears
-  snapshots; Reset settings / Delete builds keep them; snapshots are excluded from slim backups
-  and old-backup import and are never cleared by Free space safely, Clear optimizer data, API
-  cache clear or localStorage cleanup; failures are non-fatal.
+  (v1), separate from regenerable cache DB `siralim-atlas-cache` and from snapshots DB
+  `siralim-atlas-snapshots` (v1, store `snapshots`). The builds DB holds ONLY `builds` (per-build
+  records keyed by id) and `meta` (`order: string[]` + `migration` marker `{version,state,source,at,count}`);
+  snapshots live in the separate DB so builds-DB corruption/eviction cannot take them (legacy
+  snapshots store migrates verified then clears). Hydration awaits the DB before render
+  (`BuildsProvider` gate). Save behavior: edits write a synchronous localStorage journal
+  `siralim-atlas.builds.journal.v1` (tab slots, CRC-32, ops upsert/delete/replace, compacted/bounded)
+  BEFORE the 300 ms idle debounce / 1,000 ms max wait; writes use strict IndexedDB transactions
+  with read-back verification and `tx.commit()` on visibility hidden; the journal is trimmed ONLY
+  after a verified commit and replayed at boot. Prior-library marker `siralim-atlas.builds.state.v1`
+  `{version,hadBuilds,count,updatedAt}` drives boot recovery: when it records a prior library and
+  the builds DB is missing/empty/corrupt, recover the newest valid snapshot (verify a new snapshot
+  before pruning; corrupt raw DB is preserved in `.corrupt-backup`). Multi-tab: Web Locks
+  (`withBuildsLock`) + BroadcastChannel live-order merge/refresh; a stale tab must not overwrite
+  concurrent additions/deletions, and same-build conflicts resolve by newer `updatedAt`. Legacy
+  localStorage `siralim-atlas.builds.v1` migrates atomically with read-back verification
+  (`migrating → ready`), then the legacy key is removed; corrupt legacy payload is copied to
+  `.corrupt-backup` before an empty DB is initialized; failure rolls back and falls back to
+  localStorage. If IndexedDB is unavailable/blocked, builds fall back to localStorage
+  `siralim-atlas.builds.v1` (never memory-only). Corrupt IDB is backed up to `.corrupt-backup`
+  and the session uses localStorage fallback. `.corrupt-backup`, journal and state marker stay in
+  localStorage and are never auto-deleted by cleanup/quota/boot/**Reset settings** (only explicit
+  Settings row Clear for corrupt backup or Delete everything removes them) and journal/marker are
+  excluded from slim backups. **Snapshots:** rolling newest **3**
+  `{version:1,id,createdAt,reason,label,builds}`; reasons `auto`, `before-import`,
+  `before-delete-builds`, `before-delete`, `before-restore` (labels Automatic / Before import /
+  Before delete builds / Before delete / Before restore). Boot auto snapshot runs only when
+  non-empty, changed vs the newest snapshot, and newest is ≥1h old; explicit safety snapshots may
+  record empty and run before import, Delete builds, single-build delete and restore. Single-build
+  delete (Home/Workbench) saves a **Before delete** snapshot first and shows an **Undo** toast
+  (restores memory/IDB/order; cloud-tombstoned builds restore under a new local id). Settings lists
+  `N of 3 kept` rows + Restore modal (saves Before restore first, then replaces builds). Delete
+  everything clears builds + snapshots + journal + state marker + corrupt backup + local app state;
+  Reset settings / Delete builds keep builds/snapshots (Reset keeps journal/marker/corrupt);
+  snapshots are excluded from slim backups and old-backup import and are never cleared by Free
+  space safely, Clear optimizer data, API cache clear or localStorage cleanup; failures are
+  non-fatal.
   Optimize results/pins are **session-only** (never persisted; legacy `atlas.optimize.result.*`
   keys cleaned at boot; reload starts empty). **Regenerable caches** live in IndexedDB
   `siralim-atlas-cache` / `kv`: API response caches (pending, votes, subvotes, submission detail),
@@ -102,18 +119,53 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   data (legacy/orphan/picker-memory localStorage keys + IDB API cache/job metadata), retries once
   and shows a GlobalToast; the error banner appears only if the retry fails and pending edits stay
   queued for a later retry. Never touch builds, snapshots, receipts, drafts, notes, ballots, auth,
-  cloudSync or corrupt backup in cleanup/quota paths.
+  cloudSync, journal, state marker or corrupt backup in cleanup/quota paths.
   Settings preserves the **16-row** localStorage table (incl. `corruptBackup`, non-clearable
   `account`) and estimated localStorage meter (~5,242,880 chars / ~10.0 MB binary,
-  browser-dependent), **Free space safely** and **Clear optimizer data**, plus v4.7: **Browser
-  storage** estimate (`navigator.storage.estimate()`, browser-dependent), **Protected:
-  Yes/No/Unsupported** (`persisted()`) + **Protect storage** button (`persist()` on click;
-  granted/denied/unsupported notes), **Build snapshots** list/restore, and **Last export** reminder
-  (**Never — export a backup** / older than 14 days **Overdue — export a backup**; Export backup
-  clears it). Slim safe backups allowlist essential prefs and exclude optimizer results/jobs,
-  API caches, corrupt backup, receipts, drafts/submission edits, owner token, picker memory,
-  account state and snapshots; importing old backups filters those excluded keys (and snapshot
-  data is never imported). BACKUP_VERSION stays 1.
+  browser-dependent), **Free space safely** and **Clear optimizer data**, plus **Browser storage**
+  estimate (`navigator.storage.estimate()`, browser-dependent), **Protected: Yes/No/Unsupported**
+  (`persisted()`) + **Protect storage** (`persist()` on click; granted/denied/unsupported notes),
+  **Build snapshots** list/restore, and **Last export** reminder (**Never — export a backup** /
+  older than 14 days **Overdue — export a backup**; Export backup/Export now clears it). Slim safe
+  backups allowlist essential prefs and exclude optimizer results/jobs, API caches, corrupt backup,
+  journal, state marker, receipts, drafts/submission edits, owner token, picker memory, account
+  state and snapshots; importing old backups filters those excluded keys. **Import safety:** backup
+  import preserves auth, cloudSync, ballots, `.corrupt-backup`, journal and marker and writes builds
+  BEFORE preferences (failure rolls back prefs); snapshot data is never imported. BACKUP_VERSION
+  stays 1.
+- **Storage Health, Save chip & install hints:** Settings → Storage & backup is the **Storage Health**
+  panel: 7 health tiles (local save, storage protection, persistence mode, last local commit, local
+  builds/snapshots, off-device export reminder, cloud backup), save pipeline/statuses (`Saved`,
+  `Saving…`, `Journal N` pending, `Not saved`), local copies, snapshot list/restore, export card
+  with **Export now**, cloud status/usage/paused notice, Browser storage estimate + 16-row storage
+  table + Free space safely + Clear optimizer data, and **Install app**. The topbar has a compact
+  **`.topbar-save-chip`** (`[data-save-chip]`, click opens Storage Health) as the approved exception
+  to the icon-only rule: it is NOT `.topbar-tool`; left 2 tools (Search, Riddle) and right 4 tools
+  (Jobs, Account, Shortcuts, Settings) stay unchanged; InfoTip/aria labels, 11px floor, label
+  hidden on phones with no mobile overflow. Auto-persist requests `navigator.storage.persist()`
+  once after the first saved build (never on load; remembered in `siralim.atlas.storage.persistAsked`).
+  Install hints: capture `beforeinstallprompt` for **Install app** in Storage Health; show a
+  one-time dismissible Safari/iOS/macOS banner (`[data-install-hint-banner]`) with the backup-first
+  warning, remembered in `siralim.atlas.storage.installHintDismissed`.
+- **Cloud backup v4.8 (free-tier only, unreleased):** cloud backup uses the free-tier-only D1
+  `BACKUP_DB` (`iru-api-backups`, separate from `ATLAS_DB`); **no R2, paid add-ons or paid plans**;
+  limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
+  with `BACKUP_DB`** (placeholder `database_id` replaced by `wrangler d1 create iru-api-backups`,
+  `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live
+  until that release: v4.7.0 frontend + Worker `6a08371` (no v4.8 deploy yet; version stays
+  4.7.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
+  10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
+  sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
+  `429 sync_budget_exceeded`, `503 cloud_backup_paused`, `409 build_quota_exceeded`,
+  `413 storage_quota_exceeded`. Legacy `/v1/me/builds*` endpoints stay on `BACKUP_DB` with raised
+  limits/versions/trash + lazy copy. Auto-backup is a one-time per-account/device opt-in (modal +
+  Account card) defaulting to **Turn on automatic backup** vs **Local-only** (closing = Local-only);
+  old upload prompt removed. Client sync is a batched idempotent persisted outbox
+  (`clientMutationId`, ≤10/≤2 MiB) with replay/backoff/online retry and local-first pauses
+  (429/503/quota until resetsAt/retryAfter); Account has versions (last 5, preview, restore, 409
+  conflict resend/use-server) and trash (30-day countdown, restore, Delete forever). Snapshots are
+  never uploaded to cloud backup.
 - **Workbench visual boxes, notes, actions & scoped peeks:** Workbench has no party-roster
   header bar/footer, no slot-row header, no group headings and no box title bars. Nine
   header-free visual boxes render in two groups — **Loadout** (Artifact, Netherstone, Spell
@@ -139,16 +191,19 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   submissions allowed with blockers/warnings (advisory, reviewer decides); Sheet categories
   + remembered category; Acquisition checklist; Codex all 5 class chips + collapsible rail;
   Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
-  no GitHub Releases links. Worker ≥6a08371 is required for the v4.4+ frontend (deployed
-  2026-12-28 as version `de6fa98b-6499-4e07-a668-10284f4ec0df`, unchanged for the
-  frontend-only v4.5.0, v4.6.0 and v4.7.0 releases published 2026-12-29).
+  no GitHub Releases links. Live v4.7.0 uses Worker `6a08371` (version
+  `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28; unchanged for frontend-only
+  v4.5.0/v4.6.0/v4.7.0). The **v4.8 frontend requires Worker ≥ a802b02 with `BACKUP_DB`**
+  (not deployed yet); release order is D1 create `iru-api-backups` → replace placeholder id →
+  apply `migrations_backup` remote → deploy Worker → deploy frontend. Version stays 4.7.0 until
+  an explicit bump is requested.
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
   Export JSON menu items, Compare/detail drawers, bottom Open in Inspector box labels,
   party-roster header bar/footer, slot/group/box headers, Slot note box, inline box notes/
-  actions/acquisition mirrors, roster-header Inspector button, topbar Ctrl K keycap and
-  left-side shortcuts icon).
+  actions/acquisition mirrors, roster-header Inspector button, topbar Ctrl K keycap,
+  left-side shortcuts icon and old first-sign-in upload prompt).
 
 ## Workflow
 
@@ -192,16 +247,16 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 751 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 781 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 755 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 785 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
 | Data validation | `npm run validate:data` | ~2s |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 25 sections; only when relevant) | ~5–6min |
+| UI/browser | `npm run smoke` (Playwright preview suite, 28 sections; only when relevant) | ~5–6min |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -217,11 +272,17 @@ formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextM
 combobox, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
 storage (16-row table, usage meter, Free space safely, Clear optimizer data, slim backup + old-backup filtering),
 Session-only Optimize results/slim IDB job metadata, IndexedDB API caches + receipt snapshots, boot cleanup,
-IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked localStorage fallback, and v4.7
+IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked localStorage fallback, v4.7
 storage (legacy→IndexedDB migration + legacy key removed, fresh boot, rolling snapshots auto/dedupe/1h/prune-3,
 Delete builds + Restore modal/Before restore, reset/delete-everything, cleanup preservation, export reminder
 Never/Overdue cleared, Browser storage estimate + Protected status + Protect storage grant/deny/unsupported,
-corrupt legacy backup, 390px labels/overflow), Shell, mobile/tablet/PWA/guards with external API mocked. Never run `npm run data` for verification.
+corrupt legacy backup, 390px labels/overflow), and v4.8 checks (journal instant save/replay + trim, separate
+snapshot DB + boot recovery for deleted/corrupt builds DB, delete Undo + Before delete snapshot, import
+preserves auth/cloudSync/ballots/corrupt-backup, Storage Health tiles/statuses, Save chip states + 390px,
+auto-persist once after first save, Safari install hint banner, auto-backup opt-in/batched outbox/429+503
+paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/guards with
+external API mocked. Worker repo tests live locally at `C:\Windows\Temp\opencode\iru-api` (**236 tests across
+8 files** + typecheck; read-only unless explicitly scoped). Never run `npm run data` for verification.
 
 ## Delegation protocol
 
@@ -251,6 +312,7 @@ corrupt legacy backup, 390px labels/overflow), Shell, mobile/tablet/PWA/guards w
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
+  Docs must not claim v4.8 is deployed/live while version stays 4.7.0; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;

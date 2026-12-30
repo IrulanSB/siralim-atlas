@@ -1,6 +1,9 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.7.0:
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.8 (unreleased; version string stays 4.7.0):
+// v4.8 storage durability (journal instant save/replay, separate snapshots DB + boot recovery, delete Undo +
+// Before delete snapshot, import key preservation, Storage Health, topbar Save chip, auto-persist, install hints,
+// auto-backup opt-in + batched outbox + 429/503 paused local-first, Account versions/trash restore + 409 conflict),
 // v4.7 storage (saved builds in IndexedDB siralim-atlas-data with verified legacy migration + fallback,
-// rolling snapshots last 3, Settings restore rows, export reminder, browser storage estimate + Protect storage):
+// separate rolling snapshots DB siralim-atlas-snapshots last 3, Settings restore rows, export reminder, browser storage estimate + Protect storage):
 // Builds landing (no Home nav; icon-only Builds/Codex topbar with pure Search icon + right Jobs/Account/Shortcuts/Settings; GitHub+Owner footer;
 // Builds/Shared/Compare tabs; Builds & Shared master-detail list + collapsible visual preview rail; approved-only Shared + local submissions receipts),
 // Workbench (6-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
@@ -35,6 +38,21 @@ const want = (id) => !ONLY || ONLY.has(id);
 const STORE_KEY = 'siralim-atlas.builds.v1';
 const SEED_MARKER_KEY = '__smoke_seed_builds_v1';
 const BUILDS_DB = 'siralim-atlas-data';
+const SNAPSHOTS_DB = 'siralim-atlas-snapshots';
+const JOURNAL_KEY = 'siralim-atlas.builds.journal.v1';
+const STATE_MARKER_KEY = 'siralim-atlas.builds.state.v1';
+const AUTH_KEY = 'siralim-atlas.iru.auth.v1';
+const CLOUD_SYNC_KEY = 'siralim-atlas.iru.cloudSync.v1';
+const PERSIST_ASKED_KEY = 'siralim.atlas.storage.persistAsked';
+const INSTALL_HINT_DISMISSED_KEY = 'siralim.atlas.storage.installHintDismissed';
+const SMOKE_USER = { id: 'user_smoke', username: 'smoke', displayName: 'Smoke', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+const SMOKE_LIMITS = {
+  maxBuilds: 150, maxActiveBuilds: 150, maxActiveBytes: 4 * 1024 * 1024, maxTotalBytes: 16 * 1024 * 1024,
+  maxHistoryBytes: 8 * 1024 * 1024, maxTrashBytes: 4 * 1024 * 1024, maxBuildBytes: 256 * 1024,
+  maxMetaBytes: 32 * 1024, maxTitleLength: 120, maxImportItems: 50, maxPageSize: 200,
+  maxVersionsPerBuild: 5, versionCoalesceMinutes: 15, trashRetentionDays: 30, maxTombstones: 500,
+  maxMutationsPerSync: 10, dailyWriteCredits: 200, dailySyncCalls: 2000,
+};
 const RECEIPTS_KEY = 'siralim-atlas.submissions.v1';
 const SIM_OPTIONS_KEY = 'atlas.sim.options.v3';
 const COMPARE_DEFAULTS_KEY = 'atlas.compare.defaults.v1';
@@ -600,6 +618,283 @@ function knownBug(cond, msg) {
   console.log(`BUG  ${msg}`);
 }
 
+function smokeIso(offsetMs = 0) {
+  return new Date(Date.now() + offsetMs).toISOString();
+}
+function smokeUsage(patch = {}) {
+  return {
+    buildsCount: 0, bytesUsed: 0, versionsCount: 0, versionsBytes: 0, trashCount: 0, trashBytes: 0,
+    tombstoneCount: 0, tombstonedCount: 0, totalBuilds: 0, totalBytes: 0, rows: 0, ...patch,
+  };
+}
+function smokeDaily(patch = {}) {
+  return {
+    creditsRemaining: 200, creditsUsed: 0, creditsLimit: 200,
+    syncCallsRemaining: 2000, syncCallsUsed: 0, syncCallsLimit: 2000,
+    resetsAt: smokeIso(24 * 60 * 60 * 1000), ...patch,
+  };
+}
+function smokeGlobal(patch = {}) {
+  return { ok: true, paused: false, resetsAt: smokeIso(24 * 60 * 60 * 1000), ...patch };
+}
+function makeCloudItem(build, patch = {}) {
+  const now = smokeIso();
+  return {
+    id: build.id, title: build.name || 'Untitled build', build, meta: {},
+    version: 1, createdAt: build.createdAt || now, updatedAt: build.updatedAt || now, deletedAt: null,
+    ...patch,
+  };
+}
+function makeTrashItemFromItem(item, patch = {}) {
+  const deletedAt = item.deletedAt || smokeIso(-24 * 60 * 60 * 1000);
+  return {
+    id: item.id, title: item.title || item.id, version: item.version,
+    sizeBytes: 12000, buildBytes: 11000, metaBytes: 1000,
+    createdAt: item.createdAt || deletedAt, updatedAt: item.updatedAt || deletedAt,
+    deletedAt, expiresAt: smokeIso(29 * 24 * 60 * 60 * 1000), ...patch,
+  };
+}
+function smokeStableStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined || typeof item === 'function' || typeof item === 'symbol' ? 'null' : smokeStableStringify(item))).join(',')}]`;
+  }
+  const keys = Object.keys(value).sort();
+  const parts = [];
+  for (const key of keys) {
+    const item = value[key];
+    if (item === undefined || typeof item === 'function' || typeof item === 'symbol') continue;
+    parts.push(`${JSON.stringify(key)}:${smokeStableStringify(item)}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+function smokeHashString(text) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code;
+    h2 = Math.imul(h2, 0x85ebca6b);
+    h2 ^= h2 >>> 13;
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+function smokeHashBuild(build) {
+  return smokeHashString(smokeStableStringify(build));
+}
+function createBackupMock(opts = {}) {
+  const mock = {
+    calls: [],
+    syncCalls: [],
+    usage: smokeUsage(opts.usage),
+    limits: { ...SMOKE_LIMITS, ...(opts.limits || {}) },
+    global: smokeGlobal(opts.global),
+    daily: smokeDaily(opts.daily),
+    builds: new Map(),
+    trashDetails: opts.trashDetails || {},
+    versionItems: opts.versionItems || {},
+    versionDetails: opts.versionDetails || {},
+    trashOverride: opts.trashOverride || null,
+    onSync: opts.onSync || null,
+    syncResponses: opts.syncResponses || [],
+    items: opts.items || [],
+    ops: [],
+  };
+  if (opts.builds instanceof Map) mock.builds = new Map(opts.builds);
+  else if (Array.isArray(opts.builds)) for (const item of opts.builds) mock.builds.set(item.id, item);
+  mock.lastSyncBody = null;
+  mock.processMutation = (m) => {
+    const now = smokeIso();
+    const conflict = (server) => ({
+      clientMutationId: m.clientMutationId, status: 409, ok: false,
+      error: 'version_conflict', message: 'This build changed in your account.', server,
+    });
+    if (m.op === 'put') {
+      const existing = mock.builds.get(m.buildId);
+      if (m.baseVersion != null && existing && existing.version !== m.baseVersion) return conflict(existing);
+      if (m.baseVersion != null && !existing) {
+        return { clientMutationId: m.clientMutationId, status: 404, ok: false, error: 'build_not_found', message: 'Build not found.' };
+      }
+      const item = {
+        id: m.buildId, title: m.title || m.build?.name || 'Untitled build', build: m.build ?? null, meta: m.meta || {},
+        version: existing && !existing.deletedAt ? existing.version + 1 : (existing ? existing.version + 1 : 1),
+        createdAt: existing?.createdAt || now, updatedAt: now, deletedAt: null,
+      };
+      mock.builds.set(item.id, item);
+      return { clientMutationId: m.clientMutationId, status: 200, ok: true, item, created: !existing };
+    }
+    if (m.op === 'delete') {
+      const existing = mock.builds.get(m.buildId);
+      if (!existing) return { clientMutationId: m.clientMutationId, status: 404, ok: false, error: 'build_not_found', message: 'Build not found.' };
+      if (m.baseVersion != null && existing.version !== m.baseVersion) return conflict(existing);
+      if (existing.deletedAt) return { clientMutationId: m.clientMutationId, status: 200, ok: true, item: existing, alreadyDeleted: true };
+      const item = { ...existing, version: existing.version + 1, updatedAt: now, deletedAt: now, trashExpiresAt: smokeIso(30 * 24 * 60 * 60 * 1000) };
+      mock.builds.set(item.id, item);
+      return { clientMutationId: m.clientMutationId, status: 200, ok: true, item, alreadyDeleted: false };
+    }
+    if (m.op === 'restore') {
+      const existing = mock.builds.get(m.buildId);
+      if (m.fromTrash) {
+        const source = existing && existing.deletedAt ? existing : null;
+        if (!source) return { clientMutationId: m.clientMutationId, status: 404, ok: false, error: 'trash_not_found', message: 'Build not found in trash.' };
+        if (m.baseVersion != null && source.version !== m.baseVersion) return conflict(source);
+        const detail = mock.trashDetails[m.buildId] || {};
+        const item = {
+          ...source,
+          title: detail.title || source.title,
+          build: detail.build || source.build,
+          meta: detail.meta || source.meta || {},
+          version: source.version + 1,
+          updatedAt: now, deletedAt: null,
+        };
+        mock.builds.set(item.id, item);
+        return { clientMutationId: m.clientMutationId, status: 200, ok: true, item, restored: true, restoredFrom: { fromTrash: true } };
+      }
+      if (!existing || existing.deletedAt) return { clientMutationId: m.clientMutationId, status: 404, ok: false, error: 'build_not_found', message: 'Build not found.' };
+      if (m.baseVersion != null && existing.version !== m.baseVersion) return conflict(existing);
+      const list = mock.versionDetails[m.buildId] || [];
+      const detail = list.find((v) => Number(v.version) === Number(m.version));
+      if (!detail) return { clientMutationId: m.clientMutationId, status: 410, ok: false, error: 'version_expired', message: 'That version is no longer available.' };
+      const item = {
+        id: m.buildId, title: detail.title || existing.title, build: detail.build, meta: detail.meta || {},
+        version: existing.version + 1, createdAt: existing.createdAt, updatedAt: now, deletedAt: null,
+      };
+      mock.builds.set(item.id, item);
+      return { clientMutationId: m.clientMutationId, status: 200, ok: true, item, restored: true, restoredFrom: { version: Number(m.version) } };
+    }
+    if (m.op === 'purge') {
+      const existing = mock.builds.get(m.buildId);
+      const source = existing && existing.deletedAt ? existing : null;
+      if (!source) return { clientMutationId: m.clientMutationId, status: 404, ok: false, error: 'trash_not_found', message: 'Build not found in trash.' };
+      mock.builds.delete(m.buildId);
+      mock.trashOverride = Array.isArray(mock.trashOverride) ? mock.trashOverride.filter((t) => t.id !== m.buildId) : mock.trashOverride;
+      return { clientMutationId: m.clientMutationId, status: 200, ok: true, item: source, purged: true, alreadyPurged: false };
+    }
+    return { clientMutationId: m.clientMutationId, status: 400, ok: false, error: 'invalid_request', message: 'Invalid mutation.' };
+  };
+  mock.trashList = () => {
+    if (Array.isArray(mock.trashOverride)) return mock.trashOverride;
+    return [...mock.builds.values()]
+      .filter((item) => !!item.deletedAt)
+      .map((item) => makeTrashItemFromItem(item));
+  };
+  mock.handleSync = async (body) => {
+    mock.lastSyncBody = body;
+    mock.syncCalls.push(body);
+    if (mock.onSync) {
+      const custom = await mock.onSync(body, mock);
+      if (custom) return custom;
+    }
+    if (mock.syncResponses.length > 0) {
+      const next = mock.syncResponses.shift();
+      const custom = typeof next === 'function' ? await next(body, mock) : next;
+      if (custom) return custom;
+    }
+    const results = [];
+    for (const m of body.mutations || []) {
+      mock.ops.push(m);
+      results.push(mock.processMutation(m));
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true, results, items: mock.items, latestUpdatedAt: smokeIso(), hasMore: false, nextSince: null,
+        usage: mock.usage, limits: mock.limits, global: mock.global, daily: mock.daily,
+      },
+    };
+  };
+  mock.handle = async (route, method, u, req) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const base = { ok: true, usage: mock.usage, limits: mock.limits, global: mock.global, daily: mock.daily };
+    if (u.pathname === '/v1/me' && method === 'GET') {
+      return json({ ...base, user: SMOKE_USER }), true;
+    }
+    if (u.pathname === '/v1/me/backup/usage' && method === 'GET') {
+      return json(base), true;
+    }
+    if (u.pathname === '/v1/me/backup/sync' && method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(req.postData() || '{}'); } catch { body = {}; }
+      const out = await mock.handleSync(body);
+      return json(out.body, out.status), true;
+    }
+    if (u.pathname === '/v1/me/builds' && method === 'GET') {
+      return json({ ok: true, items: [...mock.builds.values()], latestUpdatedAt: smokeIso(), hasMore: false, nextSince: null }), true;
+    }
+    const versionsMatch = /^\/v1\/me\/builds\/([^/]+)\/versions$/.exec(u.pathname);
+    if (versionsMatch && method === 'GET') {
+      const id = decodeURIComponent(versionsMatch[1]);
+      const current = mock.builds.get(id);
+      if (!current) return json({ ok: false, error: 'build_not_found', message: 'Build not found.' }, 404), true;
+      const items = mock.versionItems[id] || [
+        {
+          buildId: id, version: current.version, title: current.title, sizeBytes: 12000, buildBytes: 11000, metaBytes: 1000,
+          createdAt: current.createdAt, updatedAt: current.updatedAt, current: true,
+        },
+      ];
+      return json({
+        ok: true, buildId: id, currentVersion: current.version, deletedAt: current.deletedAt, items, count: items.length,
+        limits: { maxVersionsPerBuild: mock.limits.maxVersionsPerBuild, versionCoalesceMinutes: mock.limits.versionCoalesceMinutes, maxHistoryBytes: mock.limits.maxHistoryBytes },
+      }), true;
+    }
+    const versionMatch = /^\/v1\/me\/builds\/([^/]+)\/versions\/([^/]+)$/.exec(u.pathname);
+    if (versionMatch && method === 'GET') {
+      const id = decodeURIComponent(versionMatch[1]);
+      const ver = Number(decodeURIComponent(versionMatch[2]));
+      const list = mock.versionDetails[id] || [];
+      const detail = list.find((v) => Number(v.version) === ver);
+      if (!detail) return json({ ok: false, error: 'version_not_found', message: 'Version not found.' }, 404), true;
+      return json({
+        ok: true,
+        item: {
+          buildId: id, version: detail.version, title: detail.title, build: detail.build, meta: detail.meta || {},
+          sizeBytes: 12000, buildBytes: 11000, metaBytes: 1000,
+          createdAt: detail.createdAt || smokeIso(-86400000), updatedAt: detail.updatedAt || smokeIso(-86400000),
+        },
+      }), true;
+    }
+    const restoreMatch = /^\/v1\/me\/builds\/([^/]+)\/restore$/.exec(u.pathname);
+    if (restoreMatch && method === 'POST') {
+      let body = {};
+      try { body = JSON.parse(req.postData() || '{}'); } catch { body = {}; }
+      const id = decodeURIComponent(restoreMatch[1]);
+      const m = {
+        clientMutationId: body.clientMutationId, op: 'restore', buildId: id, baseVersion: body.baseVersion,
+        ...(body.fromTrash === true ? { fromTrash: true } : { version: body.version }),
+      };
+      const result = mock.processMutation(m);
+      return json(result.ok ? { ok: true, restored: true, restoredFrom: result.restoredFrom, item: result.item } : result, result.ok ? 200 : result.status), true;
+    }
+    if (u.pathname === '/v1/me/trash' && method === 'GET') {
+      const items = mock.trashList();
+      return json({ ok: true, items, count: items.length }), true;
+    }
+    const trashMatch = /^\/v1\/me\/trash\/([^/]+)$/.exec(u.pathname);
+    if (trashMatch && method === 'GET') {
+      const id = decodeURIComponent(trashMatch[1]);
+      const item = mock.trashList().find((t) => t.id === id);
+      if (!item) return json({ ok: false, error: 'trash_not_found', message: 'Build not found in trash.' }, 404), true;
+      const detail = mock.trashDetails[id] || {};
+      return json({ ok: true, item: { ...item, build: detail.build || null, meta: detail.meta || {} } }), true;
+    }
+    if (trashMatch && method === 'DELETE') {
+      const id = decodeURIComponent(trashMatch[1]);
+      const item = mock.trashList().find((t) => t.id === id);
+      if (!item) return json({ ok: false, error: 'trash_not_found', message: 'Build not found in trash.' }, 404), true;
+      mock.builds.delete(id);
+      if (Array.isArray(mock.trashOverride)) mock.trashOverride = mock.trashOverride.filter((t) => t.id !== id);
+      return json({ ok: true, purged: true, alreadyPurged: false, item }), true;
+    }
+    if (u.pathname === '/v1/me/submissions' && method === 'GET') {
+      return json({ ok: true, submissions: [], count: 0, hasMore: false }), true;
+    }
+    return false;
+  };
+  return mock;
+}
+
 async function serveMockApi(route, api) {
   const req = route.request();
   const method = req.method();
@@ -608,6 +903,7 @@ async function serveMockApi(route, api) {
   api.calls.push(key);
   const refresh = u.searchParams.get('refresh') === '1';
   const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  if (api.backup && await api.backup.handle(route, method, u, req)) return;
   if (u.pathname === '/health') {
     return json({
       ok: true,
@@ -732,6 +1028,9 @@ async function newPage(viewport, opts = {}) {
     serviceWorkers: opts.serviceWorkers ?? 'block',
     permissions: opts.permissions ?? [],
     acceptDownloads: true,
+    ...(opts.userAgent ? { userAgent: opts.userAgent } : {}),
+    ...(opts.isMobile ? { isMobile: opts.isMobile } : {}),
+    ...(opts.hasTouch ? { hasTouch: opts.hasTouch } : {}),
     ...(opts.reducedMotion ? { reducedMotion: opts.reducedMotion } : {}),
   });
   if (opts.sharedShard) {
@@ -848,43 +1147,110 @@ async function readStorageJson(page, key) {
   }, key);
 }
 async function readBuildsDb(page) {
-  return page.evaluate((dbName) => new Promise((resolve) => {
-    const empty = { exists: false, builds: [], records: {}, order: [], marker: null, snapshots: [] };
-    let req;
-    try { req = indexedDB.open(dbName); } catch { resolve(empty); return; }
-    req.onerror = () => resolve(empty);
-    req.onblocked = () => resolve(empty);
-    req.onsuccess = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('builds') || !db.objectStoreNames.contains('meta') || !db.objectStoreNames.contains('snapshots')) {
-        db.close();
-        resolve({ ...empty, exists: db.objectStoreNames.contains('builds') });
-        return;
-      }
-      try {
-        const tx = db.transaction(['builds', 'meta', 'snapshots'], 'readonly');
-        const buildsReq = tx.objectStore('builds').getAll();
-        const orderReq = tx.objectStore('meta').get('order');
-        const markerReq = tx.objectStore('meta').get('migration');
-        const snapsReq = tx.objectStore('snapshots').getAll();
-        tx.oncomplete = () => {
-          const all = Array.isArray(buildsReq.result) ? buildsReq.result : [];
-          const records = Object.fromEntries(all.map((b) => [b.id, b]));
-          const order = Array.isArray(orderReq.result) ? orderReq.result : [];
-          const builds = order.map((id) => records[id]).filter(Boolean);
-          const snapshots = (Array.isArray(snapsReq.result) ? snapsReq.result : [])
-            .slice().sort((a, b) => ((b.createdAt || 0) - (a.createdAt || 0)) || String(b.id).localeCompare(String(a.id)));
-          const marker = markerReq.result === undefined ? null : markerReq.result;
-          db.close();
-          resolve({ exists: true, builds, records, order, marker, snapshots });
-        };
-        tx.onerror = tx.onabort = () => { db.close(); resolve(empty); };
-      } catch {
-        try { db.close(); } catch { /* ignore */ }
-        resolve(empty);
-      }
+  return page.evaluate(async ({ buildsDbName, snapshotsDbName }) => {
+    const sortSnaps = (list) => (Array.isArray(list) ? list : []).slice()
+      .sort((a, b) => ((b.createdAt || 0) - (a.createdAt || 0)) || String(b.id).localeCompare(String(a.id)));
+    const empty = {
+      exists: false, builds: [], records: {}, order: [], marker: null, snapshots: [], stores: [],
+      legacySnapshots: [], snapshotsDbExists: false, snapshotStores: [],
     };
-  }), BUILDS_DB);
+    const buildsPart = await new Promise((resolve) => {
+      let req;
+      try { req = indexedDB.open(buildsDbName); } catch { resolve(null); return; }
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        const stores = Array.from(db.objectStoreNames);
+        if (!stores.includes('builds') || !stores.includes('meta')) {
+          db.close();
+          resolve({ missing: true, stores });
+          return;
+        }
+        try {
+          const txStores = ['builds', 'meta', ...(stores.includes('snapshots') ? ['snapshots'] : [])];
+          const tx = db.transaction(txStores, 'readonly');
+          const buildsReq = tx.objectStore('builds').getAll();
+          const orderReq = tx.objectStore('meta').get('order');
+          const markerReq = tx.objectStore('meta').get('migration');
+          const legacyReq = stores.includes('snapshots') ? tx.objectStore('snapshots').getAll() : null;
+          tx.oncomplete = () => {
+            const all = Array.isArray(buildsReq.result) ? buildsReq.result : [];
+            const records = Object.fromEntries(all.map((b) => [b.id, b]));
+            const order = Array.isArray(orderReq.result) ? orderReq.result : [];
+            const builds = order.map((id) => records[id]).filter(Boolean);
+            const legacySnapshots = legacyReq && Array.isArray(legacyReq.result) ? legacyReq.result : [];
+            const marker = markerReq.result === undefined ? null : markerReq.result;
+            db.close();
+            resolve({ stores, all, records, order, builds, marker, legacySnapshots });
+          };
+          tx.onerror = tx.onabort = () => { db.close(); resolve(null); };
+        } catch {
+          try { db.close(); } catch { /* ignore */ }
+          resolve(null);
+        }
+      };
+    });
+    if (buildsPart && buildsPart.missing) {
+      return { ...empty, stores: buildsPart.stores };
+    }
+    if (!buildsPart) return empty;
+    let snapshotsDbExists = false;
+    try {
+      const dbs = await indexedDB.databases();
+      snapshotsDbExists = dbs.some((d) => d.name === snapshotsDbName && (d.version || 1) >= 1);
+    } catch { /* optional API */ }
+    const snaps = await new Promise((resolve) => {
+      let req;
+      try { req = indexedDB.open(snapshotsDbName, 1); } catch { resolve({ records: [], stores: [] }); return; }
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('snapshots')) req.result.createObjectStore('snapshots');
+      };
+      req.onerror = () => resolve({ records: [], stores: [] });
+      req.onblocked = () => resolve({ records: [], stores: [] });
+      req.onsuccess = () => {
+        const db = req.result;
+        const stores = Array.from(db.objectStoreNames);
+        if (!stores.includes('snapshots')) { db.close(); resolve({ records: [], stores }); return; }
+        try {
+          const tx = db.transaction('snapshots', 'readonly');
+          const snapsReq = tx.objectStore('snapshots').getAll();
+          tx.oncomplete = () => { db.close(); resolve({ records: snapsReq.result || [], stores }); };
+          tx.onerror = tx.onabort = () => { db.close(); resolve({ records: [], stores }); };
+        } catch {
+          try { db.close(); } catch { /* ignore */ }
+          resolve({ records: [], stores });
+        }
+      };
+    });
+    return {
+      exists: true,
+      stores: buildsPart.stores || [],
+      builds: buildsPart.builds || [],
+      records: buildsPart.records || {},
+      order: buildsPart.order || [],
+      marker: buildsPart.marker ?? null,
+      legacySnapshots: sortSnaps(buildsPart.legacySnapshots || []),
+      snapshots: sortSnaps(snaps.records),
+      snapshotsDbExists,
+      snapshotStores: snaps.stores || [],
+    };
+  }, { buildsDbName: BUILDS_DB, snapshotsDbName: SNAPSHOTS_DB });
+}
+async function deleteIdb(page, dbName) {
+  return page.evaluate((name) => new Promise((resolve, reject) => {
+    let req;
+    try { req = indexedDB.deleteDatabase(name); } catch (err) { reject(err); return; }
+    req.onsuccess = () => resolve(true);
+    req.onerror = () => reject(new Error(`deleteDatabase failed: ${name}`));
+    req.onblocked = () => reject(new Error(`deleteDatabase blocked: ${name}`));
+  }), dbName);
+}
+async function readCloudSyncState(page) {
+  return page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw == null ? null : JSON.parse(raw);
+  }, CLOUD_SYNC_KEY);
 }
 async function waitBuildsDb(page, predicate, desc, timeout = 6000) {
   const deadline = Date.now() + timeout;
@@ -3495,7 +3861,7 @@ try {
       [CORRUPT_BACKUP_KEY]: '[{"broken":',
       'siralim-atlas.owner.token.v1': 'owner-smoke-secret',
       'siralim-atlas.iru.auth.v1': validAuthSeed(),
-      'siralim-atlas.iru.cloudSync.v1': { enabled: true },
+      'siralim-atlas.iru.cloudSync.v1': { version: 1, accountId: 'user_smoke', autoBackup: 'local_only' },
       'siralim-atlas.iru.ballots.v1:sub_settings_receipt1': { token: 'ballot-keep' },
       [pickerMemoryKey]: { query: 'angel' },
       [optimizeConfigBuildKey]: { version: 1, goals: {}, moves: {}, constraints: {} },
@@ -3868,12 +4234,14 @@ try {
     await page.locator('.settings-confirm-inline button', { hasText: /^Reset$/ }).click();
     await page.waitForTimeout(350);
     const afterResetDb = await readBuildsDb(page);
-    const resetScan = await page.evaluate((key) => ({
+    const resetScan = await page.evaluate(({ key, journalKey, markerKey }) => ({
       corrupt: localStorage.getItem(key),
       legacyBuilds: localStorage.getItem('siralim-atlas.builds.v1'),
-    }), CORRUPT_BACKUP_KEY);
+      journal: localStorage.getItem(journalKey),
+      stateMarker: localStorage.getItem(markerKey),
+    }), { key: CORRUPT_BACKUP_KEY, journalKey: JOURNAL_KEY, markerKey: STATE_MARKER_KEY });
     assert(afterResetDb.builds.length === 3 && afterResetDb.snapshots.length === 1 && afterResetDb.snapshots[0].id === beforeResetDb.snapshots[0].id, 'Reset settings keeps saved builds + snapshots');
-    assert(resetScan.corrupt === 'corrupt-keep-reset' && resetScan.legacyBuilds == null, 'Reset settings keeps corrupt-builds backup and never writes legacy builds key');
+    assert(resetScan.corrupt === 'corrupt-keep-reset' && resetScan.legacyBuilds == null && resetScan.stateMarker != null, 'Reset settings keeps corrupt-builds backup + state marker and never writes legacy builds key');
 
     // Older backup import filters excluded keys (never refills caches/results/receipts/drafts/owner token/corrupt backup/account).
     const legacyBackupPrefs = {
@@ -3889,7 +4257,7 @@ try {
       [OPTIMIZE_JOBS_KEY]: JSON.stringify({ version: 1, jobs: [] }),
       [`${PICKER_MEMORY_PREFIX}${MAIN_BUILD.id}.creature`]: JSON.stringify({ query: 'legacy' }),
       'siralim-atlas.iru.auth.v1': JSON.stringify({ token: 'legacy-auth' }),
-      'siralim-atlas.iru.cloudSync.v1': JSON.stringify({ enabled: true }),
+      'siralim-atlas.iru.cloudSync.v1': JSON.stringify({ version: 1, accountId: 'user_smoke', autoBackup: 'local_only' }),
       'siralim-atlas.iru.ballots.v1:sub_legacy_import': JSON.stringify({ token: 'legacy-ballot' }),
       'siralim-atlas.iru.votes.v1:4101': JSON.stringify({ savedAt: 1, data: {} }),
     };
@@ -3904,14 +4272,17 @@ try {
       await gotoRoute(impPage, '/settings?section=storage');
       await impPage.waitForSelector('#settings-sec-storage');
       await impPage.waitForTimeout(300);
-      await impPage.evaluate((corruptKey) => {
+      await impPage.evaluate(({ corruptKey, journalKey, markerKey }) => {
         localStorage.setItem('siralim-atlas.submissions.v1', JSON.stringify([{ id: 'sub_old_target', title: 'Old target receipt', createdAt: '2026-12-01T00:00:00.000Z' }]));
         localStorage.setItem('siralim-atlas.submit-drafts.v2', JSON.stringify({ old_target: { title: 'old target draft' } }));
         localStorage.setItem('siralim-atlas.owner.token.v1', 'old-target-token');
         localStorage.setItem(corruptKey, 'old-target-corrupt');
-        localStorage.setItem('siralim-atlas.iru.auth.v1', JSON.stringify({ token: 'old-target-auth' }));
-        localStorage.setItem('siralim-atlas.iru.cloudSync.v1', JSON.stringify({ enabled: true }));
-      }, CORRUPT_BACKUP_KEY);
+        localStorage.setItem(journalKey, 'old-target-journal');
+        localStorage.setItem(markerKey, JSON.stringify({ version: 1, hadBuilds: true, count: 3, updatedAt: 123 }));
+        localStorage.setItem('siralim-atlas.iru.auth.v1', JSON.stringify({ token: 'old-target-auth', expiresAt: '2099-01-01T00:00:00.000Z', user: { id: 'user_smoke', username: 'smoke', displayName: 'Smoke', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } }));
+        localStorage.setItem('siralim-atlas.iru.cloudSync.v1', JSON.stringify({ version: 1, accountId: 'user_smoke', autoBackup: 'local_only' }));
+        localStorage.setItem('siralim-atlas.iru.ballots.v1:sub_old_target', JSON.stringify({ token: 'old-target-ballot' }));
+      }, { corruptKey: CORRUPT_BACKUP_KEY, journalKey: JOURNAL_KEY, markerKey: STATE_MARKER_KEY });
       const legacyFileInput = impPage.locator('#settings-sec-storage input[type="file"]');
       await legacyFileInput.setInputFiles({
         name: 'old-backup-v45.json', mimeType: 'application/json',
@@ -3923,19 +4294,34 @@ try {
       await impPage.locator('.settings-preview button', { hasText: 'Replace local data' }).click();
       await impPage.waitForSelector('.home', { timeout: 10000 });
       await impPage.waitForTimeout(400);
-      const excludedLegacyKeys = Object.keys(legacyBackupPrefs).filter((k) => k !== SIM_OPTIONS_KEY);
+      const includedLegacyKeys = Object.keys(legacyBackupPrefs).filter((k) => k !== SIM_OPTIONS_KEY);
       const importedDb = await waitBuildsDb(impPage, (db) => db.marker?.state === 'ready' && db.builds.length === 1 && db.builds[0].id === ALPHA_BUILD.id, 'old backup import writes 1 build to IndexedDB');
-      const importScan = await impPage.evaluate((keys) => ({
+      const importScan = await impPage.evaluate(({ keys, corruptKey, journalKey, markerKey }) => ({
         store: localStorage.getItem('siralim-atlas.builds.v1'),
         sim: localStorage.getItem('atlas.sim.options.v3'),
+        corrupt: localStorage.getItem(corruptKey),
+        journal: localStorage.getItem(journalKey),
+        stateMarker: localStorage.getItem(markerKey),
+        auth: localStorage.getItem('siralim-atlas.iru.auth.v1'),
+        cloud: localStorage.getItem('siralim-atlas.iru.cloudSync.v1'),
+        ballot: localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_old_target'),
+        legacyBallot: localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_legacy_import'),
+        receipts: localStorage.getItem('siralim-atlas.submissions.v1'),
+        drafts: localStorage.getItem('siralim-atlas.submit-drafts.v2'),
+        owner: localStorage.getItem('siralim-atlas.owner.token.v1'),
+        legacyReceipt: localStorage.getItem('siralim-atlas.submissions.v1'),
+        legacyVotes: localStorage.getItem('siralim-atlas.iru.votes.v1:4101'),
         loadedExcluded: Object.fromEntries(keys.filter((k) => localStorage.getItem(k) != null).map((k) => [k, String(localStorage.getItem(k)).slice(0, 80)])),
-      }), excludedLegacyKeys);
+      }), { keys: includedLegacyKeys, corruptKey: CORRUPT_BACKUP_KEY, journalKey: JOURNAL_KEY, markerKey: STATE_MARKER_KEY });
       const importedSim = JSON.parse(importScan.sim || '{}');
       assert(importedDb.builds.length === 1 && importedDb.builds[0].id === ALPHA_BUILD.id && importScan.store == null && importedSim.horizon === 9, `old backup import replaces builds with its 1 build in IndexedDB (no legacy key) and applies allowed prefs: ${JSON.stringify({ builds: importedDb.builds.map((b) => b.id), legacy: importScan.store, horizon: importedSim.horizon })}`);
       assert(importedDb.snapshots.length === 1 && importedDb.snapshots.some((snap) => snap.reason === 'before-import' && snap.builds.length === 0), 'import saves one Before import safety snapshot (empty allowed) and no snapshots come from the backup file');
-      assert(Object.keys(importScan.loadedExcluded).length === 0, `old backup import writes none of the excluded pref keys (nor keeps old target excluded keys): ${JSON.stringify(importScan.loadedExcluded)}`);
-      const importForbiddenScan = await impPage.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('atlas.optimize.result.') || k.startsWith('siralim-atlas.iru.') || k.startsWith('siralim.atlas.picker.memory.') || ['siralim-atlas.submissions.v1', 'siralim-atlas.submit-draft.v1', 'siralim-atlas.submit-drafts.v2', 'siralim-atlas.owner.token.v1', 'siralim-atlas.builds.v1.corrupt-backup'].includes(k)));
-      assert(importForbiddenScan.length === 0, `imported old backup leaves no excluded keys in localStorage: ${importForbiddenScan.join(', ')}`);
+      const importedMarker = JSON.parse(importScan.stateMarker || '{}');
+      assert(importScan.auth && JSON.parse(importScan.auth).token === 'old-target-auth' && importScan.cloud && JSON.parse(importScan.cloud).autoBackup === 'local_only' && importScan.ballot === JSON.stringify({ token: 'old-target-ballot' }) && importScan.corrupt === 'old-target-corrupt' && importScan.journal !== 'old-target-journal' && importedMarker.hadBuilds === true && importedMarker.count === 1, `import preserves auth/cloudSync/ballots/corrupt-backup and refreshes marker/clears superseded journal: ${JSON.stringify({ auth: importScan.auth, cloud: importScan.cloud, ballot: importScan.ballot, corrupt: importScan.corrupt, journal: importScan.journal, stateMarker: importScan.stateMarker })}`);
+      assert(Object.keys(importScan.loadedExcluded).sort().join(',') === [CORRUPT_BACKUP_KEY, 'siralim-atlas.iru.auth.v1', 'siralim-atlas.iru.cloudSync.v1'].sort().join(','), `old backup import writes none of the excluded pref keys (only preserved old target corrupt/auth/cloud remain; ballot checked separately): ${JSON.stringify(importScan.loadedExcluded)}`);
+      assert(importScan.receipts == null && importScan.drafts == null && importScan.owner == null && importScan.legacyBallot == null && importScan.legacyVotes == null, `import clears replaceable old prefs and filters excluded legacy backup keys: ${JSON.stringify({ receipts: importScan.receipts, drafts: importScan.drafts, owner: importScan.owner, legacyBallot: importScan.legacyBallot, legacyVotes: importScan.legacyVotes })}`);
+      const importForbiddenScan = await impPage.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('atlas.optimize.result.') || k.startsWith('siralim.atlas.picker.memory.') || ['siralim-atlas.submissions.v1', 'siralim-atlas.submit-draft.v1', 'siralim-atlas.submit-drafts.v2', 'siralim-atlas.owner.token.v1'].includes(k)));
+      assert(importForbiddenScan.length === 0, `imported old backup leaves no replaceable/excluded keys in localStorage: ${importForbiddenScan.join(', ')}`);
       await impCtx.close();
     }
 
@@ -3974,7 +4360,7 @@ try {
             [CORRUPT_BACKUP_KEY]: 'corrupt-keep-recovery',
             'siralim-atlas.owner.token.v1': 'owner-keep-recovery',
             'siralim-atlas.iru.auth.v1': validAuthSeed('auth-keep-recovery'),
-            'siralim-atlas.iru.cloudSync.v1': { enabled: true },
+            'siralim-atlas.iru.cloudSync.v1': { version: 1, accountId: 'user_smoke', autoBackup: 'local_only' },
             'siralim-atlas.iru.ballots.v1:sub_quota_keep': { token: 'ballot-keep-recovery' },
           },
           initScript: recInitScript,
@@ -4101,7 +4487,7 @@ try {
           [CORRUPT_BACKUP_KEY]: 'corrupt-keep-boot',
           'siralim-atlas.owner.token.v1': 'owner-keep-boot',
           'siralim-atlas.iru.auth.v1': validAuthSeed('auth-keep-boot'),
-          'siralim-atlas.iru.cloudSync.v1': { enabled: true },
+          'siralim-atlas.iru.cloudSync.v1': { version: 1, accountId: 'user_smoke', autoBackup: 'local_only' },
           'siralim-atlas.iru.ballots.v1:sub_boot_keep': { token: 'ballot-keep-boot' },
         },
         apiMock: { enabled: false },
@@ -4140,7 +4526,7 @@ try {
       await gotoHome(page);
       const freshDb = await waitBuildsDb(page, (db) => db.marker?.state === 'ready' && db.marker.source === 'fresh' && db.builds.length === 0, 'fresh empty IDB builds DB');
       const freshKeys = await page.evaluate(() => Object.keys(localStorage));
-      assert(freshDb.order.length === 0 && freshDb.marker.count === 0 && freshDb.snapshots.length === 0 && !freshKeys.includes(STORE_KEY), 'fresh boot initializes empty siralim-atlas-data DB (order/marker/records) with no legacy key and no snapshots');
+      assert(freshDb.order.length === 0 && freshDb.marker.count === 0 && freshDb.snapshots.length === 0 && !freshKeys.includes(STORE_KEY) && freshDb.stores.join(',') === 'builds,meta' && !freshDb.stores.includes('snapshots'), `fresh boot initializes empty siralim-atlas-data DB (stores builds/meta only; order/marker/records) with no legacy key and no legacy snapshots store: ${freshDb.stores.join(',')}`);
       await gotoRoute(page, '/settings?section=storage');
       await page.waitForSelector('#settings-sec-storage');
       await page.waitForFunction(() => /0 of 3 kept/.test(document.querySelector('.settings-snapshots-meta')?.textContent || '') && /No snapshots yet/.test(document.querySelector('.settings-snapshots-empty')?.textContent || ''), null, { timeout: 5000 });
@@ -4157,10 +4543,13 @@ try {
       const migratedScan = await page.evaluate(() => ({
         legacy: localStorage.getItem('siralim-atlas.builds.v1'),
         marker: localStorage.getItem('__smoke_seed_builds_v1'),
-        buildKeys: Object.keys(localStorage).filter((k) => k.startsWith('siralim-atlas.builds.')),
+        journal: localStorage.getItem('siralim-atlas.builds.journal.v1'),
+        stateMarker: localStorage.getItem('siralim-atlas.builds.state.v1'),
+        buildKeys: Object.keys(localStorage).filter((k) => k.startsWith('siralim-atlas.builds.') && k !== 'siralim-atlas.builds.state.v1' && k !== 'siralim-atlas.builds.journal.v1'),
       }));
       assert(dbMigrated.marker.source === 'legacy' && dbMigrated.marker.count === 3 && dbMigrated.order.join(',') === [MAIN_BUILD.id, ALPHA_BUILD.id, BETA_BUILD.id].join(',') && Object.keys(dbMigrated.records).length === 3 && dbMigrated.builds.every((b) => b.id === dbMigrated.records[b.id]?.id), 'legacy seed migrates into IDB per-build records + meta.order/migration marker');
-      assert(migratedScan.legacy == null && migratedScan.buildKeys.length === 0 && migratedScan.marker === '1', `legacy localStorage key removed after verified migration: ${JSON.stringify(migratedScan)}`);
+      assert(migratedScan.legacy == null && migratedScan.buildKeys.length === 0 && migratedScan.marker === '1' && migratedScan.journal == null && JSON.parse(migratedScan.stateMarker || '{}').hadBuilds === true && JSON.parse(migratedScan.stateMarker || '{}').count === 3, `legacy localStorage key removed after verified migration; state marker records prior library and journal is trimmed: ${JSON.stringify(migratedScan)}`);
+      assert(dbMigrated.stores.join(',') === 'builds,meta' && dbMigrated.legacySnapshots.length === 0 && dbMigrated.snapshotsDbExists && dbMigrated.snapshotStores.includes('snapshots'), `builds DB has only builds/meta; snapshots migrated to separate ${SNAPSHOTS_DB}/snapshots DB: stores=${dbMigrated.stores.join(',')} snapDb=${dbMigrated.snapshotsDbExists}/${dbMigrated.snapshotStores.join(',')}`);
       const firstSnap = dbMigrated.snapshots[0];
       assert(firstSnap.reason === 'auto' && firstSnap.label === 'Automatic' && firstSnap.version === 1 && firstSnap.builds.length === 3 && typeof firstSnap.id === 'string' && typeof firstSnap.createdAt === 'number', 'auto snapshot record has v1 metadata + build copies');
       const firstSnapId = firstSnap.id;
@@ -4195,7 +4584,7 @@ try {
           tx.oncomplete = () => { db.close(); resolve(); };
           tx.onerror = tx.onabort = () => { db.close(); reject(new Error('snapshot age update failed')); };
         };
-      }), { dbName: BUILDS_DB, id: firstSnapId, createdAt: Date.now() - (2 * 60 * 60 * 1000) });
+      }), { dbName: SNAPSHOTS_DB, id: firstSnapId, createdAt: Date.now() - (2 * 60 * 60 * 1000) });
       await page.reload({ waitUntil: 'networkidle' });
       await page.waitForSelector('.build-card');
       const dbAged = await waitBuildsDb(page, (db) => db.snapshots.length === 2 && db.snapshots[0].reason === 'auto' && db.snapshots[0].id !== firstSnapId, 'auto snapshot after interval elapsed');
@@ -4267,8 +4656,11 @@ try {
         corrupt: localStorage.getItem(key),
         legacy: localStorage.getItem('siralim-atlas.builds.v1'),
         marker: localStorage.getItem('__smoke_seed_builds_v1'),
+        journal: localStorage.getItem('siralim-atlas.builds.journal.v1'),
+        stateMarker: localStorage.getItem('siralim-atlas.builds.state.v1'),
       }), CORRUPT_BACKUP_KEY);
-      assert(dbAfterDeleteAll.order.length === 0 && delAllScan.corrupt == null && delAllScan.legacy == null && delAllScan.marker === '1' && (await page.locator('.build-card').count()) === 0, 'Delete everything clears builds/snapshots/corrupt backup; seed marker does not restore stale builds');
+      const delAllMarker = JSON.parse(delAllScan.stateMarker || '{}');
+      assert(dbAfterDeleteAll.order.length === 0 && dbAfterDeleteAll.snapshots.length === 0 && delAllScan.corrupt == null && delAllScan.legacy == null && delAllScan.journal == null && delAllScan.stateMarker != null && delAllMarker.count === 0 && delAllMarker.hadBuilds === false && delAllScan.marker === '1' && (await page.locator('.build-card').count()) === 0, `Delete everything clears builds/snapshots/journal/corrupt backup and resets state marker to empty; seed marker does not restore stale builds: ${JSON.stringify(delAllScan)}`);
       await context.close();
     }
 
@@ -4422,7 +4814,703 @@ try {
       await context.close();
     }
 
-    ok('Storage v4.7: fresh boot initializes empty IndexedDB siralim-atlas-data (builds/meta/snapshots); legacy localStorage migration fills per-build records + order/marker then removes legacy key and never re-seeds; boot auto snapshot dedupes unchanged, respects 1h interval, runs again after interval, prunes to newest 3; Settings Build snapshots N of 3 kept rows (date/builds/label/size/Restore) + Restore snapshot modal/safety snapshot/replace+restore to IDB; Delete builds saves Before delete builds snapshot then clears builds; Reset settings keeps builds/snapshots/corrupt backup; Delete everything clears snapshots/corrupt backup; export reminder Never/Overdue cleared by Export backup; Browser storage estimate + Protected Yes/No/Unsupported + Protect storage persist grant/deny/unsupported notes; IDB unavailable falls back to localStorage builds (persist across reload) with quota auto-free; corrupt legacy preserved in .corrupt-backup');
+    ok('Storage v4.7/v4.8 layout: fresh boot initializes empty IndexedDB siralim-atlas-data (builds/meta only) + separate siralim-atlas-snapshots DB; legacy localStorage migration fills per-build records + order/marker then removes legacy key, writes state marker and never re-seeds; boot auto snapshot dedupes unchanged, respects 1h interval, runs again after interval, prunes to newest 3; Settings Build snapshots N of 3 kept rows (date/builds/label/size/Restore) + Restore snapshot modal/safety snapshot/replace+restore to IDB; Delete builds saves Before delete builds snapshot then clears builds; Reset settings keeps builds/snapshots/corrupt backup; Delete everything clears snapshots/journal/marker/corrupt backup; export reminder Never/Overdue cleared by Export backup; Browser storage estimate + Protected Yes/No/Unsupported + Protect storage persist grant/deny/unsupported notes; IDB unavailable falls back to localStorage builds (persist across reload) with quota auto-free; corrupt legacy preserved in .corrupt-backup');
+  }
+
+  // ---------------------------------------------------------------- v4.8 storage durability: journal, delete Undo, import preservation, snapshot DB recovery
+  if (want('storage-v48')) {
+    // A) Synchronous journal write before debounce + immediate reload replay + trim after commit + prior-state marker.
+    {
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD], apiMock: { enabled: false } });
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      const beforeDb = await waitBuildsDb(page, (db) => db.marker?.state === 'ready' && db.builds.length === 2 && db.snapshots.length === 1, 'journal test library ready');
+      assert(beforeDb.stores.join(',') === 'builds,meta' && !beforeDb.stores.includes('snapshots') && beforeDb.snapshotsDbExists && beforeDb.snapshotStores.join(',') === 'snapshots', `builds DB stores builds/meta only; snapshots live in ${SNAPSHOTS_DB}/snapshots: ${beforeDb.stores.join(',')} snap=${beforeDb.snapshotsDbExists}/${beforeDb.snapshotStores.join(',')}`);
+      const pre = await page.evaluate(({ journalKey, markerKey }) => ({
+        journal: localStorage.getItem(journalKey),
+        marker: JSON.parse(localStorage.getItem(markerKey) || 'null'),
+      }), { journalKey: JOURNAL_KEY, markerKey: STATE_MARKER_KEY });
+      assert(pre.journal == null && pre.marker?.version === 1 && pre.marker?.hadBuilds === true && pre.marker?.count === 2, `journal starts empty and prior-state marker records library: ${JSON.stringify(pre)}`);
+      const journalRaw = await page.evaluate(({ name }) => {
+        const input = document.querySelector('.wb-name-input');
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(input, name);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return localStorage.getItem('siralim-atlas.builds.journal.v1');
+      }, { name: 'Smoke Journal Instant' });
+      const parsedJournal = journalRaw ? JSON.parse(journalRaw) : null;
+      const journalOps = parsedJournal && parsedJournal.tabs ? Object.values(parsedJournal.tabs).flatMap((tab) => tab.ops || []) : [];
+      assert(parsedJournal && parsedJournal.version === 1 && /^[0-9a-f]{8}$/.test(parsedJournal.checksum || '') && journalOps.some((op) => op.kind === 'upsert' && op.id === MAIN_BUILD.id && op.build?.name === 'Smoke Journal Instant'), `edit writes synchronous CRC-checked journal before the 300ms debounce: ${journalRaw?.slice(0, 180)}`);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.wb-head');
+      await page.waitForSelector('.wb-name-input');
+      await page.waitForFunction((name) => document.querySelector('.wb-name-input')?.value === name, 'Smoke Journal Instant', { timeout: 5000 });
+      await waitStored(page, MAIN_BUILD.id, `b.name === ${JSON.stringify('Smoke Journal Instant')}`);
+      await page.waitForFunction((key) => localStorage.getItem(key) == null, JOURNAL_KEY, { timeout: 5000 });
+      const postDb = await readBuildsDb(page);
+      const postMarker = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), STATE_MARKER_KEY);
+      assert(postDb.builds.length === 2 && postDb.builds.find((b) => b.id === MAIN_BUILD.id)?.name === 'Smoke Journal Instant' && postDb.builds.find((b) => b.id === ALPHA_BUILD.id)?.name === ALPHA_BUILD.name && postMarker?.count === 2 && postMarker?.hadBuilds === true, `immediate reload replays journal to IDB, trims journal after verified commit and updates marker: ${JSON.stringify({ names: postDb.builds.map((b) => b.name), marker: postMarker })}`);
+      await context.close();
+    }
+
+    // B) Home delete shows Undo toast, saves a Before delete snapshot and Undo restores order/IDB.
+    {
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD], apiMock: { enabled: false } });
+      await gotoRoute(page, '/builds');
+      await page.waitForSelector('.build-card');
+      await waitBuildsDb(page, (db) => db.builds.length === 2 && db.snapshots.length >= 1, 'delete undo library ready');
+      await page.locator('.hl-saved-row', { hasText: MAIN_BUILD.name }).first().locator('.card-menu-trigger').click();
+      await page.locator('.card-menu-pop .card-menu-item', { hasText: /^Delete build/ }).click();
+      await page.waitForSelector('.modal-card');
+      await page.locator('.modal-card button', { hasText: 'Delete build' }).click();
+      await page.waitForSelector('.global-toast');
+      const delToast = norm(await page.locator('.global-toast').innerText());
+      const undoBtn = page.locator('.global-toast-action');
+      assert(/^Deleted .+Smoke Evoker Squad.+\.\s*Undo$/.test(delToast) && delToast.includes(MAIN_BUILD.name) && (await undoBtn.innerText()).trim() === 'Undo' && (await undoBtn.getAttribute('aria-label')) === `Undo deleting ${MAIN_BUILD.name}`, `delete shows Undo toast: ${delToast}`);
+      const afterDelete = await waitBuildsDb(page, (db) => db.builds.length === 1 && db.builds[0].id === ALPHA_BUILD.id && db.snapshots.some((s) => s.reason === 'before-delete'), 'delete removes build and writes Before delete snapshot');
+      const preDelete = afterDelete.snapshots.find((s) => s.reason === 'before-delete');
+      assert(preDelete.label === 'Before delete' && preDelete.builds.length === 2 && preDelete.builds.some((b) => b.id === MAIN_BUILD.id) && preDelete.builds.some((b) => b.id === ALPHA_BUILD.id), `Before delete snapshot holds the full library: ${preDelete.label} / ${preDelete.builds.length}`);
+      assert((await page.locator('.build-card').count()) === 1, 'deleted row removed from UI');
+      await undoBtn.click();
+      const afterUndo = await waitBuildsDb(page, (db) => db.builds.length === 2 && db.builds.some((b) => b.id === MAIN_BUILD.id), 'Undo restores build to IDB');
+      assert(afterUndo.order.join(',') === [MAIN_BUILD.id, ALPHA_BUILD.id].join(',') && afterUndo.snapshots.some((s) => s.reason === 'before-delete'), `Undo restores original order and keeps Before delete snapshot: ${afterUndo.order.join(',')}`);
+      await page.waitForFunction((name) => !!Array.from(document.querySelectorAll('.build-card')).find((el) => (el.textContent || '').includes(name)), MAIN_BUILD.name, { timeout: 5000 });
+      await context.close();
+    }
+
+    // C) Backup import preserves auth/cloudSync/ballots/corrupt-backup and writes builds before prefs.
+    {
+      const backup = {
+        format: 'siralim-atlas-backup', version: 1, exportedAt: '2026-12-20T00:00:00.000Z', appVersion: '4.7.0',
+        builds: [ALPHA_BUILD], prefs: {},
+      };
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, {
+        seedBuilds: [MAIN_BUILD],
+        seedStorage: {
+          [AUTH_KEY]: validAuthSeed('import-auth-keep'),
+          [CLOUD_SYNC_KEY]: { version: 1, accountId: 'user_smoke', autoBackup: 'local_only' },
+          'siralim-atlas.iru.ballots.v1:sub_import_keep': { token: 'ballot-import-keep' },
+          [CORRUPT_BACKUP_KEY]: 'corrupt-import-keep',
+        },
+        apiMock: { enabled: false },
+      });
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('#settings-sec-storage');
+      await waitBuildsDb(page, (db) => db.builds.length === 1 && db.marker?.state === 'ready', 'import preservation library ready');
+      const input = page.locator('#settings-sec-storage input[type="file"]');
+      await input.setInputFiles({ name: 'import-v48.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+      await page.waitForSelector('.settings-preview');
+      await page.locator('.settings-preview button', { hasText: 'Replace local data' }).click();
+      await page.waitForSelector('.home', { timeout: 10000 });
+      await waitBuildsDb(page, (db) => db.builds.length === 1 && db.builds[0].id === ALPHA_BUILD.id && db.marker?.state === 'ready' && db.marker.count === 1, 'import writes backup build to IDB');
+      const scan = await page.evaluate(({ corruptKey, markerKey }) => ({
+        auth: JSON.parse(localStorage.getItem('siralim-atlas.iru.auth.v1') || 'null'),
+        cloud: JSON.parse(localStorage.getItem('siralim-atlas.iru.cloudSync.v1') || 'null'),
+        ballot: JSON.parse(localStorage.getItem('siralim-atlas.iru.ballots.v1:sub_import_keep') || 'null'),
+        corrupt: localStorage.getItem(corruptKey),
+        marker: JSON.parse(localStorage.getItem(markerKey) || 'null'),
+      }), { corruptKey: CORRUPT_BACKUP_KEY, markerKey: STATE_MARKER_KEY });
+      assert(scan.auth?.token === 'import-auth-keep' && scan.cloud?.autoBackup === 'local_only' && scan.ballot?.token === 'ballot-import-keep' && scan.corrupt === 'corrupt-import-keep' && scan.marker?.count === 1, `import preserves auth/cloudSync/ballots/corrupt-backup + updates marker: ${JSON.stringify({ auth: scan.auth?.token, cloud: scan.cloud?.autoBackup, ballot: scan.ballot?.token, corrupt: scan.corrupt, marker: scan.marker })}`);
+      await context.close();
+    }
+
+    // D) Separate snapshots DB survives builds-DB deletion/corruption; boot recovery restores newest snapshot on marker.
+    {
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD], apiMock: { enabled: false } });
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      const setup = await waitBuildsDb(page, (db) => db.marker?.state === 'ready' && db.builds.length === 2 && db.snapshots.length === 1, 'snapshot recovery setup ready');
+      const snapId = setup.snapshots[0].id;
+      assert(setup.stores.join(',') === 'builds,meta' && setup.snapshotsDbExists && setup.snapshotStores.join(',') === 'snapshots' && setup.legacySnapshots.length === 0, `snapshot DB separate from builds DB: ${JSON.stringify({ stores: setup.stores, snapshotsDbExists: setup.snapshotsDbExists, snapshotStores: setup.snapshotStores, legacy: setup.legacySnapshots.length })}`);
+      await page.locator('.wb-name-input').fill('Smoke After Snapshot');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke After Snapshot'`);
+      await deleteIdb(page, BUILDS_DB);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.wb-head', { timeout: 10000 });
+      const recovered = await waitBuildsDb(page, (db) => db.marker?.state === 'ready' && db.marker.source === 'restore' && db.builds.length === 2, 'deleted builds DB recovers newest snapshot');
+      await page.waitForSelector('.global-toast', { timeout: 5000 });
+      const recoverToast = norm(await page.locator('.global-toast').innerText());
+      assert(recoverToast.includes('Recovered saved builds from the newest snapshot.'), `boot recovery announces snapshot restore: ${recoverToast}`);
+      assert(recovered.builds.find((b) => b.id === MAIN_BUILD.id)?.name === MAIN_BUILD.name && recovered.builds.some((b) => b.id === ALPHA_BUILD.id) && recovered.snapshots.some((s) => s.id === snapId), `deleted builds DB recovers snapshot content + keeps snapshot DB: ${recovered.builds.map((b) => b.name).join(', ')}`);
+      await page.evaluate((dbName) => new Promise((resolve, reject) => {
+        const req = indexedDB.open(dbName);
+        req.onerror = () => reject(new Error('open failed'));
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction(['builds'], 'readwrite');
+          tx.objectStore('builds').put({ id: 'corrupt_record', party: 'not-an-array', name: 'Corrupt' }, 'corrupt_record');
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = tx.onabort = () => { db.close(); reject(new Error('corrupt write failed')); };
+        };
+      }), BUILDS_DB);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.wb-head', { timeout: 10000 });
+      const recovered2 = await waitBuildsDb(page, (db) => db.marker?.state === 'ready' && db.marker.source === 'restore' && db.builds.length === 2 && db.builds.find((b) => b.id === MAIN_BUILD.id)?.name === MAIN_BUILD.name, 'corrupt builds DB recovers newest snapshot');
+      await page.waitForFunction(() => /Recovered/.test(document.querySelector('.global-toast')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
+      const corruptBackup = await page.evaluate((key) => localStorage.getItem(key), CORRUPT_BACKUP_KEY);
+      assert(corruptBackup && corruptBackup.includes('corrupt_record') && recovered2.builds.every((b) => b.id !== 'corrupt_record') && recovered2.snapshots.some((s) => s.id === snapId), `corrupt builds DB is backed up then recovers snapshot; corrupt record excluded: backup=${(corruptBackup || '').slice(0, 80)}`);
+      await context.close();
+    }
+
+    ok('Storage v4.8 durability: synchronous CRC journal written before debounce + immediate reload replay trims journal after verified commit + prior-state marker; Home delete Undo toast + Before delete snapshot + order/IDB restore; backup import preserves auth/cloudSync/ballots/corrupt-backup (builds written before prefs) + refreshes marker; separate siralim-atlas-snapshots DB and boot recovery from newest snapshot when builds DB is deleted or corrupt with prior marker');
+  }
+
+  // ---------------------------------------------------------------- v4.8 Storage Health, Save chip, auto-persist, install hints
+  if (want('health-v48')) {
+    // A) Storage Health tiles/statuses/export reminder/cloud card + Save chip states (Saved/Saving/Journal/Not saved) + Install app prompt.
+    {
+      const { context, page } = await newPage(
+        { width: 1440, height: 1000 },
+        {
+          seedBuilds: [MAIN_BUILD],
+          seedStorage: {
+            [AUTH_KEY]: validAuthSeed(),
+            [CLOUD_SYNC_KEY]: { version: 1, accountId: 'user_smoke', autoBackup: 'local_only' },
+          },
+          initScript: browserStorageInitScript,
+          initScriptArg: 'deny',
+          permissions: ['clipboard-read', 'clipboard-write'],
+          apiMock: { enabled: false },
+        },
+      );
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('#settings-sec-storage');
+      await page.waitForSelector('[data-storage-health]');
+      await page.waitForFunction(() => !/Estimating/.test(document.querySelector('[data-browser-storage]')?.textContent || '') && /Protected: (Yes|No|Unsupported)/.test(document.querySelector('.settings-persist-status')?.textContent || ''), null, { timeout: 5000 });
+      const health = await page.evaluate(() => {
+        const tile = (id) => {
+          const el = document.querySelector(`[data-health-tile="${id}"]`);
+          return el ? { label: el.querySelector('.settings-health-tile-label')?.textContent || '', value: el.querySelector('.settings-health-tile-value')?.textContent || '', detail: el.querySelector('.settings-health-tile-detail')?.textContent || '' } : null;
+        };
+        return {
+          tileIds: Array.from(document.querySelectorAll('[data-health-tile]')).map((el) => el.getAttribute('data-health-tile')),
+          saveIndicator: document.querySelector('[data-save-indicator]')?.getAttribute('data-save-indicator'),
+          saveIndicatorText: document.querySelector('[data-save-indicator]')?.textContent || '',
+          steps: Array.from(document.querySelectorAll('[data-save-step]')).map((el) => ({ id: el.getAttribute('data-save-step'), active: el.classList.contains('is-active'), text: el.textContent || '' })),
+          saveDetail: document.querySelector('.settings-save-detail')?.textContent || '',
+          tiles: Object.fromEntries(['save', 'protected', 'persistence', 'lastSaved', 'builds', 'export', 'cloud'].map((id) => [id, tile(id)])),
+          exportWarn: document.querySelector('.settings-export-warn')?.textContent || '',
+          summaryWarn: document.querySelector('[data-last-export] .settings-summary-warn')?.textContent || '',
+          cloudStatus: document.querySelector('[data-cloud-health] .settings-cloud-status')?.getAttribute('data-cloud-status'),
+          cloudText: document.querySelector('[data-cloud-health]')?.innerText || '',
+          pausedCount: document.querySelectorAll('[data-cloud-paused]').length,
+          localCopies: document.querySelector('[data-local-copies]')?.innerText || '',
+        };
+      });
+      assert(health.tileIds.join(',') === 'save,protected,persistence,lastSaved,builds,export,cloud', `Storage Health has 7 tiles: ${health.tileIds.join(',')}`);
+      assert(health.saveIndicator === 'saved' && /Saved/.test(health.saveIndicatorText) && /All changes are saved locally/.test(health.saveDetail) && health.steps.some((s) => s.id === 'saved' && s.active) && !health.steps.some((s) => s.id !== 'saved' && s.active), `Storage Health save status starts Saved: ${JSON.stringify({ indicator: health.saveIndicator, steps: health.steps })}`);
+      assert(norm(health.tiles.save.label) === 'Local save' && norm(health.tiles.save.value) === 'Saved' && norm(health.tiles.protected.value) === 'Protected: No' && norm(health.tiles.persistence.value) === 'IndexedDB' && norm(health.tiles.builds.value) === '1' && /1 of 3 local snapshots kept/.test(health.tiles.builds.detail) && norm(health.tiles.lastSaved.value) !== 'No saves yet', `Storage Health tiles show save/protected/IndexedDB/1 build/1 snapshot/last commit: ${JSON.stringify(health.tiles)}`);
+      assert(norm(health.tiles.export.value) === 'Never exported' && /Never — export a backup/.test(norm(health.tiles.export.detail)) && /Never — export a backup/.test(norm(health.exportWarn)) && /Never — export a backup/.test(norm(health.summaryWarn)), `Storage Health export tile + summary warn Never: ${JSON.stringify({ value: health.tiles.export.value, detail: health.tiles.export.detail, exportWarn: health.exportWarn, summaryWarn: health.summaryWarn })}`);
+      assert(health.cloudStatus === 'idle' && /Off — local-only/.test(norm(health.cloudText)) && /Turn on automatic backup/.test(health.cloudText) && health.pausedCount === 0 && /1 build · 1 of 3 snapshots/.test(norm(health.localCopies)), `Storage Health cloud card shows local-only and local copies summary: ${JSON.stringify({ status: health.cloudStatus, cloud: health.cloudText.slice(0, 160), localCopies: health.localCopies })}`);
+      // Export now clears the Never reminder and updates the Health tile.
+      const [dl] = await Promise.all([
+        page.waitForEvent('download', { timeout: 10000 }),
+        page.locator('.settings-export-card button[aria-label="Export backup now"]').click(),
+      ]);
+      assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), `Export now downloads backup: ${dl.suggestedFilename()}`);
+      await page.waitForFunction(() => !document.querySelector('[data-last-export] .settings-summary-warn') && /Backup export is current/.test(document.querySelector('[data-health-tile="export"]')?.textContent || ''), null, { timeout: 5000 });
+      const lastExport = await page.evaluate((key) => localStorage.getItem(key), LAST_EXPORT_KEY);
+      assert(!!lastExport && Math.abs(Date.now() - Date.parse(lastExport)) < 120000, `Export now writes last export timestamp: ${lastExport}`);
+      await page.evaluate((key) => localStorage.setItem(key, '2026-11-01T00:00:00.000Z'), LAST_EXPORT_KEY);
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-storage-health]');
+      await page.waitForFunction(() => /Overdue — export a backup/.test(document.querySelector('[data-health-tile="export"]')?.textContent || ''), null, { timeout: 5000 });
+      assert(/Overdue — export a backup/.test(norm(await page.locator('.settings-export-warn').innerText())), 'Storage Health export tile shows Overdue after 14 days');
+      // Install app: beforeinstallprompt capture -> Ready to install -> prompt -> Installed note.
+      const installBefore = norm(await page.locator('[data-install-app]').innerText());
+      assert(/Install app/.test(installBefore) && /Use browser menu|Ready to install/.test(installBefore), `Install app card renders before prompt: ${installBefore.slice(0, 180)}`);
+      await page.evaluate(() => {
+        window.__installPromptCalls = 0;
+        const ev = new Event('beforeinstallprompt', { cancelable: true });
+        ev.prompt = async () => { window.__installPromptCalls += 1; };
+        ev.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'web' });
+        window.dispatchEvent(ev);
+      });
+      await page.waitForFunction(() => /Ready to install/.test(document.querySelector('[data-install-app]')?.textContent || ''), null, { timeout: 5000 });
+      const installBtn = page.locator('.settings-install-btn');
+      assert((await installBtn.innerText()).includes('Install app') && (await installBtn.isEnabled()), 'beforeinstallprompt makes Install app available');
+      await installBtn.click();
+      await page.waitForFunction(() => /Installed/.test(document.querySelector('[data-install-app]')?.textContent || ''), null, { timeout: 5000 });
+      const installAfter = await page.evaluate(() => ({ calls: window.__installPromptCalls, text: document.querySelector('[data-install-app]')?.innerText || '', note: document.querySelector('.settings-install-note')?.textContent || '' }));
+      assert(installAfter.calls === 1 && /Back up or sync builds/.test(installAfter.note) && /installed and running as an app/.test(installAfter.text), `Install app triggers captured prompt once and reports Installed: ${JSON.stringify(installAfter)}`);
+      // Save chip states: Saved -> click opens Storage Health; tool counts stay 2 left / 4 right.
+      await gotoRoute(page, '/builds');
+      await page.waitForSelector('.build-card');
+      assert((await page.locator('.topbar-tools-left .topbar-tool').count()) === 2 && (await page.locator('.topbar-tools-right .topbar-tool').count()) === 4, 'save chip does not change icon-only topbar tool counts (2 left / 4 right)');
+      const chip = page.locator('.topbar-save-chip');
+      assert((await chip.count()) === 1 && (await chip.getAttribute('data-save-chip')) === 'saved' && (await chip.innerText()).trim() === 'Saved' && (await chip.getAttribute('aria-label')) === 'Save status: Saved. Open Storage Health in Settings.' && !(await chip.getAttribute('class')).includes('topbar-tool'), `Save chip default Saved with InfoTip/aria and not .topbar-tool: ${await chip.getAttribute('class')}`);
+      await chip.click();
+      await page.waitForSelector('#settings-sec-storage');
+      assert(/\/settings\?section=storage$/.test(page.url()), `Save chip click opens Settings Storage Health: ${page.url()}`);
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Chip Saving');
+      const sawSaving = await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'saving' && /Saving/.test(document.querySelector('[data-save-chip]')?.textContent || ''), null, { timeout: 250 }).then(() => true).catch(() => false);
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'saved', null, { timeout: 3000 });
+      assert(sawSaving, 'Save chip shows Saving while the 300ms journal-backed write is in flight');
+      const chipJournalRaw = await page.evaluate(() => {
+        const input = document.querySelector('.wb-name-input');
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'Smoke Chip Journal');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return localStorage.getItem('siralim-atlas.builds.journal.v1');
+      });
+      assert(!!chipJournalRaw, 'journal captured for chip state check');
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'saved' && localStorage.getItem('siralim-atlas.builds.journal.v1') == null, null, { timeout: 3000 });
+      await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: JOURNAL_KEY, raw: chipJournalRaw });
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'journal' && /Journal 1/.test(document.querySelector('[data-save-chip]')?.textContent || ''), null, { timeout: 3500 });
+      await page.evaluate((key) => localStorage.removeItem(key), JOURNAL_KEY);
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'saved', null, { timeout: 3500 });
+      await context.close();
+    }
+
+    // B) Not saved chip state (persistent storage failure).
+    {
+      const blockInit = () => {
+        const proto = IDBObjectStore.prototype;
+        const origPut = proto.put;
+        window.__smokeBlockBuildsPut = false;
+        proto.put = function (value, key) {
+          if (this.name === 'builds' && window.__smokeBlockBuildsPut) {
+            throw new DOMException('Simulated quota exceeded', 'QuotaExceededError');
+          }
+          return origPut.apply(this, arguments);
+        };
+      };
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD], initScript: blockInit, apiMock: { enabled: false } });
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.evaluate(() => { window.__smokeBlockBuildsPut = true; });
+      await page.locator('.wb-name-input').fill('Smoke Chip Error');
+      await page.waitForSelector('.wb-save-banner', { timeout: 5000 });
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'error', null, { timeout: 5000 });
+      const chipError = await page.locator('[data-save-chip]').evaluate((el) => ({ text: (el.textContent || '').trim(), aria: el.getAttribute('aria-label') }));
+      assert(chipError.text === 'Not saved' && /^Save status: Not saved\./.test(chipError.aria || ''), `Save chip shows Not saved after failed write: ${JSON.stringify(chipError)}`);
+      await context.close();
+    }
+
+    // C) Auto-persist: once after first saved build (never on load), remembered across reloads; Storage Health shows Protected: Yes.
+    {
+      const autoPersistInit = () => {
+        const state = {
+          granted: sessionStorage.getItem('__smokePersistGranted') === '1',
+          persistCalls: Number(sessionStorage.getItem('__smokePersistCalls') || '0'),
+        };
+        window.__smokePersist = state;
+        const storage = {
+          estimate: async () => ({ usage: 12 * 1024 * 1024, quota: 200 * 1024 * 1024 }),
+          persisted: async () => state.granted,
+          persist: async () => {
+            state.persistCalls += 1;
+            state.granted = true;
+            sessionStorage.setItem('__smokePersistCalls', String(state.persistCalls));
+            sessionStorage.setItem('__smokePersistGranted', '1');
+            return true;
+          },
+        };
+        Object.defineProperty(window.navigator, 'storage', { configurable: true, value: storage });
+      };
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD], initScript: autoPersistInit, apiMock: { enabled: false } });
+      await gotoRoute(page, '/builds');
+      await page.waitForSelector('.build-card');
+      await page.waitForTimeout(450);
+      const atLoad = await page.evaluate((key) => ({ calls: window.__smokePersist.persistCalls, asked: localStorage.getItem(key) }), PERSIST_ASKED_KEY);
+      assert(atLoad.calls === 0 && atLoad.asked == null, `auto-persist does not run on page load with existing builds: ${JSON.stringify(atLoad)}`);
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Auto Persist');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Auto Persist'`);
+      await page.waitForFunction(() => window.__smokePersist.persistCalls === 1, null, { timeout: 5000 });
+      const afterFirst = await page.evaluate((key) => ({ calls: window.__smokePersist.persistCalls, granted: window.__smokePersist.granted, asked: JSON.parse(localStorage.getItem(key) || 'null') }), PERSIST_ASKED_KEY);
+      assert(afterFirst.calls === 1 && afterFirst.granted === true && typeof afterFirst.asked?.askedAt === 'number', `auto-persist requests persistence once after first save and remembers: ${JSON.stringify(afterFirst)}`);
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Auto Persist Reload');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Auto Persist Reload'`);
+      await page.waitForTimeout(500);
+      const afterReload = await page.evaluate(() => ({ calls: window.__smokePersist.persistCalls, granted: window.__smokePersist.granted }));
+      assert(afterReload.calls === 1, `auto-persist stays remembered across reload (no second persist call): ${JSON.stringify(afterReload)}`);
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-storage-health]');
+      await page.waitForFunction(() => /Protected: Yes/.test(document.querySelector('[data-health-tile="protected"]')?.textContent || ''), null, { timeout: 5000 });
+      assert(/Protected: Yes/.test(norm(await page.locator('[data-health-tile="protected"]').innerText())), 'Storage Health tile shows Protected: Yes after granted auto-persist');
+      await context.close();
+    }
+
+    // D) Safari/iOS install hint banner (backup-first warning) dismiss/remember + Chrome/Edge install card already covered.
+    {
+      const IOS_SAFARI_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+      const { context, page } = await newPage({ width: 390, height: 844 }, { seedBuilds: [MAIN_BUILD], userAgent: IOS_SAFARI_UA, isMobile: true, hasTouch: true, apiMock: { enabled: false } });
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Safari Hint');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Safari Hint'`);
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'saved', null, { timeout: 5000 });
+      await gotoRoute(page, '/builds');
+      await page.waitForSelector('.build-card');
+      await page.waitForSelector('[data-install-hint-banner]', { timeout: 5000 });
+      const bannerText = norm(await page.locator('[data-install-hint-banner]').innerText());
+      assert(/Install on iPhone \/ iPad \(Safari\)/.test(bannerText) && /Tap the Share button in Safari/.test(bannerText) && /Add to Home Screen/.test(bannerText) && /Back up or sync your builds FIRST/.test(bannerText) && /newly installed Safari app starts with separate, empty storage/.test(bannerText), `iOS Safari install hint banner shows steps + backup-first warning: ${bannerText}`);
+      await assertNoOverflow(page, 'iOS Safari install hint banner');
+      await page.locator('[data-install-hint-banner] button[aria-label="Dismiss install hint"]').click();
+      await page.waitForSelector('[data-install-hint-banner]', { state: 'detached' });
+      const dismissed = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || 'null'), INSTALL_HINT_DISMISSED_KEY);
+      assert(typeof dismissed?.dismissedAt === 'number', `dismiss stores install hint preference: ${JSON.stringify(dismissed)}`);
+      await page.reload({ waitUntil: 'networkidle' });
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Safari Hint Again');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Safari Hint Again'`);
+      await page.waitForFunction(() => document.querySelector('[data-save-chip]')?.getAttribute('data-save-chip') === 'saved', null, { timeout: 5000 });
+      await gotoRoute(page, '/builds');
+      await page.waitForSelector('.build-card');
+      await page.waitForTimeout(500);
+      assert((await page.locator('[data-install-hint-banner]').count()) === 0, 'dismissed Safari install hint stays hidden after reload');
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-storage-health]');
+      await page.waitForSelector('[data-install-app]');
+      const installCard = page.locator('[data-install-app]');
+      const chip390 = await page.evaluate(() => {
+        const chip = document.querySelector('.topbar-save-chip');
+        const label = document.querySelector('.topbar-save-chip-label');
+        const rect = chip?.getBoundingClientRect();
+        return {
+          width: rect?.width || 0, height: rect?.height || 0,
+          labelDisplay: label ? getComputedStyle(label).display : '',
+          aria: chip?.getAttribute('aria-label') || '',
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          tiles: document.querySelectorAll('[data-health-tile]').length,
+          leftTools: document.querySelectorAll('.topbar-tools-left .topbar-tool').length,
+          rightTools: document.querySelectorAll('.topbar-tools-right .topbar-tool').length,
+        };
+      });
+      assert(chip390.width >= 28 && chip390.width <= 40 && chip390.height >= 28 && chip390.height <= 40 && chip390.labelDisplay === 'none' && /^Save status: /.test(chip390.aria) && chip390.overflow <= 1 && chip390.tiles === 7 && chip390.leftTools === 2 && chip390.rightTools === 4, `390px topbar Save chip is icon-only with no overflow + tools 2/4 + Storage Health tiles: ${JSON.stringify(chip390)}`);
+      assert((await installCard.getAttribute('data-install-platform')) === 'ios-safari' && /Install steps hidden on this device/.test(norm(await installCard.innerText())) && (await installCard.locator('.settings-install-show').count()) === 1, `dismissed Safari hint can be shown again from Storage Health: ${norm(await installCard.innerText()).slice(0, 200)}`);
+      await installCard.locator('.settings-install-show').click();
+      await page.waitForSelector('[data-install-app] .settings-install-steps');
+      assert(/Back up or sync your builds FIRST/.test(norm(await installCard.locator('.settings-install-warning').innerText())), 'Storage Health manual Safari steps keep backup-first warning');
+      await assertNoOverflow(page, 'iOS Safari settings 390');
+      await assertNoNativeTitles(page, 'iOS Safari settings');
+      await context.close();
+    }
+
+    ok('Storage Health v4.8: 7 tiles (Local save Saved, Storage protection, IndexedDB persistence, Last local commit, 1 build/1-of-3 snapshots, export Never->Overdue/Export now clears, cloud local-only) + save pipeline; topbar .topbar-save-chip Saved/Saving/Journal 1/Not saved states, not .topbar-tool, click opens Storage Health, 390px icon-only no overflow, tool counts 2/4; auto-persist once after first saved build (not on load, remembered across reload, Protected: Yes); Chrome beforeinstallprompt capture -> Ready to install -> Install app -> Installed; Safari/iOS one-time dismissible install hint banner with backup-first warning + dismissed memory + Storage Health manual steps + overflow/no-title guards');
+  }
+
+  // ---------------------------------------------------------------- v4.8 cloud backup: opt-in, batched outbox, 429/503 paused local-first, Account versions/trash
+  if (want('cloud-v48')) {
+    // A) Profile one-time opt-in card (default Turn on automatic backup / Local-only) is remembered.
+    {
+      const backup = createBackupMock();
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, {
+        seedBuilds: [MAIN_BUILD],
+        seedStorage: { [AUTH_KEY]: validAuthSeed() },
+        apiMock: { enabled: true, backup },
+      });
+      await gotoRoute(page, '/profile');
+      await page.waitForSelector('.account-page');
+      await page.waitForSelector('[data-auto-backup-optin]', { timeout: 8000 });
+      const optin = page.locator('[data-auto-backup-optin]');
+      const optinText = norm(await optin.innerText());
+      assert(/Turn on automatic backup\?/.test(optinText) && /One-time choice for this account on this device/.test(optinText) && /150 builds, 4 MB active, 16 MB total/.test(optinText) && (await optin.locator('button', { hasText: /^Turn on automatic backup$/ }).count()) === 1 && (await optin.locator('button', { hasText: /^Local-only$/ }).count()) === 1, `profile opt-in card defaults to Turn on automatic backup + Local-only: ${optinText.slice(0, 260)}`);
+      assert((await page.locator('.modal-card').count()) === 0, 'opt-in modal suppressed on /profile (inline card handles choice)');
+      assert(backup.syncCalls.length === 1 && !backup.syncCalls[0].mutations && backup.builds.size === 0, `nothing uploads before opt-in choice: ${JSON.stringify(backup.syncCalls)}`);
+      await optin.locator('button', { hasText: /^Local-only$/ }).click();
+      await page.waitForSelector('[data-auto-backup-local]', { timeout: 5000 });
+      const local = await readCloudSyncState(page);
+      assert(local?.autoBackup === 'local_only', `Local-only choice persists: ${local?.autoBackup}`);
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-auto-backup-local]', { timeout: 8000 });
+      assert((await page.locator('[data-auto-backup-optin]').count()) === 0 && backup.builds.size === 0, 'opt-in choice is remembered after reload and uploads nothing');
+      await context.close();
+    }
+
+    // B) Opt-in modal default (closing = local-only), remembered; enable uploads all builds in one batched outbox, then 429 pauses sync local-first.
+    {
+      const backup = createBackupMock();
+      let releaseGate;
+      const gate = new Promise((resolve) => { releaseGate = resolve; });
+      let firstMutationCall = true;
+      let mutationSyncBody = null;
+      let syncStarted = false;
+      backup.onSync = async (body) => {
+        if (!Array.isArray(body.mutations) || body.mutations.length === 0) return null;
+        if (firstMutationCall) {
+          firstMutationCall = false;
+          mutationSyncBody = body;
+          syncStarted = true;
+          await gate;
+          return null;
+        }
+        return {
+          status: 429,
+          body: {
+            ok: false, error: 'sync_budget_exceeded',
+            message: 'Daily sync budget reached. Try again after the UTC day resets.',
+            retryAfter: 3600, resetsAt: smokeIso(3600 * 1000),
+            daily: smokeDaily({ creditsRemaining: 0, creditsUsed: 200, syncCallsRemaining: 1999, syncCallsUsed: 1 }),
+            limits: SMOKE_LIMITS,
+          },
+        };
+      };
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, {
+        seedBuilds: [MAIN_BUILD, ALPHA_BUILD],
+        seedStorage: { [AUTH_KEY]: validAuthSeed() },
+        apiMock: { enabled: true, backup },
+        ignoreConsole: (m) => /Failed to load resource.*status of 429/i.test(m.text()),
+      });
+      await gotoHome(page);
+      await page.waitForSelector('.build-card');
+      await page.waitForSelector('.modal-card .modal-title', { timeout: 8000 });
+      const modalTitle = norm(await page.locator('.modal-card .modal-title').innerText());
+      const modalText = norm(await page.locator('.modal-card').innerText());
+      assert(modalTitle === 'Turn on automatic backup?' && /One-time choice for this account on this device/.test(modalText) && /all 2 local builds/.test(modalText) && /150 builds, 4 MB active, 16 MB total/.test(modalText) && (await page.locator('.modal-card .modal-foot button', { hasText: /^Local-only$/ }).count()) === 1 && (await page.locator('.modal-card .modal-foot button', { hasText: /^Turn on automatic backup$/ }).count()) === 1, `one-time auto-backup opt-in modal defaults to Turn on automatic backup + Local-only: ${modalText.slice(0, 300)}`);
+      assert(backup.syncCalls.length === 1 && !backup.syncCalls[0].mutations && backup.builds.size === 0, `initial pull is read-only before opt-in: ${JSON.stringify(backup.syncCalls.map((c) => c.mutations || []))}`);
+      const unsetState = await readCloudSyncState(page);
+      assert(unsetState?.autoBackup === 'unset', 'autoBackup stays unset until choice');
+      // Closing the modal chooses Local-only (safe default; nothing uploads).
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.modal-card', { state: 'detached', timeout: 5000 });
+      await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) || 'null')?.autoBackup === 'local_only', CLOUD_SYNC_KEY, { timeout: 5000 });
+      assert(backup.syncCalls.length === 1 && backup.builds.size === 0, 'closing opt-in modal = local-only with no uploads');
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForSelector('.build-card');
+      await page.waitForTimeout(450);
+      assert((await page.locator('.modal-card').count()) === 0 && backup.syncCalls.length === 1, 'closed opt-in is remembered on reload (no modal, no sync)');
+      // Enable from Profile: ALL local builds upload in one batch; persisted outbox exists before the response.
+      await gotoRoute(page, '/profile');
+      await page.waitForSelector('[data-auto-backup-local]', { timeout: 8000 });
+      await page.locator('[data-auto-backup-local] button', { hasText: 'Turn on automatic backup (2 builds)' }).click();
+      const deadline = Date.now() + 6000;
+      while (!syncStarted && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+      assert(syncStarted && mutationSyncBody && mutationSyncBody.mutations.length === 2 && mutationSyncBody.mutations.every((m) => m.op === 'put' && m.buildId && typeof m.clientMutationId === 'string' && m.clientMutationId.length > 0), `enabling auto-backup sends both builds in one batch with clientMutationIds: ${JSON.stringify(mutationSyncBody?.mutations?.map((m) => ({ op: m.op, id: m.buildId, cmid: m.clientMutationId })))}`);
+      await page.waitForFunction((key) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s && Array.isArray(s.outbox) && s.outbox.length === 2;
+      }, CLOUD_SYNC_KEY, { timeout: 5000 });
+      const pendingOutbox = await readCloudSyncState(page);
+      assert(pendingOutbox.autoBackup === 'enabled' && pendingOutbox.outbox.length === 2 && pendingOutbox.outbox.every((e) => e.op === 'put' && /^[A-Za-z0-9_.:-]{1,128}$/.test(e.clientMutationId)) && pendingOutbox.outbox.map((e) => e.buildId).sort().join(',') === [MAIN_BUILD.id, ALPHA_BUILD.id].sort().join(','), `persisted outbox holds both pending puts with ids before send completes: ${JSON.stringify(pendingOutbox.outbox.map((e) => ({ id: e.buildId, op: e.op, cmid: e.clientMutationId })))}`);
+      releaseGate();
+      await page.waitForFunction((key) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s && s.outbox.length === 0 && s.builds && s.builds[Object.keys(s.builds)[0]];
+      }, CLOUD_SYNC_KEY, { timeout: 8000 });
+      const syncedState = await readCloudSyncState(page);
+      assert(syncedState.builds[MAIN_BUILD.id]?.version === 1 && syncedState.builds[ALPHA_BUILD.id]?.version === 1 && backup.builds.size === 2 && backup.ops.length === 2 && syncedState.outbox.length === 0, `batched sync completes, uploads both builds and drains outbox: ${JSON.stringify({ versions: Object.values(syncedState.builds).map((e) => e.version), server: backup.builds.size, ops: backup.ops.length })}`);
+      await page.waitForSelector('.account-page button', { hasText: 'Switch to local-only' });
+      // Edit triggers a new mutation sync -> 429 budget pause; local editing still saves.
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Paused Edit');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Paused Edit'`);
+      await page.waitForFunction((key) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s?.pause?.kind === 'budget' && s?.pause?.error === 'sync_budget_exceeded';
+      }, CLOUD_SYNC_KEY, { timeout: 5000 });
+      const pausedState = await readCloudSyncState(page);
+      assert(pausedState.outbox.some((e) => e.buildId === MAIN_BUILD.id) && pausedState.pause.until > Date.now(), `429 sets budget pause with reset time and keeps the pending put in outbox: ${JSON.stringify(pausedState.pause)}`);
+      const syncCallsAtPause = backup.syncCalls.length;
+      await page.locator('.wb-name-input').fill('Smoke Paused Edit Local');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Paused Edit Local'`);
+      await page.waitForTimeout(1200);
+      assert(backup.syncCalls.length === syncCallsAtPause && (await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Paused Edit Local', 'local saving works while sync is paused and auto-retry stops until reset');
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-storage-health]');
+      await page.waitForSelector('[data-cloud-paused]', { timeout: 5000 });
+      const pausedText = norm(await page.locator('[data-cloud-health]').innerText());
+      const cloudStatusAttr = await page.locator('[data-cloud-health] .settings-cloud-status').getAttribute('data-cloud-status');
+      assert(cloudStatusAttr === 'warn' && /Paused/.test(pausedText) && /Cloud backup paused until .+Auto-retry stops until then; local saving keeps working\./.test(pausedText) && /queued change/i.test(pausedText) && /0 \/ 150 builds/.test(pausedText) && /Daily credits: 0 \/ 200 left/i.test(pausedText), `Storage Health shows paused state, queued outbox, usage rows/limits and daily credits: ${pausedText.slice(0, 700)}`);
+      assert((await page.locator('.settings-cloud-usage-row').count()) === 5 && /Saved/.test(norm(await page.locator('[data-health-tile="save"]').innerText())), 'Storage Health keeps 5 cloud usage rows and Saved local status while paused');
+      await context.close();
+    }
+
+    // C) 503 cloud_backup_paused global pause keeps outbox + local saves working.
+    {
+      const backup = createBackupMock();
+      const future = smokeIso(900 * 1000);
+      backup.onSync = async () => ({
+        status: 503,
+        body: {
+          ok: false, error: 'cloud_backup_paused',
+          message: 'Cloud backup is temporarily paused; existing builds remain readable. Try again after the pause clears or the UTC day resets.',
+          retryAfter: 900, resetsAt: future,
+          global: { ok: false, paused: true, resetsAt: future, reason: 'global_bytes' },
+          limits: SMOKE_LIMITS,
+        },
+      });
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, {
+        seedBuilds: [MAIN_BUILD],
+        seedStorage: {
+          [AUTH_KEY]: validAuthSeed(),
+          [CLOUD_SYNC_KEY]: {
+            version: 1, accountId: 'user_smoke', initialized: true, cursor: null, builds: {}, conflicts: {}, dismissed: {},
+            failed: {}, uploadPromptPending: false, autoBackup: 'enabled', autoBackupDecidedAt: smokeIso(),
+            outbox: [], pause: null, usage: null, limits: null, global: null, daily: null, usageUpdatedAt: null, lastSyncedAt: null,
+          },
+        },
+        apiMock: { enabled: true, backup },
+        ignoreConsole: (m) => /Failed to load resource.*status of 503/i.test(m.text()),
+      });
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-storage-health]');
+      await page.waitForSelector('[data-cloud-paused]', { timeout: 8000 });
+      await page.waitForFunction((key) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s?.pause?.kind === 'paused' && s?.pause?.error === 'cloud_backup_paused' && s.outbox.length >= 1;
+      }, CLOUD_SYNC_KEY, { timeout: 8000 });
+      const state503 = await readCloudSyncState(page);
+      const pausedText503 = norm(await page.locator('[data-cloud-health]').innerText());
+      assert(state503.pause.kind === 'paused' && state503.pause.until > Date.now() && /Cloud backup paused until .+Auto-retry stops until then; local saving keeps working\./.test(pausedText503) && /queued change/i.test(pausedText503), `503 global pause shows paused warning + queued outbox: ${pausedText503.slice(0, 400)}`);
+      const syncCalls503 = backup.syncCalls.length;
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.locator('.wb-name-input').fill('Smoke Paused 503 Local');
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Paused 503 Local'`);
+      await page.waitForTimeout(1100);
+      assert(backup.syncCalls.length === syncCalls503 && (await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Paused 503 Local', '503 pause stops auto-retry while local edits keep saving');
+      const state503After = await readCloudSyncState(page);
+      assert(state503After.pause?.kind === 'paused' && state503After.outbox.length >= 1, '503 pause/outbox persists in local state');
+      await context.close();
+    }
+
+    // D) Account version history (preview/restore + 409 conflict resend) and trash (countdown/restore/purge) against mocked Worker API.
+    {
+      const oldBuild = { ...MAIN_BUILD, name: 'Smoke Evoker Old Version', updatedAt: '2026-06-01T00:00:00.000Z' };
+      const TRASH_BUILD = makeBuild({
+        id: 'build_smoke_trash1', name: 'Smoke Trashed Build', specId: 'spec:cleric',
+        creatureIds: SET_B, gear: 'light', updatedAt: '2026-06-02T12:00:00.000Z',
+      });
+      const TRASH2_BUILD = makeBuild({
+        id: 'build_smoke_trash2', name: 'Smoke Purged Build', specId: 'spec:animator',
+        creatureIds: SET_C, gear: 'none', updatedAt: '2026-06-03T12:00:00.000Z',
+      });
+      const mainItem = makeCloudItem(MAIN_BUILD, { version: 2, title: MAIN_BUILD.name });
+      const trash1Item = makeCloudItem(TRASH_BUILD, {
+        version: 2, title: TRASH_BUILD.name, deletedAt: smokeIso(-24 * 60 * 60 * 1000), updatedAt: smokeIso(-24 * 60 * 60 * 1000),
+      });
+      const trash2Item = makeCloudItem(TRASH2_BUILD, {
+        version: 2, title: TRASH2_BUILD.name, deletedAt: smokeIso(-2 * 24 * 60 * 60 * 1000), updatedAt: smokeIso(-2 * 24 * 60 * 60 * 1000),
+      });
+      const usage = smokeUsage({
+        buildsCount: 1, bytesUsed: 12000, versionsCount: 2, versionsBytes: 11000, trashCount: 2, trashBytes: 24000,
+        totalBuilds: 3, totalBytes: 47000, rows: 5,
+      });
+      const backup = createBackupMock({ builds: new Map([[MAIN_BUILD.id, mainItem], [trash1Item.id, trash1Item], [trash2Item.id, trash2Item]]), usage });
+      backup.versionItems[MAIN_BUILD.id] = [
+        { buildId: MAIN_BUILD.id, version: 2, title: MAIN_BUILD.name, sizeBytes: 12000, buildBytes: 11000, metaBytes: 1000, createdAt: smokeIso(-86400000 * 2), updatedAt: smokeIso(-86400000), current: true },
+        { buildId: MAIN_BUILD.id, version: 1, title: 'Smoke Evoker Old', sizeBytes: 11000, buildBytes: 10000, metaBytes: 1000, createdAt: smokeIso(-86400000 * 4), updatedAt: smokeIso(-86400000 * 3), current: false },
+      ];
+      backup.versionDetails[MAIN_BUILD.id] = [
+        { version: 2, title: MAIN_BUILD.name, build: MAIN_BUILD, meta: {}, createdAt: smokeIso(-86400000 * 2), updatedAt: smokeIso(-86400000) },
+        { version: 1, title: 'Smoke Evoker Old', build: oldBuild, meta: {}, createdAt: smokeIso(-86400000 * 4), updatedAt: smokeIso(-86400000 * 3) },
+      ];
+      let conflictSent = false;
+      backup.onSync = async (body, mock) => {
+        const m = (body.mutations || []).find((x) => x.op === 'restore' && x.version === 1 && !x.fromTrash);
+        if (m && !conflictSent) {
+          conflictSent = true;
+          const server = { ...mock.builds.get(MAIN_BUILD.id), version: 3, updatedAt: smokeIso() };
+          mock.builds.set(MAIN_BUILD.id, server);
+          return {
+            status: 200,
+            body: {
+              ok: true, results: [{ clientMutationId: m.clientMutationId, status: 409, ok: false, error: 'version_conflict', message: 'Build changed in the cloud.', server }],
+              items: [], latestUpdatedAt: smokeIso(), hasMore: false, nextSince: null,
+              usage: mock.usage, limits: mock.limits, global: mock.global, daily: mock.daily,
+            },
+          };
+        }
+        return null;
+      };
+      const seedCloudState = {
+        version: 1, accountId: 'user_smoke', initialized: true, cursor: null,
+        builds: { [MAIN_BUILD.id]: { version: 2, hash: smokeHashBuild(MAIN_BUILD), serverUpdatedAt: smokeIso(), deleted: false, title: MAIN_BUILD.name } },
+        conflicts: {}, dismissed: {}, failed: {}, uploadPromptPending: false, autoBackup: 'enabled', autoBackupDecidedAt: smokeIso(),
+        outbox: [], pause: null, usage, limits: SMOKE_LIMITS, global: smokeGlobal(), daily: smokeDaily(), usageUpdatedAt: smokeIso(), lastSyncedAt: smokeIso(),
+      };
+      const { context, page } = await newPage({ width: 1440, height: 1000 }, {
+        seedBuilds: [MAIN_BUILD],
+        seedStorage: { [AUTH_KEY]: validAuthSeed(), [CLOUD_SYNC_KEY]: seedCloudState },
+        apiMock: { enabled: true, backup },
+      });
+      await gotoRoute(page, '/profile');
+      await page.waitForSelector('.account-page');
+      await page.waitForSelector('[data-account-versions]', { timeout: 8000 });
+      await page.waitForSelector('[data-account-trash]', { timeout: 8000 });
+      assert((await page.locator('[data-auto-backup-optin]').count()) === 0 && /Cloud version history/.test(norm(await page.locator('[data-account-versions]').innerText())) && /Each build keeps its last 5 cloud versions/.test(norm(await page.locator('[data-account-versions]').innerText())), 'Account page shows version history (last 5) with auto-backup already decided');
+      const versionBuild = page.locator('[data-account-versions] .account-version-build').first();
+      assert(/Smoke Evoker Squad/.test(norm(await versionBuild.innerText())) && /v2/.test(norm(await versionBuild.innerText())), `version history lists active cloud build: ${norm(await versionBuild.innerText()).slice(0, 160)}`);
+      await page.locator(`[data-account-versions] button[aria-label="Show cloud versions for ${MAIN_BUILD.name}"]`).click();
+      await page.waitForSelector('.account-version-row', { timeout: 5000 });
+      const versionRows = await page.locator('.account-version-row').evaluateAll((els) => els.map((el) => ({ version: el.getAttribute('data-version-number'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() })));
+      assert(versionRows.length === 2 && versionRows[0].version === '2' && versionRows[1].version === '1' && /current/.test(versionRows[0].text) && /Smoke Evoker Old/.test(versionRows[1].text) && /Keeps last 5 versions/.test(norm(await page.locator('[data-account-versions]').innerText())), `version rows list v2 current + v1 old with coalesce/limit note: ${JSON.stringify(versionRows)}`);
+      // Preview v1.
+      await page.locator(`button[aria-label="Preview ${MAIN_BUILD.name} version 1"]`).click();
+      await page.waitForSelector('.modal-card .modal-title');
+      await page.waitForFunction(() => /Smoke Evoker Old Version/.test(document.querySelector('.modal-card')?.textContent || ''), null, { timeout: 5000 });
+      const previewTitle = norm(await page.locator('.modal-card .modal-title').innerText());
+      const previewText = norm(await page.locator('.modal-card').innerText());
+      assert(previewTitle === 'Preview v1' && /Smoke Evoker Old/.test(previewText) && /Smoke Evoker Old Version/.test(previewText) && /6 party slots/.test(previewText), `version preview shows metadata + build payload summary: ${previewText.slice(0, 260)}`);
+      await page.locator('.modal-card .modal-foot button', { hasText: 'Close' }).click();
+      await page.waitForSelector('.modal-card', { state: 'detached', timeout: 5000 });
+      // Restore v1 -> 409 conflict -> resend on top of v3 -> v4 applied locally.
+      await page.locator(`button[aria-label="Restore ${MAIN_BUILD.name} version 1"]`).click();
+      await page.waitForSelector('.modal-card');
+      assert(/Restore cloud version\?/.test(norm(await page.locator('.modal-card .modal-title').innerText())) && /kept in version history \(last 5 kept\)/.test(norm(await page.locator('.modal-card').innerText())), 'restore version confirmation explains history retention');
+      await page.locator('.modal-card .modal-foot button', { hasText: 'Restore version' }).click();
+      await page.waitForFunction(() => /Cloud copy changed/.test(document.querySelector('.modal-card .modal-title')?.textContent || ''), null, { timeout: 8000 });
+      const conflictText = norm(await page.locator('.modal-card').innerText());
+      assert(/cloud copy is v3/.test(conflictText) && (await page.locator('.modal-card .modal-foot button', { hasText: 'Use cloud copy v3' }).count()) === 1 && (await page.locator('.modal-card .modal-foot button', { hasText: 'Restore v1 on top of v3' }).count()) === 1, `restore 409 conflict offers use cloud copy or resend on top of server version: ${conflictText.slice(0, 260)}`);
+      await page.locator('.modal-card .modal-foot button', { hasText: 'Restore v1 on top of v3' }).click();
+      await page.waitForSelector('.modal-card', { state: 'detached', timeout: 8000 });
+      await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Evoker Old Version'`);
+      await page.waitForFunction(({ key, id }) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s && s.builds && s.builds[id] && s.builds[id].version === 4 && s.outbox.length === 0;
+      }, { key: CLOUD_SYNC_KEY, id: MAIN_BUILD.id }, { timeout: 8000 }).catch(() => {});
+      const restoredState = await readCloudSyncState(page);
+      const restoredMain = backup.builds.get(MAIN_BUILD.id);
+      const noticeText = norm(await page.locator('.account-page').innerText());
+      assert(restoredState.builds[MAIN_BUILD.id]?.version === 4 && restoredState.outbox.length === 0 && restoredMain.version === 4 && restoredMain.title === 'Smoke Evoker Old' && restoredMain.build?.name === 'Smoke Evoker Old Version' && /Restored version v1 to your cloud copy and this device\./.test(noticeText), `conflict resend restores v1 as cloud v4 + updates local copy: ${JSON.stringify({ stateVersion: restoredState.builds[MAIN_BUILD.id]?.version, server: { v: restoredMain.version, title: restoredMain.title, name: restoredMain.build?.name }, notice: noticeText.includes('Restored version v1') })}`);
+      // Trash: countdown rows, restore one, purge the other forever.
+      await page.waitForSelector('[data-account-trash] .account-trash-row', { timeout: 5000 });
+      const trashRows = await page.locator('[data-account-trash] .account-trash-row').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-trash-id'), text: (el.textContent || '').replace(/\s+/g, ' ').trim(), countdown: (el.querySelector('.account-trash-countdown')?.textContent || '').replace(/\s+/g, ' ').trim() })));
+      assert(trashRows.length === 2 && trashRows.some((r) => r.id === TRASH_BUILD.id && /Smoke Trashed Build/.test(r.text) && /\d+ days? left/.test(r.countdown)) && trashRows.some((r) => r.id === TRASH2_BUILD.id && /Smoke Purged Build/.test(r.text)) && /30 days/.test(norm(await page.locator('[data-account-trash]').innerText())), `trash lists both items with 30-day countdown: ${JSON.stringify(trashRows)}`);
+      await page.locator(`button[aria-label="Restore ${TRASH_BUILD.name} from trash"]`).click();
+      await waitStored(page, TRASH_BUILD.id, `b.name === 'Smoke Trashed Build'`);
+      await page.waitForFunction((id) => !document.querySelector(`[data-trash-id="${id}"]`), TRASH_BUILD.id, { timeout: 5000 });
+      const restoredTrashItem = backup.builds.get(TRASH_BUILD.id);
+      assert(restoredTrashItem && restoredTrashItem.deletedAt === null && restoredTrashItem.version === 3 && (await page.locator('[data-account-trash] .account-trash-row').count()) === 1, `trash restore returns item to cloud + local library: ${JSON.stringify({ version: restoredTrashItem?.version, deletedAt: restoredTrashItem?.deletedAt })}`);
+      await page.locator(`button[aria-label="Delete ${TRASH2_BUILD.name} forever"]`).click();
+      await page.waitForSelector('.modal-card');
+      const purgeText = norm(await page.locator('.modal-card').innerText());
+      assert(/Delete forever\?/.test(norm(await page.locator('.modal-card .modal-title').innerText())) && /Permanently delete .+Smoke Purged Build.+ cloud version history/.test(purgeText) && /cannot be undone/.test(purgeText), `Delete forever confirms permanent purge: ${purgeText.slice(0, 220)}`);
+      await page.locator('.modal-card .modal-foot button', { hasText: 'Delete forever' }).click();
+      await page.waitForSelector('.modal-card', { state: 'detached', timeout: 5000 });
+      await page.waitForFunction((id) => !document.querySelector(`[data-trash-id="${id}"]`), TRASH2_BUILD.id, { timeout: 5000 });
+      assert(!backup.builds.has(TRASH2_BUILD.id) && (await page.locator('[data-account-trash] .account-trash-row').count()) === 0 && (await page.locator('[data-account-trash]').innerText()).includes('Trash is empty'), 'purge removes trash item forever and empties trash panel');
+      // Usage & limits panel shows free-tier values + limits.
+      const usageText = norm(await page.locator('[data-account-usage]').innerText());
+      assert(/Active cloud builds/.test(usageText) && /1 \/ 150/.test(usageText) && /256/.test(usageText) && /5 \/ build/.test(usageText) && /30 days/.test(usageText) && /Daily credits\s+200 \/ 200 left/.test(usageText) && /Daily sync calls\s+2,000 \/ 2,000 left/.test(usageText) && /Free-tier cloud backup is limited/.test(usageText), `Account Usage & limits shows free-tier caps/budgets/versions/trash: ${usageText.slice(0, 500)}`);
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-cloud-health]');
+      await page.waitForSelector('.settings-cloud-usage-row', { timeout: 5000 });
+      const cloudHealthText = norm(await page.locator('[data-cloud-health]').innerText());
+      assert((await page.locator('.settings-cloud-usage-row').count()) === 5 && /1 \/ 150 builds/.test(cloudHealthText) && /Daily credits: 200 \/ 200 left/.test(cloudHealthText) && /sync calls 2000 \/ 2000/.test(cloudHealthText), `Storage Health cloud card mirrors usage/limits/daily credits: ${cloudHealthText.slice(0, 320)}`);
+      await context.close();
+    }
+
+    ok('Cloud backup v4.8: Profile auto-backup opt-in card default Turn on automatic backup / Local-only + one-time remembered; opt-in modal on non-profile (closing = Local-only, remembered, no uploads before choice); enabling uploads all builds in one batch with persisted clientMutationId outbox drained on success; 429 sync_budget_exceeded pauses sync (until reset, auto-retry stops) while local edits keep saving and Storage Health shows paused + queued outbox + 5 usage rows + daily credits; 503 cloud_backup_paused global pause keeps outbox + local saves; Account version history last 5/15-min coalesce/preview/restore + 409 conflict resend as v4 updates device; trash countdown/restore/purge forever; Usage & limits free-tier caps');
   }
 
   // ---------------------------------------------------------------- Shell: palette tabs/counts/settings jumps, redirects, workspace bar, footer pinned
