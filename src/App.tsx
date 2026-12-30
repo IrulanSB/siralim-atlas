@@ -20,6 +20,7 @@ import { RiddleSolverModal } from './features/riddles/RiddleSolverModal';
 import { KeywordSearchProvider } from './features/search/KeywordSearchContext';
 import { compareRedirectSearch } from './features/home/homeTabs';
 import { dataRedirectTarget } from './features/data/dataSections';
+import { setSearchParam } from './features/sim/replay/urlState';
 
 // Route-level code splitting: the shell, Workbench route helpers and Home each load on
 // demand. Workbox precaches all built JS chunks, so offline navigation still works.
@@ -28,7 +29,6 @@ const CommandPalette = lazy(() => import('./features/command/CommandPalette').th
 const WorkbenchPage = lazy(() => import('./features/workbench/WorkbenchPage').then((m) => ({ default: m.WorkbenchPage })));
 const PlaybookPage = lazy(() => import('./features/playbook/PlaybookPage').then((m) => ({ default: m.PlaybookPage })));
 const NumbersPage = lazy(() => import('./features/sim/NumbersPage').then((m) => ({ default: m.NumbersPage })));
-const OptimizePage = lazy(() => import('./features/sim/OptimizePage').then((m) => ({ default: m.OptimizePage })));
 const ComparePage = lazy(() => import('./features/sim/ComparePage').then((m) => ({ default: m.ComparePage })));
 const CodexPage = lazy(() => import('./features/codex/CodexPage').then((m) => ({ default: m.CodexPage })));
 const SubmitPage = lazy(() => import('./features/submit/SubmitPage').then((m) => ({ default: m.SubmitPage })));
@@ -60,6 +60,19 @@ function FusionRedirect() {
   const n = raw != null ? Number(raw) : NaN;
   const slot = Number.isFinite(n) && n >= 1 ? Math.trunc(n) : null;
   return <Navigate to={`/build/${id ?? ''}${slot != null ? `?slot=${slot}` : ''}`} replace />;
+}
+
+/** Legacy `/build/:id/optimize` links open the Numbers Optimize sub-tab, keeping search/hash/state. */
+function OptimizeRedirect() {
+  const { id } = useParams<{ id: string }>();
+  const { search, hash, state } = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: `/build/${id ?? ''}/numbers`, search: setSearchParam(search, 'tab', 'optimize'), hash }}
+      replace
+      state={state}
+    />
+  );
 }
 
 /** Keyed Compare wrapper so picks/state never bleed between /build/:id/compare and builds. */
@@ -467,7 +480,7 @@ function RoutedApp() {
               <Route path="/build/:id/submit" element={<ShardGate shards={SCENARIO_SHARDS}><SubmitPage /></ShardGate>} />
               <Route path="/build/:id/fusion" element={<FusionRedirect />} />
               <Route path="/build/:id/numbers" element={<ShardGate shards={SCENARIO_SHARDS}><NumbersPage /></ShardGate>} />
-              <Route path="/build/:id/optimize" element={<ShardGate shards={SCENARIO_SHARDS}><OptimizePage /></ShardGate>} />
+              <Route path="/build/:id/optimize" element={<OptimizeRedirect />} />
               <Route path="/build/:id/upgrade" element={<UpgradePage />} />
               <Route path="/build/:id/playbook" element={<ShardGate shards={SCENARIO_SHARDS}><PlaybookPage /></ShardGate>} />
               <Route path="/build/:id/acquisition" element={<AcquisitionPage />} />

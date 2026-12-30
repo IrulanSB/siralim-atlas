@@ -635,6 +635,11 @@ describe('replay outcome banner, metrics, URL state, fxAtlas and run context', (
     expect(readNumbersUrlState('')).toEqual({ tab: 'breakdown', beat: null, rng: 'expected', scenario: null });
     expect(readNumbersUrlState('?tab=bogus&beat=-3&rng=nope')).toEqual({ tab: 'breakdown', beat: null, rng: 'expected', scenario: null });
     expect(parseNumbersTab('Coverage')).toBe('coverage');
+    expect(parseNumbersTab('optimize')).toBe('optimize');
+    expect(parseNumbersTab('OPTIMIZE')).toBe('optimize');
+    expect(readNumbersUrlState('?tab=optimize')).toEqual({ tab: 'optimize', beat: null, rng: 'expected', scenario: null });
+    expect(writeNumbersUrlState({ tab: 'optimize' })).toBe('?tab=optimize');
+    expect(writeNumbersUrlState({ tab: 'optimize', search: '?pick=dummy', scenario: 'dummy' })).toBe('?pick=dummy&tab=optimize&scenario=dummy');
     expect(parseRngMode('BEST')).toBe('best');
     expect(parseBeat('12.9')).toBe(12);
     expect(parseBeat('nope')).toBeNull();

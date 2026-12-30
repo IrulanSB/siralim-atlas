@@ -226,7 +226,7 @@ describe('command palette index + search', () => {
     expect(noBuildOptimize.groups.some((g) => g.id === 'tools' && g.items.some((i) => i.label === 'Optimize'))).toBe(true);
 
     expect(buildToolRoute('numbers', 'build_hell')).toBe('/build/build_hell/numbers');
-    expect(buildToolRoute('optimize', 'build_hell')).toBe('/build/build_hell/optimize');
+    expect(buildToolRoute('optimize', 'build_hell')).toBe('/build/build_hell/numbers?tab=optimize');
     expect(buildToolRoute('upgrade', 'build_hell')).toBe('/build/build_hell/upgrade');
     expect(buildToolRoute('playbook', 'build_hell')).toBe('/build/build_hell/playbook');
     expect(buildToolRoute('compare', 'build_hell')).toBe('/build/build_hell/compare');

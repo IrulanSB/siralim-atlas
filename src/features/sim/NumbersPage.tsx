@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, ChevronDown, FileText,
@@ -56,10 +56,13 @@ import {
   evaluateBenchmarkLadder, evaluateObjectiveOutcome, readFitScore, runOverrideSummary,
   suggestBenchmarkLadder, describeDifficultySetting, difficultyOptions, instabilityOptions,
   objectiveOptions, describeInstability,
-  readNumbersUrlState, shortScenarioLabel, writeNumbersUrlState,
+  parseNumbersTab, readNumbersUrlState, shortScenarioLabel, writeNumbersUrlState,
 } from './replay';
 import '../sim/sim.css';
 import './numbers.css';
+
+// Lazy-mount the embedded Optimize sub-tab so its chunk/CSS only load when visited.
+const OptimizeWorkspace = lazy(() => import('./OptimizePage').then((m) => ({ default: m.OptimizeWorkspace })));
 
 const NOTICE_VISIBLE_MS = 6000;
 
@@ -95,6 +98,15 @@ function readRouteNotice(state: unknown): string | null {
   if (!state || typeof state !== 'object') return null;
   const notice = (state as { notice?: unknown }).notice;
   return typeof notice === 'string' && notice.trim() ? notice.trim() : null;
+}
+
+/** Detect Compare/Upgrade optimizer handoff route state that must survive URL canonicalization. */
+function looksLikeOptimizeHandoff(state: unknown): boolean {
+  if (!state || typeof state !== 'object') return false;
+  const s = state as { preselectGearPolicy?: unknown; gearPolicy?: unknown; stageId?: unknown; gearCaps?: unknown };
+  const gear = s.preselectGearPolicy ?? s.gearPolicy;
+  if (gear === 'free' || gear === 'upgrade' || gear === 'keep') return true;
+  return typeof s.stageId === 'string' && !!s.gearCaps && typeof s.gearCaps === 'object';
 }
 
 type BreakdownTone = 'gold' | 'violet' | 'enemy' | 'info' | 'ally' | 'status' | 'muted';
@@ -783,6 +795,10 @@ function NumbersCockpit({ id }: { id?: string }) {
   const [changeHints, setChangeHints] = useState<string[]>(initial.changeHints ?? []);
   const [notice, setNotice] = useState<string | null>(() => readRouteNotice(location.state));
   const [tab, setTab] = useState<NumbersTab>(initialUrl.tab);
+  const [optimizeVisited, setOptimizeVisited] = useState<boolean>(() => initialUrl.tab === 'optimize');
+  const [optimizeHandoff, setOptimizeHandoff] = useState<unknown>(() => (
+    looksLikeOptimizeHandoff(location.state) ? location.state : null
+  ));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsBtnRef = useRef<HTMLButtonElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -864,6 +880,7 @@ function NumbersCockpit({ id }: { id?: string }) {
     rngRef.current = url.rng;
     beatRef.current = url.beat;
     setTab(url.tab);
+    if (url.tab === 'optimize') setOptimizeVisited(true);
     setReplayRng(url.rng);
     if (url.beat != null) {
       setReplaySeekSeq(url.beat);
@@ -1210,8 +1227,11 @@ function NumbersCockpit({ id }: { id?: string }) {
   const changeTab = useCallback((nextTab: NumbersTab) => {
     tabRef.current = nextTab;
     setTab(nextTab);
+    if (nextTab === 'optimize') setOptimizeVisited(true);
     syncUrl({ tab: nextTab });
   }, [syncUrl]);
+
+  const clearOptimizeHandoff = useCallback(() => setOptimizeHandoff(null), []);
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
@@ -1332,6 +1352,7 @@ function NumbersCockpit({ id }: { id?: string }) {
     { id: 'log', label: 'Log', icon: <FileText size={13} aria-hidden="true" />, count: e?.log.length ?? 0 },
     { id: 'advisor', label: 'Advisor', icon: <Sparkles size={13} aria-hidden="true" />, count: measuredStrip.length || undefined },
     { id: 'coverage', label: 'Coverage', icon: <ShieldAlert size={13} aria-hidden="true" />, count: coverageTiers ? `${coverageTiers.modeledPct}%` : undefined },
+    { id: 'optimize', label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" /> },
   ];
 
   const tabPanelProps = (panelTab: NumbersTab) => ({
@@ -1351,6 +1372,21 @@ function NumbersCockpit({ id }: { id?: string }) {
     : 'empty';
 
   const credit = sharedMetrics ? { ...sharedMetrics.damage, hasOverkill: sharedMetrics.damage.raw - sharedMetrics.damage.credited > 0.5 || sharedMetrics.damage.overkill > 0.5 } : null;
+
+  // Embedded Optimize sub-tab: lazy-mounts on first visit and stays mounted (hidden) after
+  // switching tabs so config/results/pins and the candidate pool survive tab changes.
+  const optimizePanel = (optimizeVisited || tab === 'optimize') ? (
+    <div {...tabPanelProps('optimize')} hidden={tab !== 'optimize'}>
+      <Suspense fallback={<div className="numbers-optimize-loading" role="status">Loading optimizer…</div>}>
+        <OptimizeWorkspace
+          key={build.id}
+          build={build}
+          routeState={optimizeHandoff}
+          onRouteStateConsumed={clearOptimizeHandoff}
+        />
+      </Suspense>
+    </div>
+  ) : null;
 
   // Scenario chip label: "Amalgam Gardens · RD 64 · Auto-picked ▾"
   const instabilityLevel = options.instability ?? 0;
@@ -1592,11 +1628,27 @@ function NumbersCockpit({ id }: { id?: string }) {
         )}
 
         {!hasCreatures ? (
-          <div className="sim-empty">
-            <EmptyState icon={<Sparkles size={20} />} title="No creatures in this build yet" action={<Link to={`/build/${build.id}`} className="btn btn-primary">Open the workbench <ArrowRight size={14} /></Link>}>
-              Add at least one creature in Edit.
-            </EmptyState>
-          </div>
+          <>
+            <div className="numbers-tabsbar numbers-tabsbar-v4">
+              <SegmentedTabs
+                tabs={tabList}
+                value={tab}
+                onChange={(next) => changeTab(parseNumbersTab(next))}
+                ariaLabel="Numbers sections"
+                idPrefix="numbers-tab"
+              />
+            </div>
+            {tab === 'optimize' ? optimizePanel : (
+              <div {...tabPanelProps(tab)}>
+                <div className="sim-empty">
+                  <EmptyState icon={<Sparkles size={20} />} title="No creatures in this build yet" action={<Link to={`/build/${build.id}`} className="btn btn-primary">Open the workbench <ArrowRight size={14} /></Link>}>
+                    Add at least one creature in Edit.
+                  </EmptyState>
+                </div>
+              </div>
+            )}
+            {tab !== 'optimize' && optimizePanel}
+          </>
         ) : result && e && credit ? (
           <>
             <div className="sim-stats numbers-hero numbers-hero-4" aria-label="Headline outcomes">
@@ -1778,7 +1830,7 @@ function NumbersCockpit({ id }: { id?: string }) {
               <SegmentedTabs
                 tabs={tabList}
                 value={tab}
-                onChange={(next) => changeTab(parseNumbersTabSafe(next))}
+                onChange={(next) => changeTab(parseNumbersTab(next))}
                 ariaLabel="Numbers sections"
                 idPrefix="numbers-tab"
               />
@@ -2276,8 +2328,9 @@ function NumbersCockpit({ id }: { id?: string }) {
               </div>
             )}
 
+            {optimizePanel}
+
             <div className="row-wrap numbers-foot-links">
-              <Link to={`/build/${build.id}/optimize`} className="btn btn-sm btn-gold"><FlaskConical size={13} aria-hidden="true" /> Optimize</Link>
               <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} aria-hidden="true" /> Playbook</Link>
             </div>
           </>
@@ -2308,9 +2361,5 @@ function NumbersCockpit({ id }: { id?: string }) {
       {notice && <div className="toast" role="status"><CheckCircle2 size={14} aria-hidden="true" /> {notice}</div>}
     </div>
   );
-}
-
-function parseNumbersTabSafe(id: string): NumbersTab {
-  return id === 'replay' || id === 'log' || id === 'advisor' || id === 'coverage' ? id : 'breakdown';
 }
 

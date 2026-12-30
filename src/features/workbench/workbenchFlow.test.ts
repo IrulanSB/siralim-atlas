@@ -2071,20 +2071,20 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     expect(firstRun.indexOf(filterSpecs(data.specs, '', 'all')[0].name, firstRowIdx)).toBeGreaterThan(firstRowIdx);
   });
 
-  it('BuildWorkspaceNav renders six tabs with Sheet/subroute active states and no Team/Submit/Compare tabs', () => {
+  it('BuildWorkspaceNav renders five tabs (Optimize folded into Numbers) with Sheet/subroute active states and no Team/Submit/Compare tabs', () => {
     const build = richBuild();
     const activeTabLabels = (html: string) => [...html.matchAll(/<a[^>]*class="build-nav-tab is-active"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1]);
     const activeMobileLabels = (html: string) => [...html.matchAll(/<a[^>]*class="build-nav-mobile-item is-active"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1]);
     const renderNav = (entry?: string) => renderToStaticMarkup(createElement(MemoryRouter, entry ? { initialEntries: [entry] } : null, createElement(BuildWorkspaceNav, { build })));
 
     const sheetHtml = renderNav(`/build/${build.id}`);
-    expect((sheetHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
-    expect((sheetHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
-    for (const label of ['Sheet', 'Numbers', 'Optimize', 'Upgrade', 'Playbook', 'Acquisition']) expect(sheetHtml).toContain(label);
-    for (const banned of ['>Team<', 'mode=team', '>Edit<', 'Submit', `/build/${build.id}/submit`, 'Compare', `/build/${build.id}/compare`, 'Integrated picker']) {
+    expect((sheetHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((sheetHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
+    for (const label of ['Sheet', 'Numbers', 'Upgrade', 'Playbook', 'Acquisition']) expect(sheetHtml).toContain(label);
+    for (const banned of ['>Optimize<', '/optimize', '>Team<', 'mode=team', '>Edit<', 'Submit', `/build/${build.id}/submit`, 'Compare', `/build/${build.id}/compare`, 'Integrated picker']) {
       expect(sheetHtml).not.toContain(banned);
     }
-    for (const route of ['', '/numbers', '/optimize', '/upgrade', '/playbook', '/acquisition']) {
+    for (const route of ['', '/numbers', '/upgrade', '/playbook', '/acquisition']) {
       expect(sheetHtml).toContain(`href="/build/${build.id}${route}"`);
     }
     expect(sheetHtml).toContain('build-nav-mobile');
@@ -2102,17 +2102,22 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     const subroutes: Array<[string, string]> = [['numbers', 'Numbers'], ['acquisition', 'Acquisition']];
     for (const [slug, label] of subroutes) {
       const sub = renderNav(`/build/${build.id}/${slug}`);
-      expect((sub.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+      expect((sub.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
       expect(activeTabLabels(sub)).toEqual([label]);
       expect(activeMobileLabels(sub)).toEqual([label]);
       expect(sub).toContain(`Workspace tabs — ${label}`);
       expect(sub).toContain('aria-current="page"');
     }
+    const optimizeTab = renderNav(`/build/${build.id}/numbers?tab=optimize`);
+    expect((optimizeTab.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect(activeTabLabels(optimizeTab)).toEqual(['Numbers']);
+    expect(activeMobileLabels(optimizeTab)).toEqual(['Numbers']);
+    expect(optimizeTab).toContain('Workspace tabs — Numbers');
     for (const slug of ['compare', 'submit']) {
       const nav = renderNav(`/build/${build.id}/${slug}`);
-      expect((nav.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+      expect((nav.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
       expect((nav.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
-      expect((nav.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+      expect((nav.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
       expect((nav.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
       expect(nav).toContain('Workspace tabs — Tabs');
     }

@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, ListChecks, PencilRuler,
+  ArrowUpRight, BarChart3, ChevronDown, FileText, List, ListChecks, PencilRuler,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -27,9 +27,9 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Sheet · Numbers · Optimize · Upgrade · Playbook · Acquisition.
- * Sheet (`/build/:id`) is the Workbench (roster + categories panel + Inspector); subroutes
- * (Numbers/…) highlight their own tab. Compare lives in the primary top bar (build-scoped on
+ * Shared build workspace bar: build name, Sheet · Numbers · Upgrade · Playbook · Acquisition.
+ * Optimize is the sixth Numbers sub-tab, not a workspace tab. Sheet (`/build/:id`) is the
+ * Workbench (roster + categories panel + Inspector); subroutes (Numbers/…) highlight their own tab. Compare lives in the primary top bar (build-scoped on
  * build routes), not here. Submit build lives in the build dot menu (and the /build/:id/submit
  * route stays directly reachable). The active tab's brass underline is a measured sliding glider
  * (reduced-motion safe). ≤720px the tabs collapse into a dropdown.
@@ -47,7 +47,6 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const tabs: { to: string; label: string; icon: ReactNode; active: boolean }[] = [
     { to: base, label: 'Sheet', icon: <PencilRuler size={13} aria-hidden="true" />, active: onBase },
     { to: `${base}/numbers`, label: 'Numbers', icon: <BarChart3 size={13} aria-hidden="true" />, active: onSubroute(`${base}/numbers`) },
-    { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" />, active: onSubroute(`${base}/optimize`) },
     { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" />, active: onSubroute(`${base}/upgrade`) },
     { to: `${base}/playbook`, label: 'Playbook', icon: <FileText size={13} aria-hidden="true" />, active: onSubroute(`${base}/playbook`) },
     { to: `${base}/acquisition`, label: 'Acquisition', icon: <ListChecks size={13} aria-hidden="true" />, active: onSubroute(`${base}/acquisition`) },

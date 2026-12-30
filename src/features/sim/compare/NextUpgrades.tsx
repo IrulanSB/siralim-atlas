@@ -106,7 +106,7 @@ export function NextUpgradesDetails({
           {isMine && !embedded ? (
             <>
               <Link
-                to={`/build/${entry.build.id}/optimize`}
+                to={`/build/${entry.build.id}/numbers?tab=optimize`}
                 state={{ preselectGearPolicy: 'upgrade', gearPolicy: 'upgrade', from: 'compare' }}
                 className="btn btn-sm btn-gold"
               >

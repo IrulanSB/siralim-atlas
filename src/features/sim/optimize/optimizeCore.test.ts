@@ -36,7 +36,8 @@ import {
   applyPresetSimOverrides, listPresetUiDefs, normalizePresetId, presetUiDef, presetUiDefs,
 } from './optimizePresetUi';
 import {
-  OptimizeJobToastView, OptimizeJobsList, TopbarJobsMenu, type OptimizeJobsListProps, type TopbarJobsMenuProps,
+  OptimizeJobToastView, OptimizeJobsList, TopbarJobsMenu, isOptimizeWorkspaceRoute,
+  type OptimizeJobsListProps, type TopbarJobsMenuProps,
 } from './OptimizeJobsStrip';
 
 function baseConfig(): OptimizeConfig {
@@ -531,10 +532,10 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     onMoveQueuedJob: () => false, onDismissJob: () => undefined, ...overrides,
   });
   const renderList = (props: OptimizeJobsListProps) => renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] }, createElement(OptimizeJobsList, props)),
+    createElement(MemoryRouter, { initialEntries: ['/build/build-1/numbers?tab=optimize'] }, createElement(OptimizeJobsList, props)),
   );
   const renderMenu = (props: TopbarJobsMenuProps) => renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] }, createElement(TopbarJobsMenu, props)),
+    createElement(MemoryRouter, { initialEntries: ['/build/build-1/numbers?tab=optimize'] }, createElement(TopbarJobsMenu, props)),
   );
 
   it('renders topbar trigger, grouped job list and toasts truthfully', () => {
@@ -581,7 +582,7 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     for (const text of [
       'Active', 'Queued', 'Finished', 'Resume optimization for Build active', 'Cancel paused optimization for Build active',
       'Move queued job Build q1 up', 'Move queued job Build q2 down', 'Cancel queued optimization for Build q1', 'Open results',
-      '/build/build-1/optimize', 'worker crashed', 'Dismiss failed job for Build err', 'Dismiss cancelled job for Build cancel',
+      '/build/build-1/numbers?tab=optimize', 'worker crashed', 'Dismiss failed job for Build err', 'Dismiss cancelled job for Build cancel',
       'Results ready', 'Paused', 'Cancel', '37%', 'data-worker-limit="4"',
     ]) expect(list).toContain(text);
     const active = renderList(listProps({
@@ -594,15 +595,23 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     expect(active).toContain('1.5s');
     expect(renderList(listProps({}))).toContain('No optimizer jobs — start a run from Optimize.');
 
-    const doneToast = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/build/build-1/optimize'] },
+    const doneToast = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/build/build-1/numbers?tab=optimize'] },
       createElement(OptimizeJobToastView, {
         inline: true,
         toast: { id: 1, jobId: 'done-1', buildId: 'build-1', buildName: 'Done Build', kind: 'done', message: 'Optimization complete for “Done Build” — results ready.' },
         onDismiss: () => undefined,
       })));
-    for (const text of ['opt-job-toast is-done is-inline', 'Optimization complete', 'Open results', 'Dismiss notification', '/build/build-1/optimize']) {
+    for (const text of ['opt-job-toast is-done is-inline', 'Optimization complete', 'Open results', 'Dismiss notification', '/build/build-1/numbers?tab=optimize']) {
       expect(doneToast).toContain(text);
     }
+    // Fixed job toast is suppressed only while on the Numbers Optimize sub-tab.
+    expect(isOptimizeWorkspaceRoute('/build/build-1/numbers', '?tab=optimize')).toBe(true);
+    expect(isOptimizeWorkspaceRoute('/build/build-1/numbers/', '?tab=optimize&run=abc')).toBe(true);
+    expect(isOptimizeWorkspaceRoute('/build/build-1/numbers', '?tab=OPTIMIZE')).toBe(true);
+    expect(isOptimizeWorkspaceRoute('/build/build-1/numbers', '')).toBe(false);
+    expect(isOptimizeWorkspaceRoute('/build/build-1/numbers', '?tab=replay')).toBe(false);
+    expect(isOptimizeWorkspaceRoute('/build/build-1/optimize', '')).toBe(false);
+    expect(isOptimizeWorkspaceRoute('/build/build-1/upgrade', '?tab=optimize')).toBe(false);
     const errorToast = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/'] },
       createElement(OptimizeJobToastView, {
         toast: { id: 2, jobId: 'err-1', buildId: 'build-1', buildName: 'Broken Build', kind: 'error', message: 'Optimizer failed.' },

@@ -7,6 +7,7 @@ import type { OptimizeJob } from '../../../lib/optimizeJobsCore';
 import type { CancelJobResult } from '../../../lib/optimizeJobs';
 import { useOptimizeJobs } from '../../../lib/optimizeJobs';
 import { InfoTip } from '../../../components/InfoTip';
+import { parseNumbersTab, readSearchParam } from '../replay/urlState';
 import { formatJobElapsed } from './optimizeUi';
 import './jobsStrip.css';
 
@@ -223,7 +224,7 @@ function JobRow({
         )}
         {job.status === 'done' && (
           <Link
-            to={`/build/${encodeURIComponent(job.buildId)}/optimize`}
+            to={`/build/${encodeURIComponent(job.buildId)}/numbers?tab=optimize`}
             className="btn btn-sm btn-primary opt-jobs-open"
             onClick={onClose}
           >
@@ -424,7 +425,7 @@ export function OptimizeJobToastView({
       <span className="opt-job-toast-text">{toast.message}</span>
       {toast.kind === 'done' && (
         <Link
-          to={`/build/${encodeURIComponent(toast.buildId)}/optimize`}
+          to={`/build/${encodeURIComponent(toast.buildId)}/numbers?tab=optimize`}
           className="btn btn-sm btn-primary opt-job-toast-open"
           onClick={onDismiss}
         >
@@ -445,11 +446,17 @@ export function OptimizeJobToast() {
   return <OptimizeJobToastView toast={toast} inline onDismiss={dismissToast} />;
 }
 
+/** Optimize lives on the Numbers route's `?tab=optimize` sub-tab (inline toast owns the slot there). */
+export function isOptimizeWorkspaceRoute(pathname: string, search = ''): boolean {
+  return /^\/build\/[^/]+\/numbers\/?$/.test(pathname)
+    && parseNumbersTab(readSearchParam(search, 'tab')) === 'optimize';
+}
+
 /** Global topbar jobs widget; rendered by the shell on every route. */
 export function TopbarJobs() {
   const { jobs, activeJobId, toast, dismissToast, workerLimit, resumeJob, cancelJob, moveQueuedJob, dismissJob } = useOptimizeJobs();
-  const { pathname } = useLocation();
-  const isOptimizeRoute = /^\/build\/[^/]+\/optimize/.test(pathname);
+  const { pathname, search } = useLocation();
+  const isOptimizeRoute = isOptimizeWorkspaceRoute(pathname, search);
   return (
     <>
       <TopbarJobsMenu

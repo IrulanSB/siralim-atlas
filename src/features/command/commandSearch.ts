@@ -458,7 +458,7 @@ export function buildToolRoute(tool: BuildToolId, buildId: string): string | nul
   const id = encodeURIComponent(buildId);
   switch (tool) {
     case 'numbers': return `/build/${id}/numbers`;
-    case 'optimize': return `/build/${id}/optimize`;
+    case 'optimize': return `/build/${id}/numbers?tab=optimize`;
     case 'upgrade': return `/build/${id}/upgrade`;
     case 'playbook': return `/build/${id}/playbook`;
     case 'compare': return `/build/${id}/compare`;

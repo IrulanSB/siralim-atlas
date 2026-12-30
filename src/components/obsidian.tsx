@@ -573,6 +573,21 @@ export function SegmentedTabs({
     };
   }, [value, tabKey, size]);
 
+  // Keep the active tab visible when the strip scrolls horizontally (e.g. 6 Numbers tabs on phones).
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const active = btnRefs.current[value];
+    if (!wrap || !active) return;
+    if (wrap.scrollWidth <= wrap.clientWidth + 1) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    const btnRect = active.getBoundingClientRect();
+    if (btnRect.left < wrapRect.left) {
+      wrap.scrollLeft += btnRect.left - wrapRect.left - 2;
+    } else if (btnRect.right > wrapRect.right) {
+      wrap.scrollLeft += btnRect.right - wrapRect.right + 2;
+    }
+  }, [value, tabKey]);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     const enabled = tabs.filter((t) => !t.disabled);

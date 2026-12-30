@@ -3289,7 +3289,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                           <Link to={`/build/${entry.build.id}`}>Edit</Link>
                           <Link to={numbersTo} state={handoff?.state}>Numbers{activePick ? ` · ${activePick.label}` : ''}</Link>
                           <Link to={`/build/${entry.build.id}/playbook`}>Playbook</Link>
-                          <Link to={`/build/${entry.build.id}/optimize`} state={{ preselectGearPolicy: 'upgrade', gearPolicy: 'upgrade', from: 'compare' }}>Optimize</Link>
+                          <Link to={`/build/${entry.build.id}/numbers?tab=optimize`} state={{ preselectGearPolicy: 'upgrade', gearPolicy: 'upgrade', from: 'compare' }}>Optimize</Link>
                         </>
                       )}
                     </div>

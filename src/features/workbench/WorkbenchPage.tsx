@@ -2042,7 +2042,8 @@ export function WorkbenchPage() {
 
   const navigateBuildTab = (tab: 'numbers' | 'optimize', noticeText?: string) => {
     if (!buildId) return;
-    navigate(`/build/${buildId}/${tab}`, noticeText ? { state: { notice: noticeText } } : undefined);
+    const path = tab === 'optimize' ? `/build/${buildId}/numbers?tab=optimize` : `/build/${buildId}/numbers`;
+    navigate(path, noticeText ? { state: { notice: noticeText } } : undefined);
   };
 
   const quickActionsForIssue = (issue: ValidationIssue): IssueQuickAction[] => {

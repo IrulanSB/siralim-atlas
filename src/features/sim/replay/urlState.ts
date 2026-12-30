@@ -5,8 +5,8 @@ import type { ReplayRngMode } from './plan';
  * Pure functions so query round-trips stay unit-testable without a router.
  * ========================================================================== */
 
-export type NumbersTab = 'breakdown' | 'replay' | 'log' | 'advisor' | 'coverage';
-export const NUMBERS_TABS: readonly NumbersTab[] = ['breakdown', 'replay', 'log', 'advisor', 'coverage'];
+export type NumbersTab = 'breakdown' | 'replay' | 'log' | 'advisor' | 'coverage' | 'optimize';
+export const NUMBERS_TABS: readonly NumbersTab[] = ['breakdown', 'replay', 'log', 'advisor', 'coverage', 'optimize'];
 
 export interface NumbersUrlState {
   tab: NumbersTab;

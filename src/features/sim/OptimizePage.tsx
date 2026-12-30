@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, FlaskConical, Info, Pencil, Play, RotateCcw, Square, X,
+  AlertTriangle, CheckCircle2, FlaskConical, Info, Pencil, Play, RotateCcw, Square, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
-import { useBuild, useBuilds } from '../../lib/store';
+import { useBuilds } from '../../lib/store';
 import { subscribeOptimizerDataCleared, useOptimizeJobs } from '../../lib/optimizeJobs';
 import type { OptimizeJob } from '../../lib/optimizeJobsCore';
 import { isLegacyDefaultSimOptions, loadSimOptions } from '../../lib/sim/settings';
@@ -34,11 +34,10 @@ import {
   type PersistedOptimizeSnapshot,
 } from '../../lib/optimizeStore';
 import type { AppData, Build, StagePresetId } from '../../lib/types';
-import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { isStageOptimizeRouteState } from '../upgrade/upgradeLinks';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { CandidatePoolModal, buildCreaturePoolIds } from './CandidatePoolModal';
-import { CreatureSprite, EmptyState } from '../../components/ui';
+import { CreatureSprite } from '../../components/ui';
 import { Accordion, EmptyDiorama } from '../../components/obsidian';
 import { ReplayModal } from './replay';
 import { OptimizeLiveStage } from './optimize/OptimizeLiveStage';
@@ -128,35 +127,22 @@ function loadResolvedOptimizeConfig(build: Build, data: AppData): OptimizeConfig
   return { ...merged, sim: resolveDefaultSimOptions(merged.sim, build, data) };
 }
 
-export function OptimizePage() {
-  const { id } = useParams<{ id: string }>();
-  const build = useBuild(id);
-
-  if (!build) {
-    return (
-      <div className="optimize-page">
-        <div className="sim-page">
-          <div id={OPTIMIZE_JOB_TOAST_SLOT_ID} className="opt-job-toast-slot" />
-          <EmptyState
-            icon={<FlaskConical size={20} />}
-            title="Build not found"
-            action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} /> Back to Saved builds</Link>}
-          >
-            Build not in Saved builds.
-          </EmptyState>
-        </div>
-      </div>
-    );
-  }
-
-  return <OptimizeWorkspace key={build.id} build={build} />;
-}
-
-function OptimizeWorkspace({ build }: { build: Build }) {
+/**
+ * Optimizer workspace embedded as the sixth Numbers sub-tab. NumbersPage owns the
+ * workspace nav, build lookup and route shell; this keeps the `.optimize-page`
+ * wrapper (layout + `[hidden]` rule + modals + inline toast) without its own nav/page.
+ */
+export function OptimizeWorkspace({
+  build, routeState, onRouteStateConsumed,
+}: {
+  build: Build;
+  /** One-shot Compare/Upgrade handoff state captured by NumbersPage before URL canonicalization. */
+  routeState?: unknown;
+  onRouteStateConsumed?: () => void;
+}) {
   const { data, index } = useAppData();
   const { builds, importBuild } = useBuilds();
   const navigate = useNavigate();
-  const location = useLocation();
   const { jobs, startJob, resumeJob, cancelJob, dismissBuildTerminal } = useOptimizeJobs();
   const reducedMotion = usePrefersReducedMotion();
 
@@ -275,7 +261,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const skipPersistRef = useRef(true);
   const suppressPersistRef = useRef(false);
   const persistTimerRef = useRef<number | null>(null);
-  const routeStateKeyRef = useRef<string | null>(null);
 
   useEffect(() => () => {
     replaySeqRef.current += 1;
@@ -302,29 +287,30 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setNotice('Optimizer results cleared.');
   }), []);
 
-  // Compare's "Optimize · Upgrade existing" link passes { preselectGearPolicy: 'upgrade', from: 'compare' }.
-  // Consume it once per history entry (clear the route state so later navigation/reload stays untouched).
+  // Compare's "Optimize · Upgrade existing" link and Upgrade stage handoff pass one-shot route
+  // state. NumbersPage captures it before clearing/canonicalizing the URL and passes it here;
+  // consume it once, then let Numbers clear the captured handoff.
   useEffect(() => {
-    if (routeStateKeyRef.current === location.key) return;
-    routeStateKeyRef.current = location.key;
-    const stagePreset = isStageOptimizeRouteState(location.state) ? location.state : null;
+    if (routeState == null) return;
+    const stagePreset = isStageOptimizeRouteState(routeState) ? routeState : null;
     if (stagePreset) {
       setStageId(stagePreset.stageId);
       setGearCaps({ ...stagePreset.gearCaps });
       const stageLabel = STAGE_META[stagePreset.stageId]?.label ?? stagePreset.stageId;
       setNotice(`Starting with ${stageLabel} stage planning caps.`);
-      navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+      onRouteStateConsumed?.();
       return;
     }
-    const preselect = readGearPolicyRouteState(location.state);
-    if (!preselect) return;
-    setGearPolicy(preselect.policy);
-    const label = GEAR_POLICIES.find((p) => p.id === preselect.policy)?.label ?? preselect.policy;
-    setNotice(preselect.fromCompare
-      ? `Starting with Artifact, Nether & gems policy from Compare: ${label}.`
-      : `Starting with Artifact, Nether & gems policy: ${label}.`);
-    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
-  }, [location.key, location.pathname, location.search, location.hash, location.state, navigate]);
+    const preselect = readGearPolicyRouteState(routeState);
+    if (preselect) {
+      setGearPolicy(preselect.policy);
+      const label = GEAR_POLICIES.find((p) => p.id === preselect.policy)?.label ?? preselect.policy;
+      setNotice(preselect.fromCompare
+        ? `Starting with Artifact, Nether & gems policy from Compare: ${label}.`
+        : `Starting with Artifact, Nether & gems policy: ${label}.`);
+    }
+    onRouteStateConsumed?.();
+  }, [routeState, onRouteStateConsumed]);
 
   useEffect(() => {
     if (preset === 'custom') setWeightsOpen(true);
@@ -938,8 +924,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
   return (
     <div className="optimize-page">
-      <BuildWorkspaceNav build={build} />
-      <div className="sim-page">
         <div className="opt-layout">
           <aside className="opt-config" aria-label="Optimizer settings" hidden={configHidden}>
             <div className="opt-config-scroll" ref={configScrollRef}>
@@ -1663,7 +1647,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
           </main>
           </div>
         </div>
-      </div>
 
       <CandidatePoolModal
         open={poolOpen}

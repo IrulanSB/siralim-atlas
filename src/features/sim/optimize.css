@@ -2145,3 +2145,24 @@
   .optimize-page .obs-acc-head, .optimize-page .opt-advanced > summary, .optimize-page .opt-weight-acc > .obs-acc-head { min-height: 40px !important; }
   .opt-weight input[type="range"] { height: 36px; }
 }
+
+/* --------------------------------------------------------------------------
+   Embedded Optimize sub-tab inside Numbers — restore optimizer styles over
+   Numbers-scoped `.sim-*` collisions regardless of lazy CSS chunk order.
+   -------------------------------------------------------------------------- */
+.numbers-page .optimize-page { min-width: 0; }
+.numbers-page .optimize-page .sim-panel-note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.numbers-page .optimize-page .opt-advanced-body .sim-panel-note { font-size: 11px; line-height: 1.42; }
+.numbers-page .optimize-page .opt-details-body .sim-panel-note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.numbers-page .optimize-page .sim-table { width: 100%; border-collapse: collapse; font-size: 11px; color: inherit; }
+.numbers-page .optimize-page .sim-table th { text-align: left; padding: 3px 4px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border-strong); white-space: nowrap; line-height: normal; }
+.numbers-page .optimize-page .sim-table td { padding: 3px 4px; border-bottom: 1px solid var(--border); vertical-align: top; color: inherit; line-height: normal; }
+.numbers-page .optimize-page .sim-table tbody tr:hover td { background: transparent; }
+.numbers-page .optimize-page .sim-table .num { text-align: right; font-family: var(--font-mono); white-space: nowrap; font-size: 11px; color: inherit; }
+.numbers-page .optimize-page .sim-table-wrap { max-width: 100%; overflow-x: auto; overflow-y: visible; overscroll-behavior-x: auto; -webkit-overflow-scrolling: touch; }
+.numbers-page .optimize-page .opt-details-body .sim-table { font-size: 11px; width: 100%; }
+.numbers-page .optimize-page .opt-details-body .sim-table th { font-size: 11px; padding: 4px 5px; text-align: left; color: var(--muted); letter-spacing: 0.03em; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+.numbers-page .optimize-page .opt-details-body .sim-table td { padding: 4px 5px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.numbers-page .optimize-page .opt-made-table th,
+.numbers-page .optimize-page .opt-made-table td { padding: 4px 5px; vertical-align: top; overflow-wrap: anywhere; }
+.numbers-page .optimize-page .opt-made-table td:first-child { font-weight: 600; color: var(--ink-soft); }

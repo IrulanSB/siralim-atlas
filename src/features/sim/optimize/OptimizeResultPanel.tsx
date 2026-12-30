@@ -1270,7 +1270,7 @@ export function OptimizeResultPanel({
           <div className="opt-trust-block">
             <h3>Per-effect contribution — {view.label}</h3>
             {contributionRows.length > 0 ? (
-              <div className="numbers-breakdown opt-contribution">
+              <div className="opt-contribution">
                 {contributionRows.map((b, i) => (
                   <div className="sim-bar-row" key={`${b.source}-${i}`}>
                     <span className="sim-bar-label">{b.source}</span>

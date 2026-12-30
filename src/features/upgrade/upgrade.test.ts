@@ -471,7 +471,7 @@ describe('upgrade targets, parsing, selection and groups', () => {
     expect(targetSpecLabel(row.target, core.index)).toBe(core.spec.name);
 
     expect(targetReachedActions('demo_hk_mid').map((a) => [a.id, a.label, a.to ?? null, !!a.primary])).toEqual([
-      ['optimize', 'Run Optimize on this build', '/build/demo_hk_mid/optimize', true],
+      ['optimize', 'Run Optimize on this build', '/build/demo_hk_mid/numbers?tab=optimize', true],
       ['compare', 'Compare with target', '/build/demo_hk_mid/compare', false],
       ['choose-target', 'Choose another target', null, false],
       ['save-new', 'Save as new build', null, false],

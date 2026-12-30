@@ -326,7 +326,7 @@ export interface UpgradeTargetReachedAction {
 export function targetReachedActions(buildId: string): UpgradeTargetReachedAction[] {
   const base = `/build/${buildId}`;
   return [
-    { id: 'optimize', label: 'Run Optimize on this build', to: `${base}/optimize`, primary: true },
+    { id: 'optimize', label: 'Run Optimize on this build', to: `${base}/numbers?tab=optimize`, primary: true },
     { id: 'compare', label: 'Compare with target', to: `${base}/compare` },
     { id: 'choose-target', label: 'Choose another target' },
     { id: 'save-new', label: 'Save as new build' },
