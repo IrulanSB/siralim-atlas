@@ -1,4 +1,4 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.9.0 (live):
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.10.0 (live):
 // v4.9 sources-on-tooltips + boxes (Workbench right dock Inspector/Advisor/Checks only, SourcesBlock on
 // scoped hover cards, picker peeks/previews and SourceChip InfoTip popovers, honest Unknown empty
 // wording, whole-box blank-corner click + dashed empty placeholder tile/icon), Numbers Optimize sub-tab
@@ -14,7 +14,7 @@
 // Workbench (5-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
 // whole-box Inspector focus, scoped hover cards with scoped sources, Slot/build/box notes + actions in Inspector, roster row ContextMenu,
 // inline gem-property combobox, gem capacity/quick remove, perk-aware advice, Artifact order, picker flow, context-menu swap),
-// Workbench motion pack (unreleased on main: sprite chute on pick/swap/undo + fusion socket, active-slot brass rail glider,
+// Workbench motion pack (v4.10.0: sprite chute on pick/swap/undo + fusion socket, active-slot brass rail glider,
 // stat count-up + changed-field flash, trait collapse/stamp with no duplicate info, Checks badge/summary roll, primary/fusion
 // class-color rails, reduced-motion instant end states),
 // Numbers (4 hero tiles + Run overrides, lean stat copy, 6 sub-tabs incl Optimize), Replay route, Optimize (Numbers sub-tab config/session results, IDB job metadata, live-only stage),
@@ -1515,7 +1515,7 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '4.9.0' && META.version === '4.9.0', `package.json + meta.json report version 4.9.0: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '4.10.0' && META.version === '4.10.0', `package.json + meta.json report version 4.10.0: package=${PACKAGE.version} meta=${META.version}`);
 
     const brandLink = page.locator('.brand');
     assert((await brandLink.getAttribute('aria-label')) === 'Siralim Atlas — Builds' && (await brandLink.getAttribute('href')) === '#/builds', 'brand mark links to Builds landing');
@@ -3274,7 +3274,7 @@ try {
       await ep.waitForSelector('.wb-peek', { state: 'detached' });
       await ectx.close();
     }
-    // Workbench motion pack (unreleased on main): state-change-only motion — sprite chute on pick/swap/undo,
+    // Workbench motion pack (v4.10.0): state-change-only motion — sprite chute on pick/swap/undo,
     // brass active-slot rail glider, stat count-up + changed-field flash, trait collapse/stamp, Checks badge
     // roll + summary roll, primary/fusion class-color rails; reduced motion lands end states instantly.
     {
@@ -4517,7 +4517,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.9.0', `backup format/version/appVersion 4.9.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.10.0', `backup format/version/appVersion 4.10.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     const backupPrefKeys = Object.keys(backupJson.prefs || {});
     assert(!Object.keys(backupJson).some((k) => /snapshot/i.test(k)) && !backupPrefKeys.some((k) => /snapshot/i.test(k)), 'slim backup excludes build snapshots (separate from builds/prefs)');
@@ -4719,7 +4719,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.9\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.9.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 4\.10\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.10.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
