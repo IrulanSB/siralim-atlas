@@ -178,7 +178,14 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   boxes render a dashed full-bleed `.wb-box-empty` placeholder tile with `.wb-box-empty-ico` + the
   existing labels/order (`No Artifact planned`, `Netherstone off`, `No Spell Gems socketed`, `No
   Relics planned`, `No card sets targeted`, `No Guild targets`, `No macros saved`, `No build notes`,
-  `No specialization`). Notes are edited only in Inspector (see Notes rule). Slot/
+  `No specialization`). **Spec & Perks box (last, unreleased main `066533e`):** real spec seal +
+  name, `N pts · X/Y perks ranked · tag` line, segmented violet **Anointments** meter (`x/cap`,
+  e.g. `5/5 cap`), gold **Ascension** meter (`rank/max`, omitted when the spec has no ascension
+  perk), up to 4 ranked rows with violet anointment diamonds, pips for ≤5-rank perks / gold bars
+  for larger perks, numeric `rank/max`, `+N more ranked`; empty states `No specialization`
+  (dashed full-bleed) or `No perks ranked` muted chip with meters hidden; stays a read-only
+  whole-box button (click/Enter opens Inspector, ContextMenu Open in Inspector only, no headers
+  or inline actions). Notes are edited only in Inspector (see Notes rule). Slot/
   gear actions live in the roster row ContextMenu (Copy/Paste gear keep `Alt+C`/`Alt+V`; box
   ContextMenu keeps box quick actions); the collapsed/narrow Inspector reopen control is the
   header's icon-only `Open inspector` button. Fancy hover cards are scoped (`peekModel.ts`):
@@ -215,19 +222,33 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   timers/frames clean up on unmount. `prefers-reduced-motion: reduce` skips hooks/timers in JS and
   forces end states instantly in CSS. Single-step Undo, `Alt+Arrow` swap and drag/drop stay
   unchanged.
-- **Numbers & Optimize sub-tab:** Numbers has **six** sub-tabs **Breakdown · Replay · Log · Advisor ·
-  Coverage · Optimize** (`#numbers-tab-tab-optimize`, `#numbers-panel-optimize`). Optimize is not a
-  workspace tab; the build workspace nav has **five** tabs **Sheet · Numbers · Upgrade · Playbook ·
-  Acquisition**. `OptimizePage.tsx` exports `OptimizeWorkspace`, lazy-loaded via `React.lazy`/
-  `Suspense` on first Optimize visit and kept mounted hidden afterward (`.optimize-page` kept; state
-  survives switching tabs); empty builds still render the 6-tab strip so Optimize stays reachable;
-  the Numbers footer has only Playbook (no old Optimize link). Legacy `/build/:id/optimize`
-  redirects to `/build/:id/numbers?tab=optimize` preserving search/hash/state (`replace`); Numbers
-  captures Compare/Upgrade handoff state and passes it once as `routeState`. Workbench/Upgrade/
-  Compare/NextUpgrades/command palette/`OptimizeJobsStrip` links use `/numbers?tab=optimize`;
-  `isOptimizeWorkspaceRoute` suppresses the fixed job toast on that sub-tab (inline toast owns the
-  slot). Phone 6-tab strip hides icons, keeps 40px touch height, auto-scrolls the active tab and
-  never overflows the document; CSS scoped under `.numbers-page .optimize-page`.
+- **Numbers, Optimize & Upgrade sub-tabs:** Numbers has **seven** sub-tabs **Breakdown · Replay ·
+  Log · Advisor · Coverage · Optimize · Upgrade** (`#numbers-tab-tab-optimize`/`#numbers-panel-optimize`,
+  `#numbers-tab-tab-upgrade`/`#numbers-panel-upgrade`). Neither Optimize nor Upgrade is a workspace
+  tab; the build workspace nav has **four** tabs **Sheet · Numbers · Playbook · Acquisition**.
+  `OptimizePage.tsx` exports `OptimizeWorkspace` and `UpgradePage.tsx` exports `UpgradeWorkspace`,
+  each lazy-loaded via `React.lazy`/`Suspense` on first visit and kept mounted hidden afterward
+  (`.optimize-page` kept; state survives switching tabs); empty builds still render the 7-tab strip
+  so Optimize and Upgrade stay reachable; the Numbers footer has only Playbook (no old Optimize
+  link). Legacy `/build/:id/optimize` redirects to `/build/:id/numbers?tab=optimize` and legacy
+  `/build/:id/upgrade` redirects to `/build/:id/numbers?tab=upgrade`, preserving search/hash/state
+  (`replace`, `UpgradeRedirect`); Numbers captures Compare/Upgrade handoff state and passes it once
+  as `routeState`. Workbench/Upgrade/Compare/NextUpgrades/command palette/`OptimizeJobsStrip` links
+  use `/numbers?tab=optimize`; `isOptimizeWorkspaceRoute` suppresses the fixed job toast on that
+  sub-tab (inline toast owns the slot). **Upgrade Target-first wizard (unreleased main `6e6c693`):**
+  steps **Target → Review plan → Apply** with clickable step indicator + Back/Next; step 1 target
+  picker/summary/legality/presets; step 2 locked target strip, Review plan header (selected ·
+  Simulated delta), **Next best upgrades** top-3 above Changes (real `computeUpgradeEvidence` score
+  deltas with prerequisite closure; only non-destructive/non-downgrade positive gains ranked;
+  unavailable stays `—`), Changes search + section filter + per-action cost/unpriced + Simulated
+  gain chips, Projected impact + Before→After open (diff groups collapsed, expand inline),
+  preset/cost/action bar; step 3 category/cost summary, Apply/Save as new/Back, notices/Undo,
+  reached panel/snapshot/next steps, destructive-confirm modal. Target persists in the URL
+  (`?tab=upgrade&target=saved:<id>|shared:<id>`) and memory; invalid/self/pasted keys fall back
+  safely and clear; pasted targets stay memory-only; all simulated gain labels stay `Simulated`.
+  Numbers `lastWrittenRef` keeps back/forward to previously written URLs working. Phone 7-tab strip
+  hides icons, keeps 40px touch height, auto-scrolls the active tab and never overflows the
+  document; CSS scoped under `.numbers-page .optimize-page`.
 - **Shipped behavior that must stay verified (no regressions):** cross-slot trait drag &
   drop, Alt+Arrow swap, single-step Undo; InfoTip hover persistence, nested glossary and
   Codex deep links; native per-panel mobile scroll with no horizontal overflow; signature
@@ -243,7 +264,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Worker `6a08371` (version `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28).
   The v4.8+ frontend requires Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend
   changes deploy/migrate the Worker before the frontend. Version stays 4.10.0 until an explicit
-  bump is requested.
+  bump is requested; unreleased main after v4.10.0 carries the Upgrade fold+wizard (`6e6c693`) and
+  Spec & Perks box redesign (`066533e`) — not deployed, live remains v4.10.0.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
@@ -294,22 +316,22 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 789 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~11s wall, 48 files / 792 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 793 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 796 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s (178 tests) |
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~6–7min (~400s) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~7min (420.4 s on main preview) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (49 files / 793 tests; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (49 files / 796 tests; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
@@ -318,13 +340,18 @@ approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/r
 formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
 combobox, Workbench motion pack (sprite chute exit/enter + fusion socket, active-slot rail transform glide + selection
 semantics, stat count-up exact end values + changed-field flash, trait collapse/stamp without duplicates, Checks
-badge/summary roll, primary/fusion class-color rails, reduced-motion instant end states), 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on hover cards/picker peeks/previews/SourceChip
+badge/summary roll, primary/fusion class-color rails, reduced-motion instant end states), Spec & Perks box (seal +
+points line, Anointments/Ascension meters, rank pips/bars + anointment diamonds + numeric ranks + +N more ranked,
+empty states, whole-box Enter + ContextMenu Open only), 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on hover cards/picker peeks/previews/SourceChip
 InfoTip popovers + honest Unknown empty sources, blank-corner whole-box click + dashed empty placeholders,
 lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
 storage (16-row table, usage meter, Free space safely, Clear optimizer data, slim backup + old-backup filtering),
-Session-only Optimize results/slim IDB job metadata, Optimize embedded as Numbers 6th sub-tab (6-tab strip incl Optimize,
-lazy chunk + hidden keep-alive state, legacy /optimize redirect preserving search/hash/state, 5-tab workspace nav,
-empty-build Optimize, phone 6-tab strip, OptimizeJobsStrip links/fixed-toast suppression), IndexedDB API caches +
+Session-only Optimize results/slim IDB job metadata, Optimize + Upgrade embedded as Numbers sub-tabs (7-tab strip incl
+Optimize + Upgrade, lazy chunks + hidden keep-alive state, legacy /optimize and /upgrade redirects preserving
+search/hash/state, 4-tab Sheet/Numbers/Playbook/Acquisition workspace nav, empty-build Optimize + Upgrade, phone/tablet
+7-tab strip, OptimizeJobsStrip links/fixed-toast suppression, Upgrade Target → Review plan → Apply wizard with Next
+best upgrades above Changes + Simulated cost/gain chips, Projected impact + Before→After, step 3 Apply/Save as new/Back,
+Apply/Undo/reached flow, target URL reload/tab/back-forward persistence + invalid/self/pasted fallback), IndexedDB API caches +
 receipt snapshots, boot cleanup, IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked
 localStorage fallback, v4.7 storage (legacy→IndexedDB migration + legacy key removed, fresh boot, rolling snapshots
 auto/dedupe/1h/prune-3, Delete builds + Restore modal/Before restore, reset/delete-everything, cleanup preservation,

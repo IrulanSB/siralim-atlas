@@ -1,9 +1,15 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.10.0 (live):
+// End-to-end smoke checks and screenshots for Siralim Atlas (unreleased main after live v4.10.0):
+// Unreleased main: Upgrade folded into Numbers (7 sub-tabs incl Optimize + Upgrade; workspace nav 4 tabs
+// Sheet/Numbers/Playbook/Acquisition; Upgrade Target -> Review plan -> Apply wizard with Next best
+// upgrades above Changes + Simulated cost/gain chips, Projected impact + Before->After open, URL target
+// persistence, legacy /upgrade redirect preserving search/hash/state, lazy keep-alive, phone 7-tab strip);
+// Workbench Spec & Perks box redesign (real seal + points line, Anointments/Ascension meters, rank pips/
+// bars + numeric rank/max, anointment markers, +N more ranked, empty states).
 // v4.9 sources-on-tooltips + boxes (Workbench right dock Inspector/Advisor/Checks only, SourcesBlock on
 // scoped hover cards, picker peeks/previews and SourceChip InfoTip popovers, honest Unknown empty
 // wording, whole-box blank-corner click + dashed empty placeholder tile/icon), Numbers Optimize sub-tab
-// (6 tabs incl Optimize, lazy-mount + kept mounted hidden, legacy /optimize redirect preserving
-// search/hash/state, 5-tab workspace, empty-build Optimize, phone 6-tab strip), v4.8 storage durability
+// (lazy-mount + kept mounted hidden, legacy /optimize redirect preserving
+// search/hash/state, empty-build Optimize), v4.8 storage durability
 // (journal instant save/replay, separate snapshots DB + boot recovery, delete Undo +
 // Before delete snapshot, import key preservation, Storage Health, topbar Save chip, auto-persist, install hints,
 // auto-backup opt-in + batched outbox + 429/503 paused local-first, Account versions/trash restore + 409 conflict),
@@ -11,17 +17,17 @@
 // separate rolling snapshots DB siralim-atlas-snapshots last 3, Settings restore rows, export reminder, browser storage estimate + Protect storage):
 // Builds landing (no Home nav; icon-only Builds/Codex topbar with pure Search icon + right Jobs/Account/Shortcuts/Settings; GitHub+Owner footer;
 // Builds/Shared/Compare tabs; Builds & Shared master-detail list + collapsible visual preview rail; approved-only Shared + local submissions receipts),
-// Workbench (5-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
+// Workbench (4-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
 // whole-box Inspector focus, scoped hover cards with scoped sources, Slot/build/box notes + actions in Inspector, roster row ContextMenu,
 // inline gem-property combobox, gem capacity/quick remove, perk-aware advice, Artifact order, picker flow, context-menu swap),
 // Workbench motion pack (v4.10.0: sprite chute on pick/swap/undo + fusion socket, active-slot brass rail glider,
 // stat count-up + changed-field flash, trait collapse/stamp with no duplicate info, Checks badge/summary roll, primary/fusion
 // class-color rails, reduced-motion instant end states),
-// Numbers (4 hero tiles + Run overrides, lean stat copy, 6 sub-tabs incl Optimize), Replay route, Optimize (Numbers sub-tab config/session results, IDB job metadata, live-only stage),
+// Numbers (4 hero tiles + Run overrides, lean stat copy, 7 sub-tabs incl Optimize + Upgrade), Replay route, Optimize (Numbers sub-tab config/session results, IDB job metadata, live-only stage),
 // Playbook (Compact default + 3-format Export sheet),
 // Submit (3 steps + direct backend + interaction-only Turnstile), Compare arena/inline Scenarios & base settings + collapsible Details rail
 // (legacy /compare → Builds Compare tab), Codex (class chips + collapsible rail, 5 categories incl Formulas + Data, Fusion glossary/formula),
-// Upgrade (Paste + Non-destructive), Import flows (share link/planner/macro/in-game export), Share modal (link + Submit only),
+// Upgrade (Numbers 7th sub-tab; Target -> Review plan -> Apply wizard, Paste + Non-destructive, Next best upgrades above Changes), Import flows (share link/planner/macro/in-game export), Share modal (link + Submit only),
 // full-page Settings hub + Storage table (usage meter/Free space safely/Clear optimizer data/slim backup + old-backup filtering),
 // v4.6 storage (IndexedDB caches/receipt snapshots/job metadata, session-only results, boot cleanup, quota auto-free + retry + GlobalToast, pending save kept),
 // responsive layouts, PWA offline and 11px/copy guards.
@@ -2405,7 +2411,7 @@ try {
     await context.close();
   }
 
-  // ---------------------------------------------------------------- Workbench (5-tab rail, grouped box grid + Inspector item-focus editors, top-rail Acquisition, gems/advice, Artifact order, sources on tooltips)
+  // ---------------------------------------------------------------- Workbench (4-tab rail, grouped box grid + Inspector item-focus editors, top-rail Acquisition, gems/advice, Artifact order, sources on tooltips)
   if (want('workbench')) {
     const WARN_BUILD = makeBuild({
       id: 'build_smoke_warn', name: 'Smoke Stack Watch', specId: 'spec:evoker',
@@ -2424,13 +2430,36 @@ try {
       creatureIds: ['creature:not-in-smoke-snapshot', null, null, null, null, null],
       gear: 'none', updatedAt: '2026-05-31T13:00:00.000Z', notes: '',
     });
-    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, WARN_BUILD, GEM_BUILD, BAD_FUSION_BUILD, EMPTY_BOX_BUILD, UNKNOWN_SRC_BUILD] });
+    const HELL_KNIGHT_BUILD = makeBuild({
+      id: 'build_smoke_hk_spec', name: 'Smoke Hell Knight Spec', specId: 'spec:hell-knight',
+      creatureIds: SET_A, gear: 'light', updatedAt: '2026-05-31T14:00:00.000Z', notes: '',
+    });
+    HELL_KNIGHT_BUILD.perkRanks = {
+      'perk:hell-knight:enduring-rage': 1,
+      'perk:hell-knight:magma-diver': 1,
+      'perk:hell-knight:reckless-abandon': 1,
+      'perk:hell-knight:death-sentence': 30,
+      'perk:hell-knight:executioner': 50,
+      'perk:hell-knight:indomitable': 1,
+      'perk:hell-knight:dreadnaught': 1,
+      'perk:hell-knight:hellion': 1,
+    };
+    HELL_KNIGHT_BUILD.perkOrder = Object.keys(HELL_KNIGHT_BUILD.perkRanks);
+    HELL_KNIGHT_BUILD.anointments = [
+      'perk:hell-knight:enduring-rage', 'perk:hell-knight:magma-diver', 'perk:hell-knight:reckless-abandon',
+      'perk:animator:anguish-through-awareness', 'perk:animator:cogmind',
+    ];
+    const NO_PERKS_BUILD = makeBuild({
+      id: 'build_smoke_noperks', name: 'Smoke Spec No Perks', specId: 'spec:evoker',
+      creatureIds: SET_A, gear: 'light', updatedAt: '2026-05-31T15:00:00.000Z', notes: '',
+    });
+    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, WARN_BUILD, GEM_BUILD, BAD_FUSION_BUILD, EMPTY_BOX_BUILD, UNKNOWN_SRC_BUILD, HELL_KNIGHT_BUILD, NO_PERKS_BUILD] });
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     const buildId = page.url().split('/build/')[1].split('/')[0];
     assert(buildId === MAIN_BUILD.id, 'opened main saved build');
     const navTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => norm(t));
-    assert(navTabs.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition', `workspace rail 5 tabs Sheet/Numbers/Upgrade/Playbook/Acquisition (Optimize folded into Numbers; no Team/Submit/Compare): ${navTabs.join(' | ')}`);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-mobile-item').count()) === 5 && (await page.locator('.build-nav-tab', { hasText: /Optimize|Team|Submit|Compare/ }).count()) === 0 && (await page.locator('.build-nav a[href*="/optimize"]').count()) === 0, 'workspace rail + mobile dropdown have 5 tabs without Optimize/Team/Submit/Compare');
+    assert(navTabs.join('|') === 'Sheet|Numbers|Playbook|Acquisition', `workspace rail 4 tabs Sheet/Numbers/Playbook/Acquisition (Optimize + Upgrade folded into Numbers; no Team/Submit/Compare): ${navTabs.join(' | ')}`);
+    assert((await page.locator('.build-nav-tab').count()) === 4 && (await page.locator('.build-nav-mobile-item').count()) === 4 && (await page.locator('.build-nav-tab', { hasText: /Upgrade|Optimize|Team|Submit|Compare/ }).count()) === 0 && (await page.locator('.build-nav a[href*="/upgrade"], .build-nav a[href*="/optimize"]').count()) === 0, 'workspace rail + mobile dropdown have 4 tabs without Upgrade/Optimize/Team/Submit/Compare');
     assert((await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator(`.build-nav-tab[href="#/build/${MAIN_BUILD.id}"]`).getAttribute('aria-current')) === 'page' && (await page.locator(`.build-nav-tab[href*="mode=team"]`).count()) === 0, 'Sheet is the active rail tab on /build/:id with no Team mode link');
     const editTopNav = await page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('.topnav-link'));
@@ -2510,7 +2539,29 @@ try {
     assert(!/Rarity budget|How Nether Stones work|Match rarity|Plan a Nether Stone|Rarity is the budget/i.test(norm(await page.locator('.teamw').innerText())), 'box grid keeps visual summaries only (no stat/math prose sentences)');
     assert((await page.locator('.teamw-tab, [data-team-tab], [data-team-panel], .teamw .wb-gear-panel').count()) === 0 && (await page.locator('.teamw [role="tab"]').count()) === 0, 'Sheet box grid has no legacy category tabs/panels or inner tablist');
     assert((await page.locator('.wb-box.is-selected').count()) === 0 && (await page.locator('.wb-insp-focus').count()) === 0, 'fresh Sheet opens on the creature Inspector view, not a box editor');
-    assert((await page.locator('.wb-box[data-box="spec"]').innerText()).includes('Evoker') && (await page.locator('.wb-box[data-box="spec"] .wb-box-acq').count()) === 0, 'Spec box (last) summarizes the Evoker spec without an acquisition mirror');
+    const mainSpecBox = page.locator('.wb-box[data-box="spec"]');
+    const mainSpecText = norm(await mainSpecBox.innerText());
+    assert(mainSpecText.includes('Evoker') && /\d+ pts · \d+\/\d+ perks ranked · /.test(mainSpecText) && (await mainSpecBox.locator('.wb-box-acq').count()) === 0, `Spec box (last) shows Evoker + points/perks/tag line without an acquisition mirror: ${mainSpecText.slice(0, 160)}`);
+    assert((await mainSpecBox.locator('.wb-box-spec-seal [data-icon-kind="spec"]').count()) === 1 && (await mainSpecBox.locator('.wb-box-spec-seal img.gi-img').count()) === 1 && /specs\/evoker\.png/.test(await mainSpecBox.locator('.wb-box-spec-seal img.gi-img').getAttribute('src') || ''), 'Spec box shows real spec seal icon + image');
+    const mainSpecMeters = await mainSpecBox.locator('.wb-spec-meter').evaluateAll((els) => els.map((el) => ({
+      cls: el.className,
+      text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
+      v: (el.querySelector('.wb-spec-meter-v')?.textContent || '').trim(),
+      on: el.querySelectorAll('.wb-spec-meter-bar i.is-on').length,
+      segs: el.querySelectorAll('.wb-spec-meter-bar i').length,
+    })));
+    const mainAnMeter = mainSpecMeters.find((m) => m.cls.includes('is-violet'));
+    const mainAscMeter = mainSpecMeters.find((m) => m.cls.includes('is-gold'));
+    assert(!!mainAnMeter && /Anointments/i.test(mainAnMeter.text) && /^\d+\/\d+ cap$/.test(mainAnMeter.v) && mainAnMeter.on === 1 && mainAnMeter.segs >= 5, `Spec box shows violet Anointments meter capped at 1/N: ${JSON.stringify(mainAnMeter)}`);
+    assert(!!mainAscMeter && /Ascension/i.test(mainAscMeter.text) && /^\d+\/\d+$/.test(mainAscMeter.v), `Spec box shows gold Ascension meter: ${JSON.stringify(mainAscMeter)}`);
+    const mainSpecRows = await mainSpecBox.locator('[data-perk-id]').evaluateAll((rows) => rows.map((row) => ({
+      id: row.getAttribute('data-perk-id'),
+      marks: row.querySelectorAll('.wb-spec-an-mark').length,
+      rankN: (row.querySelector('.wb-spec-rank-n')?.textContent || '').trim(),
+      pips: row.querySelectorAll('.wb-spec-pips i').length,
+      bar: row.querySelectorAll('.wb-spec-rankbar').length,
+    })));
+    assert(mainSpecRows.length >= 1 && mainSpecRows.every((r) => r.marks === 1 && /^\d+\/\d+$/.test(r.rankN) && (r.pips >= 1 || r.bar >= 1)) && mainSpecRows[0].pips >= 1 && mainSpecRows[0].rankN === `1/${mainSpecRows[0].pips}`, `Spec box ranked rows include anointment diamond + numeric rank/max: ${JSON.stringify(mainSpecRows)}`);
     assert((await page.locator('.wb-roster-head, .wb-roster-foot').count()) === 0 && !/Party roster/i.test(norm(await page.locator('.wb-roster').innerText())), 'roster keeps rows only (no Party roster header bar or helper footer)');
 
     // Dock: Inspector tabs, reserved handle rail with zero overlap, collapse/expand.
@@ -2580,6 +2631,23 @@ try {
       await page.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
     }
     assert(cornerOpened.join('|') === cornerBoxes.join('|'), `blank corner of every box opens its Inspector editor: ${cornerOpened.join(' | ')}`);
+    // Spec & Perks whole-box keyboard Enter + ContextMenu keeps Open in Inspector only.
+    const specMainBtn = page.locator('.wb-box[data-box="spec"] .wb-box-main');
+    await specMainBtn.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="spec"]', { timeout: 4000 });
+    assert((await page.evaluate(() => document.activeElement?.classList.contains('wb-box-main'))) === true, 'Enter on focused Spec & Perks box opens its Inspector editor');
+    await page.locator('.wb-insp-back').click();
+    await page.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+    await specMainBtn.click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu');
+    const specBoxMenu = page.locator('.ctx-menu').first();
+    const specBoxMenuItems = (await specBoxMenu.locator('.ctx-menu-item').allInnerTexts()).map(norm);
+    assert(specBoxMenuItems.length === 1 && /Open in Inspector/.test(specBoxMenuItems[0]), `Spec & Perks box ContextMenu exposes Open in Inspector only: ${specBoxMenuItems.join(' | ')}`);
+    await specBoxMenu.locator('.ctx-menu-item', { hasText: /Open in Inspector/ }).click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="spec"]', { timeout: 4000 });
+    await page.locator('.wb-insp-back').click();
+    await page.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
     await page.mouse.move(700, 500);
     await page.waitForTimeout(150);
 
@@ -3239,7 +3307,7 @@ try {
     {
       const { context: ectx, page: ep } = await newPage(
         { width: 1440, height: 1000 },
-        { seedBuilds: [EMPTY_BOX_BUILD, UNKNOWN_SRC_BUILD] },
+        { seedBuilds: [EMPTY_BOX_BUILD, UNKNOWN_SRC_BUILD, HELL_KNIGHT_BUILD, NO_PERKS_BUILD] },
       );
       await gotoRoute(ep, `/build/${EMPTY_BOX_BUILD.id}`);
       await ep.waitForSelector('.wb-row');
@@ -3254,6 +3322,68 @@ try {
       const expectedEmptyLabels = ['No Artifact planned', 'Netherstone off', 'No Spell Gems socketed', 'No Relics planned', 'No card sets targeted', 'No Guild targets', 'No macros saved', 'No build notes', 'No specialization'];
       assert(emptyPlaceholders.length === 9 && emptyPlaceholders.map((e) => e.box).join('|') === 'artifact|nether|gems|relics|cards|guilds|macros|notes|spec' && emptyPlaceholders.map((e) => e.text).join('|') === expectedEmptyLabels.join('|') && emptyPlaceholders.every((e) => e.ico === 1 && e.border === 'dashed' && e.flexGrow === '1'), `empty boxes render dashed full-bleed placeholder tile + icon + 9 existing labels: ${emptyPlaceholders.map((e) => e.text).join(' | ')}`);
       assert((await ep.locator('.wb-box-main').count()) === 9 && (await ep.locator('.wb-box button:not(.wb-box-main)').count()) === 0, 'empty boxes remain whole-box read-only buttons');
+      // Spec & Perks rich summary: Hell Knight (691 pts, 8/16 ranked, 5/5 anointment cap, 1/1 ascension).
+      await gotoRoute(ep, `/build/${HELL_KNIGHT_BUILD.id}`);
+      await ep.waitForSelector('.wb-row');
+      await ep.waitForTimeout(400);
+      const hkSpecBox = await ep.locator('.wb-box[data-box="spec"]').evaluate((el) => {
+        const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
+        const meter = (sel) => {
+          const m = el.querySelector(sel);
+          if (!m) return null;
+          return {
+            text: clean(m.textContent),
+            v: clean(m.querySelector('.wb-spec-meter-v')?.textContent),
+            segs: Array.from(m.querySelectorAll('.wb-spec-meter-bar i')).map((i) => i.classList.contains('is-on')),
+          };
+        };
+        return {
+          text: clean(el.textContent),
+          sealKind: el.querySelector('.wb-box-spec-seal [data-icon-kind="spec"]')?.getAttribute('data-icon-kind') ?? null,
+          sealSrc: el.querySelector('.wb-box-spec-seal img.gi-img')?.getAttribute('src') ?? null,
+          lead: clean(el.querySelector('.wb-box-lead')?.textContent),
+          sub: clean(el.querySelector('.wb-box-sub')?.textContent),
+          violet: meter('.wb-spec-meter.is-violet'),
+          gold: meter('.wb-spec-meter.is-gold'),
+          rows: Array.from(el.querySelectorAll('[data-perk-id]')).map((row) => ({
+            id: row.getAttribute('data-perk-id'),
+            name: clean(row.querySelector('.wb-spec-row-name')?.textContent),
+            anointed: !!row.querySelector('.wb-spec-an-mark.is-on'),
+            marks: row.querySelectorAll('.wb-spec-an-mark').length,
+            pips: Array.from(row.querySelectorAll('.wb-spec-pips i')).map((i) => i.classList.contains('is-on')),
+            hasRankbar: !!row.querySelector('.wb-spec-rankbar'),
+            barWidth: row.querySelector('.wb-spec-rankbar i')?.getAttribute('style') ?? '',
+            rankN: clean(row.querySelector('.wb-spec-rank-n')?.textContent),
+          })),
+          foot: clean(el.querySelector('.wb-spec-foot')?.textContent),
+          chip: clean(el.querySelector('.wb-box-chip')?.textContent),
+          mainTag: el.querySelector('.wb-box-main')?.tagName ?? '',
+          mainLabel: el.querySelector('.wb-box-main')?.getAttribute('aria-label') ?? '',
+          extraButtons: el.querySelectorAll('button:not(.wb-box-main)').length,
+        };
+      });
+      assert(hkSpecBox.sealKind === 'spec' && /specs\/hell-knight\.png/.test(hkSpecBox.sealSrc || '') && hkSpecBox.lead === 'Hell Knight' && hkSpecBox.sub === '691 pts · 8/16 perks ranked · Fury', `Spec box shows seal + name + points/ranked/tag line: ${hkSpecBox.sub}`);
+      assert(!!hkSpecBox.violet && /Anointments/.test(hkSpecBox.violet.text) && hkSpecBox.violet.v === '5/5 cap' && hkSpecBox.violet.segs.length === 5 && hkSpecBox.violet.segs.every(Boolean), `Spec box Anointments meter shows 5/5 cap segmented violet: ${JSON.stringify(hkSpecBox.violet)}`);
+      assert(!!hkSpecBox.gold && /Ascension/.test(hkSpecBox.gold.text) && hkSpecBox.gold.v === '1/1' && hkSpecBox.gold.segs.length === 1 && hkSpecBox.gold.segs[0] === true, `Spec box Ascension meter shows 1/1 gold: ${JSON.stringify(hkSpecBox.gold)}`);
+      assert(hkSpecBox.rows.length === 4 && hkSpecBox.rows.map((r) => r.id).join('|') === 'perk:hell-knight:enduring-rage|perk:hell-knight:magma-diver|perk:hell-knight:reckless-abandon|perk:hell-knight:death-sentence' && !hkSpecBox.text.includes('Executioner'), `Spec box ranks 4 perks in pick order (fifth hidden): ${hkSpecBox.rows.map((r) => r.name).join(' | ')}`);
+      assert(hkSpecBox.rows.map((r) => r.anointed).join('|') === 'true|true|true|false' && hkSpecBox.rows.every((r) => r.marks === 1), `Spec box shows violet anointment markers on anointed rows: ${hkSpecBox.rows.map((r) => r.anointed).join(' | ')}`);
+      assert(hkSpecBox.rows.slice(0, 3).every((r) => r.pips.length === 1 && r.pips[0] === true && !r.hasRankbar) && hkSpecBox.rows[3].pips.length === 0 && hkSpecBox.rows[3].hasRankbar && /width:\s*100%/.test(hkSpecBox.rows[3].barWidth), `Spec box uses pips for <=5-rank perks and gold bar for 30-rank perk: ${JSON.stringify(hkSpecBox.rows)}`);
+      assert(hkSpecBox.rows.map((r) => r.rankN).join('|') === '1/1|1/1|1/1|30/30' && hkSpecBox.foot === '+4 more ranked' && hkSpecBox.chip === '' && hkSpecBox.mainTag === 'BUTTON' && /Spec & Perks .*open in Inspector/i.test(hkSpecBox.mainLabel) && hkSpecBox.extraButtons === 0, `Spec box shows numeric ranks, +N more ranked, whole-box button only: ${JSON.stringify({ ranks: hkSpecBox.rows.map((r) => r.rankN), foot: hkSpecBox.foot, label: hkSpecBox.mainLabel })}`);
+      // Spec with no ranked perks: 'No perks ranked' chip, meters hidden.
+      await gotoRoute(ep, `/build/${NO_PERKS_BUILD.id}`);
+      await ep.waitForSelector('.wb-row');
+      await ep.waitForTimeout(400);
+      const noPerksSpec = await ep.locator('.wb-box[data-box="spec"]').evaluate((el) => ({
+        lead: (el.querySelector('.wb-box-lead')?.textContent || '').trim(),
+        sub: (el.querySelector('.wb-box-sub')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        chip: (el.querySelector('.wb-box-chip.is-muted')?.textContent || '').trim(),
+        meters: el.querySelectorAll('.wb-spec-meters').length,
+        rows: el.querySelectorAll('[data-perk-id]').length,
+        marks: el.querySelectorAll('.wb-spec-an-mark').length,
+        empty: el.querySelectorAll('.wb-box-empty').length,
+        seal: el.querySelectorAll('.wb-box-spec-seal [data-icon-kind="spec"]').length,
+      }));
+      assert(noPerksSpec.lead === 'Evoker' && /^0 pts · 0\/\d+ perks ranked · /.test(noPerksSpec.sub) && noPerksSpec.chip === 'No perks ranked' && noPerksSpec.meters === 0 && noPerksSpec.rows === 0 && noPerksSpec.marks === 0 && noPerksSpec.empty === 0 && noPerksSpec.seal === 1, `Spec without ranked perks shows 'No perks ranked' chip with meters hidden: ${JSON.stringify(noPerksSpec)}`);
       await gotoRoute(ep, `/build/${UNKNOWN_SRC_BUILD.id}`);
       await ep.waitForSelector('.wb-row');
       await ep.waitForTimeout(400);
@@ -3548,7 +3678,7 @@ try {
       await mp.emulateMedia({ reducedMotion: 'no-preference' });
       await mctx.close();
     }
-    ok('Workbench v4.9: 5-tab workspace rail Sheet/Numbers/Upgrade/Playbook/Acquisition (icon-only Builds/Codex topbar, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), helper-free roster 6 rows + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, whole-box buttons open Inspector from blank corners, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only, dashed empty placeholder tile + icon + 9 labels), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge, roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only) carrying scoped SourcesBlock (full/innate/fused/artifact order stats→tricks→trait→spell→nether→gems, nether only when enabled, no cross-scope leakage), 3-tab dock Inspector/Advisor/Checks with zero Sources tab/buttons, SourceChip InfoTip popovers (trait row, gear-line grouped slot, Gem/Artifact/Nether editors), picker hover peek + pinned preview SourceChip + PreviewTrait dialog sources, honest Unknown + "No sources recorded for this item." empty claims, no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles, Workbench motion pack (one-shot sprite chute on pick/Alt+Arrow swap/Undo/fusion socket with old exit + new enter sprites, 2px brass active-slot rail glider with transform change + preserved is-selected/aria-current and no first-placement transition, stat count-up ending at exact final values + changed-field flash, trait chip + Inspector collapse/stamp with temporary aria-hidden leaving element and no duplicate info, Checks badge roll + pulse and summary roll on issue count change, 2px primary/fusion class-color rails from --class-* tokens, reduced-motion CSS + hooks landing end states instantly with zero motion classes)');
+    ok('Workbench v4.9/main: 4-tab workspace rail Sheet/Numbers/Playbook/Acquisition (icon-only Builds/Codex topbar, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), helper-free roster 6 rows + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, Spec & Perks box real seal + points line + Anointments/Ascension meters + rank pips/bars + anointment markers + N more ranked + No specialization/No perks ranked states + Enter/ContextMenu Open only, whole-box buttons open Inspector from blank corners, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only, dashed empty placeholder tile + icon + 9 labels), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge, roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only) carrying scoped SourcesBlock (full/innate/fused/artifact order stats→tricks→trait→spell→nether→gems, nether only when enabled, no cross-scope leakage), 3-tab dock Inspector/Advisor/Checks with zero Sources tab/buttons, SourceChip InfoTip popovers (trait row, gear-line grouped slot, Gem/Artifact/Nether editors), picker hover peek + pinned preview SourceChip + PreviewTrait dialog sources, honest Unknown + "No sources recorded for this item." empty claims, no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles, Workbench motion pack (one-shot sprite chute on pick/Alt+Arrow swap/Undo/fusion socket with old exit + new enter sprites, 2px brass active-slot rail glider with transform change + preserved is-selected/aria-current and no first-placement transition, stat count-up ending at exact final values + changed-field flash, trait chip + Inspector collapse/stamp with temporary aria-hidden leaving element and no duplicate info, Checks badge roll + pulse and summary roll on issue count change, 2px primary/fusion class-color rails from --class-* tokens, reduced-motion CSS + hooks landing end states instantly with zero motion classes)');
   }
 
   // ---------------------------------------------------------------- Numbers v4 (4 hero tiles, scenario chip, sequence, tabs, Run overrides)
@@ -3559,10 +3689,11 @@ try {
     await page.waitForTimeout(500);
     const numbersTabIds = await page.locator('.numbers-tabsbar .obs-tab').evaluateAll((els) => els.map((el) => el.id));
     const numbersTabLabels = await page.locator('.numbers-tabsbar .obs-tab').evaluateAll((els) => els.map((el) => (el.querySelector('span')?.textContent || '').trim()));
-    assert(numbersTabIds.join('|') === 'numbers-tab-tab-breakdown|numbers-tab-tab-replay|numbers-tab-tab-log|numbers-tab-tab-advisor|numbers-tab-tab-coverage|numbers-tab-tab-optimize' && numbersTabLabels.join('|') === 'Breakdown|Replay|Log|Advisor|Coverage|Optimize', `Numbers exposes 6 sub-tabs Breakdown/Replay/Log/Advisor/Coverage/Optimize: ${numbersTabLabels.join(' | ')}`);
-    assert((await page.locator('#numbers-panel-optimize, .optimize-page').count()) === 0, 'Optimize sub-tab is lazy and not mounted on initial Numbers load');
+    assert(numbersTabIds.join('|') === 'numbers-tab-tab-breakdown|numbers-tab-tab-replay|numbers-tab-tab-log|numbers-tab-tab-advisor|numbers-tab-tab-coverage|numbers-tab-tab-optimize|numbers-tab-tab-upgrade' && numbersTabLabels.join('|') === 'Breakdown|Replay|Log|Advisor|Coverage|Optimize|Upgrade', `Numbers exposes 7 sub-tabs Breakdown/Replay/Log/Advisor/Coverage/Optimize/Upgrade: ${numbersTabLabels.join(' | ')}`);
+    assert((await page.locator('#numbers-panel-optimize, .optimize-page, #numbers-panel-upgrade, .upgrade-page').count()) === 0, 'Optimize and Upgrade sub-tabs are lazy and not mounted on initial Numbers load');
     const optChunkBefore = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/assets\/OptimizePage-.*\.js$/.test(r.name)));
-    assert(!optChunkBefore, 'Optimize chunk is not loaded until the Optimize sub-tab is visited');
+    const upgradeChunkBefore = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/assets\/UpgradePage-.*\.js$/.test(r.name)));
+    assert(!optChunkBefore && !upgradeChunkBefore, 'Optimize and Upgrade chunks are not loaded until their sub-tabs are visited');
     assert((await page.locator('.numbers-page .numbers-context').count()) === 1, 'Numbers renders scenario/context strip');
     const sourceChip = page.locator('.numbers-scenario-chip');
     assert((await sourceChip.count()) === 1 && /Auto-picked/.test(norm(await sourceChip.innerText())), `fresh Numbers auto-picks a scenario (${norm(await sourceChip.innerText())})`);
@@ -3600,7 +3731,7 @@ try {
     await page.waitForTimeout(300);
 
     const tabs = page.locator('.numbers-tabsbar .obs-tab');
-    assert((await tabs.count()) === 6, 'Numbers has 6 tabs: Breakdown/Replay/Log/Advisor/Coverage/Optimize');
+    assert((await tabs.count()) === 7, 'Numbers has 7 tabs: Breakdown/Replay/Log/Advisor/Coverage/Optimize/Upgrade');
     assert((await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true', 'Breakdown is default tab');
     assert((await page.locator('.numbers-chart-panel').count()) === 1 && (await page.locator('.numbers-party-row').count()) === 6, 'Breakdown renders turn chart + six party rows');
     assert((await page.locator('.numbers-enemies-panel').count()) === 1, 'Breakdown renders enemies panel');
@@ -3656,7 +3787,7 @@ try {
     const optRoute = await readNumbersRoute();
     assert(optRoute.path === `/build/${MAIN_BUILD.id}/numbers` && optRoute.params.tab === 'optimize' && (await page.locator('#numbers-tab-tab-optimize').getAttribute('aria-selected')) === 'true' && (await page.locator('#numbers-panel-optimize').isVisible()) && (await page.locator('#numbers-panel-optimize').getAttribute('hidden')) === null, `clicking Optimize switches in place to ?tab=optimize: ${JSON.stringify(optRoute)}`);
     const numbersNavOpt = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
-    assert(numbersNavOpt.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', `workspace nav has 5 tabs and keeps Numbers active on the Optimize sub-tab: ${numbersNavOpt.join(' | ')}`);
+    assert(numbersNavOpt.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && (await page.locator('.build-nav-tab').count()) === 4 && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', `workspace nav has 4 tabs and keeps Numbers active on the Optimize sub-tab: ${numbersNavOpt.join(' | ')}`);
     const optChunkAfter = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/assets\/OptimizePage-.*\.js$/.test(r.name)));
     assert(optChunkAfter, 'Optimize chunk lazy-loads on first Optimize sub-tab visit');
     const optAdvanced = page.locator('#numbers-panel-optimize details.opt-advanced');
@@ -3676,6 +3807,21 @@ try {
     await page.waitForTimeout(250);
     const finalBreakdownRoute = await readNumbersRoute();
     assert(finalBreakdownRoute.params.tab === undefined && (await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true', 'switching back to Breakdown clears tab= from the Numbers URL');
+
+    // Unreleased main: Upgrade is the 7th Numbers sub-tab — lazy-mounts once, switches in place and keeps state while hidden.
+    assert((await page.locator('#numbers-panel-upgrade, .upgrade-page').count()) === 0, 'Upgrade stays unmounted until its tab is clicked');
+    await page.locator('#numbers-tab-tab-upgrade').click();
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page', { timeout: 15000 });
+    await page.waitForTimeout(350);
+    const upgradeTabRoute = await readNumbersRoute();
+    assert(upgradeTabRoute.path === `/build/${MAIN_BUILD.id}/numbers` && upgradeTabRoute.params.tab === 'upgrade' && (await page.locator('#numbers-tab-tab-upgrade').getAttribute('aria-selected')) === 'true' && (await page.locator('#numbers-panel-upgrade').isVisible()) && (await page.locator('#numbers-panel-upgrade').getAttribute('hidden')) === null && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', `clicking Upgrade switches in place to ?tab=upgrade with Numbers nav active: ${JSON.stringify(upgradeTabRoute)}`);
+    const upgradeChunkAfter = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /\/assets\/UpgradePage-.*\.js$/.test(r.name)));
+    assert(upgradeChunkAfter, 'Upgrade chunk lazy-loads on first Upgrade sub-tab visit');
+    assert((await page.locator('[data-testid="upgrade-wizard-steps"] .up-wiz-step').count()) === 3 && norm(await page.locator('#numbers-panel-upgrade').innerText()).includes('Choose a target'), 'embedded Upgrade opens on the Target step empty state');
+    await page.locator('#numbers-tab-tab-breakdown').click();
+    await page.waitForTimeout(300);
+    const afterUpgradeRoute = await readNumbersRoute();
+    assert(afterUpgradeRoute.params.tab === undefined && (await page.locator('#numbers-panel-upgrade').count()) === 1 && (await page.locator('#numbers-panel-upgrade').getAttribute('hidden')) !== null && (await page.locator('.upgrade-page').count()) === 1 && !(await page.locator('.upgrade-page').isVisible()), `switching away hides Upgrade, clears tab= and keeps it mounted in the DOM: ${JSON.stringify(afterUpgradeRoute)}`);
 
     // Scenario library modal (1,003 scenarios, categories, Gate controls, custom).
     await page.locator('.numbers-scenario-chip').click();
@@ -3728,7 +3874,7 @@ try {
     await assertNoStaleCopy(page, 'Numbers');
     await assertNoNativeTitles(page, 'Numbers');
     await assertFontFloor(page, 'Numbers');
-    ok('Numbers v4.9: real auto-picked scenario (not Dummy) + chip popover + Compare handoff, default 20 turns/Benchmark, 4 hero tiles + Expected run objective chip, sequence strip + replay, 6 tabs Breakdown/Replay/Log/Advisor/Coverage/Optimize (Optimize lazy-mounts once, switches in place ?tab=optimize with Numbers nav active, state kept while hidden, chunk loads on first visit), Breakdown new charts (Worst·Expected·Best, damage types, statuses by turn, event mix, by source, party trace damage share), outcome banner with Expected/Best/Worst mode tags, scenario library modal 1,003 + categories + Gate controls, Run overrides drawer (difficulty/objective/instability/Turn horizon/Gear + Settings link) local-only + run= URL persistence (12 turns/Max after reload) + global defaults untouched, footer Playbook only (old Optimize link removed, no duplicate Compare), 0 native titles');
+    ok('Numbers v4.9/main: real auto-picked scenario (not Dummy) + chip popover + Compare handoff, default 20 turns/Benchmark, 4 hero tiles + Expected run objective chip, sequence strip + replay, 7 tabs Breakdown/Replay/Log/Advisor/Coverage/Optimize/Upgrade (Optimize + Upgrade lazy-mount once, switch in place ?tab=optimize/?tab=upgrade with 4-tab workspace nav Numbers active, state kept while hidden, chunks load on first visit; Upgrade starts Target empty state), Breakdown new charts (Worst·Expected·Best, damage types, statuses by turn, event mix, by source, party trace damage share), outcome banner with Expected/Best/Worst mode tags, scenario library modal 1,003 + categories + Gate controls, Run overrides drawer (difficulty/objective/instability/Turn horizon/Gear + Settings link) local-only + run= URL persistence (12 turns/Max after reload) + global defaults untouched, footer Playbook only (old Optimize link removed, no duplicate Compare), 0 native titles');
     await context.close();
   }
 
@@ -3741,7 +3887,7 @@ try {
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/replay?beat=2&rng=best`), `replay deep link keeps query params: ${page.url()}`);
     const headText = norm(await page.locator('.replay-page-head').innerText());
     assert(/Replay/i.test(headText) && headText.includes(MAIN_BUILD.name), `replay page heading shows Replay + build: ${headText.slice(0, 160)}`);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition', 'replay route keeps 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace rail');
+    assert((await page.locator('.build-nav-tab').count()) === 4 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Playbook|Acquisition', 'replay route keeps 4-tab Sheet/Numbers/Playbook/Acquisition workspace rail');
     const panel = page.locator('.replay-page .replay-panel');
     assert((await panel.getAttribute('data-rng')) === 'best' && (await panel.locator('.replay-rng-btn.is-active').innerText()).trim() === 'Best', 'rng=best selects Best trace on direct load');
     assert(Number(await panel.getAttribute('data-beats')) > 0, 'direct replay route renders events');
@@ -3809,7 +3955,7 @@ try {
     await assertNoNativeTitles(page, 'Replay restored');
     await assertFontFloor(page, 'Replay');
     await shot(page, '11b-replay-page', true);
-    ok('Replay route deep-link: /build/:id/replay?beat=2&rng=best direct load, 5-tab workspace, Best trace/events, FX layer behind unit lanes (z 1 < 2/3), ReplayInsights HP/damage/top-actors charts, persistent mode-aware outcome banner (CLEARED/FAILED/WIPED + turns/deaths/enemy HP + objective + Expected/Best/Worst mode tag), truthful turn labels/no 1-turn clear, RNG/beat URL updates, Numbers link with run context, run= token + session run options (15 turns/Max gear) restored, 0 native titles');
+    ok('Replay route deep-link: /build/:id/replay?beat=2&rng=best direct load, 4-tab workspace, Best trace/events, FX layer behind unit lanes (z 1 < 2/3), ReplayInsights HP/damage/top-actors charts, persistent mode-aware outcome banner (CLEARED/FAILED/WIPED + turns/deaths/enemy HP + objective + Expected/Best/Worst mode tag), truthful turn labels/no 1-turn clear, RNG/beat URL updates, Numbers link with run context, run= token + session run options (15 turns/Max gear) restored, 0 native titles');
     await context.close();
   }
 
@@ -4007,7 +4153,7 @@ try {
     await page.waitForSelector('.submit-page');
     await page.waitForTimeout(450);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/submit`), `Submit opened at build-context route: ${page.url()}`);
-    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 5 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition', 'build-context Submit embeds 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace rail');
+    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 4 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Playbook|Acquisition', 'build-context Submit embeds 4-tab Sheet/Numbers/Playbook/Acquisition workspace rail');
     const stepBtns = page.locator('.submit-stepper .submit-step-btn');
     assert((await stepBtns.count()) === 3, 'Submit stepper shows 3 steps');
     const stepTexts = (await stepBtns.allInnerTexts()).map((t) => norm(t));
@@ -4131,7 +4277,7 @@ try {
     await assertFontFloor(page, 'Submit');
     await assertNoStaleCopy(page, 'Submit');
     await assertNoNativeTitles(page, 'Submit');
-    ok('Submit v4.2/v4.6: home row Submit -> 3-step Describe/Preview/Submit with 5-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt metadata buildId/buildHash persisted in localStorage (no snapshot) + receipt detail snapshot in IndexedDB kv, Home In review chip + Submissions panel, 0 native titles');
+    ok('Submit v4.2/v4.6: home row Submit -> 3-step Describe/Preview/Submit with 4-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt metadata buildId/buildHash persisted in localStorage (no snapshot) + receipt detail snapshot in IndexedDB kv, Home In review chip + Submissions panel, 0 native titles');
     await context.close();
   }
 
@@ -6186,7 +6332,7 @@ try {
     await page.waitForTimeout(350);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}`) && (await page.locator('.wb-row.is-selected').getAttribute('data-slot-index')) === '1', `legacy /fusion redirects to unified sheet slot 2: ${page.url()}`);
 
-    // Build workspace shell: static topbar, 34px sticky 5-tab bar, no footer/mobile nav.
+    // Build workspace shell: static topbar, 34px sticky 4-tab bar, no footer/mobile nav.
     await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
     await page.waitForSelector('.wb-head');
     await waitSaved(page);
@@ -6206,7 +6352,7 @@ try {
     assert(buildShell.topbarBuild && buildShell.topbarPos === 'static' && buildShell.navPos === 'sticky' && buildShell.navH === 34, `build route scrolls topbar away + pins 34px workspace bar: ${JSON.stringify(buildShell)}`);
     assert(buildShell.footerCount === 0 && buildShell.mobileNavCount === 0 && buildShell.mainBuildClass, 'build workspace omits footer + mobile nav');
     const shellBuildTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
-    assert(shellBuildTabs.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition', `workspace rail 5 tabs Sheet/Numbers/Upgrade/Playbook/Acquisition (Optimize in Numbers; no Team/Submit/Compare): ${shellBuildTabs.join(' | ')}`);
+    assert(shellBuildTabs.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && (await page.locator('.build-nav-tab').count()) === 4, `workspace rail 4 tabs Sheet/Numbers/Playbook/Acquisition (Optimize + Upgrade in Numbers; no Team/Submit/Compare): ${shellBuildTabs.join(' | ')}`);
     const shellJobs = page.locator('.topbar-jobs-trigger');
     assert((await shellJobs.count()) === 1 && norm(await shellJobs.innerText()) === '' && /^Background jobs \(\d+\)\. Open jobs\.$/.test(await shellJobs.getAttribute('aria-label') || ''), 'icon-only global topbar Jobs chip renders on build routes');
     const readTopNav = () => page.evaluate(() => {
@@ -6226,7 +6372,7 @@ try {
       };
     });
     const editTopNav = await readTopNav();
-    assert(editTopNav.links.map((l) => l.label).join('|') === 'Builds|Codex' && editTopNav.links.every((l) => l.text === '') && editTopNav.buildsActive && !editTopNav.codexActive && editTopNav.mobileItems.length === 5 && editTopNav.mobileItems.includes('Acquisition') && !editTopNav.mobileItems.includes('Optimize') && !editTopNav.mobileItems.includes('Compare'), `build Sheet: icon-only Builds/Codex top nav with Builds active, 5-tab workspace dropdown without Optimize/Compare: ${JSON.stringify(editTopNav)}`);
+    assert(editTopNav.links.map((l) => l.label).join('|') === 'Builds|Codex' && editTopNav.links.every((l) => l.text === '') && editTopNav.buildsActive && !editTopNav.codexActive && editTopNav.mobileItems.length === 4 && editTopNav.mobileItems.includes('Acquisition') && !editTopNav.mobileItems.includes('Upgrade') && !editTopNav.mobileItems.includes('Optimize') && !editTopNav.mobileItems.includes('Compare'), `build Sheet: icon-only Builds/Codex top nav with Builds active, 4-tab workspace dropdown without Upgrade/Optimize/Compare: ${JSON.stringify(editTopNav)}`);
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/compare`);
     await page.waitForSelector('.compare-page .compare-header-title h1');
     await page.waitForSelector('.compare-contender-card', { timeout: 25000 });
@@ -6251,10 +6397,10 @@ try {
       };
     });
     assert(buildCompareNav.links.map((l) => l.label).join('|') === 'Builds|Codex' && buildCompareNav.links.every((l) => l.text === '') && buildCompareNav.buildsActive, `build Compare: icon-only Builds/Codex top nav with Builds active (Compare has no top-bar link): ${JSON.stringify(buildCompareNav)}`);
-    assert(buildCompareNav.tabs.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && buildCompareNav.mobileItems.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
+    assert(buildCompareNav.tabs.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && buildCompareNav.mobileItems.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 4-tab Sheet/Numbers/Playbook/Acquisition workspace rail (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
     assert(buildCompareNav.duplicateCompareNav === 0 && buildCompareNav.footerCount === 0 && buildCompareNav.mobileNavCount === 0, `build Compare page has no duplicate Compare/topbar/footer/mobile nav: ${JSON.stringify(buildCompareNav)}`);
     await assertNoStaleCopy(page, 'Shell');
-    ok('Shell v4.5/v4.9: 36px sticky topbar icon-only Builds/Codex (aria labels, pure Search icon/aria keeps Ctrl+K, right Jobs/Account/Shortcuts/Settings, no Home/snapshot pill) + hidden footer on build, icon-only topbar Jobs chip, minimal 2-link footer GitHub/Owner, /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace rail without Optimize/Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter rail detail (no Tutorial place), legacy redirects /guides /submit /tutorial /data /plan /guide /fusion, 34px sticky workspace rail');
+    ok('Shell v4.5/v4.9/main: 36px sticky topbar icon-only Builds/Codex (aria labels, pure Search icon/aria keeps Ctrl+K, right Jobs/Account/Shortcuts/Settings, no Home/snapshot pill) + hidden footer on build, icon-only topbar Jobs chip, minimal 2-link footer GitHub/Owner, /owner trimmed token dialog (empty password input, Enter admin token placeholder, remember unchecked default, no path/bundle hints), 4-tab Sheet/Numbers/Playbook/Acquisition workspace rail without Upgrade/Optimize/Team/Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter rail detail (no Tutorial place), legacy redirects /guides /submit /tutorial /data /plan /guide /fusion, 34px sticky workspace rail');
     await context.close();
 
     // Lazy route fallback while holding Codex chunk.
@@ -6380,12 +6526,84 @@ try {
     await context.close();
   }
 
-  // ---------------------------------------------------------------- Upgrade v4 (Paste tab, non-destructive default, target reached proof, diff, apply/undo/save copy)
+  // ---------------------------------------------------------------- Upgrade main (Numbers 7th sub-tab; Target -> Review plan -> Apply wizard, Paste tab, non-destructive default, target reached proof, diff, apply/undo/save copy)
   if (want('upgrade')) {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, UPGRADE_TARGET, REACHED_TARGET, SAME_TARGET] });
-    await gotoRoute(page, `/build/${MAIN_BUILD.id}/upgrade`);
-    await page.waitForSelector('.upgrade-page');
+    const readUpgradeRoute = async () => page.evaluate(() => {
+      const raw = new URL(location.href).hash.slice(1);
+      const hIdx = raw.indexOf('#');
+      const innerHash = hIdx >= 0 ? raw.slice(hIdx) : '';
+      const main = hIdx >= 0 ? raw.slice(0, hIdx) : raw;
+      const qIdx = main.indexOf('?');
+      return {
+        path: qIdx >= 0 ? main.slice(0, qIdx) : main,
+        params: Object.fromEntries(new URLSearchParams(qIdx >= 0 ? main.slice(qIdx + 1) : '')),
+        hash: innerHash,
+      };
+    });
+    // Legacy /build/:id/upgrade redirects to Numbers ?tab=upgrade preserving search (target), hash and state.
+    await gotoRoute(page, `/build/${MAIN_BUILD.id}/upgrade?target=saved:${UPGRADE_TARGET.id}#smoke-hash`);
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page');
+    await page.waitForTimeout(700);
+    const legacyUpgrade = await readUpgradeRoute();
+    assert(legacyUpgrade.path === `/build/${MAIN_BUILD.id}/numbers` && legacyUpgrade.params.tab === 'upgrade' && legacyUpgrade.params.target === `saved:${UPGRADE_TARGET.id}` && legacyUpgrade.hash === '#smoke-hash' && (await page.locator('#numbers-tab-tab-upgrade').getAttribute('aria-selected')) === 'true' && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', `legacy /upgrade redirects to /numbers?tab=upgrade preserving search/target/hash: ${JSON.stringify(legacyUpgrade)}`);
+    assert((await page.locator('[data-testid="upgrade-step-review"]').count()) === 1 && norm(await page.locator('[data-testid="upgrade-locked-target"]').innerText()).includes(UPGRADE_TARGET.name), 'target in URL opens directly on Review plan with locked target');
+    // Route state survives the legacy redirect (Numbers shows the one-shot route notice from state).
+    const stateNotice = 'Upgrade redirect state preserved';
+    await page.evaluate(([id, targetId, notice]) => {
+      const cur = window.history.state || {};
+      window.history.replaceState(
+        { ...cur, usr: { notice }, key: 'smoke-upgrade-state', idx: 1 },
+        '',
+        `#/build/${id}/upgrade?target=saved:${targetId}#state-hash`,
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, [MAIN_BUILD.id, UPGRADE_TARGET.id, stateNotice]);
+    await page.waitForFunction(() => /state-hash/.test(location.hash), null, { timeout: 6000 });
     await page.waitForTimeout(500);
+    const stateUpgrade = await readUpgradeRoute();
+    const stateToast = norm(await page.locator('.numbers-page .toast').innerText().catch(() => ''));
+    assert(stateUpgrade.path === `/build/${MAIN_BUILD.id}/numbers` && stateUpgrade.params.tab === 'upgrade' && stateUpgrade.params.target === `saved:${UPGRADE_TARGET.id}` && stateUpgrade.hash === '#state-hash' && stateToast.includes(stateNotice), `legacy /upgrade redirect preserves search/target/hash/state notice: ${JSON.stringify(stateUpgrade)} / ${stateToast}`);
+    // Reload restores Upgrade tab + target and stays on Review plan.
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page');
+    await page.waitForTimeout(600);
+    const reloadUpgrade = await readUpgradeRoute();
+    assert(reloadUpgrade.params.tab === 'upgrade' && reloadUpgrade.params.target === `saved:${UPGRADE_TARGET.id}` && reloadUpgrade.hash === '#state-hash' && (await page.locator('#numbers-tab-tab-upgrade').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-testid="upgrade-step-review"]').count()) === 1 && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', `reload restores Upgrade tab + target on Review plan: ${JSON.stringify(reloadUpgrade)}`);
+    // Target persists across tab switches; hidden panel keeps state.
+    await page.locator('#numbers-tab-tab-breakdown').click();
+    await page.waitForTimeout(350);
+    const switchAway = await readUpgradeRoute();
+    assert(switchAway.params.tab === undefined && switchAway.params.target === `saved:${UPGRADE_TARGET.id}` && (await page.locator('#numbers-panel-upgrade').getAttribute('hidden')) !== null && (await page.locator('#numbers-panel-upgrade .upgrade-page').count()) === 1, `switching to Breakdown keeps Upgrade mounted hidden + target in URL: ${JSON.stringify(switchAway)}`);
+    await page.locator('#numbers-tab-tab-upgrade').click();
+    await page.waitForTimeout(400);
+    const switchBack = await readUpgradeRoute();
+    assert(switchBack.params.tab === 'upgrade' && switchBack.params.target === `saved:${UPGRADE_TARGET.id}` && (await page.locator('#numbers-tab-tab-upgrade').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-testid="upgrade-step-review"]').count()) === 1 && norm(await page.locator('[data-testid="upgrade-locked-target"]').innerText()).includes(UPGRADE_TARGET.name), `switching back restores Upgrade Review plan + target: ${JSON.stringify(switchBack)}`);
+    // Back/forward to a previously written Numbers URL restores Upgrade tab + target.
+    await page.evaluate((id) => {
+      window.history.pushState({}, '', `#/build/${id}/numbers`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, MAIN_BUILD.id);
+    await page.waitForTimeout(450);
+    const pushedBreakdown = await readUpgradeRoute();
+    assert(pushedBreakdown.params.tab === undefined && (await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true', `pushed Breakdown history entry shows Breakdown: ${JSON.stringify(pushedBreakdown)}`);
+    await page.evaluate(() => window.history.back());
+    await page.waitForFunction(() => /(?:^|[?&])tab=upgrade(?:&|$)/.test(location.hash), null, { timeout: 6000 });
+    await page.waitForTimeout(500);
+    const backUpgrade = await readUpgradeRoute();
+    assert(backUpgrade.params.tab === 'upgrade' && backUpgrade.params.target === `saved:${UPGRADE_TARGET.id}` && (await page.locator('#numbers-tab-tab-upgrade').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-testid="upgrade-step-review"]').count()) === 1, `browser Back restores previously written Upgrade URL + target: ${JSON.stringify(backUpgrade)}`);
+    await page.evaluate(() => window.history.forward());
+    await page.waitForFunction(() => !/(?:^|[?&])tab=upgrade(?:&|$)/.test(location.hash), null, { timeout: 6000 });
+    await page.waitForTimeout(400);
+    const forwardBreakdown = await readUpgradeRoute();
+    assert(forwardBreakdown.params.tab === undefined && (await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true', `browser Forward restores Breakdown tab: ${JSON.stringify(forwardBreakdown)}`);
+
+    // Fresh Upgrade: Target step empty state + wizard step indicator.
+    await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers?tab=upgrade`);
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page');
+    await page.waitForTimeout(500);
+    const wizardSteps = await page.locator('[data-testid="upgrade-wizard-steps"] .up-wiz-step').evaluateAll((els) => els.map((el) => ({ step: el.getAttribute('data-step'), label: (el.querySelector('span')?.textContent || '').trim(), current: el.getAttribute('aria-current'), disabled: el.disabled })));
+    assert(wizardSteps.length === 3 && wizardSteps.map((s) => s.step).join('|') === 'target|review|apply' && wizardSteps.map((s) => s.label).join('|') === 'Target|Review plan|Apply' && wizardSteps[0].current === 'step' && wizardSteps[1].disabled && wizardSteps[2].disabled, `Upgrade wizard shows Target/Review plan/Apply steps with Target active: ${JSON.stringify(wizardSteps)}`);
     assert(/Choose a target/.test(norm(await page.locator('.upgrade-page').innerText())), 'Upgrade starts with Choose a target empty state');
     const targetTrigger = page.locator('[data-testid="upgrade-target-combobox"]');
     assert((await targetTrigger.getAttribute('aria-expanded')) === 'false', 'Target combobox closed initially');
@@ -6420,27 +6638,101 @@ try {
         await page.locator('[data-testid="upgrade-target-combobox"]').click();
       }
       await page.waitForSelector('[data-testid="upgrade-target-panel"]');
+      const savedTab = page.locator('.up-target-tab', { hasText: /^Saved/ });
+      if ((await savedTab.getAttribute('aria-selected')) !== 'true') await savedTab.click();
       await page.waitForSelector('.up-target-option');
       const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const opt = page.locator('.up-target-option').filter({ has: page.locator('strong', { hasText: new RegExp(`^${escaped}$`) }) });
       assert((await opt.count()) === 1, `unique upgrade target option ${name} (${await opt.count()})`);
       await opt.click();
     };
-    // Pick Saved target by exact option name.
+    const goTargetStep = async () => {
+      await page.locator('.up-wiz-step[data-step="target"]').click();
+      await page.waitForSelector('[data-testid="upgrade-step-target"]');
+      await page.waitForTimeout(250);
+    };
+    const goReviewStep = async () => {
+      await page.locator('[data-testid="upgrade-next-review"]').click();
+      await page.waitForSelector('[data-testid="upgrade-step-review"]');
+      await page.waitForTimeout(450);
+    };
+    // Pick Saved target by exact option name -> Target step summary + presets, Next: Review plan.
     await page.locator('.up-target-tab', { hasText: /^Saved/ }).click();
     await page.waitForSelector('.up-target-option');
     await pickTarget(UPGRADE_TARGET.name);
     await page.waitForTimeout(700);
+    const pickedRoute = await readUpgradeRoute();
+    assert(pickedRoute.params.tab === 'upgrade' && pickedRoute.params.target === `saved:${UPGRADE_TARGET.id}` && (await page.locator('[data-testid="upgrade-step-target"]').count()) === 1, `picking a target stores target=saved:<id> in the URL and stays on Target: ${JSON.stringify(pickedRoute)}`);
     const summary = norm(await page.locator('.up-target-summary').innerText());
     assert(/Saved/i.test(summary) && summary.includes(norm(UPGRADE_TARGET.name)) && /Legal/i.test(summary), `selected target summary shows saved target + legal: ${summary.slice(0, 200)}`);
     const presetLabels = (await page.locator('.up-preset').allInnerTexts()).map(norm);
     assert(presetLabels.join('|') === 'Non-destructive|All|Gear|Creatures+team|None', `Upgrade presets: ${presetLabels.join(' | ')}`);
     assert((await page.locator('.up-preset.is-active').getAttribute('data-preset')) === 'non-destructive', 'Non-destructive preset is default');
+    assert((await page.locator('[data-testid="upgrade-apply-bar"]').count()) === 0 && (await page.locator('[data-testid="upgrade-next-review"]').count()) === 1, 'Target step shows Next: Review plan and no Apply bar yet');
+
+    // Step 2 Review plan: locked target, Review header, Next best above Changes, impact/diff open, apply bar.
+    await goReviewStep();
+    const reviewStepState = await page.evaluate(() => {
+      const nb = document.querySelector('[data-testid="upgrade-next-best"]');
+      const ch = document.querySelector('[data-testid="upgrade-changes"]');
+      const im = document.querySelector('[data-testid="upgrade-impact"]');
+      const df = document.querySelector('[data-testid="upgrade-diff"]');
+      const follows = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const vis = (el) => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+      return {
+        nbBeforeChanges: follows(nb, ch),
+        changesBeforeImpact: follows(ch, im),
+        impactBeforeDiff: follows(im, df),
+        nbVisible: vis(nb), changesVisible: vis(ch), impactVisible: vis(im), diffVisible: vis(df),
+      };
+    });
+    assert(reviewStepState.nbBeforeChanges && reviewStepState.changesBeforeImpact && reviewStepState.impactBeforeDiff && reviewStepState.nbVisible && reviewStepState.changesVisible && reviewStepState.impactVisible && reviewStepState.diffVisible, `Review plan orders Next best above Changes, Projected impact + Before→After open/visible: ${JSON.stringify(reviewStepState)}`);
+    const reviewStepIndicator = await page.locator('[data-testid="upgrade-wizard-steps"] .up-wiz-step').evaluateAll((els) => els.map((el) => ({ step: el.getAttribute('data-step'), current: el.getAttribute('aria-current'), done: el.classList.contains('is-done'), disabled: el.disabled })));
+    assert(reviewStepIndicator[1].step === 'review' && reviewStepIndicator[1].current === 'step' && reviewStepIndicator[0].done === true && reviewStepIndicator[0].current === null && reviewStepIndicator[2].disabled === false, `Review plan step indicator: ${JSON.stringify(reviewStepIndicator)}`);
+    const lockedTargetText = norm(await page.locator('[data-testid="upgrade-locked-target"]').innerText());
+    assert(/Saved/i.test(lockedTargetText) && lockedTargetText.includes(UPGRADE_TARGET.name) && /Legal/i.test(lockedTargetText) && /Change target/i.test(lockedTargetText), `Review step shows locked target strip: ${lockedTargetText.slice(0, 200)}`);
+    const reviewHeadText = norm(await page.locator('.up-wiz-review-head').innerText());
+    assert(/Review plan/i.test(reviewHeadText) && /selected/i.test(reviewHeadText) && /Simulated/i.test(reviewHeadText), `Review plan header shows selected count + Simulated delta: ${reviewHeadText}`);
+    const nextBest = page.locator('[data-testid="upgrade-next-best"]');
+    const nextBestInfo = await nextBest.evaluate((el) => ({
+      text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
+      rows: Array.from(el.querySelectorAll('.up-nb-row')).map((row) => ({
+        rank: (row.querySelector('.up-nb-rank')?.textContent || '').trim(),
+        name: (row.querySelector('.up-nb-name')?.textContent || '').trim(),
+        gainText: (row.querySelector('.up-gain-chip')?.textContent || '').trim(),
+        gainAria: row.querySelector('.up-gain-chip')?.getAttribute('aria-label') ?? '',
+        simAttr: row.querySelector('.up-gain-chip')?.getAttribute('data-sim') ?? null,
+        gainUp: !!row.querySelector('.up-gain-chip.is-up'),
+        costs: row.querySelectorAll('.up-nb-cost').length,
+        unpriced: row.querySelectorAll('.upgrade-badge-unpriced').length,
+      })),
+    }));
+    assert(/Next best upgrades/i.test(nextBestInfo.text) && /Simulated/i.test(nextBestInfo.text) && nextBestInfo.rows.length >= 1 && nextBestInfo.rows.length <= 3 && nextBestInfo.rows.every((r, i) => r.rank === String(i + 1) && r.gainText.length > 0 && /^Simulated score gain/.test(r.gainAria) && r.simAttr === 'true') && nextBestInfo.rows.some((r) => r.gainUp) && nextBestInfo.rows.some((r) => r.costs >= 1 || r.unpriced >= 1), `Next best upgrades ranks top 3 with Simulated cost/gain chips: ${JSON.stringify(nextBestInfo.rows)}`);
+    const changesSection = page.locator('[data-testid="upgrade-changes"]');
+    const changesInfo = await changesSection.evaluate((el) => ({
+      text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
+      rows: Array.from(el.querySelectorAll('.upgrade-action')).map((row) => ({
+        gain: row.querySelectorAll('.up-gain-chip').length,
+        gainAria: (row.querySelector('.up-gain-chip')?.getAttribute('aria-label') || ''),
+        cost: row.querySelectorAll('.upgrade-action-chip').length,
+        unpriced: row.querySelectorAll('.upgrade-badge-unpriced').length,
+      })),
+    }));
+    assert(/Changes/i.test(changesInfo.text) && /Simulated/i.test(changesInfo.text) && changesInfo.rows.length >= 1 && changesInfo.rows.every((r) => r.gain === 1 && /^Simulated score gain/.test(r.gainAria)), `Changes rows each show a Simulated gain chip: ${JSON.stringify(changesInfo.rows.slice(0, 4))}`);
+    assert(await changesSection.locator('input[aria-label="Search upgrade actions"]').count() === 1 && await changesSection.locator('select[aria-label="Filter actions by section"]').count() === 1, 'Changes toolbar exposes action search + section filter');
+    const changesRowCount = changesInfo.rows.length;
+    await changesSection.locator('input[aria-label="Search upgrade actions"]').fill('zzz-no-such-action-zzz');
+    await page.waitForTimeout(200);
+    assert((await changesSection.locator('.up-empty-filter').count()) === 1 && (await changesSection.locator('.upgrade-action').count()) === 0, 'Changes action search filters rows with empty state');
+    await changesSection.locator('.up-action-search-clear').click();
+    await page.waitForTimeout(200);
+    assert((await changesSection.locator('.upgrade-action').count()) === changesRowCount, 'clearing action search restores Changes rows');
+
     const sticky = page.locator('[data-testid="upgrade-apply-bar"]');
     assert((await sticky.count()) === 1 && /Apply \d+ change/.test(norm(await page.locator('[data-testid="upgrade-apply-primary"]').innerText())), 'Apply bar shows selected count + apply button');
     assert((await page.locator('.up-sticky-destructive').count()) === 0, 'default Non-destructive selection includes zero destructive actions');
     const diff = page.locator('[data-testid="upgrade-diff"]');
-    assert((await diff.count()) === 1 && /Before/i.test(norm(await diff.locator('.up-section-title').innerText())) && (await page.locator('[data-testid="diff-summary"]').innerText()).length > 0, `Before/After diff renders summary: ${norm(await diff.locator('.up-section-title').innerText())}`);
+    assert((await diff.count()) === 1 && /Before\s*→\s*After/i.test(norm(await diff.locator('.up-section-title').innerText())) && (await page.locator('[data-testid="diff-summary"]').innerText()).length > 0, `Before→After diff renders summary: ${norm(await diff.locator('.up-section-title').innerText())}`);
     assert((await page.locator('.up-changes .upgrade-action').count()) >= 1, 'Changes list shows upgrade actions');
     const impact = page.locator('[data-testid="upgrade-impact"]');
     const impactText = norm(await impact.innerText());
@@ -6448,16 +6740,30 @@ try {
     const upgradeProse = `${norm(await page.locator('.upgrade-page').innerText())} ${await page.locator('.up-impact-score-track').getAttribute('aria-label') || ''}`;
     assert(!/coverage not scored|Normalized 0–100 benchmark using optimizer weights|Accepts share code, share link/i.test(upgradeProse), 'Upgrade drops removed stat/math prose and paste hint');
     assert((await impact.locator('[data-testid="impact-metrics"] .up-impact-row').count()) >= 3 && (await impact.locator('.up-impact-delta').count()) >= 1 && (await impact.locator('.up-impact-kind-row').count()) >= 1, 'Projected impact shows before/after metric bars, deltas and target-vs-current kind rows');
-    // Diff groups start collapsed; single Collapse all / Expand all control toggles.
+    // Changes action groups: single Collapse all/Expand all control; diff groups start collapsed and expand per group.
+    const collapseAll = page.locator('[data-testid="action-groups-toggle"]');
+    assert((await collapseAll.count()) === 1 && (await page.locator('.up-changes .up-group[data-open="true"]').count()) >= 1 && norm(await collapseAll.innerText()) === 'Collapse all', 'Changes shows single Collapse all control with default first group expanded');
+    await collapseAll.click();
+    await page.waitForTimeout(150);
+    assert(norm(await collapseAll.innerText()) === 'Expand all' && (await page.locator('.up-changes .up-group[data-open="true"]').count()) === 0, 'single control collapses all Changes action groups');
+    await collapseAll.click();
+    await page.waitForTimeout(150);
+    assert(norm(await collapseAll.innerText()) === 'Collapse all' && (await page.locator('.up-changes .up-group[data-open="true"]').count()) >= 1, 'single control expands all Changes action groups');
+    const allChangesChips = await page.locator('.up-changes .upgrade-action').evaluateAll((rows) => rows.map((row) => ({
+      gain: row.querySelectorAll('.up-gain-chip').length,
+      cost: row.querySelectorAll('.upgrade-action-chip').length,
+      unpriced: row.querySelectorAll('.upgrade-badge-unpriced').length,
+    })));
+    assert(allChangesChips.length >= changesRowCount && allChangesChips.every((r) => r.gain === 1) && allChangesChips.some((r) => r.cost >= 1 || r.unpriced >= 1), `all expanded Changes rows keep a Simulated gain chip + per-action cost/unpriced chips exist: ${JSON.stringify(allChangesChips.slice(0, 4))}`);
     assert((await page.locator('.up-diff-groups .up-diff-group').count()) >= 1 && (await page.locator('.up-diff-group .up-diff-fields').count()) === 0, 'diff groups start collapsed by default');
-    const collapseAll = page.locator('button', { hasText: /^(Collapse all|Expand all)$/ });
-    assert((await collapseAll.count()) === 1 && norm(await collapseAll.innerText()) === 'Collapse all', 'single Collapse all control shown with default first group expanded');
-    await collapseAll.click();
+    const firstDiffHead = page.locator('.up-diff-groups .up-diff-group .up-diff-group-head').first();
+    const firstDiffGroup = page.locator('.up-diff-groups .up-diff-group').first();
+    await firstDiffHead.click();
     await page.waitForTimeout(150);
-    assert(norm(await collapseAll.innerText()) === 'Expand all' && (await page.locator('.up-group[data-open="true"]').count()) === 0, 'single control collapses all action groups');
-    await collapseAll.click();
+    assert((await firstDiffHead.getAttribute('aria-expanded')) === 'true' && (await firstDiffGroup.locator('.up-diff-fields .up-diff-field').count()) >= 1, 'expanding a diff group reveals its inline fields');
+    await firstDiffHead.click();
     await page.waitForTimeout(150);
-    assert(norm(await collapseAll.innerText()) === 'Collapse all' && (await page.locator('.up-group[data-open="true"]').count()) >= 1, 'single control expands all action groups');
+    assert((await firstDiffHead.getAttribute('aria-expanded')) === 'false' && (await firstDiffGroup.locator('.up-diff-fields').count()) === 0, 'diff group collapses again');
     // Switch presets: None -> apply disabled, Non-destructive restores safe selection.
     await page.locator('.up-preset[data-preset="none"]').click();
     await page.waitForTimeout(200);
@@ -6473,12 +6779,36 @@ try {
     const afterBuilds = await readStoredBuilds(page);
     assert(afterBuilds.length === beforeBuilds + 1, 'Save as new build adds a copy');
     assert(afterBuilds.find((b) => b.id === MAIN_BUILD.id)?.name === MAIN_BUILD.name, 'original build untouched by Save as new build');
-    // Apply safe selection: navigate to a fresh upgrade target then apply + undo.
-    await gotoRoute(page, `/build/${MAIN_BUILD.id}/upgrade`);
-    await page.waitForSelector('.upgrade-page');
+    // Apply safe selection: navigate to a fresh upgrade target, check step 3, return to Review and apply + undo.
+    await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers?tab=upgrade`);
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page');
+    await page.waitForTimeout(450);
     await pickTarget(UPGRADE_TARGET.name);
     await page.waitForTimeout(650);
-    const applyBtn = page.locator('[data-testid="upgrade-apply-primary"]');
+    await goReviewStep();
+    await page.locator('[data-testid="upgrade-next-apply"]').click();
+    await page.waitForSelector('[data-testid="upgrade-step-apply"]');
+    await page.waitForTimeout(350);
+    const applyStepState = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="upgrade-final-review"]');
+      const steps = Array.from(document.querySelectorAll('[data-testid="upgrade-wizard-steps"] .up-wiz-step')).map((el) => ({ step: el.getAttribute('data-step'), current: el.getAttribute('aria-current'), done: el.classList.contains('is-done') }));
+      return {
+        panelText: panel ? (panel.innerText || '').replace(/\s+/g, ' ').trim() : '',
+        groups: panel ? panel.querySelectorAll('.up-wiz-apply-group').length : 0,
+        costs: panel ? panel.querySelectorAll('.up-wiz-apply-costs .up-cost-chip').length : 0,
+        hasNoCost: panel ? /No modeled cost/.test(panel.innerText || '') : false,
+        saveNew: panel ? panel.querySelectorAll('.upgrade-save-new').length : 0,
+        back: panel ? panel.querySelectorAll('[data-testid="upgrade-back-review"]').length : 0,
+        apply: panel ? panel.querySelectorAll('[data-testid="upgrade-apply-primary"]').length : 0,
+        steps,
+      };
+    });
+    assert(applyStepState.panelText.includes('Apply') && /Simulated/i.test(applyStepState.panelText) && applyStepState.groups >= 1 && (applyStepState.costs >= 1 || applyStepState.hasNoCost) && applyStepState.saveNew === 1 && applyStepState.back === 1 && applyStepState.apply === 1 && applyStepState.steps[2].current === 'step' && applyStepState.steps[1].done === true, `Apply step shows category/cost summary, Save as new, Back + Apply controls: ${JSON.stringify(applyStepState)}`);
+    await page.locator('[data-testid="upgrade-back-review"]').click();
+    await page.waitForSelector('[data-testid="upgrade-step-review"]');
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-testid="upgrade-apply-bar"] [data-testid="upgrade-apply-primary"]').count()) === 1, 'Back from Apply returns to Review plan with apply bar');
+    const applyBtn = page.locator('[data-testid="upgrade-apply-bar"] [data-testid="upgrade-apply-primary"]');
     await applyBtn.click();
     await page.waitForSelector('[data-testid="applied-banner"]', { timeout: 6000 });
     const banner = norm(await page.locator('[data-testid="applied-banner"]').innerText());
@@ -6489,10 +6819,15 @@ try {
     assert(/Last upgrade undone/.test(norm(await page.locator('[data-testid="applied-banner"]').innerText())), 'Undo restores previous build');
 
     // Reached target: applying every ranked change lands on the target proof panel.
+    await goTargetStep();
     await pickTarget(REACHED_TARGET.name);
     await page.waitForTimeout(650);
     await page.locator('.up-preset[data-preset="all"]').click();
     await page.waitForTimeout(200);
+    await goReviewStep();
+    await page.locator('[data-testid="upgrade-next-apply"]').click();
+    await page.waitForSelector('[data-testid="upgrade-step-apply"]');
+    await page.waitForTimeout(350);
     await page.locator('[data-testid="upgrade-apply-primary"]').click();
     await page.waitForTimeout(400);
     if (await page.locator('.upgrade-confirm-apply').count()) {
@@ -6525,6 +6860,7 @@ try {
     assert(/Last upgrade undone/.test(norm(await page.locator('[data-testid="applied-banner"]').innerText())) && (await page.locator('[data-testid="on-target-panel"]').count()) === 0, 'Undo from reached state restores build + clears reached panel');
 
     // Already-matching target: proof panel without an applied banner or View what changed.
+    await goTargetStep();
     await pickTarget(SAME_TARGET.name);
     await page.waitForTimeout(650);
     await page.waitForSelector('[data-testid="on-target-panel"]');
@@ -6535,7 +6871,18 @@ try {
     await assertNoNativeTitles(page, 'Upgrade');
     await assertFontFloor(page, 'Upgrade');
     await shot(page, '16-upgrade-desktop', false);
-    ok('Upgrade v4: empty target state, target combobox Saved/Shared/Paste, self target "This build — current" disabled, Paste pane + invalid error, default Non-destructive preset (0 destructive) + presets, collapsed diff groups + single Expand/Collapse all, Save as new build adds copy leaving original untouched, Apply banner + single Undo, target-reached proof ("Target reached — matches …" + 0 differences + 4 next-step actions + collapsed View what changed), Already matches proof, no old On target copy, 0 native titles, 11px floor');
+
+    // Invalid / self / pasted / bogus URL target keys fall back to Target step and clear target=.
+    for (const badTarget of [`saved:missing-build-id`, `saved:${MAIN_BUILD.id}`, 'pasted:build_smoke_upgrade_target', 'bogus']) {
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers?tab=upgrade&target=${encodeURIComponent(badTarget)}`);
+      await page.waitForSelector('#numbers-panel-upgrade .upgrade-page');
+      await page.waitForFunction(() => !/[?&]target=/.test(location.hash), null, { timeout: 6000 });
+      await page.waitForTimeout(350);
+      const badRoute = await readUpgradeRoute();
+      const badText = norm(await page.locator('#numbers-panel-upgrade').innerText());
+      assert(badRoute.params.tab === 'upgrade' && !badRoute.params.target && (await page.locator('[data-testid="upgrade-step-target"]').count()) === 1 && /Choose a target/.test(badText) && (await page.locator('[data-testid="upgrade-locked-target"]').count()) === 0, `invalid target "${badTarget}" falls back safely to Target step + clears URL: ${JSON.stringify(badRoute)}`);
+    }
+    ok('Upgrade main: Numbers 7th sub-tab, legacy /upgrade redirect preserving search/target/hash/state, target=saved:<id> URL + memory + reload/tab/back-forward persistence, wizard Target -> Review plan -> Apply step indicator/controls, Next best upgrades (top 3 Simulated score gain + cost/unpriced chips) above Changes, Changes search/filter + Simulated per-action gain/cost chips + single Collapse/Expand all, Projected impact + Before→After open (collapsed diff groups expand inline), step 3 category/cost summary + Save as new/Back/Apply, empty target state, target combobox Saved/Shared/Paste, self target "This build — current" disabled, Paste pane + invalid error, default Non-destructive preset (0 destructive) + presets, Save as new build adds copy leaving original untouched, Apply banner + single Undo, target-reached proof ("Target reached — matches …" + 0 differences + 4 next-step actions + collapsed View what changed), Already matches proof, invalid/self/pasted URL targets fall back safely, no old On target copy, 0 native titles, 11px floor');
     await context.close();
   }
 
@@ -6550,7 +6897,7 @@ try {
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers?tab=optimize`);
     await page.waitForSelector('.numbers-page #numbers-panel-optimize .optimize-page', { timeout: 15000 });
     await page.waitForTimeout(600);
-    assert((await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers' && (await page.locator('#numbers-tab-tab-optimize').getAttribute('aria-selected')) === 'true' && (await page.locator('#numbers-panel-optimize').isVisible()), 'Optimize direct load renders inside Numbers as the active 6th sub-tab (Numbers workspace nav active)');
+    assert((await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Sheet|Numbers|Playbook|Acquisition' && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers' && (await page.locator('#numbers-tab-tab-optimize').getAttribute('aria-selected')) === 'true' && (await page.locator('#numbers-panel-optimize').isVisible()), 'Optimize direct load renders inside Numbers as the active 6th sub-tab (Numbers workspace nav active)');
     const runbar = norm(await page.locator('.opt-runbar').innerText());
     assert(/Optimize/i.test(runbar) && /Balanced/i.test(runbar) && /All creatures/.test(runbar) && /Run optimizer/.test(runbar), `runbar shows goal/pool/Run: ${runbar.slice(0, 180)}`);
     const poolCard = norm(await page.locator('.opt-pool-card').innerText());
@@ -6925,11 +7272,11 @@ try {
     const stateGear = await page.locator('#numbers-panel-optimize select[aria-label="Artifact, Nether & gems policy"]').inputValue();
     assert(/^#\/build\/build_smoke_main\/numbers\?/.test(stateRedirectHash) && /tab=optimize/.test(stateRedirectHash) && /Starting with Artifact, Nether & gems policy from Compare: Upgrade existing\./.test(stateToast) && stateGear === 'upgrade', `legacy /optimize redirect preserves Compare handoff state (gear policy upgrade + notice): ${stateToast} / ${stateGear}`);
 
-    // Empty builds still show all Numbers tabs so Optimize is reachable.
+    // Empty builds still show all Numbers tabs so Optimize + Upgrade are reachable.
     await gotoRoute(page, `/build/${V49_EMPTY.id}/numbers`);
     await page.waitForSelector('.numbers-page .sim-empty');
     await page.waitForTimeout(350);
-    assert((await page.locator('.numbers-tabsbar .obs-tab').count()) === 6 && (await page.locator('#numbers-tab-tab-optimize').count()) === 1, 'empty build still renders all 6 Numbers sub-tabs including Optimize');
+    assert((await page.locator('.numbers-tabsbar .obs-tab').count()) === 7 && (await page.locator('#numbers-tab-tab-optimize').count()) === 1 && (await page.locator('#numbers-tab-tab-upgrade').count()) === 1, 'empty build still renders all 7 Numbers sub-tabs including Optimize + Upgrade');
     await page.locator('#numbers-tab-tab-optimize').click();
     await page.waitForSelector('#numbers-panel-optimize .optimize-page', { timeout: 15000 });
     await page.waitForTimeout(400);
@@ -6939,10 +7286,24 @@ try {
       navActive: (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm),
       tabs: await page.locator('.numbers-tabsbar .obs-tab').count(),
     };
-    assert(/^#\/build\/build_smoke_v49_empty\/numbers\?/.test(emptyOptState.hash) && /tab=optimize/.test(emptyOptState.hash) && emptyOptState.visible && emptyOptState.navActive.join('|') === 'Numbers' && emptyOptState.tabs === 6, `empty build Optimize sub-tab is reachable in place and mounts the optimizer workspace: ${JSON.stringify(emptyOptState)}`);
+    assert(/^#\/build\/build_smoke_v49_empty\/numbers\?/.test(emptyOptState.hash) && /tab=optimize/.test(emptyOptState.hash) && emptyOptState.visible && emptyOptState.navActive.join('|') === 'Numbers' && emptyOptState.tabs === 7, `empty build Optimize sub-tab is reachable in place and mounts the optimizer workspace: ${JSON.stringify(emptyOptState)}`);
+    await page.locator('#numbers-tab-tab-upgrade').click();
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page', { timeout: 15000 });
+    await page.waitForTimeout(400);
+    const emptyUpgradeState = {
+      hash: new URL(page.url()).hash,
+      visible: await page.locator('#numbers-panel-upgrade .upgrade-page').isVisible(),
+      targetStep: await page.locator('[data-testid="upgrade-step-target"]').count(),
+      text: norm(await page.locator('#numbers-panel-upgrade').innerText()),
+      tabs: await page.locator('.numbers-tabsbar .obs-tab').count(),
+      optHidden: (await page.locator('#numbers-panel-optimize').getAttribute('hidden')) !== null,
+    };
+    assert(/^#\/build\/build_smoke_v49_empty\/numbers\?/.test(emptyUpgradeState.hash) && /tab=upgrade/.test(emptyUpgradeState.hash) && emptyUpgradeState.visible && emptyUpgradeState.targetStep === 1 && /Choose a target/.test(emptyUpgradeState.text) && emptyUpgradeState.tabs === 7 && emptyUpgradeState.optHidden, `empty build Upgrade sub-tab is reachable in place (Target step) while Optimize stays hidden-mounted: ${JSON.stringify(emptyUpgradeState)}`);
+    await assertNoOverflow(page, 'empty build upgrade');
+    await assertNoNativeTitles(page, 'Empty build upgrade');
     await assertNoOverflow(page, 'empty build optimize');
     await assertNoNativeTitles(page, 'Empty build optimize');
-    ok('v4.9 routes: legacy /build/:id/optimize redirects to /numbers?tab=optimize preserving search (run= with 15 turns/Max handoff) + inner hash + Compare handoff state (gear policy upgrade + notice), empty builds keep all 6 Numbers tabs so Optimize is reachable, empty-build Optimize mounts without overflow, 0 native titles');
+    ok('v4.9/main routes: legacy /build/:id/optimize redirects to /numbers?tab=optimize preserving search (run= with 15 turns/Max handoff) + inner hash + Compare handoff state (gear policy upgrade + notice), empty builds keep all 7 Numbers tabs so Optimize + Upgrade are reachable, empty-build Optimize/Upgrade mount without overflow, 0 native titles');
     await context.close();
   }
 
@@ -6977,7 +7338,7 @@ try {
 
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     await assertNoOverflow(page, 'mobile workbench');
-    assert((await page.locator('.build-nav-tab').count()) === 5, 'mobile workspace rail tabs count 5');
+    assert((await page.locator('.build-nav-tab').count()) === 4, 'mobile workspace rail tabs count 4');
     const mobileEditCompare = await page.evaluate(() => {
       const topLinks = Array.from(document.querySelectorAll('.topnav-link')).map((a) => ({
         label: a.getAttribute('aria-label'), text: (a.textContent || '').trim(),
@@ -6995,7 +7356,7 @@ try {
         visibleNavCompare,
       };
     });
-    assert(mobileEditCompare.links.join('|') === 'Builds|Codex' && mobileEditCompare.linkTexts.every((t) => t === '') && mobileEditCompare.compactCount === 0 && mobileEditCompare.tabs.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && mobileEditCompare.items.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && mobileEditCompare.visibleNavCompare === 0, `mobile Sheet: icon-only Builds/Codex top nav, 5-tab workspace dropdown incl Acquisition, no Compare nav entry: ${JSON.stringify(mobileEditCompare)}`);
+    assert(mobileEditCompare.links.join('|') === 'Builds|Codex' && mobileEditCompare.linkTexts.every((t) => t === '') && mobileEditCompare.compactCount === 0 && mobileEditCompare.tabs.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && mobileEditCompare.items.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && mobileEditCompare.visibleNavCompare === 0, `mobile Sheet: icon-only Builds/Codex top nav, 4-tab workspace dropdown incl Acquisition, no Compare nav entry: ${JSON.stringify(mobileEditCompare)}`);
     assert((await page.locator('.wb-row').count()) === 6 && await page.locator('.wb-roster').isVisible(), 'mobile Workbench renders six roster rows');
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'mobile Workbench docks Inspector');
     const mobileInspBtn = page.locator('.wb-insp-open');
@@ -7034,7 +7395,7 @@ try {
       const svg = el.querySelector('svg');
       return { id: el.id, h: Math.round(r.height), iconDisplay: svg ? getComputedStyle(svg).display : 'none', selected: el.getAttribute('aria-selected') };
     }));
-    assert(mobileNumbersTabs.length === 6 && mobileNumbersTabs.map((t) => t.id).join('|') === 'numbers-tab-tab-breakdown|numbers-tab-tab-replay|numbers-tab-tab-log|numbers-tab-tab-advisor|numbers-tab-tab-coverage|numbers-tab-tab-optimize' && mobileNumbersTabs.every((t) => t.h >= 40 && t.iconDisplay === 'none') && mobileNumbersTabs[0].selected === 'true', `390px Numbers 6-tab strip usable: 40px touch height, icons hidden: ${JSON.stringify(mobileNumbersTabs)}`);
+    assert(mobileNumbersTabs.length === 7 && mobileNumbersTabs.map((t) => t.id).join('|') === 'numbers-tab-tab-breakdown|numbers-tab-tab-replay|numbers-tab-tab-log|numbers-tab-tab-advisor|numbers-tab-tab-coverage|numbers-tab-tab-optimize|numbers-tab-tab-upgrade' && mobileNumbersTabs.every((t) => t.h >= 40 && t.iconDisplay === 'none') && mobileNumbersTabs[0].selected === 'true', `390px Numbers 7-tab strip usable: 40px touch height, icons hidden: ${JSON.stringify(mobileNumbersTabs)}`);
     await page.locator('#numbers-tab-tab-optimize').click();
     await page.waitForSelector('#numbers-panel-optimize .optimize-page', { timeout: 15000 });
     await page.waitForTimeout(400);
@@ -7055,6 +7416,34 @@ try {
     await page.locator('#numbers-tab-tab-breakdown').click();
     await page.waitForTimeout(300);
     assert((await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true' && (await page.locator('.numbers-hero-tile').count()) === 4 && (await page.locator('#numbers-panel-optimize').getAttribute('hidden')) !== null, '390px Breakdown tab remains usable after Optimize (hidden panel kept mounted)');
+    // 7th tab Upgrade keeps the 390px strip rules: 40px touch height, icons hidden, active visible/scrolled, no overflow.
+    await page.locator('#numbers-tab-tab-upgrade').click();
+    await page.waitForSelector('#numbers-panel-upgrade .upgrade-page', { timeout: 15000 });
+    await page.waitForTimeout(450);
+    const mobileUpgradeStrip = await page.evaluate(() => {
+      const bar = document.querySelector('.numbers-tabsbar .obs-tabs');
+      const active = document.querySelector('#numbers-tab-tab-upgrade');
+      const br = bar.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      const svg = active.querySelector('svg');
+      return {
+        activeVisible: ar.left >= br.left - 1 && ar.right <= br.right + 1,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        selected: active.getAttribute('aria-selected'),
+        h: Math.round(ar.height),
+        iconDisplay: svg ? getComputedStyle(svg).display : 'none',
+        scrollLeft: Math.round(bar.scrollLeft),
+        scrollW: Math.round(bar.scrollWidth),
+        clientW: Math.round(bar.clientWidth),
+        hash: new URL(location.href).hash,
+      };
+    });
+    assert(mobileUpgradeStrip.selected === 'true' && mobileUpgradeStrip.activeVisible && mobileUpgradeStrip.overflow <= 0 && mobileUpgradeStrip.iconDisplay === 'none' && mobileUpgradeStrip.h >= 40 && /tab=upgrade/.test(mobileUpgradeStrip.hash) && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', `390px Upgrade tab switches in place, active tab auto-scrolls visible, 40px touch height, icons hidden, no overflow: ${JSON.stringify(mobileUpgradeStrip)}`);
+    assert(await page.locator('#numbers-panel-upgrade .upgrade-page').isVisible() && (await page.locator('#numbers-panel-optimize').getAttribute('hidden')) !== null, '390px Upgrade panel visible while Optimize stays hidden-mounted');
+    await assertNoOverflow(page, 'mobile numbers upgrade');
+    await page.locator('#numbers-tab-tab-breakdown').click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true' && (await page.locator('.numbers-hero-tile').count()) === 4 && (await page.locator('#numbers-panel-optimize').getAttribute('hidden')) !== null && (await page.locator('#numbers-panel-upgrade').getAttribute('hidden')) !== null, '390px Breakdown tab remains usable after Optimize + Upgrade (hidden panels kept mounted)');
     await page.locator('.numbers-settings-trigger').click();
     await page.waitForSelector('.numbers-drawer');
     assert(norm(await page.locator('.numbers-drawer-title').innerText()) === 'Run overrides', 'mobile Run overrides drawer opens');
@@ -7160,7 +7549,7 @@ try {
         visibleNavCompare,
       };
     });
-    assert(mobileCompareNav.links.join('|') === 'Builds|Codex' && mobileCompareNav.linkTexts.every((t) => t === '') && mobileCompareNav.compactCount === 0 && mobileCompareNav.tabs.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && mobileCompareNav.items.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.activeTabs.length === 0 && mobileCompareNav.duplicateCompareNav === 0 && mobileCompareNav.visibleNavCompare === 0, `mobile build Compare: icon-only Builds/Codex top nav, 5-tab workspace/dropdown with no active tab, summary Tabs, no Compare nav entry or duplicate: ${JSON.stringify(mobileCompareNav)}`);
+    assert(mobileCompareNav.links.join('|') === 'Builds|Codex' && mobileCompareNav.linkTexts.every((t) => t === '') && mobileCompareNav.compactCount === 0 && mobileCompareNav.tabs.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && mobileCompareNav.items.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.activeTabs.length === 0 && mobileCompareNav.duplicateCompareNav === 0 && mobileCompareNav.visibleNavCompare === 0, `mobile build Compare: icon-only Builds/Codex top nav, 4-tab workspace/dropdown with no active tab, summary Tabs, no Compare nav entry or duplicate: ${JSON.stringify(mobileCompareNav)}`);
     await gotoRoute(page, '/settings?section=storage');
     await page.waitForSelector('.settings-page');
     await page.waitForTimeout(500);
@@ -7176,13 +7565,13 @@ try {
     assert(mobileStorageBlocks.browser && mobileStorageBlocks.snapshots && /browser storage/i.test(mobileStorageBlocks.browserText) && /Protected: (Yes|No|Unsupported)|PROTECTED: (YES|NO|UNSUPPORTED)/.test(mobileStorageBlocks.browserText) && /build snapshots/i.test(mobileStorageBlocks.snapshotsText) && /of 3 kept/.test(mobileStorageBlocks.snapshotsText) && mobileStorageBlocks.overflow <= 1, `mobile 390px Settings storage shows Browser storage + Build snapshots labels without overflow: ${JSON.stringify(mobileStorageBlocks)}`);
     await assertNoNativeTitles(page, 'Mobile Settings storage');
 
-    // Every build subroute on phones keeps the 5-tab workspace dropdown (Sheet / Numbers /
-    // Upgrade / Playbook / Acquisition) and no Compare entry in primary nav.
+    // Every build subroute on phones keeps the 4-tab workspace dropdown (Sheet / Numbers /
+    // Playbook / Acquisition; Upgrade is a Numbers sub-tab) and no Compare entry in primary nav.
     for (const [sub, selector] of [
       ['', '.wb-head'],
       ['/numbers', '.numbers-page .numbers-hero'],
       ['/numbers?tab=optimize', '#numbers-panel-optimize .optimize-page'],
-      ['/upgrade', '.upgrade-page'],
+      ['/numbers?tab=upgrade', '#numbers-panel-upgrade .upgrade-page'],
       ['/playbook', '.plan-page-sheet'],
       ['/submit', '.submit-page'],
       ['/compare', '.compare-page .compare-header-title h1'],
@@ -7190,7 +7579,7 @@ try {
     ]) {
       await gotoRoute(page, `/build/${MAIN_BUILD.id}${sub}`);
       await page.waitForSelector(selector, { timeout: 20000 });
-      await page.waitForTimeout(sub === '/compare' ? 600 : sub === '/numbers?tab=optimize' ? 450 : 250);
+      await page.waitForTimeout(sub === '/compare' ? 600 : (sub === '/numbers?tab=optimize' || sub === '/numbers?tab=upgrade') ? 450 : 250);
       const info = await page.evaluate(() => {
         const visibleNavCompare = Array.from(document.querySelectorAll('.topnav-link, .topbar-compare, .mobile-nav-link')).filter((a) => {
           const b = a.getBoundingClientRect();
@@ -7205,7 +7594,7 @@ try {
           overflow: document.documentElement.scrollWidth - window.innerWidth,
         };
       });
-      assert(info.compactCount === 0 && info.visibleNavCompare === 0 && info.mobileBtnVisible && info.workspaceTabs.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && info.mobileItems.join('|') === 'Sheet|Numbers|Upgrade|Playbook|Acquisition' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace/dropdown, no topbar Compare, no overflow: ${JSON.stringify(info)}`);
+      assert(info.compactCount === 0 && info.visibleNavCompare === 0 && info.mobileBtnVisible && info.workspaceTabs.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && info.mobileItems.join('|') === 'Sheet|Numbers|Playbook|Acquisition' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: 4-tab Sheet/Numbers/Playbook/Acquisition workspace/dropdown, no topbar Compare, no overflow: ${JSON.stringify(info)}`);
     }
     {
       const ctx360 = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' });
@@ -7241,7 +7630,7 @@ try {
       assert(mobileErrors360.length === 0, `mobile 360px: zero console/page errors: ${mobileErrors360.slice(0, 2).join(' | ')}`);
       await ctx360.close();
     }
-    ok('Mobile 390px + 360px: icon-only 2-link mobile nav Builds/Codex (no Home/Compare), 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace/dropdown across all 8 build subroutes (including /numbers?tab=optimize), dense Builds + Shared empty, Codex visual grid 30/page, 6 roster rows + compact Inspector button opens/closes mobile sheet, native per-panel scroll (no overscroll traps, page panning works), Numbers 4 tiles + 6-tab strip (40px targets, icons hidden, Optimize switches in place, active tab visible, no overflow) + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings, 360px key routes (Tutorial redirects to Builds); no horizontal overflow');
+    ok('Mobile 390px + 360px: icon-only 2-link mobile nav Builds/Codex (no Home/Compare), 4-tab Sheet/Numbers/Playbook/Acquisition workspace/dropdown across all 8 build subroutes (including /numbers?tab=optimize + /numbers?tab=upgrade), dense Builds + Shared empty, Codex visual grid 30/page, 6 roster rows + compact Inspector button opens/closes mobile sheet, native per-panel scroll (no overscroll traps, page panning works), Numbers 4 tiles + 7-tab strip (40px targets, icons hidden, Optimize + Upgrade switch in place, active tab auto-scrolls visible, no overflow) + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings, 360px key routes (Tutorial redirects to Builds); no horizontal overflow');
     await context.close();
   }
 
@@ -7254,19 +7643,19 @@ try {
     assert(navNamed && await page.locator('.topnav').isVisible() && !(await page.locator('.mobile-nav').isVisible().catch(() => false)), 'tablet top nav keeps visible icon links with aria labels and mobile nav hidden');
     await assertNoOverflow(page, 'tablet home');
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
-    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 5 tabs + 6 roster rows');
+    assert((await page.locator('.build-nav-tab').count()) === 4 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 4 tabs + 6 roster rows');
     await assertNoOverflow(page, 'tablet workbench');
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers?tab=optimize`);
     await page.waitForSelector('#numbers-panel-optimize .optimize-page', { timeout: 15000 });
     await page.waitForTimeout(500);
-    assert((await page.locator('.numbers-tabsbar .obs-tab').count()) === 6 && (await page.locator('#numbers-tab-tab-optimize').getAttribute('aria-selected')) === 'true' && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', 'tablet Numbers renders 6 tabs with Optimize active and Numbers workspace tab active');
+    assert((await page.locator('.numbers-tabsbar .obs-tab').count()) === 7 && (await page.locator('#numbers-tab-tab-optimize').getAttribute('aria-selected')) === 'true' && (await page.locator('.build-nav-tab.is-active').innerText()).trim() === 'Numbers', 'tablet Numbers renders 7 tabs with Optimize active and Numbers workspace tab active');
     await assertNoOverflow(page, 'tablet optimize');
     const tabletRun = page.locator('.opt-runbar .opt-run-btn');
     assert(await tabletRun.isVisible() && /Run optimizer/i.test(norm(await tabletRun.innerText())), 'tablet Optimize inline Run optimizer visible');
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/playbook`);
     await page.waitForSelector('.playbook-page .plan-page-sheet');
     await assertNoOverflow(page, 'tablet playbook');
-    ok('Tablet 820px: icon-only aria-labelled top nav (no mobile nav), 5-tab Sheet/Numbers/Upgrade/Playbook/Acquisition workspace, 6 roster rows, Numbers 6 tabs + inline Optimize run, Playbook sheet, no horizontal overflow');
+    ok('Tablet 820px: icon-only aria-labelled top nav (no mobile nav), 4-tab Sheet/Numbers/Playbook/Acquisition workspace, 6 roster rows, Numbers 7 tabs + inline Optimize run, Playbook sheet, no horizontal overflow');
     await context.close();
   }
 

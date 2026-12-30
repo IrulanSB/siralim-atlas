@@ -307,9 +307,21 @@ export function UpgradeWorkspace({
   // Invalid/missing URL target keys (or self targets) clear safely instead of resolving to a bogus target.
   useEffect(() => {
     if (!urlKey || target) return;
+    const desired = targetStateFromTargetKey(urlKey);
+    if (desired) {
+      const currentKey = targetState
+        ? targetState.kind === 'saved'
+          ? `saved:${targetState.buildId}`
+          : targetState.kind === 'shared'
+            ? `shared:${targetState.recordId}`
+            : null
+        : null;
+      // Wait for the URL-sync effect above to adopt a restorable key (e.g. browser Back/Forward).
+      if (currentKey !== urlKey) return;
+    }
     setTargetState(null);
     onTargetKeyChange?.(null);
-  }, [urlKey, target, onTargetKeyChange]);
+  }, [urlKey, target, targetState, onTargetKeyChange]);
 
   useEffect(() => {
     if (!targetPickerOpen) return;
