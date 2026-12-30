@@ -180,7 +180,7 @@ export interface LocalStorageUsage {
   estimated: true;
 }
 
-/** Estimated browser localStorage quota (~5 MB UTF-16 chars / ~10.5 MB display; browser-dependent). */
+/** Estimated browser localStorage quota (~5 MB UTF-16 chars / ~10.0 MB display; browser-dependent). */
 export const ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS = 5_242_880;
 export const ESTIMATED_LOCAL_STORAGE_QUOTA_BYTES = ESTIMATED_LOCAL_STORAGE_QUOTA_CHARS * 2;
 
