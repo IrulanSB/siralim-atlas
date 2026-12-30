@@ -8,12 +8,13 @@
  * - optional picker memory keys (transient UI convenience)
  * - expired IndexedDB API cache entries and terminal IndexedDB optimizer jobs
  *
- * Builds, corrupt-backup, receipts metadata/snapshots, drafts for existing builds, notes,
- * ballots, auth and cloud sync state are never removed here.
+ * Builds, corrupt-backup, the pending-edit journal, the prior-library marker, receipts
+ * metadata/snapshots, drafts for existing builds, notes, ballots, auth and cloud sync state
+ * are never removed here.
  */
 import { idbDelete, idbEntries, idbGet, idbSet } from './idbStore';
 import {
-  CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY,
+  BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY,
   IRU_NAMESPACE_PREFIX, isIruCacheStorageKey, isLegacyOptimizeResultKey, isPickerMemoryKey,
   LEGACY_OPTIMIZE_JOBS_KEY, PICKER_MEMORY_PREFIX,
 } from './storageKeys';
@@ -190,7 +191,10 @@ export function cleanupLegacyStorage(
   const consider = (key: string) => {
     if (!key || seen.has(key)) return;
     seen.add(key);
-    if (key === BUILDS_KEY || key === CORRUPT_BUILDS_BACKUP_KEY) return;
+    if (
+      key === BUILDS_KEY || key === CORRUPT_BUILDS_BACKUP_KEY
+      || key === BUILDS_JOURNAL_KEY || key === BUILDS_STATE_MARKER_KEY
+    ) return;
     if (key === SUBMIT_DRAFTS_KEY) return; // handled as a map below
     let drop = false;
     if (removeLegacy && (isLegacyOptimizeResultKey(key) || isIruCacheStorageKey(key) || key === LEGACY_OPTIMIZE_JOBS_KEY)) {

@@ -1,13 +1,15 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { dismissGlobalToast, getGlobalToastSnapshot, subscribeGlobalToast } from '../lib/toast';
+import {
+  dismissGlobalToast, getGlobalToastSnapshot, globalToastDurationMs, subscribeGlobalToast,
+} from '../lib/toast';
 
-/** App-wide lightweight toast host (role=status, auto-dismiss, no native titles). */
+/** App-wide lightweight toast host (role=status, optional action button, auto-dismiss, no native titles). */
 export function GlobalToast() {
   const toast = useSyncExternalStore(subscribeGlobalToast, getGlobalToastSnapshot, getGlobalToastSnapshot);
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timeout = window.setTimeout(() => dismissGlobalToast(toast.id), toast.tone === 'error' ? 8000 : 6000);
+    const timeout = window.setTimeout(() => dismissGlobalToast(toast.id), globalToastDurationMs(toast));
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
@@ -19,6 +21,20 @@ export function GlobalToast() {
       aria-live={toast.tone === 'error' ? 'assertive' : 'polite'}
     >
       <span className="global-toast-text">{toast.message}</span>
+      {toast.action ? (
+        <button
+          type="button"
+          className="global-toast-action"
+          aria-label={toast.action.ariaLabel ?? toast.action.label}
+          onClick={() => {
+            const action = toast.action;
+            dismissGlobalToast(toast.id);
+            action?.onClick();
+          }}
+        >
+          {toast.action.label}
+        </button>
+      ) : null}
     </div>
   );
 }

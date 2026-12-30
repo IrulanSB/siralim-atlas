@@ -1,14 +1,13 @@
 /**
- * Dedicated IndexedDB storage for the user's saved-build library.
+ * Dedicated IndexedDB storage for the user's saved-build library and rolling snapshots.
  *
- * Database `siralim-atlas-data` (version 1) is SEPARATE from the regenerable
- * `siralim-atlas-cache` database (see idbStore.ts) so cache clears / "Free space safely" can
- * never delete builds or snapshots.
- *
- * Object stores:
- * - `builds`: per-build records keyed by build id (out-of-line keys; value is the Build object).
- * - `meta`: `order` (string[] of build ids) and `migration` (BuildsDbMarker state marker).
- * - `snapshots`: rolling local build snapshots (newest 3 kept), keyed by snapshot id.
+ * Databases:
+ * - `siralim-atlas-data` (version 1): `builds` (per-build records keyed by build id) and
+ *   `meta` (`order` string[] + `migration` marker). A legacy `snapshots` store (pre-v4.8) is
+ *   read once, migrated to the separate snapshots DB and cleared.
+ * - `siralim-atlas-snapshots` (version 1): `snapshots` (rolling local build snapshots, newest 3
+ *   kept, keyed by snapshot id). Separate so builds-DB corruption/eviction cannot take snapshots.
+ * - Regenerable `siralim-atlas-cache` lives in idbStore.ts and is never touched by clears here.
  *
  * Builds are USER DATA: callers must fall back to the existing localStorage backend (never
  * memory-only) when IndexedDB is unavailable/blocked and must not overwrite corrupt DB data.
@@ -19,9 +18,14 @@ export const BUILDS_DB_NAME = 'siralim-atlas-data';
 export const BUILDS_DB_VERSION = 1;
 export const BUILDS_DB_BUILDS_STORE = 'builds';
 export const BUILDS_DB_META_STORE = 'meta';
+/** Legacy snapshots store name kept for migration/back-compat tests. */
 export const BUILDS_DB_SNAPSHOTS_STORE = 'snapshots';
 export const BUILDS_DB_ORDER_KEY = 'order';
 export const BUILDS_DB_MIGRATION_KEY = 'migration';
+
+export const SNAPSHOTS_DB_NAME = 'siralim-atlas-snapshots';
+export const SNAPSHOTS_DB_VERSION = 1;
+export const SNAPSHOTS_DB_STORE = 'snapshots';
 
 export type BuildsDbMarkerState = 'migrating' | 'ready';
 export type BuildsDbMarkerSource = 'fresh' | 'legacy' | 'restore';
@@ -68,12 +72,14 @@ export interface BuildsDbStats {
   ids: string[];
 }
 
-/** Rolling snapshot limit kept in the builds DB `snapshots` store. */
+/** Rolling snapshot limit kept in the snapshots DB `snapshots` store. */
 export const BUILDS_SNAPSHOT_LIMIT = 3;
 /** Automatic boot snapshot interval (churn guard): at most one auto snapshot per hour. */
 export const SNAPSHOT_AUTO_INTERVAL_MS = 60 * 60 * 1000;
 
-export const BUILDS_SNAPSHOT_REASONS = ['auto', 'before-import', 'before-delete-builds', 'before-restore'] as const;
+export const BUILDS_SNAPSHOT_REASONS = [
+  'auto', 'before-import', 'before-delete-builds', 'before-delete', 'before-restore',
+] as const;
 export type BuildsSnapshotReason = (typeof BUILDS_SNAPSHOT_REASONS)[number];
 
 export interface BuildsSnapshot {
@@ -91,6 +97,7 @@ const SNAPSHOT_REASON_LABELS: Readonly<Record<BuildsSnapshotReason, string>> = {
   auto: 'Automatic',
   'before-import': 'Before import',
   'before-delete-builds': 'Before delete builds',
+  'before-delete': 'Before delete',
   'before-restore': 'Before restore',
 };
 
@@ -109,6 +116,12 @@ export interface BuildsIdbBackend {
   readSnapshots(): Promise<unknown[]>;
   /** Atomically replace every record in the snapshots store (keyed by record id). */
   writeSnapshots(records: readonly BuildsSnapshot[]): Promise<void>;
+  /** Upsert snapshot records without clearing existing snapshots (verify-before-prune). */
+  putSnapshots?(records: readonly BuildsSnapshot[]): Promise<void>;
+  /** Delete only the given snapshot ids (pruning). */
+  deleteSnapshots?(ids: readonly string[]): Promise<void>;
+  /** Ask in-flight readwrite transactions to commit early where supported (visibility hidden). */
+  commitActiveTransactions?(): void;
   /** Clears builds + meta (used for migration rollback); snapshots are preserved. */
   clearBuildsAndMeta(): Promise<void>;
   /** Clears builds + meta + snapshots (explicit Delete everything). */
@@ -425,8 +438,22 @@ export interface CreateBuildsSnapshotInput {
   limit?: number;
 }
 
+/** Verify one snapshot record is present in readback storage with exact metadata/builds. */
+export function verifyBuildsSnapshotRecord(
+  records: readonly unknown[],
+  expected: BuildsSnapshot,
+): { ok: true } | { ok: false; issue: string } {
+  const found = records.find((record) => {
+    if (!record || typeof record !== 'object') return false;
+    return (record as { id?: unknown }).id === expected.id;
+  });
+  if (!found) return { ok: false, issue: 'snapshot record missing' };
+  return verifyBuildsSnapshots([found], [expected]);
+}
+
 /**
- * Capture a snapshot of `builds` (deep-cloned), prune to the newest 3 and verify the write.
+ * Capture a snapshot of `builds` (deep-cloned), verify the newly written record BEFORE
+ * pruning/replacing the existing snapshot set, then prune to the newest 3 and verify.
  * Explicit safety snapshots may record an empty library (e.g. before restoring a snapshot);
  * the automatic boot policy skips empty libraries separately. Returns null on backend failure.
  */
@@ -458,6 +485,40 @@ export async function createBuildsSnapshot(
       }
       const record: BuildsSnapshot = { version: 1, id, createdAt, reason, label, builds };
       const next = pruneBuildsSnapshots([record, ...existing], limit);
+
+      if (typeof backend.putSnapshots === 'function') {
+        // Phase 1: write ONLY the new record and verify it before touching existing snapshots.
+        await backend.putSnapshots([record]);
+        const writtenNew = await backend.readSnapshots();
+        const newVerified = verifyBuildsSnapshotRecord(writtenNew, record);
+        if (!newVerified.ok) return null;
+
+        // Phase 2: prune only records that fall outside the newest-limit set.
+        const nextIds = new Set(next.map((snap) => snap.id));
+        const parsedWritten = parseBuildsSnapshots(writtenNew);
+        const writtenIsClean = parsedWritten.length === writtenNew.length
+          && writtenNew.every((record) => !!record && typeof record === 'object'
+            && typeof (record as { id?: unknown }).id === 'string');
+        const removeIds = parsedWritten
+          .map((snap) => snap.id)
+          .filter((snapId) => !nextIds.has(snapId));
+        if (!writtenIsClean) {
+          // New record was verified above; replace legacy/invalid leftover records with the clean set.
+          await backend.writeSnapshots(next);
+        } else if (removeIds.length > 0) {
+          if (typeof backend.deleteSnapshots === 'function') {
+            await backend.deleteSnapshots(removeIds);
+          } else {
+            await backend.writeSnapshots(next);
+          }
+        }
+        const finalRaw = await backend.readSnapshots();
+        const finalVerified = verifyBuildsSnapshots(finalRaw, next);
+        if (!finalVerified.ok) return null;
+        return next.find((snap) => snap.id === id) ?? null;
+      }
+
+      // Legacy/fake backends without put/delete support: verify the whole replacement set.
       await backend.writeSnapshots(next);
       const writtenRaw = await backend.readSnapshots();
       const verified = verifyBuildsSnapshots(writtenRaw, next);
@@ -518,21 +579,27 @@ export async function maybeCreateAutoSnapshot(
    Real IndexedDB backend
    -------------------------------------------------------------------------- */
 
-function openBuildsDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+function openDatabase(
+  factory: IDBFactory,
+  name: string,
+  version: number,
+  stores: readonly string[],
+  label: string,
+): Promise<IDBDatabase> {
   return new Promise<IDBDatabase>((resolve, reject) => {
     let settled = false;
     let request: IDBOpenDBRequest;
     try {
-      request = factory.open(BUILDS_DB_NAME, BUILDS_DB_VERSION);
+      request = factory.open(name, version);
     } catch (err) {
       reject(err);
       return;
     }
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(BUILDS_DB_BUILDS_STORE)) db.createObjectStore(BUILDS_DB_BUILDS_STORE);
-      if (!db.objectStoreNames.contains(BUILDS_DB_META_STORE)) db.createObjectStore(BUILDS_DB_META_STORE);
-      if (!db.objectStoreNames.contains(BUILDS_DB_SNAPSHOTS_STORE)) db.createObjectStore(BUILDS_DB_SNAPSHOTS_STORE);
+      for (const store of stores) {
+        if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
+      }
     };
     request.onsuccess = () => {
       if (settled) {
@@ -545,24 +612,112 @@ function openBuildsDatabase(factory: IDBFactory): Promise<IDBDatabase> {
     request.onerror = () => {
       if (settled) return;
       settled = true;
-      reject(request.error ?? new Error('Saved builds database open failed'));
+      reject(request.error ?? new Error(`${label} open failed`));
     };
     request.onblocked = () => {
       if (settled) return;
       settled = true;
-      reject(new Error('Saved builds database open blocked'));
+      reject(new Error(`${label} open blocked`));
     };
   });
+}
+
+/**
+ * Open one IndexedDB transaction with `durability: 'strict'` when the engine supports it,
+ * falling back to the standard 2-argument transaction call on older engines.
+ */
+export function openIdbTransactionWithDurability(
+  database: Pick<IDBDatabase, 'transaction'>,
+  stores: string | string[],
+  mode: IDBTransactionMode,
+): IDBTransaction {
+  try {
+    const tx = (database.transaction as unknown as (
+      s: string | string[],
+      m: IDBTransactionMode,
+      o: { durability?: string },
+    ) => IDBTransaction)(stores, mode, { durability: 'strict' });
+    if (tx) return tx;
+  } catch {
+    // Older engines may throw on the options argument.
+  }
+  return database.transaction(stores, mode);
+}
+
+function commitTransactionEarly(tx: IDBTransaction): void {
+  try {
+    const maybe = tx as IDBTransaction & { commit?: () => void };
+    if (typeof maybe.commit === 'function') maybe.commit();
+  } catch {
+    // Transaction already finished or commit unsupported: ignore.
+  }
+}
+
+export interface LegacySnapshotStoreAdapter {
+  readLegacy(): Promise<unknown[]>;
+  clearLegacy(): Promise<void>;
+}
+
+/**
+ * Move legacy snapshots into the separate snapshots backend: merge valid legacy records
+ * with any existing snapshots, write + verify first, then clear the legacy store. Idempotent
+ * (safe after a crash between write and clear) and non-destructive on verification failure.
+ */
+export async function migrateLegacySnapshots(
+  legacy: LegacySnapshotStoreAdapter,
+  snapshotsBackend: Pick<BuildsIdbBackend, 'readSnapshots' | 'writeSnapshots'>,
+): Promise<{ migrated: number; cleared: boolean }> {
+  let legacyRaw: unknown[];
+  try {
+    legacyRaw = await legacy.readLegacy();
+  } catch {
+    return { migrated: 0, cleared: false };
+  }
+  if (!Array.isArray(legacyRaw) || legacyRaw.length === 0) return { migrated: 0, cleared: false };
+  const legacyValid = parseBuildsSnapshots(legacyRaw);
+  let current: BuildsSnapshot[];
+  try {
+    current = parseBuildsSnapshots(await snapshotsBackend.readSnapshots());
+  } catch {
+    return { migrated: 0, cleared: false };
+  }
+  const byId = new Map<string, BuildsSnapshot>();
+  for (const snap of current) byId.set(snap.id, snap);
+  let added = 0;
+  for (const snap of legacyValid) {
+    if (!byId.has(snap.id)) {
+      byId.set(snap.id, snap);
+      added += 1;
+    }
+  }
+  const merged = sortSnapshotsNewestFirst([...byId.values()]);
+  try {
+    await snapshotsBackend.writeSnapshots(merged);
+    const readback = await snapshotsBackend.readSnapshots();
+    const verified = verifyBuildsSnapshots(readback, merged);
+    if (!verified.ok) return { migrated: 0, cleared: false };
+  } catch {
+    return { migrated: 0, cleared: false };
+  }
+  try {
+    await legacy.clearLegacy();
+  } catch {
+    return { migrated: added, cleared: false };
+  }
+  return { migrated: added, cleared: true };
 }
 
 /** Real IndexedDB backend. Throws synchronously when no IDBFactory is available. */
 export function createIndexedDbBuildsBackend(factory?: IDBFactory | null): BuildsIdbBackend {
   const idb = factory ?? (typeof indexedDB !== 'undefined' ? indexedDB : null);
   if (!idb) throw new Error('IndexedDB is unavailable');
-  let dbPromise: Promise<IDBDatabase> | null = null;
+  let buildsDbPromise: Promise<IDBDatabase> | null = null;
+  let snapshotsDbPromise: Promise<IDBDatabase> | null = null;
+  let migrationPromise: Promise<void> | null = null;
+  const activeWriteTransactions = new Set<IDBTransaction>();
 
-  const invalidate = (database?: IDBDatabase): void => {
-    if (dbPromise) dbPromise = null;
+  const invalidateBuilds = (database?: IDBDatabase): void => {
+    if (buildsDbPromise) buildsDbPromise = null;
     if (database) {
       try { database.onversionchange = null; } catch { /* ignore */ }
       try { database.onclose = null; } catch { /* ignore */ }
@@ -570,66 +725,214 @@ export function createIndexedDbBuildsBackend(factory?: IDBFactory | null): Build
     }
   };
 
-  const open = (): Promise<IDBDatabase> => {
-    if (!dbPromise) {
-      dbPromise = openBuildsDatabase(idb).then(
+  const invalidateSnapshots = (database?: IDBDatabase): void => {
+    if (snapshotsDbPromise) snapshotsDbPromise = null;
+    if (database) {
+      try { database.onversionchange = null; } catch { /* ignore */ }
+      try { database.onclose = null; } catch { /* ignore */ }
+      try { database.close(); } catch { /* ignore */ }
+    }
+  };
+
+  const openBuilds = (): Promise<IDBDatabase> => {
+    if (!buildsDbPromise) {
+      buildsDbPromise = openDatabase(
+        idb,
+        BUILDS_DB_NAME,
+        BUILDS_DB_VERSION,
+        [BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE],
+        'Saved builds database',
+      ).then(
         (database) => {
-          database.onversionchange = () => { invalidate(database); };
-          database.onclose = () => { if (dbPromise) dbPromise = null; };
+          database.onversionchange = () => { invalidateBuilds(database); };
+          database.onclose = () => { if (buildsDbPromise) buildsDbPromise = null; };
           return database;
         },
         (err) => {
-          dbPromise = null;
+          buildsDbPromise = null;
           throw err;
         },
       );
     }
-    return dbPromise;
+    return buildsDbPromise;
   };
 
-  const withTransaction = async <T>(
+  const openSnapshots = (): Promise<IDBDatabase> => {
+    if (!snapshotsDbPromise) {
+      snapshotsDbPromise = openDatabase(
+        idb,
+        SNAPSHOTS_DB_NAME,
+        SNAPSHOTS_DB_VERSION,
+        [SNAPSHOTS_DB_STORE],
+        'Build snapshots database',
+      ).then(
+        (database) => {
+          database.onversionchange = () => { invalidateSnapshots(database); };
+          database.onclose = () => { if (snapshotsDbPromise) snapshotsDbPromise = null; };
+          return database;
+        },
+        (err) => {
+          snapshotsDbPromise = null;
+          throw err;
+        },
+      );
+    }
+    return snapshotsDbPromise;
+  };
+
+  const makeTransactionRunner = (
+    getDb: () => Promise<IDBDatabase>,
+    invalidate: (database?: IDBDatabase) => void,
+  ) => async <T>(
     stores: string[],
     mode: IDBTransactionMode,
     run: (tx: IDBTransaction) => T | Promise<T>,
   ): Promise<T> => {
-    const database = await open();
+    const database = await getDb();
     return new Promise<T>((resolve, reject) => {
       let settled = false;
       let value: T;
+      let tx: IDBTransaction | null = null;
       const fail = (err: unknown, resetConnection = false) => {
         if (settled) return;
         settled = true;
+        if (tx) activeWriteTransactions.delete(tx);
         if (resetConnection) invalidate(database);
         reject(err instanceof Error ? err : new Error(String(err ?? 'Saved builds database transaction failed')));
       };
       const succeed = () => {
         if (settled) return;
         settled = true;
+        if (tx) activeWriteTransactions.delete(tx);
         resolve(value);
       };
-      let tx: IDBTransaction;
       try {
-        tx = database.transaction(stores, mode);
+        tx = openIdbTransactionWithDurability(database, stores, mode);
       } catch (err) {
         fail(err, true);
         return;
       }
+      if (mode === 'readwrite') activeWriteTransactions.add(tx);
       tx.oncomplete = () => succeed();
-      tx.onerror = () => fail(tx.error ?? new Error('Saved builds database transaction failed'), true);
-      tx.onabort = () => fail(tx.error ?? new Error('Saved builds database transaction aborted'), true);
+      tx.onerror = () => fail(tx?.error ?? new Error('Saved builds database transaction failed'), true);
+      tx.onabort = () => fail(tx?.error ?? new Error('Saved builds database transaction aborted'), true);
       try {
         Promise.resolve(run(tx)).then(
           (result) => { value = result; },
           (err) => {
             fail(err, true);
-            try { tx.abort(); } catch { /* ignore */ }
+            try { tx?.abort(); } catch { /* ignore */ }
           },
         );
       } catch (err) {
         fail(err, true);
-        try { tx.abort(); } catch { /* ignore */ }
+        try { tx?.abort(); } catch { /* ignore */ }
       }
     });
+  };
+
+  const buildsTx = makeTransactionRunner(openBuilds, invalidateBuilds);
+  const snapshotsTx = makeTransactionRunner(openSnapshots, invalidateSnapshots);
+
+  const readSnapshots = (): Promise<unknown[]> => snapshotsTx<unknown[]>(
+    [SNAPSHOTS_DB_STORE],
+    'readonly',
+    (tx) => new Promise<unknown[]>((resolve) => {
+      const store = tx.objectStore(SNAPSHOTS_DB_STORE);
+      const records: unknown[] = [];
+      const cursorReq = store.openCursor();
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) { resolve(records); return; }
+        records.push(cursor.value);
+        cursor.continue();
+      };
+    }),
+  );
+
+  const writeSnapshots = (records: readonly BuildsSnapshot[]): Promise<void> => snapshotsTx<void>(
+    [SNAPSHOTS_DB_STORE],
+    'readwrite',
+    (tx) => {
+      const store = tx.objectStore(SNAPSHOTS_DB_STORE);
+      store.clear();
+      for (const record of records) store.put(record, record.id);
+    },
+  );
+
+  const putSnapshots = (records: readonly BuildsSnapshot[]): Promise<void> => snapshotsTx<void>(
+    [SNAPSHOTS_DB_STORE],
+    'readwrite',
+    (tx) => {
+      const store = tx.objectStore(SNAPSHOTS_DB_STORE);
+      for (const record of records) store.put(record, record.id);
+    },
+  );
+
+  const deleteSnapshots = (ids: readonly string[]): Promise<void> => snapshotsTx<void>(
+    [SNAPSHOTS_DB_STORE],
+    'readwrite',
+    (tx) => {
+      const store = tx.objectStore(SNAPSHOTS_DB_STORE);
+      for (const id of ids) store.delete(id);
+    },
+  );
+
+  const readLegacySnapshots = async (database: IDBDatabase): Promise<unknown[]> => {
+    if (!database.objectStoreNames.contains(BUILDS_DB_SNAPSHOTS_STORE)) return [];
+    return buildsTx<unknown[]>(
+      [BUILDS_DB_SNAPSHOTS_STORE],
+      'readonly',
+      (tx) => new Promise<unknown[]>((resolve) => {
+        const store = tx.objectStore(BUILDS_DB_SNAPSHOTS_STORE);
+        const records: unknown[] = [];
+        const cursorReq = store.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result;
+          if (!cursor) { resolve(records); return; }
+          records.push(cursor.value);
+          cursor.continue();
+        };
+      }),
+    );
+  };
+
+  const clearLegacySnapshots = async (database: IDBDatabase): Promise<void> => {
+    if (!database.objectStoreNames.contains(BUILDS_DB_SNAPSHOTS_STORE)) return;
+    await buildsTx<void>(
+      [BUILDS_DB_SNAPSHOTS_STORE],
+      'readwrite',
+      (tx) => { tx.objectStore(BUILDS_DB_SNAPSHOTS_STORE).clear(); },
+    );
+  };
+
+  const runLegacySnapshotMigration = async (database: IDBDatabase): Promise<void> => {
+    if (!database.objectStoreNames.contains(BUILDS_DB_SNAPSHOTS_STORE)) return;
+    const legacyRaw = await readLegacySnapshots(database);
+    if (legacyRaw.length === 0) return;
+    await migrateLegacySnapshots(
+      {
+        readLegacy: async () => legacyRaw,
+        clearLegacy: () => clearLegacySnapshots(database),
+      },
+      { readSnapshots, writeSnapshots },
+    );
+  };
+
+  const open = async (): Promise<IDBDatabase> => {
+    const database = await openBuilds();
+    let snapshotsAvailable = false;
+    try {
+      await openSnapshots();
+      snapshotsAvailable = true;
+    } catch {
+      // Snapshots DB unavailable: builds still hydrate/save normally.
+    }
+    if (!migrationPromise && snapshotsAvailable) {
+      migrationPromise = runLegacySnapshotMigration(database).catch(() => { /* retry next boot */ });
+    }
+    if (migrationPromise) await migrationPromise;
+    return database;
   };
 
   return {
@@ -638,7 +941,7 @@ export function createIndexedDbBuildsBackend(factory?: IDBFactory | null): Build
       await open();
     },
     readRaw() {
-      return withTransaction<BuildsDbRawSnapshot>(
+      return buildsTx<BuildsDbRawSnapshot>(
         [BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE],
         'readonly',
         (tx) => new Promise<BuildsDbRawSnapshot>((resolve) => {
@@ -673,7 +976,7 @@ export function createIndexedDbBuildsBackend(factory?: IDBFactory | null): Build
       );
     },
     writeBatch(batch) {
-      return withTransaction<void>(
+      return buildsTx<void>(
         [BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE],
         'readwrite',
         (tx) => new Promise<void>((resolve, reject) => {
@@ -692,36 +995,17 @@ export function createIndexedDbBuildsBackend(factory?: IDBFactory | null): Build
         }),
       );
     },
-    readSnapshots() {
-      return withTransaction<unknown[]>(
-        [BUILDS_DB_SNAPSHOTS_STORE],
-        'readonly',
-        (tx) => new Promise<unknown[]>((resolve) => {
-          const store = tx.objectStore(BUILDS_DB_SNAPSHOTS_STORE);
-          const records: unknown[] = [];
-          const cursorReq = store.openCursor();
-          cursorReq.onsuccess = () => {
-            const cursor = cursorReq.result;
-            if (!cursor) { resolve(records); return; }
-            records.push(cursor.value);
-            cursor.continue();
-          };
-        }),
-      );
-    },
-    writeSnapshots(records) {
-      return withTransaction<void>(
-        [BUILDS_DB_SNAPSHOTS_STORE],
-        'readwrite',
-        (tx) => {
-          const store = tx.objectStore(BUILDS_DB_SNAPSHOTS_STORE);
-          store.clear();
-          for (const record of records) store.put(record, record.id);
-        },
-      );
+    readSnapshots,
+    writeSnapshots,
+    putSnapshots,
+    deleteSnapshots,
+    commitActiveTransactions() {
+      for (const tx of [...activeWriteTransactions]) {
+        commitTransactionEarly(tx);
+      }
     },
     clearBuildsAndMeta() {
-      return withTransaction<void>(
+      return buildsTx<void>(
         [BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE],
         'readwrite',
         (tx) => {
@@ -730,22 +1014,37 @@ export function createIndexedDbBuildsBackend(factory?: IDBFactory | null): Build
         },
       );
     },
-    clearAll() {
-      return withTransaction<void>(
-        [BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE, BUILDS_DB_SNAPSHOTS_STORE],
+    async clearAll() {
+      const database = await openBuilds();
+      await buildsTx<void>(
+        [BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE],
         'readwrite',
         (tx) => {
           tx.objectStore(BUILDS_DB_BUILDS_STORE).clear();
           tx.objectStore(BUILDS_DB_META_STORE).clear();
-          tx.objectStore(BUILDS_DB_SNAPSHOTS_STORE).clear();
         },
+      );
+      if (database.objectStoreNames.contains(BUILDS_DB_SNAPSHOTS_STORE)) {
+        try { await clearLegacySnapshots(database); } catch { /* ignore */ }
+      }
+      await openSnapshots();
+      await snapshotsTx<void>(
+        [SNAPSHOTS_DB_STORE],
+        'readwrite',
+        (tx) => { tx.objectStore(SNAPSHOTS_DB_STORE).clear(); },
       );
     },
     close() {
-      const pending = dbPromise;
-      dbPromise = null;
-      if (pending) {
-        pending.then((database) => { try { database.close(); } catch { /* ignore */ } }, () => {});
+      const pendingBuilds = buildsDbPromise;
+      const pendingSnapshots = snapshotsDbPromise;
+      buildsDbPromise = null;
+      snapshotsDbPromise = null;
+      migrationPromise = null;
+      if (pendingBuilds) {
+        pendingBuilds.then((database) => { try { database.close(); } catch { /* ignore */ } }, () => {});
+      }
+      if (pendingSnapshots) {
+        pendingSnapshots.then((database) => { try { database.close(); } catch { /* ignore */ } }, () => {});
       }
     },
   };
@@ -817,6 +1116,13 @@ export function createMemoryBuildsBackend(seed?: {
       raw.snapshots.clear();
       for (const record of records) raw.snapshots.set(record.id, cloneStored(record));
     },
+    async putSnapshots(records) {
+      for (const record of records) raw.snapshots.set(record.id, cloneStored(record));
+    },
+    async deleteSnapshots(ids) {
+      for (const id of ids) raw.snapshots.delete(id);
+    },
+    commitActiveTransactions() { /* nothing to commit */ },
     async clearBuildsAndMeta() {
       raw.builds.clear();
       raw.meta.clear();
@@ -842,12 +1148,16 @@ export async function replaceAllBuildsInDb(
   source: BuildsDbMarkerSource = 'restore',
 ): Promise<void> {
   const order = builds.map((build) => build.id);
+  const marker = makeBuildsDbMarker('ready', source, builds.length);
   await backend.writeBatch({
     clearBuilds: true,
     puts: builds.map((build) => ({ id: build.id, build })),
     order,
-    marker: makeBuildsDbMarker('ready', source, builds.length),
+    marker,
   });
+  const readBack = await backend.readRaw();
+  const verified = verifyBuildsDbContent(readBack, builds, order, { state: 'ready', source });
+  if (!verified.ok) throw new Error(`Saved builds database verification failed: ${verified.issue}`);
 }
 
 /** Count/estimated bytes of records currently stored in the builds DB. */

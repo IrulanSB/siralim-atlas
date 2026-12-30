@@ -1,6 +1,9 @@
 import LZString from 'lz-string';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CORRUPT_BUILDS_BACKUP_KEY } from './storageKeys';
+import {
+  BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY, IRU_AUTH_STORAGE_KEY,
+  IRU_BALLOT_STORAGE_PREFIX, IRU_CLOUD_SYNC_STORAGE_KEY,
+} from './storageKeys';
 import {
   APP_SESSION_ONLY_KEYS, APP_SESSION_ONLY_PREFIXES, APP_STORAGE_KEYS, APP_STORAGE_PREFIXES, APP_VERSION,
   BACKUP_FORMAT, BACKUP_VERSION, BUILDS_STORAGE_KEY, applyBackup, backupFilename, backupToJson, clearLocalKeys,
@@ -486,7 +489,8 @@ describe('backup registry, export/validate/apply and reset', () => {
     });
     expect(persistedIds).toEqual(['build_1', 'build_2']);
     expect(adapterTarget.getItem(BUILDS_STORAGE_KEY)).toBeNull();
-    expect(adapterTarget.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBeNull();
+    // Corrupt-builds backup is preserved across imports (only Delete everything / explicit Clear removes it).
+    expect(adapterTarget.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBe('corrupt-old');
     expect(adapterTarget.getItem('atlas.sim.options.v2')).toBe(SAMPLE_PREFS['atlas.sim.options.v2']);
     expect(adapterTarget.getItem('unrelated.key')).toBe('keep-me');
   });
@@ -608,5 +612,146 @@ describe('backup registry, export/validate/apply and reset', () => {
     const badRes = validateBackup(JSON.stringify(badPers));
     expect(badRes.ok).toBe(false);
     if (!badRes.ok) expect(badRes.error).toMatch(/personality/i);
+  });
+});
+
+describe('v4.8 backup import safety and protected build state keys', () => {
+  function storageWith(initial: Record<string, string> = {}) {
+    const base = memoryStorage();
+    for (const [k, v] of Object.entries(initial)) base.setItem(k, v);
+    return base;
+  }
+  function makeBuild(id: string, name: string, extra: Partial<Build> = {}): Build {
+    return {
+      id, name, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z',
+      dataVersion: '2026-12-19', notes: '', specializationId: null, party: [], perkRanks: {}, anointments: [],
+      ascensionAllSpecs: false, relics: [], cardTargets: {}, guildTargets: {}, ...extra,
+    } as Build;
+  }
+  const SAMPLE_PREFS: Record<string, string> = {
+    'siralim-atlas.codex.favorites.v1': JSON.stringify({ creatures: ['creature:1'] }),
+    'atlas.sim.options.v2': JSON.stringify({ horizon: 10 }),
+    'siralim.atlas.home.view': 'cards',
+  };
+
+  it('preserves account/auth/cloudSync/ballots/corrupt-backup/journal/marker and writes builds before prefs', async () => {
+    const protectedSeed: Record<string, string> = {
+      [IRU_AUTH_STORAGE_KEY]: '{"token":"auth"}',
+      [IRU_CLOUD_SYNC_STORAGE_KEY]: '{"accountId":"acc"}',
+      [`${IRU_BALLOT_STORAGE_PREFIX}sub_1`]: '{"token":"ballot"}',
+      [CORRUPT_BUILDS_BACKUP_KEY]: 'corrupt-keep',
+      [BUILDS_JOURNAL_KEY]: '{"version":1,"tabs":{}}',
+      [BUILDS_STATE_MARKER_KEY]: '{"version":1,"hadBuilds":true,"count":1,"updatedAt":1}',
+    };
+    const oldBuild = makeBuild('build_old', 'Old');
+    const newBuild = makeBuild('build_new', 'New');
+    const target = storageWith({
+      ...protectedSeed,
+      'atlas.sim.options.v2': '{"old":true}',
+      'siralim-atlas.iru.votes.v1:12': '{"savedAt":1,"data":{}}',
+      [BUILDS_STORAGE_KEY]: JSON.stringify([oldBuild]),
+      'unrelated.key': 'keep',
+    });
+    const backup = {
+      format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: '2026-12-29T00:00:00.000Z',
+      builds: [newBuild], prefs: { 'siralim.atlas.home.view': 'cards' },
+    };
+    const seenDuringPersist: Record<string, string | null> = {};
+    await applyBackup(target, backup, {
+      persistBuilds: async (builds) => {
+        expect(builds.map((build) => build.id)).toEqual(['build_new']);
+        // Prefs/legacy build key are still the old state while the IDB replace runs.
+        seenDuringPersist.oldPref = target.getItem('atlas.sim.options.v2');
+        seenDuringPersist.cache = target.getItem('siralim-atlas.iru.votes.v1:12');
+        seenDuringPersist.legacyBuilds = target.getItem(BUILDS_STORAGE_KEY);
+      },
+    });
+    expect(seenDuringPersist).toEqual({
+      oldPref: '{"old":true}',
+      cache: '{"savedAt":1,"data":{}}',
+      legacyBuilds: JSON.stringify([oldBuild]),
+    });
+    for (const [key, value] of Object.entries(protectedSeed)) {
+      expect(target.getItem(key), key).toBe(value);
+    }
+    expect(target.getItem('atlas.sim.options.v2')).toBeNull();
+    expect(target.getItem('siralim-atlas.iru.votes.v1:12')).toBeNull();
+    expect(target.getItem(BUILDS_STORAGE_KEY)).toBeNull();
+    expect(target.getItem('siralim.atlas.home.view')).toBe('cards');
+    expect(target.getItem('unrelated.key')).toBe('keep');
+
+    // If the builds write fails, prefs/cache/legacy build key stay completely untouched.
+    const failTarget = storageWith({
+      ...protectedSeed,
+      'atlas.sim.options.v2': '{"old":true}',
+      'siralim-atlas.iru.votes.v1:12': '{"savedAt":1,"data":{}}',
+      [BUILDS_STORAGE_KEY]: JSON.stringify([oldBuild]),
+    });
+    await expect(applyBackup(failTarget, backup, {
+      persistBuilds: async () => { throw new Error('idb write failed'); },
+    })).rejects.toThrow('idb write failed');
+    expect(failTarget.getItem('atlas.sim.options.v2')).toBe('{"old":true}');
+    expect(failTarget.getItem('siralim-atlas.iru.votes.v1:12')).toBe('{"savedAt":1,"data":{}}');
+    expect(failTarget.getItem(BUILDS_STORAGE_KEY)).toBe(JSON.stringify([oldBuild]));
+    expect(failTarget.getItem('siralim.atlas.home.view')).toBeNull();
+    for (const [key, value] of Object.entries(protectedSeed)) {
+      expect(failTarget.getItem(key), key).toBe(value);
+    }
+
+    // Old/hand-built backups carrying excluded keys (incl. journal/marker/auth) are filtered.
+    const legacyBackup = {
+      ...backup,
+      prefs: {
+        ...backup.prefs,
+        [CORRUPT_BUILDS_BACKUP_KEY]: 'evil-corrupt',
+        [BUILDS_JOURNAL_KEY]: 'evil-journal',
+        [BUILDS_STATE_MARKER_KEY]: 'evil-marker',
+        [IRU_AUTH_STORAGE_KEY]: 'evil-auth',
+        'siralim-atlas.iru.votes.v1:12': 'evil-cache',
+      },
+    };
+    const validated = validateBackup(JSON.stringify(legacyBackup));
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(validated.ignoredPrefCount).toBe(5);
+      expect(validated.backup.prefs).toEqual(backup.prefs);
+    }
+    const legacyTarget = storageWith({ ...protectedSeed });
+    await applyBackup(legacyTarget, legacyBackup);
+    for (const [key, value] of Object.entries(protectedSeed)) {
+      expect(legacyTarget.getItem(key), key).toBe(value);
+    }
+    expect(legacyTarget.getItem('siralim.atlas.home.view')).toBe('cards');
+    expect((JSON.parse(legacyTarget.getItem(BUILDS_STORAGE_KEY)!) as Build[]).map((b) => b.id))
+      .toEqual(['build_new']);
+  });
+
+  it('excludes journal/marker from slim backups and preferences while Delete everything clears them', () => {
+    for (const key of [BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY]) {
+      expect(isAppPrefKey(key), key).toBe(false);
+      expect(isAppStorageKey(key), key).toBe(true);
+      expect(isBackupExcludedKey(key), key).toBe(true);
+      expect(isSlimBackupPrefKey(key), key).toBe(false);
+    }
+    const storage = storageWith({
+      ...SAMPLE_PREFS,
+      [BUILDS_JOURNAL_KEY]: 'journal',
+      [BUILDS_STATE_MARKER_KEY]: 'marker',
+      [CORRUPT_BUILDS_BACKUP_KEY]: 'corrupt',
+      'atlas.sim.options.v2': SAMPLE_PREFS['atlas.sim.options.v2'],
+      [BUILDS_STORAGE_KEY]: '[]',
+    });
+    expect(listBackupPrefKeys(storage)).toEqual(Object.keys(SAMPLE_PREFS).sort());
+    const backup = exportBackup(storage, [makeBuild('b1', 'One')]);
+    expect(backup.prefs).toEqual(SAMPLE_PREFS);
+    expect(listAppPrefKeys(storage)).not.toContain(BUILDS_JOURNAL_KEY);
+    expect(listAppPrefKeys(storage)).not.toContain(BUILDS_STATE_MARKER_KEY);
+    const removed = resetLocalData(storage);
+    expect(removed).toEqual(expect.arrayContaining([
+      BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY, BUILDS_STORAGE_KEY,
+    ]));
+    expect(storage.getItem(BUILDS_JOURNAL_KEY)).toBeNull();
+    expect(storage.getItem(BUILDS_STATE_MARKER_KEY)).toBeNull();
+    expect(storage.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBeNull();
   });
 });

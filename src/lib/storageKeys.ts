@@ -31,6 +31,17 @@ export const LEGACY_OPTIMIZE_JOBS_KEY = 'atlas.optimize.jobs.v1';
 /** Corrupt saved-builds payload preserved for recovery (never auto-deleted or backed up). */
 export const CORRUPT_BUILDS_BACKUP_KEY = 'siralim-atlas.builds.v1.corrupt-backup';
 
+/** Write-ahead journal for pending saved-build edits (never auto-deleted, reset or backed up). */
+export const BUILDS_JOURNAL_KEY = 'siralim-atlas.builds.journal.v1';
+
+/** Prior-library marker used to detect unexpected builds DB eviction/corruption on boot. */
+export const BUILDS_STATE_MARKER_KEY = 'siralim-atlas.builds.state.v1';
+
+/** Critical pending/recovery build state protected from cleanup, reset and slim backups. */
+export function isBuildsProtectedStorageKey(key: string): boolean {
+  return key === CORRUPT_BUILDS_BACKUP_KEY || key === BUILDS_JOURNAL_KEY || key === BUILDS_STATE_MARKER_KEY;
+}
+
 /** Per-build picker memory keys (transient UI convenience). */
 export const PICKER_MEMORY_PREFIX = 'siralim.atlas.picker.memory.v1.';
 

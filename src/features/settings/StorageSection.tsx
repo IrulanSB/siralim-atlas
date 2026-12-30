@@ -13,6 +13,7 @@ import { idbClear } from '../../lib/idbStore';
 import {
   BUILDS_SNAPSHOT_LIMIT, clearBuildsDatabase, restoreBuildsSnapshot, type BuildsSnapshot,
 } from '../../lib/buildsIdb';
+import { broadcastBuildsChange, subscribeBuildsDataEvents } from '../../lib/buildsSync';
 import {
   APP_VERSION, applyBackup, downloadBackup, exportBackup, resetLocalData,
   summarizeBackup, validateBackup, type BackupSummary, type BackupV1,
@@ -156,6 +157,14 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     void refreshBrowserStorage();
     void hydrateReceiptSnapshots();
   }, [refreshIdbInfo, refreshBrowserStorage, refreshKey, rev]);
+
+  useEffect(() => subscribeBuildsDataEvents((message) => {
+    // Another tab changed builds/snapshots (e.g. delete/undo/pre-delete snapshot): refresh lists.
+    if (message.type === 'snapshots-changed' || message.type === 'builds-changed'
+      || message.type === 'builds-replaced' || message.type === 'builds-recovered') {
+      setRev((n) => n + 1);
+    }
+  }), []);
 
   useEffect(() => {
     let alive = true;
@@ -572,6 +581,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
       await clearReceiptSnapshots();
       await idbClear();
       await clearBuildsDatabase();
+      broadcastBuildsChange('builds-replaced');
       clearSessionStorage(getSessionStorageSafe());
       try { await clearSpriteCaches(); } catch { /* ignore cache delete failure */ }
       reloadHome();
@@ -805,7 +815,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <InfoTip label="Build snapshots">
             Rolling local copies of your saved-build library stored in IndexedDB (last {BUILDS_SNAPSHOT_LIMIT} kept).
             Automatic snapshots run at launch when the library changed and the newest snapshot is over an hour old,
-            and before import, restore or deleting builds. Snapshots are not included in backup files; restoring
+            and before import, restore, deleting builds or deleting a single build. Snapshots are not included in backup files; restoring
             replaces current builds after saving a safety snapshot.
           </InfoTip>
           <span className="settings-snapshots-meta">

@@ -28,9 +28,11 @@ import {
   CORRUPT_BUILDS_BACKUP_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX, IRU_AUTH_STORAGE_KEY, IRU_BALLOT_STORAGE_PREFIX,
   IRU_CLOUD_SYNC_STORAGE_KEY, isIruCacheStorageKey, isIruPersistentStorageKey,
 } from '../../lib/storageKeys';
+import { LAST_EXPORT_KEY, readLastExport, writeLastExport } from '../../lib/lastExport';
+
+export { LAST_EXPORT_KEY, readLastExport, writeLastExport };
 
 export const PICKER_RECENTS_PREFIX = 'siralim.atlas.picker.recents.';
-export const LAST_EXPORT_KEY = 'siralim.atlas.settings.lastExport';
 export const SPRITE_CACHE_PREFIX = 'atlas-sprites';
 export const APP_SHELL_CACHE_PREFIX = 'workbox-precache';
 
@@ -495,27 +497,8 @@ export function restoreStorageSnapshot(
 }
 
 /* --------------------------------------------------------------------------
-   Last export timestamp
+   Last export timestamp (helpers live in lib/lastExport.ts, shared with Command Palette)
    -------------------------------------------------------------------------- */
-
-export function readLastExport(storage: BackupStorage | null | undefined): string | null {
-  if (!storage) return null;
-  const raw = safeGet(storage, LAST_EXPORT_KEY);
-  if (!raw) return null;
-  return Number.isFinite(Date.parse(raw)) ? raw : null;
-}
-
-export function writeLastExport(
-  storage: BackupStorage | null | undefined,
-  when: Date | string = new Date(),
-): string | null {
-  const iso = typeof when === 'string' ? when : when.toISOString();
-  if (!Number.isFinite(Date.parse(iso))) return null;
-  if (storage) {
-    try { storage.setItem(LAST_EXPORT_KEY, iso); } catch { /* ignore */ }
-  }
-  return iso;
-}
 
 /** Days without an export before Settings marks the backup as overdue. */
 export const EXPORT_REMINDER_DAYS = 14;

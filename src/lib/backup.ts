@@ -25,7 +25,8 @@ import { canonicalItemNoteKey, ITEM_NOTE_KEY_MAX, ITEM_NOTES_MAX_ENTRIES, ITEM_N
 import { macroShapeErrors } from './macros';
 import { acquisitionDoneShapeErrors } from './acquisition';
 import {
-  CORRUPT_BUILDS_BACKUP_KEY, IRU_NAMESPACE_PREFIX, LEGACY_OPTIMIZE_RESULT_PREFIX,
+  BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY, IRU_NAMESPACE_PREFIX,
+  isBuildsProtectedStorageKey, isIruPersistentStorageKey, LEGACY_OPTIMIZE_RESULT_PREFIX,
 } from './storageKeys';
 
 export const APP_VERSION = '4.7.0';
@@ -104,6 +105,8 @@ export const APP_STORAGE_EXCLUDED_KEYS: readonly string[] = [BUILDS_STORAGE_KEY]
  */
 export const APP_BACKUP_EXCLUDED_KEYS: readonly string[] = [
   CORRUPT_BUILDS_BACKUP_KEY,
+  BUILDS_JOURNAL_KEY,
+  BUILDS_STATE_MARKER_KEY,
   'siralim-atlas.submissions.v1',
   'siralim-atlas.submit-draft.v1',
   'siralim-atlas.submit-drafts.v2',
@@ -191,10 +194,10 @@ export function isAppCacheKey(key: string): boolean {
 
 /**
  * True when `key` belongs to one of the app's preference namespaces (excludes saved builds,
- * the preserved corrupt-builds backup and API caches).
+ * the preserved corrupt-builds backup, pending-edit journal, prior-library marker and API caches).
  */
 export function isAppPrefKey(key: string): boolean {
-  if (!key || key === BUILDS_STORAGE_KEY || key === CORRUPT_BUILDS_BACKUP_KEY) return false;
+  if (!key || key === BUILDS_STORAGE_KEY || isBuildsProtectedStorageKey(key)) return false;
   if (APP_STORAGE_EXCLUDED_KEYS.includes(key) || isAppCacheKey(key)) return false;
   return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
@@ -206,9 +209,9 @@ export function isAppSessionKey(key: string): boolean {
   return APP_SESSION_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
-/** True when `key` is any app-owned localStorage entry (saved builds, corrupt backup, preferences or API cache). */
+/** True when `key` is any app-owned localStorage entry (saved builds, protected build state, preferences or API cache). */
 export function isAppStorageKey(key: string): boolean {
-  return key === BUILDS_STORAGE_KEY || key === CORRUPT_BUILDS_BACKUP_KEY || isAppPrefKey(key) || isAppCacheKey(key);
+  return key === BUILDS_STORAGE_KEY || isBuildsProtectedStorageKey(key) || isAppPrefKey(key) || isAppCacheKey(key);
 }
 
 /** Snapshot every key in a Storage-like object (safe while removing keys). */
@@ -447,10 +450,20 @@ export interface ApplyBackupOptions {
 }
 
 /**
- * Replace local app data with the backup: clears every existing app key, then writes the
- * backup builds and preferences. Throws if storage rejects a write (e.g. quota). The
- * localStorage fallback path stays synchronous so existing callers/tests keep working; when
- * `persistBuilds` is supplied the returned promise resolves after the adapter write.
+ * Keys a backup import replaces: app preferences + regenerable legacy API cache. Account,
+ * auth, cloud-sync, ballots, corrupt-builds backup, journal and marker are preserved.
+ */
+function isBackupReplaceablePrefKey(key: string): boolean {
+  if (!key || key === BUILDS_STORAGE_KEY || isBuildsProtectedStorageKey(key)) return false;
+  if (isIruPersistentStorageKey(key)) return false;
+  return isAppPrefKey(key) || isAppCacheKey(key);
+}
+
+/**
+ * Replace local app data with the backup: write builds first (via the IDB adapter or the
+ * legacy key), then replace app preferences/cache. Account/auth/cloudSync/ballots and
+ * corrupt-backup/journal/marker keys are always preserved. If the builds write fails, no
+ * preference is removed or rewritten. Throws if storage rejects a write (e.g. quota).
  */
 export async function applyBackup(
   storage: BackupStorage,
@@ -459,20 +472,28 @@ export async function applyBackup(
 ): Promise<void> {
   const builds = migrateStoredBuilds(backup.builds ?? []);
   const existing = listStorageKeys(storage);
-  for (const key of existing) {
-    if (isAppStorageKey(key)) {
-      try {
-        storage.removeItem(key);
-      } catch {
-        // Best-effort cleanup; setItem below overwrites the builds key regardless.
-      }
-    }
-  }
+  const replaceKeys = existing.filter(isBackupReplaceablePrefKey);
+
+  // 1) Write builds BEFORE touching preferences so an IDB/storage failure rolls back cleanly.
   if (options.persistBuilds) {
     await options.persistBuilds(builds);
   } else {
     storage.setItem(BUILDS_STORAGE_KEY, JSON.stringify(builds));
   }
+
+  // 2) Clear replaced preferences/legacy API cache; when builds went to IDB, drop legacy key.
+  for (const key of replaceKeys) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Best-effort cleanup.
+    }
+  }
+  if (options.persistBuilds) {
+    try { storage.removeItem(BUILDS_STORAGE_KEY); } catch { /* ignore */ }
+  }
+
+  // 3) Write the backup's slim preferences last.
   for (const [key, value] of Object.entries(backup.prefs ?? {})) {
     // Skip keys excluded by the slim backup rules even if an old/constructed backup includes them.
     if (!isSlimBackupPrefKey(key)) continue;

@@ -698,7 +698,7 @@ function CompactEmpty({ icon, title, line }: { icon: ReactNode; title: string; l
 
 export function HomePage() {
   const { data, index } = useAppData();
-  const { builds, createBuild, importBuild, updateBuild, deleteBuild, duplicateBuild, patchBuild } = useBuilds();
+  const { builds, createBuild, importBuild, updateBuild, deleteBuildWithUndo, duplicateBuild, patchBuild } = useBuilds();
   const navigate = useNavigate();
   const { code } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -2354,11 +2354,9 @@ export function HomePage() {
             type="button"
             className="btn btn-danger"
             onClick={() => {
-              if (deleteTarget) {
-                deleteBuild(deleteTarget.id);
-                setNotice(`Deleted “${deleteTarget.name}”.`);
-              }
+              const targetId = deleteTarget?.id;
               setDeleteTarget(null);
+              if (targetId) void deleteBuildWithUndo(targetId);
             }}
           >
             <Trash2 size={13} aria-hidden="true" /> Delete build

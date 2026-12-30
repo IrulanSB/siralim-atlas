@@ -49,7 +49,12 @@ import {
 } from '../../lib/buildsIdb';
 import { BrowserStorageCard, SnapshotsList } from './storageCards';
 import type { Build } from '../../lib/types';
-import { CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY, IDB_RECEIPT_SNAPSHOT_PREFIX } from '../../lib/storageKeys';
+import {
+  BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, CORRUPT_BUILDS_BACKUP_KEY, IDB_OPTIMIZE_JOBS_KEY,
+  IDB_RECEIPT_SNAPSHOT_PREFIX,
+} from '../../lib/storageKeys';
+import { cleanupLegacyStorage } from '../../lib/storageCleanup';
+import { runCommandPaletteBackupExport } from '../command/commandBackup';
 import { FAVORITES_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, PLAYBOOK_PROGRESS_PREFIX, PLAYBOOK_SNAPSHOT_PREFIX, RECENTS_KEY } from './settingsDefaults';
 import {
   DEFAULT_SETTINGS_SECTION, SETTINGS_GROUPS, SETTINGS_LAST_SECTION_KEY, SETTINGS_SECTION_ALIASES,
@@ -1262,5 +1267,63 @@ describe('v4.7 storage: snapshots, export reminder and browser storage', () => {
     expect(unsupportedHtml).toContain('Protected: Unsupported');
     expect(unsupportedHtml).toMatch(/settings-protect-btn"[^>]*disabled/);
     expect(unsupportedHtml).toContain('Persistent storage is not supported in this browser.');
+  });
+});
+
+describe('v4.8 settings storage protection + Command Palette export reminder', () => {
+  it('keeps journal/marker across settings reset, cleanup and free space; keeps them out of slim backups', () => {
+    const local = seededLocal();
+    local.setItem(BUILDS_JOURNAL_KEY, '{"version":1,"updatedAt":1,"tabs":{}}');
+    local.setItem(BUILDS_STATE_MARKER_KEY, '{"version":1,"hadBuilds":true,"count":1,"updatedAt":1}');
+    local.setItem(CORRUPT_BUILDS_BACKUP_KEY, '[{"broken":');
+    const snapshot = snapshotAllLocalPrefKeys(local);
+    expect(Object.keys(snapshot.local)).not.toContain(BUILDS_JOURNAL_KEY);
+    expect(Object.keys(snapshot.local)).not.toContain(BUILDS_STATE_MARKER_KEY);
+    expect(Object.keys(snapshot.local)).not.toContain(CORRUPT_BUILDS_BACKUP_KEY);
+    expect(classifyLocalStorageKey(BUILDS_JOURNAL_KEY)).toBeNull();
+    expect(classifyLocalStorageKey(BUILDS_STATE_MARKER_KEY)).toBeNull();
+
+    const removed = resetSettingsKeepBuilds(local);
+    expect(removed).not.toContain(BUILDS_JOURNAL_KEY);
+    expect(removed).not.toContain(BUILDS_STATE_MARKER_KEY);
+    expect(local.getItem(BUILDS_JOURNAL_KEY)).toContain('"version":1');
+    expect(local.getItem(BUILDS_STATE_MARKER_KEY)).toContain('"hadBuilds":true');
+    expect(local.getItem(CORRUPT_BUILDS_BACKUP_KEY)).toBe('[{"broken":');
+    expect(local.getItem(BUILD_KEY)).not.toBeNull();
+
+    const freed = cleanupLegacyStorage(local, { knownBuildIds: ['build_b1'], removePickerMemory: true });
+    expect(freed.freedKeys).not.toContain(BUILDS_JOURNAL_KEY);
+    expect(freed.freedKeys).not.toContain(BUILDS_STATE_MARKER_KEY);
+    expect(local.getItem(BUILDS_JOURNAL_KEY)).toContain('"version":1');
+    expect(local.getItem(BUILDS_STATE_MARKER_KEY)).toContain('"hadBuilds":true');
+
+    const backup = exportBackup(local, [{ id: 'b1', name: 'B1', party: [] } as unknown as Build], {
+      now: new Date('2026-12-29T00:00:00Z'),
+    });
+    expect(backup.prefs).not.toHaveProperty(BUILDS_JOURNAL_KEY);
+    expect(backup.prefs).not.toHaveProperty(BUILDS_STATE_MARKER_KEY);
+    expect(backup.prefs).not.toHaveProperty(CORRUPT_BUILDS_BACKUP_KEY);
+    expect(local.getItem(BUILDS_JOURNAL_KEY)).toContain('"version":1');
+  });
+
+  it('Command Palette export updates Last export timestamp so the Settings reminder clears', () => {
+    const storage = new MemoryStorage({ [LAST_EXPORT_KEY]: '2026-11-01T00:00:00.000Z' });
+    const now = new Date('2026-12-29T10:15:00.000Z');
+    expect(readExportReminder(storage, now.getTime())).toMatchObject({
+      overdue: true, warning: expect.stringMatching(/^Overdue .+ export a backup$/),
+    });
+    let downloads = 0;
+    const build = { id: 'b1', name: 'Palette Build', party: [] } as unknown as Build;
+    const backup = runCommandPaletteBackupExport(storage, [build], {
+      now,
+      download: () => { downloads += 1; },
+    });
+    expect(downloads).toBe(1);
+    expect(backup?.builds?.map((item) => item.id)).toEqual(['b1']);
+    expect(storage.getItem(LAST_EXPORT_KEY)).toBe(now.toISOString());
+    expect(readLastExport(storage)).toBe(now.toISOString());
+    expect(readExportReminder(storage, now.getTime())).toMatchObject({
+      overdue: false, warning: null, lastExport: now.toISOString(), ageDays: 0,
+    });
   });
 });

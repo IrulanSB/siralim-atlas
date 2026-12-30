@@ -712,6 +712,9 @@ details > summary:focus-visible { outline: 2px solid var(--gold-bright); outline
 .global-toast { max-width: min(460px, calc(100vw - 24px)); justify-content: center; text-align: center; }
 .global-toast.is-error { border-color: #9a4a3a; }
 .global-toast-text { font-size: 12px; overflow-wrap: anywhere; }
+.global-toast-action { flex: none; min-height: 24px; padding: 2px 8px; border: 1px solid rgba(180, 160, 100, 0.5); background: transparent; border-radius: var(--radius-sm); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; }
+.global-toast-action:hover { background: rgba(192, 162, 92, 0.24); }
+.global-toast-action:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 .turnstile-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .turnstile-retry { flex: none; }
 

@@ -555,7 +555,7 @@ export function WorkbenchPage() {
   const routeState = (location.state ?? null) as { chooseSpec?: boolean; openAdvisor?: boolean } | null;
   const { data, index } = useAppData();
   const {
-    updateBuild, patchBuild, duplicateBuild, deleteBuild, undoBuild, redoBuild, canUndo, canRedo,
+    updateBuild, patchBuild, duplicateBuild, deleteBuildWithUndo, undoBuild, redoBuild, canUndo, canRedo,
   } = useBuilds();
   const { openKeywordSearch } = useKeywordSearch();
   const buildRef = useRef<Build | null>(null);
@@ -2473,7 +2473,7 @@ export function WorkbenchPage() {
   };
   const handleDelete = () => {
     setDeleteOpen(false);
-    deleteBuild(build.id);
+    void deleteBuildWithUndo(build.id);
     navigate('/');
   };
 

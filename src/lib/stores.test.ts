@@ -13,7 +13,22 @@ import {
   OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY,
 } from './optimizeStore';
 import { cleanupLegacyStorage, runStartupStorageCleanup } from './storageCleanup';
-import { getGlobalToastSnapshot, resetGlobalToastForTests, subscribeGlobalToast } from './toast';
+import {
+  dismissGlobalToast, getGlobalToastSnapshot, globalToastDurationMs, resetGlobalToastForTests,
+  showGlobalToast, subscribeGlobalToast,
+} from './toast';
+import { BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY, IRU_CLOUD_SYNC_STORAGE_KEY } from './storageKeys';
+import {
+  ackBuildsJournalTab, applyBuildsJournal, buildJournalTabInput, clearBuildsJournal,
+  clearBuildsPriorStateMarker, compactJournalOps, crc32Hex, encodeBuildsJournal, parseBuildsJournal,
+  readBuildsJournal, readBuildsPriorStateMarker, writeBuildsJournalTab, writeBuildsPriorStateMarker,
+  type BuildsJournalOp, type BuildsJournalTabState,
+} from './buildsJournal';
+import {
+  BUILDS_LOCK_NAME, createBuildsChannel, withBuildsLock,
+  type BroadcastChannelLike, type LockManagerLike,
+} from './buildsSync';
+import { resetLocalData, type BackupStorage } from './backup';
 import {
   DEFAULT_PLAYBOOK_SECTIONS, PLAYBOOK_SECTIONS, normalizeSections, readBuildSections, readGlobalSections,
   readPlaybookProgress, resetPlaybookProgress, saveBuildSections, saveGlobalSections, togglePlaybookProgress,
@@ -23,12 +38,14 @@ import type { PlaybookProgress, StorageLike } from './playbookStore';
 import type { OptimizeConfig, OptimizerResultV2 } from './sim/optimizerTypes';
 import type { AppData, Build, DataIndexes } from './types';
 import {
-  BUILDS_CORRUPT_BACKUP_KEY, BUILDS_STORAGE_KEY, BuildStore, createHydratedBuildStore, hydrateBuildStore,
-  isQuotaExceededError, loadInitialStore, readStoredBuildsRaw, saveBuildsWithRecovery, type BuildsRawStorage,
+  BUILDS_CORRUPT_BACKUP_KEY, BUILDS_STORAGE_KEY, BuildStore, SAVE_DEBOUNCE_MS, SAVE_MAX_WAIT_MS,
+  createHydratedBuildStore, hydrateBuildStore, isQuotaExceededError, loadInitialStore,
+  readStoredBuildsRaw, resolveRestoredBuildAfterDelete, saveBuildsWithRecovery, type BuildsRawStorage,
 } from './store';
 import {
-  BUILDS_DB_MIGRATION_KEY, BUILDS_DB_ORDER_KEY, SNAPSHOT_AUTO_INTERVAL_MS, createMemoryBuildsBackend,
-  makeBuildsDbMarker, replaceAllBuildsInDb, restoreBuildsSnapshot,
+  BUILDS_DB_MIGRATION_KEY, BUILDS_DB_ORDER_KEY, SNAPSHOT_AUTO_INTERVAL_MS, clearBuildsDatabase,
+  createBuildsSnapshot, createMemoryBuildsBackend,
+  listBuildsSnapshots, makeBuildsDbMarker, parseBuildsDbRaw, replaceAllBuildsInDb, restoreBuildsSnapshot,
   type BuildsDbWriteBatch, type BuildsIdbBackend, type BuildsSnapshot, type MemoryBuildsBackend,
 } from './buildsIdb';
 import { idbEntries, idbSet, resetIdbStoreForTests, setIdbKvBackendForTests } from './idbStore';
@@ -504,6 +521,8 @@ describe('storage cleanup, quota auto-recovery and save failure handling', () =>
       'atlas.advisor.dismissed.v1.deleted_build': '["x"]',
       'atlas.acquisition.ui.deleted_build.v1': '{"hideDone":true}',
       'atlas.optimize.jobs.v1': '{"version":1,"jobs":[]}',
+      [BUILDS_JOURNAL_KEY]: '{"version":1,"journal":"keep"}',
+      [BUILDS_STATE_MARKER_KEY]: '{"version":1,"hadBuilds":true,"count":1,"updatedAt":1}',
     };
   }
 
@@ -530,6 +549,7 @@ describe('storage cleanup, quota auto-recovery and save failure handling', () =>
       'siralim-atlas.iru.auth.v1', 'siralim-atlas.iru.cloudSync.v1', 'siralim-atlas.submissions.v1',
       'siralim-atlas.owner.token.v1', 'siralim.atlas.picker.recents.creature',
       'atlas.optimize.config.global.v1', 'atlas.optimize.config.build.build_test.v1',
+      BUILDS_JOURNAL_KEY, BUILDS_STATE_MARKER_KEY,
     ]) {
       expect(storage.getItem(key), key).toBe(seeds[key as keyof typeof seeds] ?? '[]');
     }
@@ -1107,5 +1127,827 @@ describe('IndexedDB saved-builds storage (hydration, incremental saves, fallback
     expect(await localStore.createSnapshot('before-import')).toBeNull();
     expect(await localStore.listSnapshots()).toEqual([]);
     expect(await localStore.runAutoSnapshot()).toBeNull();
+  });
+});
+
+describe('v4.8 local durability core (journal, timers, recovery, delete undo, multi-tab)', () => {
+  const env = testEnv();
+  const dbBuild = (id: string, name = id): Build => {
+    const b = createEmptyBuild(env.data.meta.snapshot, name);
+    b.id = id;
+    b.createdAt = '2026-01-01T00:00:00.000Z';
+    b.updatedAt = '2026-01-01T00:00:00.000Z';
+    return b;
+  };
+  function memStorage(initial: Record<string, string> = {}, failSetKeys: string[] = []) {
+    const map = new Map<string, string>(Object.entries(initial));
+    const storage: BuildsRawStorage = {
+      get length() { return map.size; },
+      key: (i) => Array.from(map.keys())[i] ?? null,
+      getItem: (k) => (map.has(k) ? map.get(k)! : null),
+      setItem: (k, v) => {
+        if (failSetKeys.includes(k)) {
+          const err = new Error('QuotaExceededError');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        map.set(k, v);
+      },
+      removeItem: (k) => { map.delete(k); },
+    };
+    return { map, storage };
+  }
+  function wrapBackend(base: MemoryBuildsBackend) {
+    const calls: BuildsDbWriteBatch[] = [];
+    let failures: unknown[] = [];
+    let dropWrites = false;
+    let commitCalls = 0;
+    const backend: BuildsIdbBackend = {
+      kind: 'memory',
+      open: () => base.open(),
+      readRaw: () => base.readRaw(),
+      writeBatch: async (batch) => {
+        calls.push(batch);
+        if (failures.length > 0) {
+          const err = failures.shift();
+          if (err) throw err;
+        }
+        if (dropWrites) return;
+        await base.writeBatch(batch);
+      },
+      readSnapshots: () => base.readSnapshots(),
+      writeSnapshots: (records) => base.writeSnapshots(records),
+      putSnapshots: (records) => base.putSnapshots!(records),
+      deleteSnapshots: (ids) => base.deleteSnapshots!(ids),
+      commitActiveTransactions: () => { commitCalls += 1; },
+      clearBuildsAndMeta: () => base.clearBuildsAndMeta(),
+      clearAll: () => base.clearAll(),
+      close: () => base.close?.(),
+    };
+    return {
+      backend, base, calls,
+      fail: (...errs: unknown[]) => { failures = errs; },
+      setDropWrites: (value: boolean) => { dropWrites = value; },
+      commitCalls: () => commitCalls,
+    };
+  }
+  function createFakeLocks() {
+    const calls: Array<{ name: string; mode?: string }> = [];
+    const tails = new Map<string, Promise<void>>();
+    let active = 0;
+    let maxActive = 0;
+    const locks: LockManagerLike = {
+      request<T>(
+        name: string,
+        options: { mode?: 'exclusive' | 'shared'; ifAvailable?: boolean },
+        callback: () => T | Promise<T>,
+      ): Promise<T> {
+        calls.push({ name, ...(options.mode ? { mode: options.mode } : {}) });
+        const prev = tails.get(name) ?? Promise.resolve();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const tail = prev.then(() => gate);
+        tails.set(name, tail);
+        return prev.then(async () => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          try {
+            return await callback();
+          } finally {
+            active -= 1;
+            release();
+            if (tails.get(name) === tail) tails.delete(name);
+          }
+        });
+      },
+    };
+    return { locks, calls, maxActive: () => maxActive };
+  }
+  function createBroadcastHub() {
+    interface Chan {
+      listeners: Set<(event: { data: unknown }) => void>;
+      addEventListener(type: string, listener: (event: { data: unknown }) => void): void;
+      removeEventListener(type: string, listener: (event: { data: unknown }) => void): void;
+      postMessage(message: unknown): void;
+      close(): void;
+    }
+    const chans = new Set<Chan>();
+    const factory = (_name: string): BroadcastChannelLike => {
+      const listeners = new Set<(event: { data: unknown }) => void>();
+      const ch: Chan = {
+        listeners,
+        addEventListener(type, listener) {
+          if (type === 'message') listeners.add(listener);
+        },
+        removeEventListener(type, listener) {
+          if (type === 'message') listeners.delete(listener);
+        },
+        postMessage(message) {
+          for (const other of chans) {
+            if (other === ch) continue;
+            for (const listener of [...other.listeners]) {
+              queueMicrotask(() => {
+                try { listener({ data: message }); } catch { /* ignore */ }
+              });
+            }
+          }
+        },
+        close() { chans.delete(ch); },
+      };
+      chans.add(ch);
+      return ch;
+    };
+    return { factory, count: () => chans.size };
+  }
+
+  it('journal: crc/checksum validation, compaction, multi-tab preservation, ack trimming, bounds and quota safety', () => {
+    const a = dbBuild('a', 'A');
+    const b = dbBuild('b', 'B');
+    expect(crc32Hex('hello')).toHaveLength(8);
+    expect(crc32Hex('hello')).toBe(crc32Hex('hello'));
+    expect(crc32Hex('hello')).not.toBe(crc32Hex('hello!'));
+    const storage = memStorage();
+    const state1 = writeBuildsJournalTab(storage.storage, 'tab1', {
+      seq: 2,
+      updatedAt: 100,
+      order: ['a', 'b'],
+      ops: [
+        { kind: 'upsert', id: 'a', seq: 1, at: 90, build: { ...a, name: 'A1' } },
+        { kind: 'upsert', id: 'a', seq: 2, at: 100, build: { ...a, name: 'A2' } },
+        { kind: 'upsert', id: 'b', seq: 2, at: 100, build: b },
+      ],
+    });
+    expect(state1?.tabs.tab1.ops).toHaveLength(2);
+    expect(state1?.tabs.tab1.ops.find((op) => op.kind === 'upsert' && op.id === 'a')).toMatchObject({
+      seq: 2, build: { name: 'A2' },
+    });
+    writeBuildsJournalTab(storage.storage, 'tab2', {
+      seq: 1, updatedAt: 50, order: ['b'], ops: [{ kind: 'delete', id: 'b', seq: 1, at: 50 }],
+    });
+    const journal = readBuildsJournal(storage.storage)!;
+    expect(Object.keys(journal.tabs).sort()).toEqual(['tab1', 'tab2']);
+    expect(parseBuildsJournal(storage.storage.getItem(BUILDS_JOURNAL_KEY))?.checksum).toBe(journal.checksum);
+    const tampered = JSON.parse(storage.storage.getItem(BUILDS_JOURNAL_KEY)!) as {
+      tabs: { tab1: { ops: Array<{ build?: { name: string } }> } };
+    };
+    tampered.tabs.tab1.ops[0].build!.name = 'Tampered';
+    expect(parseBuildsJournal(JSON.stringify(tampered))).toBeNull();
+    expect(parseBuildsJournal('{bad json')).toBeNull();
+    expect(parseBuildsJournal(JSON.stringify({ ...journal, checksum: '00000000' }))).toBeNull();
+    expect(parseBuildsJournal(encodeBuildsJournal(journal.tabs, journal.updatedAt))).not.toBeNull();
+
+    ackBuildsJournalTab(storage.storage, 'tab1', [{ id: 'a', seq: 2 }], 200);
+    const afterAck = readBuildsJournal(storage.storage)!;
+    expect(afterAck.tabs.tab1.ops.map((op) => (op.kind === 'replace' ? 'replace' : op.id))).toEqual(['b']);
+    expect(afterAck.tabs.tab2.ops).toHaveLength(1);
+    ackBuildsJournalTab(storage.storage, 'tab1', [{ id: 'b', seq: 2 }], 201);
+    expect(readBuildsJournal(storage.storage)?.tabs.tab1).toBeUndefined();
+    expect(readBuildsJournal(storage.storage)?.tabs.tab2).toBeDefined();
+    clearBuildsJournal(storage.storage);
+    expect(storage.map.has(BUILDS_JOURNAL_KEY)).toBe(false);
+
+    const manyBuilds = Array.from({ length: 70 }, (_, i) => dbBuild(`m${i}`, `M${i}`));
+    const manyOps: BuildsJournalOp[] = manyBuilds.map((build, i) => ({
+      kind: 'upsert' as const, id: build.id, seq: i + 1, at: i,
+      build: { ...build, name: `n${i}` },
+    }));
+    const bounded = buildJournalTabInput({
+      seq: 80, updatedAt: 500, order: manyBuilds.map((build) => build.id), ops: manyOps, allBuilds: manyBuilds,
+    });
+    expect(bounded.ops).toHaveLength(1);
+    expect(bounded.ops[0].kind).toBe('replace');
+    const forced = buildJournalTabInput({
+      seq: 90, updatedAt: 600, order: ['m0', 'm1', 'm2'],
+      ops: compactJournalOps(manyOps.slice(0, 2)), allBuilds: manyBuilds, forceReplace: true,
+    });
+    expect(forced.ops).toHaveLength(1);
+    expect(forced.ops[0].kind).toBe('replace');
+
+    const later = { ...a, name: 'Newer base', updatedAt: '2026-01-02T00:00:00.000Z' };
+    const stale = { ...a, name: 'Stale journal', updatedAt: '2026-01-01T00:00:00.000Z' };
+    const applied = applyBuildsJournal([later, b], ['a', 'b'], {
+      version: 1, updatedAt: 1, checksum: 'x',
+      tabs: {
+        t: {
+          tab: 't', seq: 3, updatedAt: 1, order: ['a', 'c'],
+          ops: [
+            { kind: 'upsert', id: 'a', seq: 1, at: 1, build: stale },
+            { kind: 'delete', id: 'b', seq: 2, at: 2 },
+            { kind: 'upsert', id: 'c', seq: 3, at: 3, build: dbBuild('c', 'C') },
+          ],
+        },
+      },
+    });
+    expect(applied.applied).toBe(true);
+    expect(applied.builds.map((x) => x.id)).toEqual(['a', 'c']);
+    expect(applied.builds[0].name).toBe('Newer base');
+    const replaced = applyBuildsJournal([later, b], ['a', 'b'], {
+      version: 1, updatedAt: 2, checksum: 'y',
+      tabs: {
+        t: {
+          tab: 't', seq: 1, updatedAt: 1, order: ['c'],
+          ops: [{ kind: 'replace', seq: 1, at: 1, builds: [dbBuild('c', 'C')] }],
+        },
+      },
+    });
+    expect(replaced.builds.map((x) => x.id)).toEqual(['c']);
+
+    const blocked = memStorage({}, [BUILDS_JOURNAL_KEY]);
+    expect(writeBuildsJournalTab(blocked.storage, 't', {
+      seq: 1, updatedAt: 1, order: ['a'],
+      ops: [{ kind: 'upsert', id: 'a', seq: 1, at: 1, build: a }],
+    })).toBeNull();
+
+    const markerStorage = memStorage();
+    expect(readBuildsPriorStateMarker(markerStorage.storage)).toBeNull();
+    expect(writeBuildsPriorStateMarker(markerStorage.storage, 2, 123)).toBe(true);
+    expect(readBuildsPriorStateMarker(markerStorage.storage)).toEqual({
+      version: 1, hadBuilds: true, count: 2, updatedAt: 123,
+    });
+    markerStorage.storage.setItem(BUILDS_STATE_MARKER_KEY, '{"version":1,"hadBuilds":"yes"}');
+    expect(readBuildsPriorStateMarker(markerStorage.storage)).toBeNull();
+    clearBuildsPriorStateMarker(markerStorage.storage);
+    expect(markerStorage.map.has(BUILDS_STATE_MARKER_KEY)).toBe(false);
+  });
+
+  it('journal is written synchronously before debounce, trimmed only after IDB ack, and replayed at hydration', async () => {
+    const a = dbBuild('a', 'Alpha');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const storage = memStorage();
+    const hydrated = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 1000,
+    });
+    const store = createHydratedBuildStore(hydrated, env.data, env.index, { broadcastFactory: null });
+    store.updateBuild('a', (x) => ({ ...x, name: 'Edited immediately' }));
+    const pendingJournal = readBuildsJournal(storage.storage);
+    expect(pendingJournal?.tabs[Object.keys(pendingJournal.tabs)[0]].ops).toHaveLength(1);
+    expect((base.raw.builds.get('a') as Build).name).toBe('Alpha');
+    expect(store.getStatus('a')).toMatchObject({ state: 'saving' });
+    await store.flushSave();
+    expect((base.raw.builds.get('a') as Build).name).toBe('Edited immediately');
+    expect(readBuildsJournal(storage.storage)).toBeNull();
+    expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 1 });
+
+    const reloaded = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 2000,
+    });
+    expect(reloaded.initial.builds[0].name).toBe('Edited immediately');
+
+    // Corrupt journal checksum is ignored (does not throw or apply).
+    storage.storage.setItem(BUILDS_JOURNAL_KEY, '{"version":1,"tabs":{"x":{"tab":"x"}},"checksum":"deadbeef"}');
+    const ignored = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 3000,
+    });
+    expect(ignored.initial.builds[0].name).toBe('Edited immediately');
+    store.dispose();
+  });
+
+  it('hydrate replays valid journal ops over IDB; interrupted write keeps journal until a verified retry', async () => {
+    const a = dbBuild('a', 'Alpha');
+    const b = dbBuild('b', 'Beta');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const storage = memStorage();
+    writeBuildsJournalTab(storage.storage, 't1', {
+      seq: 2, updatedAt: 2000, order: ['a', 'b'],
+      ops: [
+        { kind: 'upsert', id: 'a', seq: 1, at: 1900, build: { ...a, name: 'Edited', updatedAt: '2026-01-01T00:00:02.000Z' } },
+        { kind: 'upsert', id: 'b', seq: 2, at: 2000, build: b },
+      ],
+    });
+    const hydrated = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 5000,
+    });
+    expect(hydrated.mode).toBe('indexeddb');
+    expect(hydrated.initial.builds.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(hydrated.initial.builds[0].name).toBe('Edited');
+    expect(readBuildsJournal(storage.storage)).toBeNull();
+    expect((base.raw.builds.get('a') as Build).name).toBe('Edited');
+    expect(base.raw.meta.get(BUILDS_DB_ORDER_KEY)).toEqual(['a', 'b']);
+    expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 2 });
+
+    const base2 = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base2, [a], 'fresh');
+    const spy2 = wrapBackend(base2);
+    spy2.fail(new Error('interrupted transaction'));
+    const storage2 = memStorage();
+    writeBuildsJournalTab(storage2.storage, 't1', {
+      seq: 1, updatedAt: 2000, order: ['a'],
+      ops: [{ kind: 'upsert', id: 'a', seq: 1, at: 1900, build: { ...a, name: 'Interrupted Edit', updatedAt: '2026-01-01T00:00:02.000Z' } }],
+    });
+    const hyd2 = await hydrateBuildStore(env.data, env.index, {
+      storage: storage2.storage, idbBackend: spy2.backend, now: () => 6000,
+    });
+    expect(hyd2.initial.builds[0].name).toBe('Interrupted Edit');
+    expect(hyd2.pendingInitial).not.toBeNull();
+    expect(readBuildsJournal(storage2.storage)).not.toBeNull();
+    expect((base2.raw.builds.get('a') as Build).name).toBe('Alpha');
+    const store2 = createHydratedBuildStore(hyd2, env.data, env.index, { broadcastFactory: null });
+    await store2.flushPendingBuilds();
+    expect((base2.raw.builds.get('a') as Build).name).toBe('Interrupted Edit');
+    expect(readBuildsJournal(storage2.storage)).toBeNull();
+    store2.dispose();
+  });
+
+  it('debounces idle saves at 300ms and commits within the 1s max wait during continuous typing', async () => {
+    expect(SAVE_DEBOUNCE_MS).toBe(300);
+    expect(SAVE_MAX_WAIT_MS).toBe(1000);
+    const a = dbBuild('a', 'Alpha');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const spy = wrapBackend(base);
+    const storage = memStorage();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-29T00:00:00.000Z'));
+    vi.stubGlobal('window', {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    });
+    const store = createHydratedBuildStore(
+      await hydrateBuildStore(env.data, env.index, { storage: storage.storage, idbBackend: spy.backend }),
+      env.data, env.index, { broadcastFactory: null },
+    );
+    try {
+      // Idle debounce resets on a second edit right before 300ms.
+      store.updateBuild('a', (x) => ({ ...x, name: 'v0' }));
+      await vi.advanceTimersByTimeAsync(299);
+      store.updateBuild('a', (x) => ({ ...x, name: 'v1' }));
+      await vi.advanceTimersByTimeAsync(299);
+      expect(spy.calls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await store.flushPendingBuilds();
+      expect(spy.calls).toHaveLength(1);
+      expect((base.raw.builds.get('a') as Build).name).toBe('v1');
+      expect(readBuildsJournal(storage.storage)).toBeNull();
+
+      // Continuous edits every 200ms still commit at the 1s max-wait deadline.
+      spy.calls.length = 0;
+      vi.setSystemTime(new Date('2026-12-29T00:01:00.000Z'));
+      store.updateBuild('a', (x) => ({ ...x, name: 'c0' }));
+      for (let i = 1; i <= 4; i += 1) {
+        await vi.advanceTimersByTimeAsync(200);
+        store.updateBuild('a', (x) => ({ ...x, name: `c${i}` }));
+      }
+      // t = 800ms since first edit; idle deadline 1100ms, max deadline 1000ms.
+      await vi.advanceTimersByTimeAsync(199);
+      expect(spy.calls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await store.flushPendingBuilds();
+      expect(spy.calls).toHaveLength(1);
+      expect((base.raw.builds.get('a') as Build).name).toBe('c4');
+      expect(readBuildsJournal(storage.storage)).toBeNull();
+    } finally {
+      store.dispose();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('journal quota failure is non-fatal and readback verification keeps pending until a verified write', async () => {
+    const a = dbBuild('a', 'Alpha');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const blockedStorage = memStorage({}, [BUILDS_JOURNAL_KEY]);
+    const hydrated = await hydrateBuildStore(env.data, env.index, {
+      storage: blockedStorage.storage, idbBackend: base,
+    });
+    const store = createHydratedBuildStore(hydrated, env.data, env.index, { broadcastFactory: null });
+    expect(() => store.updateBuild('a', (x) => ({ ...x, name: 'No journal' }))).not.toThrow();
+    expect(blockedStorage.map.has(BUILDS_JOURNAL_KEY)).toBe(false);
+    expect(await store.flushSave()).toBe(true);
+    expect((base.raw.builds.get('a') as Build).name).toBe('No journal');
+    expect(store.getStatus('a')).toMatchObject({ state: 'saved' });
+    store.dispose();
+
+    const base2 = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base2, [a], 'fresh');
+    const spy = wrapBackend(base2);
+    const storage2 = memStorage();
+    const store2 = createHydratedBuildStore(
+      await hydrateBuildStore(env.data, env.index, { storage: storage2.storage, idbBackend: spy.backend }),
+      env.data, env.index, { broadcastFactory: null },
+    );
+    spy.setDropWrites(true);
+    store2.updateBuild('a', (x) => ({ ...x, name: 'Unverified' }));
+    expect(readBuildsJournal(storage2.storage)).not.toBeNull();
+    expect(await store2.flushSave()).toBe(false);
+    expect(store2.getStatus('a')).toMatchObject({ state: 'error' });
+    expect(readBuildsJournal(storage2.storage)).not.toBeNull();
+    expect((base2.raw.builds.get('a') as Build).name).toBe('Alpha');
+    spy.setDropWrites(false);
+    expect(await store2.flushPendingBuilds()).toBe(true);
+    expect((base2.raw.builds.get('a') as Build).name).toBe('Unverified');
+    expect(readBuildsJournal(storage2.storage)).toBeNull();
+    store2.dispose();
+  });
+
+  it('recovers the newest snapshot when DB is missing/empty or corrupt + prior marker (and preserves marker when none exists)', async () => {
+    resetGlobalToastForTests();
+    const a = dbBuild('a', 'Alpha');
+    const b = dbBuild('b', 'Beta');
+    // Fresh install: no marker, no snapshots -> normal empty init + marker count 0.
+    {
+      const freshBase = createMemoryBuildsBackend();
+      const freshStorage = memStorage();
+      const fresh = await hydrateBuildStore(env.data, env.index, {
+        storage: freshStorage.storage, idbBackend: freshBase, now: () => 10,
+      });
+      expect(fresh.mode).toBe('indexeddb');
+      expect(fresh.initial.builds).toEqual([]);
+      expect(fresh.recovery ?? null).toBeNull();
+      expect(readBuildsPriorStateMarker(freshStorage.storage)).toMatchObject({ hadBuilds: false, count: 0 });
+      expect(getGlobalToastSnapshot()).toBeNull();
+    }
+
+    // Evicted builds DB (empty) + prior marker + valid snapshot -> automatic recovery (+ journal replay).
+    {
+      resetGlobalToastForTests();
+      const base = createMemoryBuildsBackend();
+      const snapshot = await createBuildsSnapshot(base, {
+        builds: [a, b], reason: 'auto', now: 100, id: 'snap_recover',
+      });
+      await base.clearBuildsAndMeta(); // snapshots store preserved (separate DB semantics)
+      const storage = memStorage();
+      writeBuildsPriorStateMarker(storage.storage, 2, 50);
+      writeBuildsJournalTab(storage.storage, 't1', {
+        seq: 1, updatedAt: 200, order: ['a', 'b'],
+        ops: [{ kind: 'upsert', id: 'a', seq: 1, at: 200, build: { ...a, name: 'Pending after snapshot', updatedAt: '2026-01-02T00:00:00.000Z' } }],
+      });
+      const hydrated = await hydrateBuildStore(env.data, env.index, {
+        storage: storage.storage, idbBackend: base, now: () => 500,
+      });
+      expect(hydrated.mode).toBe('indexeddb');
+      expect(hydrated.recovery).toMatchObject({ source: 'snapshot', snapshotId: snapshot!.id, count: 2 });
+      expect(hydrated.initial.builds.map((x) => x.id)).toEqual(['a', 'b']);
+      expect(hydrated.initial.builds[0].name).toBe('Pending after snapshot');
+      expect(parseBuildsDbRaw(await base.readRaw()).status).toBe('ready');
+      expect((base.raw.builds.get('a') as Build).name).toBe('Pending after snapshot');
+      expect((base.raw.builds.get('b') as Build).name).toBe('Beta');
+      expect(readBuildsJournal(storage.storage)).toBeNull();
+      expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 2 });
+      expect(getGlobalToastSnapshot()).toMatchObject({ tone: 'info' });
+      expect(getGlobalToastSnapshot()?.message).toMatch(/Recovered saved builds/);
+    }
+
+    // Corrupt builds DB + prior marker + valid snapshot -> corrupt raw backed up, snapshot recovered.
+    {
+      resetGlobalToastForTests();
+      const corruptBase = createMemoryBuildsBackend();
+      await createBuildsSnapshot(corruptBase, { builds: [a, b], reason: 'before-delete', now: 200, id: 'snap_corrupt' });
+      corruptBase.raw.builds.set('a', a);
+      corruptBase.raw.meta.set(BUILDS_DB_MIGRATION_KEY, makeBuildsDbMarker('ready', 'fresh', 1, 1));
+      corruptBase.raw.meta.set(BUILDS_DB_ORDER_KEY, ['a', 'missing']);
+      const storage = memStorage();
+      writeBuildsPriorStateMarker(storage.storage, 1, 50);
+      const hydrated = await hydrateBuildStore(env.data, env.index, {
+        storage: storage.storage, idbBackend: corruptBase, now: () => 600,
+      });
+      expect(hydrated.mode).toBe('indexeddb');
+      expect(hydrated.recovery).toMatchObject({ source: 'snapshot', snapshotId: 'snap_corrupt', count: 2 });
+      expect(hydrated.initial.builds.map((x) => x.id)).toEqual(['a', 'b']);
+      const backup = storage.map.get(BUILDS_CORRUPT_BACKUP_KEY);
+      expect(backup).toContain('siralim-atlas-data-corrupt-backup');
+      expect(parseBuildsDbRaw(await corruptBase.readRaw()).status).toBe('ready');
+      expect(corruptBase.raw.builds.size).toBe(2);
+      expect(getGlobalToastSnapshot()?.tone).toBe('info');
+    }
+
+    // Prior marker + empty/corrupt DB + no valid snapshot: stay empty, preserve marker;
+    // corrupt raw is still never silently overwritten (falls back to localStorage with warning).
+    {
+      resetGlobalToastForTests();
+      const emptyBase = createMemoryBuildsBackend();
+      const storage = memStorage();
+      writeBuildsPriorStateMarker(storage.storage, 2, 50);
+      const hydrated = await hydrateBuildStore(env.data, env.index, {
+        storage: storage.storage, idbBackend: emptyBase, now: () => 700,
+      });
+      expect(hydrated.mode).toBe('indexeddb');
+      expect(hydrated.initial.builds).toEqual([]);
+      expect(hydrated.recovery ?? null).toBeNull();
+      expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 2 });
+
+      const corruptBase = createMemoryBuildsBackend({
+        builds: [['a', a]],
+        meta: [
+          [BUILDS_DB_MIGRATION_KEY, makeBuildsDbMarker('ready', 'fresh', 1, 1)],
+          [BUILDS_DB_ORDER_KEY, ['missing']],
+        ],
+      });
+      const corruptStorage = memStorage();
+      writeBuildsPriorStateMarker(corruptStorage.storage, 1, 50);
+      const fallback = await hydrateBuildStore(env.data, env.index, {
+        storage: corruptStorage.storage, idbBackend: corruptBase, now: () => 800,
+      });
+      expect(fallback.mode).toBe('localStorage');
+      expect(fallback.warning).toMatch(/unreadable/i);
+      expect(corruptBase.raw.builds.size).toBe(1);
+      expect(readBuildsPriorStateMarker(corruptStorage.storage)).toMatchObject({ hadBuilds: true, count: 1 });
+    }
+  });
+
+  it('intentional Delete builds updates marker so snapshots are not auto-restored; Delete everything clears marker/journal/snapshots', async () => {
+    const a = dbBuild('a', 'Alpha');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const storage = memStorage();
+    const hydrated = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 10,
+    });
+    const store = createHydratedBuildStore(hydrated, env.data, env.index, { broadcastFactory: null });
+    await vi.waitFor(async () => expect(await store.listSnapshots()).toHaveLength(1));
+    await store.createSnapshot('before-restore');
+    store.deleteBuild('a');
+    await store.flushSave();
+    expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: false, count: 0 });
+    expect(await listBuildsSnapshots(base)).toHaveLength(2);
+    const reboot = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 20,
+    });
+    expect(reboot.initial.builds).toEqual([]);
+    expect(reboot.recovery ?? null).toBeNull();
+    expect(await listBuildsSnapshots(base)).toHaveLength(2);
+    store.dispose();
+
+    // Delete everything: marker/journal cleared by resetLocalData + builds/snapshots by clearBuildsDatabase.
+    storage.storage.setItem(BUILDS_JOURNAL_KEY, '{}');
+    resetLocalData(storage.storage as unknown as BackupStorage);
+    expect(storage.map.has(BUILDS_STATE_MARKER_KEY)).toBe(false);
+    expect(storage.map.has(BUILDS_JOURNAL_KEY)).toBe(false);
+    expect(await clearBuildsDatabase(base)).toBe(true);
+    expect(await listBuildsSnapshots(base)).toEqual([]);
+    const afterDeleteAll = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, now: () => 30,
+    });
+    expect(afterDeleteAll.initial.builds).toEqual([]);
+    expect(afterDeleteAll.recovery ?? null).toBeNull();
+  });
+
+  it('deleteBuildWithUndo saves a Before delete snapshot, shows Undo action, and restores memory + IDB + marker', async () => {
+    resetGlobalToastForTests();
+    const a = dbBuild('a', 'Alpha');
+    const b = dbBuild('b', 'Beta');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a, b], 'fresh');
+    const storage = memStorage();
+    const store = createHydratedBuildStore(
+      await hydrateBuildStore(env.data, env.index, { storage: storage.storage, idbBackend: base }),
+      env.data, env.index, { broadcastFactory: null },
+    );
+    try {
+      expect(await store.deleteBuildWithUndo('a')).toBe(true);
+      const snaps = await store.listSnapshots();
+      const beforeDelete = snaps.find((snap) => snap.reason === 'before-delete');
+      expect(beforeDelete).toMatchObject({ reason: 'before-delete', label: 'Before delete' });
+      expect(beforeDelete?.builds.map((x) => x.id).sort()).toEqual(['a', 'b']);
+      expect(store.getBuild('a')).toBeNull();
+      expect(base.raw.builds.has('a')).toBe(false);
+      expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 1 });
+      const toast = getGlobalToastSnapshot()!;
+      expect(toast.message).toContain('Deleted');
+      expect(toast.action).toMatchObject({ label: 'Undo', ariaLabel: 'Undo deleting Alpha' });
+      expect(globalToastDurationMs(toast)).toBe(8000);
+      toast.action!.onClick();
+      await vi.waitFor(() => expect(store.getBuild('a')).not.toBeNull());
+      await store.flushPendingBuilds();
+      expect((base.raw.builds.get('a') as Build).name).toBe('Alpha');
+      expect(base.raw.meta.get(BUILDS_DB_ORDER_KEY)).toEqual(['a', 'b']);
+      expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 2 });
+      expect(readBuildsJournal(storage.storage)).toBeNull();
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('delete Undo restores a cloud-tombstoned build under a fresh local id (no broken sync loop)', async () => {
+    resetGlobalToastForTests();
+    const a = dbBuild('a', 'Alpha');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const storage = memStorage({
+      [IRU_CLOUD_SYNC_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        accountId: 'acc',
+        builds: { a: { version: 2, hash: '', serverUpdatedAt: '2026-01-01T00:00:00.000Z', deleted: true } },
+        conflicts: {},
+      }),
+    });
+    const store = createHydratedBuildStore(
+      await hydrateBuildStore(env.data, env.index, { storage: storage.storage, idbBackend: base }),
+      env.data, env.index, { broadcastFactory: null },
+    );
+    try {
+      await store.deleteBuildWithUndo('a');
+      const toast = getGlobalToastSnapshot()!;
+      toast.action!.onClick();
+      await vi.waitFor(() => {
+        const restored = store.getBuilds()[0];
+        expect(restored?.name).toBe('Alpha');
+        expect(restored?.id).not.toBe('a');
+      });
+      await store.flushPendingBuilds();
+      const restored = store.getBuilds()[0];
+      expect(restored.id).toMatch(/^build_/);
+      expect(base.raw.builds.has('a')).toBe(false);
+      expect(base.raw.builds.has(restored.id)).toBe(true);
+      expect(readBuildsPriorStateMarker(storage.storage)).toMatchObject({ hadBuilds: true, count: 1 });
+    } finally {
+      store.dispose();
+    }
+    // Direct helper: original id kept without a tombstone / collision; new id on collision.
+    expect(resolveRestoredBuildAfterDelete(a, new Set(), memStorage().storage)).toBe(a);
+    const colliding = resolveRestoredBuildAfterDelete(a, new Set(['a']), memStorage().storage, 1234);
+    expect(colliding.id).not.toBe('a');
+    expect(colliding.updatedAt).toBe(new Date(1234).toISOString());
+  });
+
+  it('multi-tab: stale tab merges against live DB, preserves concurrent additions, broadcasts refresh, same-build uses newer updatedAt', async () => {
+    const a = dbBuild('a', 'Alpha');
+    const base = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base, [a], 'fresh');
+    const storage = memStorage();
+    const fakeLocks = createFakeLocks();
+    const hub = createBroadcastHub();
+    const hydratedA = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, locks: fakeLocks.locks,
+    });
+    const hydratedB = await hydrateBuildStore(env.data, env.index, {
+      storage: storage.storage, idbBackend: base, locks: fakeLocks.locks,
+    });
+    const storeA = createHydratedBuildStore(hydratedA, env.data, env.index, {
+      locks: fakeLocks.locks, broadcastFactory: hub.factory, tabId: 'tabA',
+    });
+    const storeB = createHydratedBuildStore(hydratedB, env.data, env.index, {
+      locks: fakeLocks.locks, broadcastFactory: hub.factory, tabId: 'tabB',
+    });
+    try {
+      const fromB = storeB.createBuild('From B');
+      await storeB.flushSave();
+      await vi.waitFor(() => expect(storeA.getBuild(fromB.id)?.name).toBe('From B'));
+
+      storeA.updateBuild('a', (x) => ({ ...x, name: 'Alpha edited A' }));
+      const fromB2 = storeB.createBuild('Second B');
+      await storeB.flushSave();
+      await storeA.flushSave();
+      const raw = await base.readRaw();
+      const rawOrder = raw.order as string[];
+      expect(rawOrder).toHaveLength(3);
+      expect(new Set(rawOrder)).toEqual(new Set(['a', fromB.id, fromB2.id]));
+      expect(raw.records).toHaveLength(3);
+      expect(parseBuildsDbRaw(raw).status).toBe('ready');
+      expect((raw.records.find((r) => r.id === 'a')?.value as Build).name).toBe('Alpha edited A');
+      expect(raw.records.find((r) => r.id === fromB.id)).toBeDefined();
+      expect(raw.records.find((r) => r.id === fromB2.id)).toBeDefined();
+      expect([...rawOrder].sort()).toEqual(raw.records.map((r) => r.id).sort());
+      expect(fakeLocks.calls.some((c) => c.name === BUILDS_LOCK_NAME && c.mode === 'exclusive')).toBe(true);
+      expect(fakeLocks.maxActive()).toBe(1);
+
+      // Dirty edits in a receiving tab survive a remote refresh (rebased on top of DB).
+      storeA.updateBuild('a', (x) => ({ ...x, name: 'Dirty A pending' }));
+      const fromB3 = storeB.createBuild('Third B');
+      await storeB.flushSave();
+      await vi.waitFor(() => expect(storeA.getBuild(fromB3.id)?.name).toBe('Third B'));
+      expect(storeA.getBuild('a')?.name).toBe('Dirty A pending');
+      await storeA.flushSave();
+      const raw2 = await base.readRaw();
+      expect((raw2.records.find((r) => r.id === 'a')?.value as Build).name).toBe('Dirty A pending');
+      expect(raw2.records.find((r) => r.id === fromB3.id)).toBeDefined();
+      expect(parseBuildsDbRaw(raw2).status).toBe('ready');
+    } finally {
+      storeA.dispose();
+      storeB.dispose();
+    }
+    expect(hub.count()).toBe(0);
+
+    // Same-build conflict: newer updatedAt wins deterministically, stale pending is dropped/acked.
+    const base2 = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(base2, [a], 'fresh');
+    const storage2 = memStorage();
+    const hA = await hydrateBuildStore(env.data, env.index, { storage: storage2.storage, idbBackend: base2 });
+    const hB = await hydrateBuildStore(env.data, env.index, { storage: storage2.storage, idbBackend: base2 });
+    const sA = createHydratedBuildStore(hA, env.data, env.index, { broadcastFactory: null });
+    const sB = createHydratedBuildStore(hB, env.data, env.index, { broadcastFactory: null });
+    const nowSpy = vi.spyOn(Date, 'now');
+    try {
+      nowSpy.mockReturnValue(Date.parse('2026-12-29T00:00:01.000Z'));
+      sA.updateBuild('a', (x) => ({ ...x, name: 'A older' }));
+      nowSpy.mockReturnValue(Date.parse('2026-12-29T00:00:02.000Z'));
+      sB.updateBuild('a', (x) => ({ ...x, name: 'B newer' }));
+      await sB.flushSave();
+      expect((base2.raw.builds.get('a') as Build).name).toBe('B newer');
+      await sA.flushSave();
+      const raw = await base2.readRaw();
+      expect((raw.records.find((r) => r.id === 'a')?.value as Build).name).toBe('B newer');
+      expect(sA.getBuild('a')?.name).toBe('B newer');
+      expect(sA.getStatus('a')).toMatchObject({ state: 'saved' });
+      expect(readBuildsJournal(storage2.storage)).toBeNull();
+    } finally {
+      nowSpy.mockRestore();
+      sA.dispose();
+      sB.dispose();
+    }
+  });
+
+  it('multi-tab: hydration/fresh-init runs under Web Lock, never clears a non-empty DB, and store ops use locks + commitActive', async () => {
+    const base = createMemoryBuildsBackend();
+    const storage = memStorage();
+    const locks = createFakeLocks();
+    const hub = createBroadcastHub();
+    const spy = wrapBackend(base);
+    let sync = false;
+    const asyncBackend: BuildsIdbBackend = {
+      ...spy.backend,
+      writeBatch: async (batch) => {
+        if (sync) await Promise.resolve();
+        await spy.backend.writeBatch(batch);
+      },
+    };
+    const [h1, h2] = await Promise.all([
+      hydrateBuildStore(env.data, env.index, {
+        storage: storage.storage, idbBackend: asyncBackend, locks: locks.locks, now: () => 1,
+      }),
+      hydrateBuildStore(env.data, env.index, {
+        storage: storage.storage, idbBackend: asyncBackend, locks: locks.locks, now: () => 2,
+      }),
+    ]);
+    expect(h1.mode).toBe('indexeddb');
+    expect(h2.mode).toBe('indexeddb');
+    expect(h1.initial.builds).toEqual([]);
+    expect(h2.initial.builds).toEqual([]);
+    expect(spy.calls.filter((c) => c.clearBuilds)).toHaveLength(0);
+    expect(locks.maxActive()).toBe(1);
+
+    const store = createHydratedBuildStore(h1, env.data, env.index, {
+      locks: locks.locks, broadcastFactory: hub.factory, tabId: 'tab1',
+    });
+    try {
+      const b = store.createBuild('First tab build');
+      await store.flushSave();
+      const h3 = await hydrateBuildStore(env.data, env.index, {
+        storage: storage.storage, idbBackend: asyncBackend, locks: locks.locks, now: () => 3,
+      });
+      expect(h3.initial.builds.map((x) => x.id)).toEqual([b.id]);
+      expect(spy.calls.filter((c) => c.clearBuilds)).toHaveLength(0);
+
+      const lockCallsBefore = locks.calls.length;
+      store.updateBuild(b.id, (x) => ({ ...x, name: 'Locked edit' }));
+      await store.flushSave();
+      await store.createSnapshot('before-restore');
+      store.deleteBuild(b.id);
+      await store.flushSave();
+      await store.replaceAllBuilds([b]);
+      const newLockCalls = locks.calls.slice(lockCallsBefore);
+      expect(newLockCalls.length).toBeGreaterThanOrEqual(4);
+      for (const call of newLockCalls) {
+        expect(call.name).toBe(BUILDS_LOCK_NAME);
+        expect(call.mode).toBe('exclusive');
+      }
+      expect(spy.commitCalls()).toBe(0);
+      store.commitActiveTransactions();
+      expect(spy.commitCalls()).toBe(1);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('localStorage fallback mode persists without writing or double-applying a journal', async () => {
+    const a = dbBuild('a', 'Alpha');
+    const storage = memStorage();
+    const store = new BuildStore(
+      { builds: [a], loadedAt: 1, needsInitialSave: false },
+      env.data, env.index, storage.storage, { broadcastFactory: null },
+    );
+    store.updateBuild('a', (x) => ({ ...x, name: 'Fallback edit' }));
+    expect(storage.map.has(BUILDS_JOURNAL_KEY)).toBe(false);
+    expect(await store.flushSave()).toBe(true);
+    expect(storage.map.has(BUILDS_JOURNAL_KEY)).toBe(false);
+    expect((JSON.parse(storage.storage.getItem(BUILDS_STORAGE_KEY)!) as Build[])[0].name).toBe('Fallback edit');
+    store.dispose();
+  });
+
+  it('toast supports optional action + accessible label and auto-dismiss durations', () => {
+    resetGlobalToastForTests();
+    let clicks = 0;
+    const withAction = showGlobalToast('Deleted one.', {
+      action: { label: 'Undo', ariaLabel: 'Undo deleting one', onClick: () => { clicks += 1; } },
+      durationMs: 7000,
+    });
+    expect(getGlobalToastSnapshot()).toMatchObject({
+      message: 'Deleted one.',
+      action: { label: 'Undo', ariaLabel: 'Undo deleting one' },
+      durationMs: 7000,
+    });
+    expect(globalToastDurationMs(withAction)).toBe(7000);
+    expect(globalToastDurationMs(showGlobalToast('Info'))).toBe(6000);
+    expect(globalToastDurationMs(showGlobalToast('Err', { tone: 'error' }))).toBe(8000);
+    expect(globalToastDurationMs(showGlobalToast('Action', { action: { label: 'Undo', onClick: () => {} } }))).toBe(8000);
+    const replacement = showGlobalToast('Replaced');
+    dismissGlobalToast(withAction.id);
+    expect(getGlobalToastSnapshot()?.id).toBe(replacement.id);
+    dismissGlobalToast(replacement.id);
+    expect(getGlobalToastSnapshot()).toBeNull();
+    expect(clicks).toBe(0);
+    resetGlobalToastForTests();
   });
 });

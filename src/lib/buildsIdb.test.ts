@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   BUILDS_DB_BUILDS_STORE, BUILDS_DB_META_STORE, BUILDS_DB_MIGRATION_KEY, BUILDS_DB_NAME, BUILDS_DB_ORDER_KEY,
-  BUILDS_DB_SNAPSHOTS_STORE, BUILDS_DB_VERSION, BUILDS_SNAPSHOT_LIMIT, SNAPSHOT_AUTO_INTERVAL_MS,
+  BUILDS_DB_SNAPSHOTS_STORE, BUILDS_DB_VERSION, BUILDS_SNAPSHOT_LIMIT, SNAPSHOTS_DB_NAME, SNAPSHOTS_DB_STORE,
+  SNAPSHOTS_DB_VERSION, SNAPSHOT_AUTO_INTERVAL_MS,
   clearBuildsDatabase, computeBuildsDbStats, createBuildsSnapshot, createIndexedDbBuildsBackend,
   createMemoryBuildsBackend, estimateBuildsSnapshotBytes, isBuildsDbMarker, isBuildsSnapshot,
-  listBuildsSnapshots, makeBuildsDbMarker, maybeCreateAutoSnapshot, parseBuildsDbRaw, parseBuildsSnapshots,
+  listBuildsSnapshots, makeBuildsDbMarker, maybeCreateAutoSnapshot, migrateLegacySnapshots,
+  openIdbTransactionWithDurability, parseBuildsDbRaw, parseBuildsSnapshots,
   pruneBuildsSnapshots, readBuildsDbStats, replaceAllBuildsInDb, resetBuildsIdbForTests,
   restoreBuildsSnapshot, serializeBuildsDbRawForBackup, setBuildsIdbBackendForTests,
   shouldCreateAutoSnapshot, snapshotBuildsEqual, snapshotReasonLabel, verifyBuildsDbContent,
-  verifyBuildsSnapshots, type BuildsIdbBackend,
+  verifyBuildsSnapshotRecord, verifyBuildsSnapshots, type BuildsIdbBackend, type BuildsSnapshot,
 } from './buildsIdb';
 import type { Build } from './types';
 
@@ -242,6 +244,7 @@ describe('buildsIdb rolling snapshots', () => {
     expect(snapshotReasonLabel('auto')).toBe('Automatic');
     expect(snapshotReasonLabel('before-import')).toBe('Before import');
     expect(snapshotReasonLabel('before-delete-builds')).toBe('Before delete builds');
+    expect(snapshotReasonLabel('before-delete')).toBe('Before delete');
     expect(snapshotReasonLabel('before-restore')).toBe('Before restore');
     expect(snapshotBuildsEqual([a], [{ ...a }])).toBe(true);
     expect(snapshotBuildsEqual([a], [b])).toBe(false);
@@ -295,5 +298,183 @@ describe('buildsIdb rolling snapshots', () => {
     expect(await createBuildsSnapshot(failing, { builds: [a], reason: 'auto' })).toBeNull();
     expect(await listBuildsSnapshots(failing)).toEqual([]);
     expect(await maybeCreateAutoSnapshot(failing, [a])).toBeNull();
+  });
+
+  it('uses a separate snapshots DB + strict durability helper with clean fallback', () => {
+    expect(SNAPSHOTS_DB_NAME).toBe('siralim-atlas-snapshots');
+    expect(SNAPSHOTS_DB_VERSION).toBe(1);
+    expect(SNAPSHOTS_DB_STORE).toBe('snapshots');
+    const tx = { id: 'tx' } as unknown as IDBTransaction;
+    const calls: unknown[][] = [];
+    const modern = {
+      transaction: (...args: unknown[]) => {
+        calls.push(args);
+        return tx;
+      },
+    } as unknown as Pick<IDBDatabase, 'transaction'>;
+    expect(openIdbTransactionWithDurability(modern, ['builds'], 'readwrite')).toBe(tx);
+    expect(calls[0]).toEqual([['builds'], 'readwrite', { durability: 'strict' }]);
+
+    const oldCalls: unknown[][] = [];
+    const older = {
+      transaction: (...args: unknown[]) => {
+        oldCalls.push(args);
+        if (args.length > 2) throw new TypeError('options unsupported');
+        return tx;
+      },
+    } as unknown as Pick<IDBDatabase, 'transaction'>;
+    expect(openIdbTransactionWithDurability(older, 'builds', 'readonly')).toBe(tx);
+    expect(oldCalls).toEqual([['builds', 'readonly', { durability: 'strict' }], ['builds', 'readonly']]);
+  });
+
+  it('verifies the newly written snapshot BEFORE pruning/replacing the existing set', async () => {
+    const a = build('build_a', 'Alpha');
+    const b = build('build_b', 'Beta');
+    const base = createMemoryBuildsBackend();
+    await createBuildsSnapshot(base, { builds: [a], reason: 'auto', now: 1000, id: 'snap_old1', limit: 5 });
+    await createBuildsSnapshot(base, { builds: [a, b], reason: 'auto', now: 2000, id: 'snap_old2', limit: 5 });
+    await createBuildsSnapshot(base, { builds: [b], reason: 'auto', now: 2500, id: 'snap_old3', limit: 5 });
+    const originalKeys = [...base.raw.snapshots.keys()].sort();
+    expect(originalKeys).toEqual(['snap_old1', 'snap_old2', 'snap_old3']);
+
+    const wrap = (overrides: Partial<BuildsIdbBackend> & { deleteCalls?: string[]; putCalls?: number }) => {
+      const deleteCalls = overrides.deleteCalls ?? [];
+      let putCalls = 0;
+      const backend: BuildsIdbBackend = {
+        kind: 'memory',
+        open: () => base.open(),
+        readRaw: () => base.readRaw(),
+        writeBatch: (batch) => base.writeBatch(batch),
+        readSnapshots: () => base.readSnapshots(),
+        writeSnapshots: (records) => base.writeSnapshots(records),
+        putSnapshots: async (records) => {
+          putCalls += 1;
+          if (overrides.putSnapshots) return overrides.putSnapshots(records);
+          await base.putSnapshots?.(records);
+        },
+        deleteSnapshots: async (ids) => {
+          deleteCalls.push(...ids);
+          if (overrides.deleteSnapshots) return overrides.deleteSnapshots(ids);
+          await base.deleteSnapshots?.(ids);
+        },
+        clearBuildsAndMeta: () => base.clearBuildsAndMeta(),
+        clearAll: () => base.clearAll(),
+      };
+      return { backend, deleteCalls, putCalls: () => putCalls };
+    };
+
+    // 1) put failure: existing snapshots untouched, no prune attempted.
+    {
+      const wrapped = wrap({ putSnapshots: async () => { throw new Error('blocked'); } });
+      expect(await createBuildsSnapshot(wrapped.backend, {
+        builds: [a], reason: 'before-delete', now: 3000, id: 'snap_new',
+      })).toBeNull();
+      expect(wrapped.deleteCalls).toEqual([]);
+      expect([...base.raw.snapshots.keys()].sort()).toEqual(originalKeys);
+    }
+
+    // 2) new-record verification failure (tampered readback): old set still present, no prune.
+    {
+      const wrapped = wrap({
+        putSnapshots: async (records) => {
+          const tampered = { ...records[0], label: 'Tampered' } as BuildsSnapshot;
+          await base.putSnapshots?.([tampered]);
+        },
+      });
+      expect(await createBuildsSnapshot(wrapped.backend, {
+        builds: [a], reason: 'before-delete', now: 3000, id: 'snap_tampered',
+      })).toBeNull();
+      expect(wrapped.deleteCalls).toEqual([]);
+      expect(base.raw.snapshots.has('snap_old1')).toBe(true);
+      expect(base.raw.snapshots.has('snap_old2')).toBe(true);
+      expect(base.raw.snapshots.has('snap_old3')).toBe(true);
+      // clean up the tampered record for the next scenario
+      base.raw.snapshots.delete('snap_tampered');
+    }
+
+    // 3) prune failure: old snapshots are not cleared/replaced (still present + verified new one).
+    {
+      const wrapped = wrap({ deleteSnapshots: async () => { throw new Error('prune blocked'); } });
+      expect(await createBuildsSnapshot(wrapped.backend, {
+        builds: [a], reason: 'before-delete', now: 3000, id: 'snap_new',
+      })).toBeNull();
+      expect(wrapped.deleteCalls).toEqual(['snap_old1']);
+      expect(base.raw.snapshots.has('snap_old1')).toBe(true);
+      expect(base.raw.snapshots.has('snap_old2')).toBe(true);
+      expect(base.raw.snapshots.has('snap_old3')).toBe(true);
+      expect(base.raw.snapshots.has('snap_new')).toBe(true);
+      base.raw.snapshots.delete('snap_new');
+    }
+
+    // 4) success path: new verified record + prune to 3, label/verify helpers work.
+    const created = await createBuildsSnapshot(base, {
+      builds: [a], reason: 'before-delete', now: 3000, id: 'snap_ok',
+    });
+    expect(created).toMatchObject({ id: 'snap_ok', reason: 'before-delete', label: 'Before delete' });
+    expect(await base.readSnapshots()).toHaveLength(3);
+    expect(verifyBuildsSnapshotRecord(await base.readSnapshots(), created!)).toEqual({ ok: true });
+    expect(verifyBuildsSnapshotRecord(await base.readSnapshots(), { ...created!, label: 'Nope' }).ok).toBe(false);
+  });
+
+  it('migrates legacy snapshots atomically into the separate snapshot backend (idempotent, verified)', async () => {
+    const a = build('build_a', 'Alpha');
+    const b = build('build_b', 'Beta');
+    const source = createMemoryBuildsBackend();
+    const legacy1 = await createBuildsSnapshot(source, {
+      builds: [a], reason: 'auto', now: 1000, id: 'snap_legacy1',
+    });
+    const legacy2 = await createBuildsSnapshot(source, {
+      builds: [a, b], reason: 'before-import', now: 2000, id: 'snap_legacy2',
+    });
+    const existing = await createBuildsSnapshot(createMemoryBuildsBackend(), {
+      builds: [b], reason: 'before-restore', now: 500, id: 'snap_existing',
+    });
+    const legacyStore = { records: [legacy1!, legacy2!] as unknown[] };
+    const legacy = {
+      readLegacy: async () => legacyStore.records,
+      clearLegacy: async () => { legacyStore.records = []; },
+    };
+    const target = createMemoryBuildsBackend({
+      snapshots: [['snap_existing', existing!]],
+    });
+    const first = await migrateLegacySnapshots(legacy, target);
+    expect(first).toEqual({ migrated: 2, cleared: true });
+    expect(legacyStore.records).toEqual([]);
+    const migrated = await listBuildsSnapshots(target);
+    expect(migrated.map((snap) => snap.id)).toEqual(['snap_legacy2', 'snap_legacy1', 'snap_existing']);
+    expect(migrated.find((snap) => snap.id === 'snap_legacy2')).toMatchObject({
+      reason: 'before-import', label: 'Before import', createdAt: 2000,
+    });
+    expect(migrated.find((snap) => snap.id === 'snap_legacy1')?.builds).toEqual([a]);
+    expect(migrated.find((snap) => snap.id === 'snap_existing')?.builds).toEqual([b]);
+
+    // Idempotent second run: legacy store is empty, snapshot set untouched.
+    expect(await migrateLegacySnapshots(legacy, target)).toEqual({ migrated: 0, cleared: false });
+    expect((await listBuildsSnapshots(target)).map((snap) => snap.id))
+      .toEqual(['snap_legacy2', 'snap_legacy1', 'snap_existing']);
+
+    // Crash between write and clear (same ids already present) dedupes, then clears.
+    const retryLegacy = { records: [legacy1!, legacy2!] as unknown[], cleared: false };
+    const retry = await migrateLegacySnapshots(
+      { readLegacy: async () => retryLegacy.records, clearLegacy: async () => { retryLegacy.cleared = true; retryLegacy.records = []; } },
+      target,
+    );
+    expect(retry).toEqual({ migrated: 0, cleared: true });
+    expect(retryLegacy.cleared).toBe(true);
+    expect(await target.readSnapshots()).toHaveLength(3);
+
+    // Verification failure never clears the legacy store.
+    const failing = { records: [legacy1!] as unknown[], cleared: false };
+    const badTarget = {
+      readSnapshots: async () => [],
+      writeSnapshots: async () => { /* drop write */ },
+    };
+    const failed = await migrateLegacySnapshots(
+      { readLegacy: async () => failing.records, clearLegacy: async () => { failing.cleared = true; } },
+      badTarget,
+    );
+    expect(failed).toEqual({ migrated: 0, cleared: false });
+    expect(failing.cleared).toBe(false);
+    expect(failing.records).toHaveLength(1);
   });
 });

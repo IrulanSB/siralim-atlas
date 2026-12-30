@@ -16,7 +16,7 @@ import { GameIcon } from '../../components/GameIcon';
 import { Kbd } from '../../components/obsidian';
 import { CreatureSprite } from '../../components/ui';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
-import { downloadBackup, exportBackup } from '../../lib/backup';
+import { runCommandPaletteBackupExport } from './commandBackup';
 import {
   PALETTE_SCOPES, buildCommandIndex, buildToolLabel, buildToolRoute, cycleScope,
   cycleTypeTab, detectModKey, formatShortcut, scopeLabel, searchCommandIndex,
@@ -403,7 +403,7 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
         recordRecent(item.id);
         onClose();
         try {
-          downloadBackup(exportBackup(window.localStorage, builds));
+          runCommandPaletteBackupExport(window.localStorage, builds);
         } catch {
           // Storage can be unavailable; the palette simply closes without a download.
         }
