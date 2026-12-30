@@ -239,7 +239,7 @@ Aliases: `/v1/admin/submissions` (queue list), admin detail by slug. The in-app 
 
 ### Owner page (`#/owner`, primary) and local fallback console
 
-**Primary flow (v4.3.0+, current v4.10.0):** the in-app **Owner** page at `#/owner` (footer **Owner** link; footer is GitHub + Owner only) is the main moderation surface. It runs entirely in the browser against the same `/v1/admin/*` API:
+**Primary flow (v4.3.0+, current v4.11.0):** the in-app **Owner** page at `#/owner` (footer **Owner** link; footer is GitHub + Owner only) is the main moderation surface. It runs entirely in the browser against the same `/v1/admin/*` API:
 
 - The owner enters their Worker **`ADMIN_TOKEN`** **once**; it is sent only as `Authorization: Bearer` to the configured `iru-api` base URL and kept privately on that browser (session-only by default, optional **Remember on this browser** opt-in). **Lock** clears it. The token is never bundled in the app. The page copy is trimmed to concise action/confirmation text and no longer exposes local token-file paths, environment details or public-site/storage-mechanics hints.
 - Queue tabs **In review / Approved / Declined / Needs changes / All** with counts; detail separates public submission fields from admin-only fields (held flag, filter reason codes, reviewer fields) and shows the deterministic Simulated evidence.

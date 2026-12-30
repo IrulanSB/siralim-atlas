@@ -152,8 +152,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
-  v4.10.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
-  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  v4.11.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
+  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0/v4.11.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -178,7 +178,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   boxes render a dashed full-bleed `.wb-box-empty` placeholder tile with `.wb-box-empty-ico` + the
   existing labels/order (`No Artifact planned`, `Netherstone off`, `No Spell Gems socketed`, `No
   Relics planned`, `No card sets targeted`, `No Guild targets`, `No macros saved`, `No build notes`,
-  `No specialization`). **Spec & Perks box (last, unreleased main `066533e`):** real spec seal +
+  `No specialization`). **Spec & Perks box (last, shipped in v4.11.0, `066533e`):** real spec seal +
   name, `N pts · X/Y perks ranked · tag` line, segmented violet **Anointments** meter (`x/cap`,
   e.g. `5/5 cap`), gold **Ascension** meter (`rank/max`, omitted when the spec has no ascension
   perk), up to 4 ranked rows with violet anointment diamonds, pips for ≤5-rank perks / gold bars
@@ -235,7 +235,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (`replace`, `UpgradeRedirect`); Numbers captures Compare/Upgrade handoff state and passes it once
   as `routeState`. Workbench/Upgrade/Compare/NextUpgrades/command palette/`OptimizeJobsStrip` links
   use `/numbers?tab=optimize`; `isOptimizeWorkspaceRoute` suppresses the fixed job toast on that
-  sub-tab (inline toast owns the slot). **Upgrade Target-first wizard (unreleased main `6e6c693`):**
+  sub-tab (inline toast owns the slot). **Upgrade Target-first wizard (shipped in v4.11.0, `6e6c693`):**
   steps **Target → Review plan → Apply** with clickable step indicator + Back/Next; step 1 target
   picker/summary/legality/presets; step 2 locked target strip, Review plan header (selected ·
   Simulated delta), **Next best upgrades** top-3 above Changes (real `computeUpgradeEvidence` score
@@ -247,7 +247,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (`?tab=upgrade&target=saved:<id>|shared:<id>`) and memory; invalid/self/pasted keys fall back
   safely and clear; pasted targets stay memory-only; all simulated gain labels stay `Simulated`.
   Numbers `lastWrittenRef` keeps back/forward to previously written URLs working. **Numbers sticky
-  compact toolbar (unreleased main `5701114`):** one `SegmentedTabs` tablist is sticky at
+  compact toolbar (shipped in v4.11.0, `5701114`):** one `SegmentedTabs` tablist is sticky at
   `top: var(--workspace-h)` (34px desktop / 40px ≤720, z-index 46 below `.build-nav`); a 1px
   `.numbers-sticky-sentinel` + `IntersectionObserver` (`rootMargin: -workspace-h`) toggles
   `.is-stuck` / `.is-compact`; compact shows a 22px identity row (build name + real Damage/Turns/
@@ -267,17 +267,15 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   submissions allowed with blockers/warnings (advisory, reviewer decides); Sheet categories
   + remembered category; Acquisition checklist; Codex all 5 class chips + collapsible rail;
   Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
-  no GitHub Releases links. Live v4.10.0 (2026-12-30, frontend-only) uses Worker `a802b02` +
+  no GitHub Releases links. Live v4.11.0 (2026-12-30, frontend-only) uses Worker `a802b02` +
   `48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with
   `BACKUP_DB` D1 `iru-api-backups` and `migrations_backup/0001_cloud_backup.sql` applied
-  remotely); v4.9.0 and v4.8.0 ran on the same Worker; earlier frontend-only
+  remotely); v4.10.0, v4.9.0 and v4.8.0 ran on the same Worker; earlier frontend-only
   v4.5.0/v4.6.0/v4.7.0 ran on
   Worker `6a08371` (version `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28).
   The v4.8+ frontend requires Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend
-  changes deploy/migrate the Worker before the frontend. Version stays 4.10.0 until an explicit
-  bump is requested; unreleased main after v4.10.0 carries the Upgrade fold+wizard (`6e6c693`),
-  Spec & Perks box redesign (`066533e`) and Numbers sticky compact toolbar (`5701114`) — not
-  deployed, live remains v4.10.0.
+  changes deploy/migrate the Worker before the frontend. Version stays 4.11.0 until an explicit
+  bump is requested.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
@@ -337,7 +335,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~7min (428.9 s on main preview) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~7min (428.9 s on production preview) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -347,7 +345,7 @@ The Vitest suite is consolidated into behavior-focused domain suites (50 files /
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5–v4.10 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
+optional `SMOKE_ONLY`) covers v4.5–v4.11 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
 approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats
 formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
 combobox, Workbench motion pack (sprite chute exit/enter + fusion socket, active-slot rail transform glide + selection
@@ -404,8 +402,8 @@ external API mocked. Worker repo tests live locally at `C:\Windows\Temp\opencode
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (v4.10.0 frontend-only as of 2026-12-30 + Worker
-  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0/v4.10.0) and never claim an
+  Docs must reflect the live release accurately (v4.11.0 frontend-only as of 2026-12-30 + Worker
+  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0/v4.10.0/v4.11.0) and never claim an
   unreleased build is live; future releases require a matching Worker deploy/migration first
   when the backend changes; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
