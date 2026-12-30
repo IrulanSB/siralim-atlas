@@ -166,24 +166,53 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (429/503/quota until resetsAt/retryAfter); Account has versions (last 5, preview, restore, 409
   conflict resend/use-server) and trash (30-day countdown, restore, Delete forever). Snapshots are
   never uploaded to cloud backup.
-- **Workbench visual boxes, notes, actions & scoped peeks:** Workbench has no party-roster
-  header bar/footer, no slot-row header, no group headings and no box title bars. Nine
-  header-free visual boxes render in two groups — **Loadout** (Artifact, Netherstone, Spell
+- **Workbench visual boxes, notes, actions, scoped peeks & sources:** Workbench has no party-roster
+  header bar/footer, no slot-row header, no group headings and no box title bars. The right dock has
+  exactly three tabs **Inspector · Advisor · Checks** (no Sources tab; no open-sources plumbing/buttons).
+  Nine header-free visual boxes render in two groups — **Loadout** (Artifact, Netherstone, Spell
   Gems) then **Build-wide** (Relics, Cards, Guilds, Macros, Build notes, **Spec & Perks** last) —
   as read-only visual summaries (real tiles/chips/icons/sprites, no helper lines or bottom Open
-  in Inspector label); the whole box button opens its Inspector editor, with no inline
-  NoteFields, inline action buttons or acquisition mirror badges (scoped acquisition progress
-  lives in the Inspector focus bar). Notes are edited only in Inspector (see Notes rule). Slot/
+  in Inspector label); `.wb-box-main`/`.wb-box-body` flex-fill the whole box so every blank corner
+  clicks and opens its Inspector editor, with no inline NoteFields, inline action buttons or
+  acquisition mirror badges (scoped acquisition progress lives in the Inspector focus bar). Empty
+  boxes render a dashed full-bleed `.wb-box-empty` placeholder tile with `.wb-box-empty-ico` + the
+  existing labels/order (`No Artifact planned`, `Netherstone off`, `No Spell Gems socketed`, `No
+  Relics planned`, `No card sets targeted`, `No Guild targets`, `No macros saved`, `No build notes`,
+  `No specialization`). Notes are edited only in Inspector (see Notes rule). Slot/
   gear actions live in the roster row ContextMenu (Copy/Paste gear keep `Alt+C`/`Alt+V`; box
   ContextMenu keeps box quick actions); the collapsed/narrow Inspector reopen control is the
   header's icon-only `Open inspector` button. Fancy hover cards are scoped (`peekModel.ts`):
   left creature block = full slot summary; Innate tile = primary creature card; Fused tile =
   fusion partner stats + fused trait only; Artifact tile = artifact + artifact trait only;
-  pickers show scoped row peeks. Spell Gem properties use the inline searchable family-grouped
-  combobox (multi-add, dupes/capacity disabled, verbatim effects, one Undo per pick). Lean copy
-  stays lean: no reintroduced helper paragraphs/status strips. Stat/math explanations live in
-  Codex (Fusion glossary rounded-down rule + Formulas `fusion-base-stats`); Workbench and other
-  pages keep numbers, labels and short tags. Game text verbatim and honesty labels exact.
+  pickers show scoped row peeks. Acquisition sources live on all entity tooltips via the shared
+  `SourcesBlock` (`src/components/SourceCard.tsx`: aggregate `Game`/`Wiki`/`Game+Wiki`/`Unknown`
+  chip + count + grouped role/title/subtitle/all claim fields, compact scrollable) rendered in
+  `.wb-peek-sources` (full = all slot entries; innate = creature + trait-innate; fused = fusion +
+  trait-fused; artifact = stat-*/trick-*/artifact-trait/artifact-spell only; Nether sources only
+  while enabled; no cross-scope leakage), picker hover peeks + pinned preview bands +
+  `PreviewTrait` dialogs (`PickerItem.claims` on all builders), and `SourceChip` InfoTip dialog
+  popovers (`.wb-source-tip-pop`; `.source-block-group` when grouped) in Inspector trait rows,
+  slot gear-line chip and Gem/Artifact/Nether editors. `claimsSourceLabel` lives in
+  `src/lib/sourceLabels.ts` (re-exported from `workbench/sources.ts`); empty claims always show
+  honest `Unknown` + “No sources recorded for this item.”. Spell Gem properties use the inline
+  searchable family-grouped combobox (multi-add, dupes/capacity disabled, verbatim effects, one
+  Undo per pick). Lean copy stays lean: no reintroduced helper paragraphs/status strips. Stat/math
+  explanations live in Codex (Fusion glossary rounded-down rule + Formulas `fusion-base-stats`);
+  Workbench and other pages keep numbers, labels and short tags. Game text verbatim and honesty
+  labels exact.
+- **Numbers & Optimize sub-tab:** Numbers has **six** sub-tabs **Breakdown · Replay · Log · Advisor ·
+  Coverage · Optimize** (`#numbers-tab-tab-optimize`, `#numbers-panel-optimize`). Optimize is not a
+  workspace tab; the build workspace nav has **five** tabs **Sheet · Numbers · Upgrade · Playbook ·
+  Acquisition**. `OptimizePage.tsx` exports `OptimizeWorkspace`, lazy-loaded via `React.lazy`/
+  `Suspense` on first Optimize visit and kept mounted hidden afterward (`.optimize-page` kept; state
+  survives switching tabs); empty builds still render the 6-tab strip so Optimize stays reachable;
+  the Numbers footer has only Playbook (no old Optimize link). Legacy `/build/:id/optimize`
+  redirects to `/build/:id/numbers?tab=optimize` preserving search/hash/state (`replace`); Numbers
+  captures Compare/Upgrade handoff state and passes it once as `routeState`. Workbench/Upgrade/
+  Compare/NextUpgrades/command palette/`OptimizeJobsStrip` links use `/numbers?tab=optimize`;
+  `isOptimizeWorkspaceRoute` suppresses the fixed job toast on that sub-tab (inline toast owns the
+  slot). Phone 6-tab strip hides icons, keeps 40px touch height, auto-scrolls the active tab and
+  never overflows the document; CSS scoped under `.numbers-page .optimize-page`.
 - **Shipped behavior that must stay verified (no regressions):** cross-slot trait drag &
   drop, Alt+Arrow swap, single-step Undo; InfoTip hover persistence, nested glossary and
   Codex deep links; native per-panel mobile scroll with no horizontal overflow; signature
@@ -198,7 +227,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28). The v4.8 frontend requires
   Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend changes deploy/migrate the
   Worker before the frontend. Version stays 4.8.0 until an explicit bump is requested.
-- Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
+- Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
   Export JSON menu items, Compare/detail drawers, bottom Open in Inspector box labels,
@@ -248,35 +277,39 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 781 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 785 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 785 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 789 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
 | Data validation | `npm run validate:data` | ~2s |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 28 sections; only when relevant) | ~5–6min |
+| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~6–7min (~385s) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (49 files; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (49 files / 789 tests; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5/v4.6 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
+optional `SMOKE_ONLY`) covers v4.5–v4.9 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
 approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats
 formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
-combobox, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
+combobox, 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on hover cards/picker peeks/previews/SourceChip
+InfoTip popovers + honest Unknown empty sources, blank-corner whole-box click + dashed empty placeholders,
+lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
 storage (16-row table, usage meter, Free space safely, Clear optimizer data, slim backup + old-backup filtering),
-Session-only Optimize results/slim IDB job metadata, IndexedDB API caches + receipt snapshots, boot cleanup,
-IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked localStorage fallback, v4.7
-storage (legacy→IndexedDB migration + legacy key removed, fresh boot, rolling snapshots auto/dedupe/1h/prune-3,
-Delete builds + Restore modal/Before restore, reset/delete-everything, cleanup preservation, export reminder
-Never/Overdue cleared, Browser storage estimate + Protected status + Protect storage grant/deny/unsupported,
+Session-only Optimize results/slim IDB job metadata, Optimize embedded as Numbers 6th sub-tab (6-tab strip incl Optimize,
+lazy chunk + hidden keep-alive state, legacy /optimize redirect preserving search/hash/state, 5-tab workspace nav,
+empty-build Optimize, phone 6-tab strip, OptimizeJobsStrip links/fixed-toast suppression), IndexedDB API caches +
+receipt snapshots, boot cleanup, IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked
+localStorage fallback, v4.7 storage (legacy→IndexedDB migration + legacy key removed, fresh boot, rolling snapshots
+auto/dedupe/1h/prune-3, Delete builds + Restore modal/Before restore, reset/delete-everything, cleanup preservation,
+export reminder Never/Overdue cleared, Browser storage estimate + Protected status + Protect storage grant/deny/unsupported,
 corrupt legacy backup, 390px labels/overflow), and v4.8 checks (journal instant save/replay + trim, separate
 snapshot DB + boot recovery for deleted/corrupt builds DB, delete Undo + Before delete snapshot, import
 preserves auth/cloudSync/ballots/corrupt-backup, Storage Health tiles/statuses, Save chip states + 390px,
@@ -314,7 +347,8 @@ external API mocked. Worker repo tests live locally at `C:\Windows\Temp\opencode
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
   Docs must reflect the live release accurately (v4.8.0 + Worker `a802b02`/`48caed1` with
-  `BACKUP_DB` as of 2026-12-29) and never claim an unreleased build is live; future releases
+  `BACKUP_DB` as of 2026-12-29) and never claim an unreleased build is live; v4.9 is unreleased on
+  `main` (frontend-only, no version bump) and docs must label it unreleased; future releases
   require a matching Worker deploy/migration first when the backend changes; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
