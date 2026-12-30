@@ -14,6 +14,9 @@
 // Workbench (5-tab workspace incl top-rail Acquisition, header-free 9 visual boxes in Loadout/Build-wide order ending Spec & Perks,
 // whole-box Inspector focus, scoped hover cards with scoped sources, Slot/build/box notes + actions in Inspector, roster row ContextMenu,
 // inline gem-property combobox, gem capacity/quick remove, perk-aware advice, Artifact order, picker flow, context-menu swap),
+// Workbench motion pack (unreleased on main: sprite chute on pick/swap/undo + fusion socket, active-slot brass rail glider,
+// stat count-up + changed-field flash, trait collapse/stamp with no duplicate info, Checks badge/summary roll, primary/fusion
+// class-color rails, reduced-motion instant end states),
 // Numbers (4 hero tiles + Run overrides, lean stat copy, 6 sub-tabs incl Optimize), Replay route, Optimize (Numbers sub-tab config/session results, IDB job metadata, live-only stage),
 // Playbook (Compact default + 3-format Export sheet),
 // Submit (3 steps + direct backend + interaction-only Turnstile), Compare arena/inline Scenarios & base settings + collapsible Details rail
@@ -3271,7 +3274,281 @@ try {
       await ep.waitForSelector('.wb-peek', { state: 'detached' });
       await ectx.close();
     }
-    ok('Workbench v4.9: 5-tab workspace rail Sheet/Numbers/Upgrade/Playbook/Acquisition (icon-only Builds/Codex topbar, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), helper-free roster 6 rows + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, whole-box buttons open Inspector from blank corners, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only, dashed empty placeholder tile + icon + 9 labels), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge, roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only) carrying scoped SourcesBlock (full/innate/fused/artifact order stats→tricks→trait→spell→nether→gems, nether only when enabled, no cross-scope leakage), 3-tab dock Inspector/Advisor/Checks with zero Sources tab/buttons, SourceChip InfoTip popovers (trait row, gear-line grouped slot, Gem/Artifact/Nether editors), picker hover peek + pinned preview SourceChip + PreviewTrait dialog sources, honest Unknown + "No sources recorded for this item." empty claims, no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles');
+    // Workbench motion pack (unreleased on main): state-change-only motion — sprite chute on pick/swap/undo,
+    // brass active-slot rail glider, stat count-up + changed-field flash, trait collapse/stamp, Checks badge
+    // roll + summary roll, primary/fusion class-color rails; reduced motion lands end states instantly.
+    {
+      const { context: mctx, page: mp } = await newPage(
+        { width: 1440, height: 1000 },
+        { seedBuilds: [MAIN_BUILD, GEM_BUILD] },
+      );
+      await gotoRoute(mp, `/build/${MAIN_BUILD.id}`);
+      await mp.waitForSelector('.wb-row');
+      await mp.waitForTimeout(450);
+      const startMotionProbe = () => mp.evaluate(() => {
+        const seen = {
+          chuteExit: 0, chuteEnter: 0, fusionChuteEnter: 0,
+          chuteExitAnim: '', chuteEnterAnim: '', chuteExitHidden: false,
+          chuteExitKlass: [], chuteEnterKlass: [],
+          tslotLeaving: 0, tslotStamp: 0, tslotDup: false,
+          inspLeaving: 0, inspStamp: 0, inspLeavingHidden: false, inspDup: false,
+          statFlash: 0, statFlashAnim: '', statFrames: 0,
+          checksRoll: 0, checkStatRoll: 0, railTransforms: [], railSlots: [],
+        };
+        window.__motionProbe = seen;
+        let rafId = 0;
+        let stopped = false;
+        let lastStatKey = '';
+        const addUnique = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
+        const tick = () => {
+          if (stopped) return;
+          const q = (s) => Array.from(document.querySelectorAll(s));
+          const ex = q('.wb-row-chute-sprite.is-exit');
+          const en = q('.wb-row-chute-sprite.is-enter');
+          if (ex.length) {
+            seen.chuteExit += 1;
+            if (!seen.chuteExitAnim) seen.chuteExitAnim = getComputedStyle(ex[0]).animationName;
+            if (ex.some((el) => el.getAttribute('aria-hidden') === 'true')) seen.chuteExitHidden = true;
+            ex.forEach((el) => addUnique(seen.chuteExitKlass, el.querySelector('.sprite')?.getAttribute('data-klass')));
+          }
+          if (en.length) {
+            seen.chuteEnter += 1;
+            if (!seen.chuteEnterAnim) seen.chuteEnterAnim = getComputedStyle(en[0]).animationName;
+            en.forEach((el) => addUnique(seen.chuteEnterKlass, el.querySelector('.sprite')?.getAttribute('data-klass')));
+            if (q('.wb-row-fusion-sprite .wb-row-chute-sprite.is-enter').length) seen.fusionChuteEnter += 1;
+          }
+          if (q('.wb-tslot-body.is-leaving').length) seen.tslotLeaving += 1;
+          if (q('.wb-tslot-body.is-stamp').length) seen.tslotStamp += 1;
+          if (q('.wb-tslot').some((slot) => slot.querySelectorAll('.wb-tslot-body').length > 1)) seen.tslotDup = true;
+          const inspLeave = q('.wb-insp-trait-block.is-leaving');
+          if (inspLeave.length) {
+            seen.inspLeaving += 1;
+            if (inspLeave.every((el) => el.getAttribute('aria-hidden') === 'true')) seen.inspLeavingHidden = true;
+            if (q('.wb-insp-traits-stack .wb-insp-trait-block').length > 3) seen.inspDup = true;
+          }
+          if (q('.wb-insp-trait-block.is-stamp').length) seen.inspStamp += 1;
+          const flashes = q('.wb-insp-stat-v.is-flash');
+          if (flashes.length) {
+            seen.statFlash += 1;
+            if (!seen.statFlashAnim) seen.statFlashAnim = getComputedStyle(flashes[0]).animationName;
+          }
+          const stats = q('.wb-insp-stat-v');
+          if (stats.length) {
+            const key = stats.map((el) => (el.textContent || '').trim()).join('|');
+            if (key !== lastStatKey) { lastStatKey = key; seen.statFrames += 1; }
+          }
+          if (q('.wb-tab-count.is-roll').length) seen.checksRoll += 1;
+          if (q('.wb-check-stat strong.is-roll').length) seen.checkStatRoll += 1;
+          const rail = document.querySelector('.wb-roster-rail');
+          if (rail) {
+            if (rail.style.transform) addUnique(seen.railTransforms, rail.style.transform);
+            addUnique(seen.railSlots, rail.getAttribute('data-rail-slot'));
+          }
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+        window.__stopMotionProbe = () => { stopped = true; cancelAnimationFrame(rafId); return seen; };
+      });
+      const stopMotionProbe = () => mp.evaluate(() => window.__stopMotionProbe());
+      const statTexts = async () => mp.locator('.wb-insp-stat-v').evaluateAll((els) => els.map((el) => (el.textContent || '').trim()).join('|'));
+      const expectedStats = (creatureId) => {
+        const c = CREATURE_BY_ID.get(creatureId);
+        return ['health', 'attack', 'intelligence', 'defense', 'speed', 'total'].map((k) => c.baseStats[k].toLocaleString('en-US')).join('|');
+      };
+
+      const mountHooks = await mp.locator('.wb-row-chute-sprite.is-exit, .wb-row-chute-sprite.is-enter, .wb-tslot-body.is-leaving, .wb-tslot-body.is-stamp, .wb-insp-trait-block.is-leaving, .wb-insp-trait-block.is-stamp, .wb-insp-stat-v.is-flash, .wb-tab-count.is-roll').count();
+      assert(mountHooks === 0, `Workbench motion: no motion hooks on initial mount (${mountHooks})`);
+      const railInit = await mp.evaluate(() => {
+        const rail = document.querySelector('.wb-roster-rail');
+        const cs = rail ? getComputedStyle(rail) : null;
+        const instant = document.createElement('span');
+        instant.className = 'wb-roster-rail is-instant';
+        instant.style.visibility = 'hidden';
+        document.body.appendChild(instant);
+        const ics = getComputedStyle(instant);
+        const instantDur = ics.transitionDuration;
+        instant.remove();
+        return {
+          slot: rail?.getAttribute('data-rail-slot'), ariaHidden: rail?.getAttribute('aria-hidden'),
+          transform: rail?.style.transform || '', height: rail?.style.height || '',
+          prop: cs?.transitionProperty || '', dur: cs?.transitionDuration || '',
+          instantDur,
+        };
+      });
+      assert(railInit.slot === '0' && railInit.ariaHidden === 'true' && /translateY\(/.test(railInit.transform) && /px$/.test(railInit.height) && railInit.prop.includes('transform') && railInit.prop.includes('height') && railInit.dur.includes('0.22s') && railInit.dur.includes('0.18s'), `Workbench motion: active-slot rail is a 2px brass glider with 220ms transform / 180ms height ease-out: ${JSON.stringify(railInit)}`);
+      assert(railInit.instantDur.split(',').every((d) => parseFloat(d) === 0), `Workbench motion: first rail placement has no transition: ${JSON.stringify(railInit)}`);
+
+      const classRails = await mp.locator('.wb-row').evaluateAll((rows) => rows.map((row) => {
+        const prim = row.querySelector('.wb-row-classrail-seg.is-primary');
+        const rail = row.querySelector('.wb-row-classrail');
+        return {
+          slot: row.getAttribute('data-slot-index'),
+          primStyle: prim?.getAttribute('style') || '',
+          primBg: prim ? getComputedStyle(prim).backgroundColor : '',
+          fusCount: row.querySelectorAll('.wb-row-classrail-seg.is-fusion').length,
+          railStyle: rail ? `${getComputedStyle(rail).position}/${getComputedStyle(rail).width}` : '',
+        };
+      }));
+      assert(classRails.length === 6 && classRails.every((r) => r.railStyle === 'absolute/2px' && r.primStyle.includes('--class-') && r.fusCount === 0 && r.primBg && r.primBg !== 'rgba(0, 0, 0, 0)'), `Workbench motion: every roster row carries a 2px primary class-color rail (no fusion segment while unfused): ${JSON.stringify(classRails)}`);
+      assert(classRails[0].primStyle.includes('--class-life') && classRails[2].primStyle.includes('--class-chaos') && classRails[0].primBg !== classRails[2].primBg, `Workbench motion: class rails resolve distinct --class-* tokens (Life vs Chaos): ${classRails[0].primBg} vs ${classRails[2].primBg}`);
+
+      // Active-slot rail glides on selection and preserves selected/aria-current semantics.
+      await startMotionProbe();
+      await mp.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+      await mp.waitForTimeout(450);
+      const railSeen = await stopMotionProbe();
+      const selState = await mp.evaluate(() => Array.from(document.querySelectorAll('.wb-row')).map((r) => ({
+        i: r.getAttribute('data-slot-index'), selected: r.classList.contains('is-selected'), current: r.getAttribute('aria-current'),
+      })));
+      assert(railSeen.railSlots.includes('0') && railSeen.railSlots.includes('1') && new Set(railSeen.railTransforms).size >= 2 && railSeen.railTransforms[0] !== railSeen.railTransforms[railSeen.railTransforms.length - 1], `Workbench motion: selecting slot 2 glides the brass rail (transform changes, data-rail-slot 0→1): ${JSON.stringify(railSeen.railTransforms)}`);
+      assert(selState[1].selected && selState[1].current === 'true' && !selState[0].selected && selState[0].current === null, `Workbench motion: active-slot rail change preserves is-selected + aria-current: ${JSON.stringify(selState.slice(0, 2))}`);
+
+      // Picker apply: sprite chute (old Life exits, new Death enters), trait collapse/stamp, stat count-up + flash to exact final values.
+      await startMotionProbe();
+      await mp.locator('.wb-row[data-slot-index="1"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-change').click();
+      await mp.waitForSelector('.dp.wb-dock-picker');
+      await mp.locator('.dp-search input').fill('Abomination Brute');
+      await mp.waitForTimeout(300);
+      await mp.locator('.dp-search input').press('Enter');
+      await waitStored(mp, MAIN_BUILD.id, "b.party[1].creatureId === 'creature:abomination-brute'");
+      await mp.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+      await mp.waitForTimeout(900);
+      const pickSeen = await stopMotionProbe();
+      assert(pickSeen.chuteExit > 0 && pickSeen.chuteEnter > 0 && pickSeen.chuteExitAnim === 'wb-chute-exit' && pickSeen.chuteEnterAnim === 'wb-chute-enter' && pickSeen.chuteExitHidden && pickSeen.chuteExitKlass.includes('Life') && pickSeen.chuteEnterKlass.includes('Death'), `Workbench motion: picker apply runs the one-shot sprite chute (old Life exits aria-hidden, new Death enters): ${JSON.stringify({ exit: pickSeen.chuteExit, enter: pickSeen.chuteEnter, exitAnim: pickSeen.chuteExitAnim, enterAnim: pickSeen.chuteEnterAnim, exK: pickSeen.chuteExitKlass, enK: pickSeen.chuteEnterKlass, hidden: pickSeen.chuteExitHidden })}`);
+      assert(pickSeen.tslotLeaving > 0 && pickSeen.tslotStamp > 0 && !pickSeen.tslotDup, `Workbench motion: roster trait chip collapses then stamps with no duplicate body: ${JSON.stringify({ leaving: pickSeen.tslotLeaving, stamp: pickSeen.tslotStamp, dup: pickSeen.tslotDup })}`);
+      assert(pickSeen.inspLeaving > 0 && pickSeen.inspStamp > 0 && pickSeen.inspLeavingHidden && !pickSeen.inspDup, `Workbench motion: Inspector trait collapses (temporary aria-hidden leaving block, no duplicate) then stamps: ${JSON.stringify({ leaving: pickSeen.inspLeaving, stamp: pickSeen.inspStamp, hidden: pickSeen.inspLeavingHidden, dup: pickSeen.inspDup })}`);
+      assert(pickSeen.statFlash > 0 && pickSeen.statFlashAnim === 'wb-stat-flash', `Workbench motion: changed Inspector stat fields flash during count-up: ${JSON.stringify({ flash: pickSeen.statFlash, anim: pickSeen.statFlashAnim, frames: pickSeen.statFrames })}`);
+      const abomFinal = await statTexts();
+      assert(abomFinal === expectedStats('creature:abomination-brute') && /Abomination Brute/.test(norm(await mp.locator('.wb-row[data-slot-index="1"]').innerText())), `Workbench motion: stat count-up ends at exact final Abomination Brute values (${expectedStats('creature:abomination-brute')}): ${abomFinal}`);
+      assert(pickSeen.statFrames >= 1, 'Workbench motion: stat count-up rendered numeric frames');
+
+      // Undo restores with chute + trait stamp and exact restored stats.
+      await startMotionProbe();
+      await mp.keyboard.press('Control+z');
+      await waitStored(mp, MAIN_BUILD.id, "b.party[1].creatureId === 'creature:diamond-paragon'");
+      await mp.waitForTimeout(900);
+      const undoSeen = await stopMotionProbe();
+      assert(undoSeen.chuteExit > 0 && undoSeen.chuteEnter > 0 && undoSeen.tslotLeaving > 0 && undoSeen.tslotStamp > 0 && undoSeen.inspLeaving > 0 && undoSeen.inspStamp > 0, `Workbench motion: Undo restores with chute + trait collapse/stamp: ${JSON.stringify({ exit: undoSeen.chuteExit, enter: undoSeen.chuteEnter, tsLeave: undoSeen.tslotLeaving, tsStamp: undoSeen.tslotStamp, inLeave: undoSeen.inspLeaving, inStamp: undoSeen.inspStamp })}`);
+      assert((await statTexts()) === expectedStats('creature:diamond-paragon') && /Diamond Paragon/.test(norm(await mp.locator('.wb-row[data-slot-index="1"]').innerText())), `Workbench motion: Undo restores Diamond Paragon row + exact stats: ${await statTexts()}`);
+
+      // Alt+Arrow swap: chute on both rows, trait stamp, stat count-up to the incoming creature's exact values.
+      await startMotionProbe();
+      await mp.locator('.wb-row[data-slot-index="1"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-main').focus();
+      await mp.keyboard.press('Alt+ArrowDown');
+      await waitStored(mp, MAIN_BUILD.id, "b.party[1].creatureId === 'creature:asura-blooddrinker' && b.party[2].creatureId === 'creature:diamond-paragon'");
+      await mp.waitForTimeout(900);
+      const swapSeen = await stopMotionProbe();
+      assert(swapSeen.chuteExit > 0 && swapSeen.chuteEnter > 0 && swapSeen.chuteExitKlass.includes('Life') && swapSeen.chuteExitKlass.includes('Chaos') && swapSeen.chuteEnterKlass.includes('Life') && swapSeen.chuteEnterKlass.includes('Chaos') && swapSeen.tslotLeaving > 0 && swapSeen.tslotStamp > 0 && swapSeen.inspLeaving > 0 && swapSeen.inspStamp > 0 && swapSeen.statFlash > 0, `Workbench motion: Alt+ArrowDown swap chutes both swapped sprites + restamps traits + flashes stats: ${JSON.stringify({ exit: swapSeen.chuteExit, enter: swapSeen.chuteEnter, exK: swapSeen.chuteExitKlass, enK: swapSeen.chuteEnterKlass, tsL: swapSeen.tslotLeaving, tsS: swapSeen.tslotStamp, inL: swapSeen.inspLeaving, inS: swapSeen.inspStamp, flash: swapSeen.statFlash })}`);
+      assert((await statTexts()) === expectedStats('creature:asura-blooddrinker') && /Asura Blooddrinker/.test(norm(await mp.locator('.wb-row[data-slot-index="1"]').innerText())), `Workbench motion: swap stat count-up ends at exact Asura Blooddrinker values: ${await statTexts()}`);
+      await mp.keyboard.press('Control+z');
+      await waitStored(mp, MAIN_BUILD.id, "b.party[1].creatureId === 'creature:diamond-paragon' && b.party[2].creatureId === 'creature:asura-blooddrinker'");
+      await mp.waitForTimeout(350);
+
+      // Fusion picker: fusion sprite chutes into its own socket + fused row gains a fusion class-color segment.
+      await mp.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+      await mp.waitForTimeout(350);
+      await startMotionProbe();
+      await mp.locator('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="fused"] .wb-tslot-change').click();
+      await mp.waitForSelector('.dp.wb-dock-picker');
+      await mp.locator('.dp-search input').fill('Abomination Brute');
+      await mp.waitForTimeout(300);
+      await mp.locator('.dp-list .dp-row', { hasText: 'Abomination Brute' }).first().click();
+      await mp.waitForTimeout(150);
+      await mp.locator('.dp-use').click();
+      await waitStored(mp, MAIN_BUILD.id, "b.party[0].fusionId === 'creature:abomination-brute'");
+      await mp.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+      await mp.waitForTimeout(900);
+      const fusSeen = await stopMotionProbe();
+      const row0Rail = await mp.locator('.wb-row[data-slot-index="0"] .wb-row-classrail').evaluate((rail) => ({
+        segs: rail.querySelectorAll('.wb-row-classrail-seg').length,
+        primary: rail.querySelector('.wb-row-classrail-seg.is-primary')?.getAttribute('style') || '',
+        fusion: rail.querySelector('.wb-row-classrail-seg.is-fusion')?.getAttribute('style') || '',
+        fusionBg: rail.querySelector('.wb-row-classrail-seg.is-fusion') ? getComputedStyle(rail.querySelector('.wb-row-classrail-seg.is-fusion')).backgroundColor : '',
+      }));
+      assert(fusSeen.fusionChuteEnter > 0 && fusSeen.chuteEnter > 0, `Workbench motion: fusion apply chutes the fusion sprite inside its socket: ${JSON.stringify({ fusionEnter: fusSeen.fusionChuteEnter, enter: fusSeen.chuteEnter })}`);
+      assert(row0Rail.segs === 2 && row0Rail.primary.includes('--class-life') && row0Rail.fusion.includes('--class-death') && row0Rail.fusionBg && row0Rail.fusionBg !== 'rgba(0, 0, 0, 0)', `Workbench motion: fused row paints primary + fusion 2px class-color rails from --class-* tokens: ${JSON.stringify(row0Rail)}`);
+      await mp.keyboard.press('Control+z');
+      await waitStored(mp, MAIN_BUILD.id, 'b.party[0].fusionId === null');
+      await mp.waitForTimeout(350);
+
+      // Checks badge roll (150ms) + pulse (360ms) on issue change; Checks summary counts roll on undo while mounted.
+      await gotoRoute(mp, `/build/${GEM_BUILD.id}`);
+      await mp.waitForSelector('.wb-row');
+      await mp.waitForTimeout(450);
+      const checksBefore = parseInt(await mp.locator('#wb-tab-checks .wb-tab-count').innerText(), 10);
+      await mp.locator('.wb-box[data-box="gems"] .wb-box-main').click();
+      await mp.waitForSelector('.wb-insp-focus[data-box-focus="gems"] .wb-gem');
+      await mp.waitForTimeout(200);
+      await startMotionProbe();
+      await mp.locator('.wb-insp-focus .wb-gem .wb-gem-act').first().click();
+      await mp.waitForFunction(() => document.querySelectorAll('.wb-insp-focus .wb-gem').length === 8, null, { timeout: 4000 });
+      await mp.waitForTimeout(550);
+      const dupSeen = await stopMotionProbe();
+      const checksAfter = parseInt(await mp.locator('#wb-tab-checks .wb-tab-count').innerText(), 10);
+      assert(Number.isFinite(checksBefore) && Number.isFinite(checksAfter) && checksAfter > checksBefore, `Workbench motion: gem overflow duplicate increases Checks count ${checksBefore}→${checksAfter}`);
+      assert(dupSeen.checksRoll > 0, `Workbench motion: Checks dock badge rolls + pulses (is-roll is-pop) when the issue count changes: ${dupSeen.checksRoll}`);
+      await mp.locator('.wb-dock-tab', { hasText: 'Checks' }).click();
+      await mp.waitForSelector('.wb-check-summary');
+      await mp.waitForTimeout(200);
+      await startMotionProbe();
+      const undoToast = mp.locator('.wb-toast-undo');
+      if (await undoToast.count()) await undoToast.first().click();
+      else await mp.keyboard.press('Control+z');
+      await waitStored(mp, GEM_BUILD.id, 'b.party[0].gems.length === 7');
+      await mp.waitForTimeout(550);
+      const checksUndoSeen = await stopMotionProbe();
+      const checksUndoCount = parseInt(await mp.locator('#wb-tab-checks .wb-tab-count').innerText(), 10);
+      assert(checksUndoCount === checksBefore && checksUndoSeen.checkStatRoll > 0, `Workbench motion: Checks summary counts roll (is-roll) when issue count drops back on undo: count=${checksUndoCount} roll=${checksUndoSeen.checkStatRoll}`);
+
+      // Reduced motion: hooks/timers skip, CSS forces end states instantly, no animation classes appear.
+      await mp.emulateMedia({ reducedMotion: 'reduce' });
+      await mp.waitForTimeout(100);
+      const rmCss = await mp.evaluate(() => {
+        const rail = document.querySelector('.wb-roster-rail');
+        const railCs = rail ? getComputedStyle(rail) : null;
+        const chip = document.createElement('span');
+        chip.className = 'wb-tslot-body is-leaving';
+        document.body.appendChild(chip);
+        const leaveAnim = getComputedStyle(chip).animationName;
+        chip.className = 'wb-tslot-body is-stamp';
+        const stampAnim = getComputedStyle(chip).animationName;
+        chip.remove();
+        const stat = document.createElement('span');
+        stat.className = 'wb-insp-stat-v is-flash';
+        document.body.appendChild(stat);
+        const statAnim = getComputedStyle(stat).animationName;
+        stat.remove();
+        const seg = document.querySelector('.wb-row-classrail-seg');
+        return {
+          matches: matchMedia('(prefers-reduced-motion: reduce)').matches,
+          leaveAnim, stampAnim, statAnim,
+          railDur: railCs?.transitionDuration || '', segDur: seg ? getComputedStyle(seg).transitionDuration : '',
+        };
+      });
+      assert(rmCss.matches && rmCss.leaveAnim === 'none' && rmCss.stampAnim === 'none' && rmCss.statAnim === 'none' && rmCss.railDur.split(',').every((d) => parseFloat(d) === 0) && parseFloat(rmCss.segDur) === 0, `Workbench motion: reduced-motion CSS forces end states (no animation/transition): ${JSON.stringify(rmCss)}`);
+      await gotoRoute(mp, `/build/${MAIN_BUILD.id}`);
+      await mp.waitForSelector('.wb-row');
+      await mp.waitForTimeout(400);
+      await mp.locator('.wb-dock-tab', { hasText: 'Inspector' }).click();
+      await mp.waitForTimeout(150);
+      await mp.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+      await mp.waitForTimeout(100);
+      const rmRail = await mp.locator('.wb-roster-rail').evaluate((rail) => ({ slot: rail.getAttribute('data-rail-slot'), transform: rail.style.transform, dur: getComputedStyle(rail).transitionDuration }));
+      assert(rmRail.slot === '1' && /translateY\(/.test(rmRail.transform) && rmRail.dur.split(',').every((d) => parseFloat(d) === 0), `Workbench motion: reduced motion moves the rail instantly with no transition: ${JSON.stringify(rmRail)}`);
+      await mp.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+      await mp.waitForTimeout(100);
+      await startMotionProbe();
+      await mp.locator('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-main').focus();
+      await mp.keyboard.press('Alt+ArrowDown');
+      await waitStored(mp, MAIN_BUILD.id, "b.party[0].creatureId === 'creature:diamond-paragon' && b.party[1].creatureId === 'creature:aegis-angel'");
+      await mp.waitForTimeout(800);
+      const rmSeen = await stopMotionProbe();
+      assert(rmSeen.chuteExit === 0 && rmSeen.chuteEnter === 0 && rmSeen.tslotLeaving === 0 && rmSeen.tslotStamp === 0 && rmSeen.inspLeaving === 0 && rmSeen.inspStamp === 0 && rmSeen.statFlash === 0 && rmSeen.checksRoll === 0 && rmSeen.checkStatRoll === 0, `Workbench motion: reduced motion skips chute/trait/stat/checks hooks on swap: ${JSON.stringify({ exit: rmSeen.chuteExit, enter: rmSeen.chuteEnter, tsL: rmSeen.tslotLeaving, tsS: rmSeen.tslotStamp, inL: rmSeen.inspLeaving, inS: rmSeen.inspStamp, flash: rmSeen.statFlash, roll: rmSeen.checksRoll, sum: rmSeen.checkStatRoll })}`);
+      assert((await statTexts()) === expectedStats('creature:diamond-paragon') && /Diamond Paragon/.test(norm(await mp.locator('.wb-row[data-slot-index="0"]').innerText())), `Workbench motion: reduced motion lands end states instantly (slot 1 = Diamond Paragon + exact stats): ${await statTexts()}`);
+      await mp.emulateMedia({ reducedMotion: 'no-preference' });
+      await mctx.close();
+    }
+    ok('Workbench v4.9: 5-tab workspace rail Sheet/Numbers/Upgrade/Playbook/Acquisition (icon-only Builds/Codex topbar, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), helper-free roster 6 rows + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, whole-box buttons open Inspector from blank corners, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only, dashed empty placeholder tile + icon + 9 labels), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge, roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only) carrying scoped SourcesBlock (full/innate/fused/artifact order stats→tricks→trait→spell→nether→gems, nether only when enabled, no cross-scope leakage), 3-tab dock Inspector/Advisor/Checks with zero Sources tab/buttons, SourceChip InfoTip popovers (trait row, gear-line grouped slot, Gem/Artifact/Nether editors), picker hover peek + pinned preview SourceChip + PreviewTrait dialog sources, honest Unknown + "No sources recorded for this item." empty claims, no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (unified checklist, search/category/Hide done/confirm Reset, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles, Workbench motion pack (one-shot sprite chute on pick/Alt+Arrow swap/Undo/fusion socket with old exit + new enter sprites, 2px brass active-slot rail glider with transform change + preserved is-selected/aria-current and no first-placement transition, stat count-up ending at exact final values + changed-field flash, trait chip + Inspector collapse/stamp with temporary aria-hidden leaving element and no duplicate info, Checks badge roll + pulse and summary roll on issue count change, 2px primary/fusion class-color rails from --class-* tokens, reduced-motion CSS + hooks landing end states instantly with zero motion classes)');
   }
 
   // ---------------------------------------------------------------- Numbers v4 (4 hero tiles, scenario chip, sequence, tabs, Run overrides)

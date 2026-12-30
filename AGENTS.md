@@ -200,6 +200,21 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   explanations live in Codex (Fusion glossary rounded-down rule + Formulas `fusion-base-stats`);
   Workbench and other pages keep numbers, labels and short tags. Game text verbatim and honesty
   labels exact.
+- **Workbench motion pack (`src/features/workbench/motionPack.ts`, unreleased on main):**
+  functional state-change-only motion, never ambient decoration — one-shot sprite chute on picker
+  apply / `Alt+Arrow` swap / drag-drop / clear / Undo (140ms exit, 100ms delay + 200ms enter,
+  clipped in the slot socket; primary + fusion sprites), 2px brass active-slot rail glider via
+  `getBoundingClientRect` + `ResizeObserver` (220ms transform / 180ms height ease-out, no
+  transition on first placement, `is-selected`/`aria-current` preserved), Inspector stat rAF
+  count-up (220ms ease-out to exact final DOM text, 420ms changed-field brass flash; picker
+  remount cue via WorkbenchPage; skipped on mount/unchanged), roster trait tiles + Inspector trait
+  rows collapse (180ms) then stamp (120ms) with a temporary `aria-hidden` leaving element and no
+  duplicate info, Checks dock count + Checks summary counts roll (150ms) + one-shot 360ms pulse on
+  issue changes (incl. picker remount cue), and 2px primary/fusion class-color rails from
+  `--class-*` tokens (200ms color blend, no row-height change). Rapid changes restart cleanly and
+  timers/frames clean up on unmount. `prefers-reduced-motion: reduce` skips hooks/timers in JS and
+  forces end states instantly in CSS. Single-step Undo, `Alt+Arrow` swap and drag/drop stay
+  unchanged.
 - **Numbers & Optimize sub-tab:** Numbers has **six** sub-tabs **Breakdown · Replay · Log · Advisor ·
   Coverage · Optimize** (`#numbers-tab-tab-optimize`, `#numbers-panel-optimize`). Optimize is not a
   workspace tab; the build workspace nav has **five** tabs **Sheet · Numbers · Upgrade · Playbook ·
@@ -278,29 +293,31 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 785 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~12s wall, 48 files / 789 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | ~3s (4 tests) |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 789 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~12s wall, 49 files / 793 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s |
 | Data validation | `npm run validate:data` | ~2s |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~6–7min (~385s) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~6–7min (~400s) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (49 files / 789 tests; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (49 files / 793 tests; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
 optional `SMOKE_ONLY`) covers v4.5–v4.9 shell/Builds landing (pure Search icon + right Jobs/Account/Shortcuts/Settings),
 approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats
 formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu + scoped hover cards + gem-property
-combobox, 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on hover cards/picker peeks/previews/SourceChip
+combobox, Workbench motion pack (sprite chute exit/enter + fusion socket, active-slot rail transform glide + selection
+semantics, stat count-up exact end values + changed-field flash, trait collapse/stamp without duplicates, Checks
+badge/summary roll, primary/fusion class-color rails, reduced-motion instant end states), 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on hover cards/picker peeks/previews/SourceChip
 InfoTip popovers + honest Unknown empty sources, blank-corner whole-box click + dashed empty placeholders,
 lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import flows, Settings/v4.6
 storage (16-row table, usage meter, Free space safely, Clear optimizer data, slim backup + old-backup filtering),
