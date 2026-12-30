@@ -9,6 +9,7 @@ import type { MaximizeOptionId } from '../../lib/maximize';
 import {
   activePerkPoints, anointmentCap, artifactTierRules, gemSlotCount, relicCostTotal, specPerks,
 } from '../../lib/build';
+import { selectedPerksInOrder } from '../../lib/perkOrder';
 import { formatNumber } from '../../lib/format';
 import { GameIcon } from '../../components/GameIcon';
 import { CreatureSprite } from '../../components/ui';
@@ -105,6 +106,8 @@ function BoxEmpty({ icon, label }: { icon: ReactNode; label: string }) {
 // Build-wide — Spec & Perks (last box)
 // ---------------------------------------------------------------------------
 
+const SPEC_SHOWN_PERKS = 4;
+
 function SpecBox({ build, data, index, selected, onFocus }: {
   build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
 }) {
@@ -112,10 +115,18 @@ function SpecBox({ build, data, index, selected, onFocus }: {
   const meta = spec ? specMeta(spec.id) : null;
   const perks = useMemo(() => specPerks(build, data), [build, data]);
   const points = useMemo(() => activePerkPoints(build, data), [build, data]);
+  const ranked = useMemo(() => selectedPerksInOrder(build, data), [build, data]);
   const cap = anointmentCap(build, data);
-  const ranked = perks
-    .map((p) => ({ perk: p, rank: Math.max(0, Math.min(p.ranks, points.ranks[p.id] ?? 0)) }))
-    .filter((entry) => entry.rank > 0);
+  const anointed = Array.isArray(build.anointments) ? build.anointments.length : 0;
+  const capSegments = Math.max(cap, anointed, 1);
+  const ascensionPerks = useMemo(() => perks.filter((p) => p.ascension), [perks]);
+  const ascensionMax = ascensionPerks.reduce((n, p) => n + Math.max(1, Math.round(p.ranks)), 0);
+  const ascensionRank = ascensionPerks.reduce((n, p) => n + (points.ranks[p.id] ?? 0), 0);
+  const shown = ranked.slice(0, SPEC_SHOWN_PERKS);
+  const moreRanked = ranked.length - shown.length;
+  const subline = spec
+    ? `${points.spent} pts · ${ranked.length}/${perks.length} perks ranked${meta ? ` · ${meta.tags[0]}` : ''}`
+    : '';
 
   return (
     <BoxShell
@@ -127,29 +138,78 @@ function SpecBox({ build, data, index, selected, onFocus }: {
         <>
           <span className="wb-box-spec">
             <span className="wb-box-spec-seal" aria-hidden="true">
-              <GameIcon kind="spec" id={spec.id} size={24} animate="none" />
+              <GameIcon kind="spec" id={spec.id} size={24} animate="none" decorative />
             </span>
             <span className="wb-box-spec-id">
               <span className="wb-box-lead">{spec.name}</span>
-              <span className="wb-box-sub">
-                {points.spent} pts · {ranked.length}/{perks.length} perks ranked
-                {meta ? ` · ${meta.tags[0]}` : ''}
-              </span>
+              <span className="wb-box-sub">{subline}</span>
             </span>
           </span>
-          <span className="wb-box-chips">
-            {ranked.length > 0 ? ranked.slice(0, 4).map(({ perk, rank }) => (
-              <span
-                key={perk.id}
-                className={`wb-box-chip${build.anointments.includes(perk.id) ? ' is-anointed' : ''}`}
-              >
-                {perk.name} <b>{rank}/{perk.ranks}</b>
+          {ranked.length > 0 ? (
+            <>
+              <span className="wb-spec-meters">
+                <span className="wb-spec-meter is-violet">
+                  <span className="wb-spec-meter-k">Anointments</span>
+                  <span className="wb-spec-meter-bar" aria-hidden="true">
+                    {Array.from({ length: capSegments }, (_, i) => (
+                      <i key={i} className={i < anointed ? 'is-on' : ''} />
+                    ))}
+                  </span>
+                  <span className="wb-spec-meter-v">{anointed}/{cap} cap</span>
+                </span>
+                {ascensionMax > 0 ? (
+                  <span className="wb-spec-meter is-gold">
+                    <span className="wb-spec-meter-k">Ascension</span>
+                    <span className="wb-spec-meter-bar" aria-hidden="true">
+                      {Array.from({ length: ascensionMax }, (_, i) => (
+                        <i key={i} className={i < ascensionRank ? 'is-on' : ''} />
+                      ))}
+                    </span>
+                    <span className="wb-spec-meter-v">{ascensionRank}/{ascensionMax}</span>
+                  </span>
+                ) : null}
               </span>
-            )) : (
+              <span className="wb-spec-rows">
+                {shown.map(({ perk, rank }) => {
+                  const isAnointed = build.anointments.includes(perk.id);
+                  const max = Math.max(1, Math.round(perk.ranks));
+                  const pct = Math.max(0, Math.min(100, Math.round((rank / max) * 100)));
+                  return (
+                    <span
+                      key={perk.id}
+                      className={`wb-spec-row${isAnointed ? ' is-anointed' : ''}`}
+                      data-perk-id={perk.id}
+                    >
+                      <i className={`wb-spec-an-mark${isAnointed ? ' is-on' : ''}`} aria-hidden="true" />
+                      <span className="wb-spec-row-name">{perk.name}</span>
+                      <span className="wb-spec-rank">
+                        {max <= 5 ? (
+                          <span className="wb-spec-pips" aria-hidden="true">
+                            {Array.from({ length: max }, (_, i) => (
+                              <i key={i} className={i < rank ? 'is-on' : ''} />
+                            ))}
+                          </span>
+                        ) : (
+                          <span className="wb-spec-rankbar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+                        )}
+                        <b className="wb-spec-rank-n">{rank}/{max}</b>
+                      </span>
+                    </span>
+                  );
+                })}
+              </span>
+              {moreRanked > 0 ? (
+                <span className="wb-spec-foot">
+                  <span className="wb-spec-more">+{moreRanked}</span>{' '}
+                  <span className="wb-spec-more-note">more ranked</span>
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <span className="wb-box-chips">
               <span className="wb-box-chip is-muted">No perks ranked</span>
-            )}
-            {ranked.length > 4 ? <span className="wb-box-chip is-more">+{ranked.length - 4}</span> : null}
-          </span>
+            </span>
+          )}
         </>
       ) : (
         <BoxEmpty icon={<Sparkles size={18} />} label="No specialization" />

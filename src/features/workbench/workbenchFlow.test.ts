@@ -1204,11 +1204,77 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     specsBuild.specializationId = SPEC.id;
     const specBox = render(inRouter(createElement(TeamWorkspace, teamProps(specsBuild))));
     expect(specBox).toContain(SPEC.name);
+    expect(specBox).toContain('0 pts · 0/');
+    expect(specBox).toContain('perks ranked');
+    expect(specBox).toContain('wb-box-chip is-muted');
+    expect(specBox).toContain('No perks ranked');
+    expect(specBox).not.toContain('wb-spec-meters');
     expect(specBox).not.toContain('setup-body');
     expect(specBox).not.toContain('Max normal');
     expect(specBox).not.toContain('Include Ascension');
     expect(specBox).not.toContain('Recommended picks');
     expect(specBox).not.toContain('>Setup<');
+
+    // Rank pips + anointment cap variant (Hell Knight demo data: 691 pts, 8/16 ranked, 5/5 cap, ascension 1/1).
+    const hkSpec = data.specs.find((s) => s.id === 'spec:hell-knight')!;
+    const hkPerk = (slug: string) => data.perks.find((p) => p.id === `perk:hell-knight:${slug}`)!;
+    const otherAnointed = data.perks.filter((p) => p.anointmentEligible && p.specId !== hkSpec.id).slice(0, 2);
+    const hkBuild = createEmptyBuild(data.meta.snapshot, 'Spec Box HK');
+    hkBuild.specializationId = hkSpec.id;
+    const hkRanks: Record<string, number> = {
+      [hkPerk('enduring-rage').id]: 1,
+      [hkPerk('magma-diver').id]: 1,
+      [hkPerk('reckless-abandon').id]: 1,
+      [hkPerk('death-sentence').id]: 30,
+      [hkPerk('executioner').id]: 50,
+      [hkPerk('indomitable').id]: 1,
+      [hkPerk('dreadnaught').id]: 1,
+      [hkPerk('hellion').id]: 1,
+    };
+    hkBuild.perkRanks = hkRanks;
+    hkBuild.perkOrder = Object.keys(hkRanks);
+    hkBuild.anointments = [
+      hkPerk('enduring-rage').id, hkPerk('magma-diver').id, hkPerk('reckless-abandon').id,
+      otherAnointed[0].id, otherAnointed[1].id,
+    ];
+    const hkHtml = render(inRouter(createElement(TeamWorkspace, teamProps(hkBuild))));
+    expect(hkHtml).toContain('Hell Knight');
+    expect(hkHtml).toContain('691 pts · 8/16 perks ranked · Fury');
+    expect(hkHtml).toContain('sprites/icons/specs/hell-knight.png');
+    expect(hkHtml).toContain('data-icon-kind="spec"');
+    expect(hkHtml).toContain('wb-spec-meters');
+    expect(hkHtml).toContain('wb-spec-meter is-violet');
+    expect(hkHtml).toContain('wb-spec-meter is-gold');
+    expect(hkHtml).toContain('Anointments');
+    expect(hkHtml).toContain('Ascension');
+    expect(hkHtml).toContain('wb-spec-meter-v">5/5 cap</span>');
+    expect(hkHtml).toContain('wb-spec-meter-v">1/1</span>');
+    expect((hkHtml.match(/data-perk-id="/g) ?? []).length).toBe(4);
+    expect([...hkHtml.matchAll(/data-perk-id="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      hkPerk('enduring-rage').id, hkPerk('magma-diver').id, hkPerk('reckless-abandon').id, hkPerk('death-sentence').id,
+    ]);
+    expect((hkHtml.match(/wb-spec-an-mark is-on/g) ?? []).length).toBe(3);
+    expect(hkHtml).toContain('wb-spec-pips');
+    expect(hkHtml).toContain('wb-spec-rankbar');
+    expect(hkHtml).toMatch(/width:100%/);
+    expect(hkHtml).toContain('>1/1</b>');
+    expect(hkHtml).toContain('>30/30</b>');
+    expect(hkHtml).toContain('wb-spec-foot');
+    expect(hkHtml).toContain('>+4</span>');
+    expect(hkHtml).toContain('more ranked');
+    expect(hkHtml).not.toContain('Executioner');
+    expect(hkHtml).not.toContain('wb-box-chips');
+
+    const hkNoAsc = createEmptyBuild(data.meta.snapshot, 'Spec Box HK partial');
+    hkNoAsc.specializationId = hkSpec.id;
+    hkNoAsc.perkRanks = { [hkPerk('death-sentence').id]: 15 };
+    const hkNoAscHtml = render(inRouter(createElement(TeamWorkspace, teamProps(hkNoAsc))));
+    expect(hkNoAscHtml).toContain('45 pts · 1/16 perks ranked · Fury');
+    expect(hkNoAscHtml).toContain('wb-spec-meter-v">0/5 cap</span>');
+    expect(hkNoAscHtml).toContain('wb-spec-meter-v">0/1</span>');
+    expect(hkNoAscHtml).toMatch(/width:50%/);
+    expect(hkNoAscHtml).not.toContain('wb-spec-foot');
+    expect(hkNoAscHtml).not.toContain('more ranked');
 
     const emptyMacros = richBuild();
     delete emptyMacros.macros;
