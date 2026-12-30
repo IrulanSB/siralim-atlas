@@ -29,7 +29,7 @@ import {
   isBuildsProtectedStorageKey, isIruPersistentStorageKey, LEGACY_OPTIMIZE_RESULT_PREFIX,
 } from './storageKeys';
 
-export const APP_VERSION = '4.7.0';
+export const APP_VERSION = '4.8.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;

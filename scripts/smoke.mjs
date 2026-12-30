@@ -1,4 +1,4 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.8 (unreleased; version string stays 4.7.0):
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.8.0:
 // v4.8 storage durability (journal instant save/replay, separate snapshots DB + boot recovery, delete Undo +
 // Before delete snapshot, import key preservation, Storage Health, topbar Save chip, auto-persist, install hints,
 // auto-backup opt-in + batched outbox + 429/503 paused local-first, Account versions/trash restore + 409 conflict),
@@ -1507,7 +1507,7 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '4.7.0' && META.version === '4.7.0', `package.json + meta.json report version 4.7.0: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '4.8.0' && META.version === '4.8.0', `package.json + meta.json report version 4.8.0: package=${PACKAGE.version} meta=${META.version}`);
 
     const brandLink = page.locator('.brand');
     assert((await brandLink.getAttribute('aria-label')) === 'Siralim Atlas — Builds' && (await brandLink.getAttribute('href')) === '#/builds', 'brand mark links to Builds landing');
@@ -3984,7 +3984,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.7.0', `backup format/version/appVersion 4.7.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.8.0', `backup format/version/appVersion 4.8.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     const backupPrefKeys = Object.keys(backupJson.prefs || {});
     assert(!Object.keys(backupJson).some((k) => /snapshot/i.test(k)) && !backupPrefKeys.some((k) => /snapshot/i.test(k)), 'slim backup excludes build snapshots (separate from builds/prefs)');
@@ -4186,7 +4186,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.7\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.7.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 4\.8\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.8.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -4882,7 +4882,7 @@ try {
     // C) Backup import preserves auth/cloudSync/ballots/corrupt-backup and writes builds before prefs.
     {
       const backup = {
-        format: 'siralim-atlas-backup', version: 1, exportedAt: '2026-12-20T00:00:00.000Z', appVersion: '4.7.0',
+        format: 'siralim-atlas-backup', version: 1, exportedAt: '2026-12-20T00:00:00.000Z', appVersion: '4.8.0',
         builds: [ALPHA_BUILD], prefs: {},
       };
       const { context, page } = await newPage({ width: 1440, height: 1000 }, {

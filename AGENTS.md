@@ -147,13 +147,13 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Install hints: capture `beforeinstallprompt` for **Install app** in Storage Health; show a
   one-time dismissible Safari/iOS/macOS banner (`[data-install-hint-banner]`) with the backup-first
   warning, remembered in `siralim.atlas.storage.installHintDismissed`.
-- **Cloud backup v4.8 (free-tier only, unreleased):** cloud backup uses the free-tier-only D1
+- **Cloud backup v4.8 (free-tier only, live in v4.8.0):** cloud backup uses the free-tier-only D1
   `BACKUP_DB` (`iru-api-backups`, separate from `ATLAS_DB`); **no R2, paid add-ons or paid plans**;
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
-  with `BACKUP_DB`** (placeholder `database_id` replaced by `wrangler d1 create iru-api-backups`,
-  `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live
-  until that release: v4.7.0 frontend + Worker `6a08371` (no v4.8 deploy yet; version stays
-  4.7.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
+  `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
+  v4.8.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
+  deployed 2026-12-29). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -191,12 +191,13 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   submissions allowed with blockers/warnings (advisory, reviewer decides); Sheet categories
   + remembered category; Acquisition checklist; Codex all 5 class chips + collapsible rail;
   Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
-  no GitHub Releases links. Live v4.7.0 uses Worker `6a08371` (version
-  `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28; unchanged for frontend-only
-  v4.5.0/v4.6.0/v4.7.0). The **v4.8 frontend requires Worker ≥ a802b02 with `BACKUP_DB`**
-  (not deployed yet); release order is D1 create `iru-api-backups` → replace placeholder id →
-  apply `migrations_backup` remote → deploy Worker → deploy frontend. Version stays 4.7.0 until
-  an explicit bump is requested.
+  no GitHub Releases links. Live v4.8.0 uses Worker `a802b02` + `48caed1` (version
+  `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with `BACKUP_DB` D1
+  `iru-api-backups` and `migrations_backup/0001_cloud_backup.sql` applied remotely); earlier
+  frontend-only v4.5.0/v4.6.0/v4.7.0 ran on Worker `6a08371` (version
+  `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28). The v4.8 frontend requires
+  Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend changes deploy/migrate the
+  Worker before the frontend. Version stays 4.8.0 until an explicit bump is requested.
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
@@ -312,7 +313,9 @@ external API mocked. Worker repo tests live locally at `C:\Windows\Temp\opencode
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must not claim v4.8 is deployed/live while version stays 4.7.0; screenshots keep the v4.1 caveat.
+  Docs must reflect the live release accurately (v4.8.0 + Worker `a802b02`/`48caed1` with
+  `BACKUP_DB` as of 2026-12-29) and never claim an unreleased build is live; future releases
+  require a matching Worker deploy/migration first when the backend changes; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;
