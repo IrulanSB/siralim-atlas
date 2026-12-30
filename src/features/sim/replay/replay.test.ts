@@ -23,7 +23,7 @@ import {
   statusTriggerCounts, turnsToClearOf,
 } from './metrics';
 import {
-  parseBeat, parseNumbersTab, parseRngMode, readNumbersUrlState, readRunParam, readSearchParam,
+  NUMBERS_TABS, parseBeat, parseNumbersTab, parseRngMode, readNumbersUrlState, readRunParam, readSearchParam,
   resolveActiveCompareScenario, scenarioDepthTag, setSearchParam, shortScenarioLabel, writeNumbersUrlState,
 } from './urlState';
 import { normalizeFxToken, parseAnimAtlasManifest, selectFxAtlasForBeat } from './fxAtlas';
@@ -630,16 +630,27 @@ describe('replay outcome banner, metrics, URL state, fxAtlas and run context', (
 
   it('round-trips run URL/session options and parses URL state/labels', () => {
     expect(readNumbersUrlState('?tab=replay&beat=72&rng=worst&scenario=library%3Agate%3A4080%3Ad1')).toEqual({
-      tab: 'replay', beat: 72, rng: 'worst', scenario: 'library:gate:4080:d1',
+      tab: 'replay', beat: 72, rng: 'worst', scenario: 'library:gate:4080:d1', target: null,
     });
-    expect(readNumbersUrlState('')).toEqual({ tab: 'breakdown', beat: null, rng: 'expected', scenario: null });
-    expect(readNumbersUrlState('?tab=bogus&beat=-3&rng=nope')).toEqual({ tab: 'breakdown', beat: null, rng: 'expected', scenario: null });
+    expect(readNumbersUrlState('')).toEqual({ tab: 'breakdown', beat: null, rng: 'expected', scenario: null, target: null });
+    expect(readNumbersUrlState('?tab=bogus&beat=-3&rng=nope')).toEqual({ tab: 'breakdown', beat: null, rng: 'expected', scenario: null, target: null });
     expect(parseNumbersTab('Coverage')).toBe('coverage');
     expect(parseNumbersTab('optimize')).toBe('optimize');
     expect(parseNumbersTab('OPTIMIZE')).toBe('optimize');
-    expect(readNumbersUrlState('?tab=optimize')).toEqual({ tab: 'optimize', beat: null, rng: 'expected', scenario: null });
+    expect(parseNumbersTab('upgrade')).toBe('upgrade');
+    expect(parseNumbersTab('UPGRADE')).toBe('upgrade');
+    expect(NUMBERS_TABS).toContain('upgrade');
+    expect(readNumbersUrlState('?tab=optimize')).toEqual({ tab: 'optimize', beat: null, rng: 'expected', scenario: null, target: null });
+    expect(readNumbersUrlState('?tab=upgrade&target=saved%3Abuild_a')).toEqual({
+      tab: 'upgrade', beat: null, rng: 'expected', scenario: null, target: 'saved:build_a',
+    });
     expect(writeNumbersUrlState({ tab: 'optimize' })).toBe('?tab=optimize');
     expect(writeNumbersUrlState({ tab: 'optimize', search: '?pick=dummy', scenario: 'dummy' })).toBe('?pick=dummy&tab=optimize&scenario=dummy');
+    const upgradeSearch = writeNumbersUrlState({ tab: 'upgrade', target: 'saved:build_a' });
+    expect(upgradeSearch).toBe('?tab=upgrade&target=saved%3Abuild_a');
+    expect(readNumbersUrlState(upgradeSearch)).toMatchObject({ tab: 'upgrade', target: 'saved:build_a' });
+    expect(writeNumbersUrlState({ tab: 'upgrade', target: null, search: '?tab=upgrade&target=saved%3Abuild_a' })).toBe('?tab=upgrade');
+    expect(writeNumbersUrlState({ tab: 'upgrade', search: '?target=shared%3Ar1' })).toBe('?target=shared%3Ar1&tab=upgrade');
     expect(parseRngMode('BEST')).toBe('best');
     expect(parseBeat('12.9')).toBe(12);
     expect(parseBeat('nope')).toBeNull();

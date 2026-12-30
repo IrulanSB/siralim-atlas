@@ -32,7 +32,6 @@ const NumbersPage = lazy(() => import('./features/sim/NumbersPage').then((m) => 
 const ComparePage = lazy(() => import('./features/sim/ComparePage').then((m) => ({ default: m.ComparePage })));
 const CodexPage = lazy(() => import('./features/codex/CodexPage').then((m) => ({ default: m.CodexPage })));
 const SubmitPage = lazy(() => import('./features/submit/SubmitPage').then((m) => ({ default: m.SubmitPage })));
-const UpgradePage = lazy(() => import('./features/upgrade/UpgradePage').then((m) => ({ default: m.UpgradePage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AcquisitionPage = lazy(() => import('./features/acquisition/AcquisitionPage').then((m) => ({ default: m.AcquisitionPage })));
 const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').then((m) => ({ default: m.SharedBuildPage })));
@@ -69,6 +68,19 @@ function OptimizeRedirect() {
   return (
     <Navigate
       to={{ pathname: `/build/${id ?? ''}/numbers`, search: setSearchParam(search, 'tab', 'optimize'), hash }}
+      replace
+      state={state}
+    />
+  );
+}
+
+/** Legacy `/build/:id/upgrade` links open the Numbers Upgrade sub-tab, keeping search/hash/state. */
+function UpgradeRedirect() {
+  const { id } = useParams<{ id: string }>();
+  const { search, hash, state } = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: `/build/${id ?? ''}/numbers`, search: setSearchParam(search, 'tab', 'upgrade'), hash }}
       replace
       state={state}
     />
@@ -481,7 +493,7 @@ function RoutedApp() {
               <Route path="/build/:id/fusion" element={<FusionRedirect />} />
               <Route path="/build/:id/numbers" element={<ShardGate shards={SCENARIO_SHARDS}><NumbersPage /></ShardGate>} />
               <Route path="/build/:id/optimize" element={<OptimizeRedirect />} />
-              <Route path="/build/:id/upgrade" element={<UpgradePage />} />
+              <Route path="/build/:id/upgrade" element={<UpgradeRedirect />} />
               <Route path="/build/:id/playbook" element={<ShardGate shards={SCENARIO_SHARDS}><PlaybookPage /></ShardGate>} />
               <Route path="/build/:id/acquisition" element={<AcquisitionPage />} />
               <Route path="/build/:id/compare" element={<ShardGate shards={SCENARIO_SHARDS}><CompareRoute /></ShardGate>} />

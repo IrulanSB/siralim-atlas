@@ -227,7 +227,7 @@ describe('command palette index + search', () => {
 
     expect(buildToolRoute('numbers', 'build_hell')).toBe('/build/build_hell/numbers');
     expect(buildToolRoute('optimize', 'build_hell')).toBe('/build/build_hell/numbers?tab=optimize');
-    expect(buildToolRoute('upgrade', 'build_hell')).toBe('/build/build_hell/upgrade');
+    expect(buildToolRoute('upgrade', 'build_hell')).toBe('/build/build_hell/numbers?tab=upgrade');
     expect(buildToolRoute('playbook', 'build_hell')).toBe('/build/build_hell/playbook');
     expect(buildToolRoute('compare', 'build_hell')).toBe('/build/build_hell/compare');
     expect(buildToolRoute('submit', 'build_hell')).toBe('/build/build_hell/submit');

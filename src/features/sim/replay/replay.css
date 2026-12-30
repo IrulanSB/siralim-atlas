@@ -873,12 +873,12 @@ span.numbers-tl-turnband { cursor: default; }
   .replay-atlas-fx { filter: none; }
 }
 
-/* mobile: keep single-turn explanation visible; all 6 Numbers tabs stay in one strip */
+/* mobile: keep single-turn explanation visible; all 7 Numbers tabs stay in one strip */
 @media (max-width: 720px) {
   .replay-tl-hint.replay-tl-single-turn { display: inline; }
 }
 @media (max-width: 520px) {
-  .numbers-tabsbar-v4 .obs-tabs { display: flex; width: 100%; min-width: 0; max-width: 100%; }
+  .numbers-tabsbar-v4 .obs-tabs { display: flex; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
   .numbers-tabsbar-v4 .obs-tab { height: 28px; padding: 0 5px; font-size: 11px; gap: 2px; flex: 0 0 auto; justify-content: center; white-space: nowrap; }
   .numbers-tabsbar-v4 .obs-tab svg { display: none; }
   .numbers-tabsbar-v4 .obs-tab-count { font-size: 11px; }

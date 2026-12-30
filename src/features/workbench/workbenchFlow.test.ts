@@ -2276,20 +2276,21 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     expect(firstRun.indexOf(filterSpecs(data.specs, '', 'all')[0].name, firstRowIdx)).toBeGreaterThan(firstRowIdx);
   });
 
-  it('BuildWorkspaceNav renders five tabs (Optimize folded into Numbers) with Sheet/subroute active states and no Team/Submit/Compare tabs', () => {
+  it('BuildWorkspaceNav renders four tabs (Optimize and Upgrade folded into Numbers) with Sheet/subroute active states and no Team/Submit/Compare tabs', () => {
     const build = richBuild();
     const activeTabLabels = (html: string) => [...html.matchAll(/<a[^>]*class="build-nav-tab is-active"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1]);
     const activeMobileLabels = (html: string) => [...html.matchAll(/<a[^>]*class="build-nav-mobile-item is-active"[^>]*>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)].map((m) => m[1]);
     const renderNav = (entry?: string) => renderToStaticMarkup(createElement(MemoryRouter, entry ? { initialEntries: [entry] } : null, createElement(BuildWorkspaceNav, { build })));
 
     const sheetHtml = renderNav(`/build/${build.id}`);
-    expect((sheetHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
-    expect((sheetHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
-    for (const label of ['Sheet', 'Numbers', 'Upgrade', 'Playbook', 'Acquisition']) expect(sheetHtml).toContain(label);
-    for (const banned of ['>Optimize<', '/optimize', '>Team<', 'mode=team', '>Edit<', 'Submit', `/build/${build.id}/submit`, 'Compare', `/build/${build.id}/compare`, 'Integrated picker']) {
+    expect((sheetHtml.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(4);
+    expect((sheetHtml.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(4);
+    for (const label of ['Sheet', 'Numbers', 'Playbook', 'Acquisition']) expect(sheetHtml).toContain(label);
+    expect(sheetHtml).not.toContain('>Upgrade<');
+    for (const banned of ['>Optimize<', '/optimize', '>Team<', 'mode=team', '>Edit<', 'Submit', `/build/${build.id}/submit`, 'Compare', `/build/${build.id}/compare`, 'Integrated picker', `/build/${build.id}/upgrade`]) {
       expect(sheetHtml).not.toContain(banned);
     }
-    for (const route of ['', '/numbers', '/upgrade', '/playbook', '/acquisition']) {
+    for (const route of ['', '/numbers', '/playbook', '/acquisition']) {
       expect(sheetHtml).toContain(`href="/build/${build.id}${route}"`);
     }
     expect(sheetHtml).toContain('build-nav-mobile');
@@ -2304,25 +2305,27 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     expect(activeMobileLabels(teamHtml)).toEqual(['Sheet']);
     expect((teamHtml.match(/aria-current="page"/g) ?? []).length).toBe(2);
 
-    const subroutes: Array<[string, string]> = [['numbers', 'Numbers'], ['acquisition', 'Acquisition']];
+    const subroutes: Array<[string, string]> = [['numbers', 'Numbers'], ['playbook', 'Playbook'], ['acquisition', 'Acquisition']];
     for (const [slug, label] of subroutes) {
       const sub = renderNav(`/build/${build.id}/${slug}`);
-      expect((sub.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+      expect((sub.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(4);
       expect(activeTabLabels(sub)).toEqual([label]);
       expect(activeMobileLabels(sub)).toEqual([label]);
       expect(sub).toContain(`Workspace tabs — ${label}`);
       expect(sub).toContain('aria-current="page"');
     }
-    const optimizeTab = renderNav(`/build/${build.id}/numbers?tab=optimize`);
-    expect((optimizeTab.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
-    expect(activeTabLabels(optimizeTab)).toEqual(['Numbers']);
-    expect(activeMobileLabels(optimizeTab)).toEqual(['Numbers']);
-    expect(optimizeTab).toContain('Workspace tabs — Numbers');
+    for (const search of ['?tab=optimize', '?tab=upgrade', '?tab=upgrade&target=saved%3Atarget_build']) {
+      const numbersTab = renderNav(`/build/${build.id}/numbers${search}`);
+      expect((numbersTab.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(4);
+      expect(activeTabLabels(numbersTab)).toEqual(['Numbers']);
+      expect(activeMobileLabels(numbersTab)).toEqual(['Numbers']);
+      expect(numbersTab).toContain('Workspace tabs — Numbers');
+    }
     for (const slug of ['compare', 'submit']) {
       const nav = renderNav(`/build/${build.id}/${slug}`);
-      expect((nav.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+      expect((nav.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(4);
       expect((nav.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
-      expect((nav.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
+      expect((nav.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(4);
       expect((nav.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
       expect(nav).toContain('Workspace tabs — Tabs');
     }

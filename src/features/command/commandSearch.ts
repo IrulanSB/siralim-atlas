@@ -459,7 +459,7 @@ export function buildToolRoute(tool: BuildToolId, buildId: string): string | nul
   switch (tool) {
     case 'numbers': return `/build/${id}/numbers`;
     case 'optimize': return `/build/${id}/numbers?tab=optimize`;
-    case 'upgrade': return `/build/${id}/upgrade`;
+    case 'upgrade': return `/build/${id}/numbers?tab=upgrade`;
     case 'playbook': return `/build/${id}/playbook`;
     case 'compare': return `/build/${id}/compare`;
     case 'submit': return `/build/${id}/submit`;

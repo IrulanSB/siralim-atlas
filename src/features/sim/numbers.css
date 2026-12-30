@@ -1028,11 +1028,11 @@
   .numbers-checks-details summary, .numbers-why > summary { min-height: 36px; display: inline-flex; align-items: center; }
 }
 
-/* Six Numbers tabs on narrow phones: hide icons, tighten horizontal padding while keeping
+/* Seven Numbers tabs on narrow phones: hide icons, tighten horizontal padding while keeping
    the 40px touch height, and let the single strip scroll if needed (active tab auto-scrolls). */
 @media (max-width: 520px) {
-  .numbers-tabsbar.numbers-tabsbar-v4 .obs-tabs { display: flex; width: 100%; min-width: 0; max-width: 100%; }
-  .numbers-tabsbar.numbers-tabsbar-v4 .obs-tab { height: 40px; padding: 0 6px; font-size: 11px; gap: 2px; flex: 0 0 auto; justify-content: center; white-space: nowrap; }
+  .numbers-tabsbar.numbers-tabsbar-v4 .obs-tabs { display: flex; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
+  .numbers-tabsbar.numbers-tabsbar-v4 .obs-tab { height: 40px; padding: 0 5px; font-size: 11px; gap: 2px; flex: 0 0 auto; justify-content: center; white-space: nowrap; }
   .numbers-tabsbar.numbers-tabsbar-v4 .obs-tab svg { display: none; }
   .numbers-tabsbar.numbers-tabsbar-v4 .obs-tab-count { font-size: 11px; }
 }

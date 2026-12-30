@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, AlertTriangle, ArrowRight, Clock, Minus, Shield, Target, TrendingDown, TrendingUp } from 'lucide-react';
-import type { AppData, Build, DataIndexes } from '../../lib/types';
+import type { AppData, Build, DataIndexes, SharedBuildEvidence } from '../../lib/types';
 import { DEFAULT_SIM_OPTIONS } from '../../lib/sim/types';
 import type { UpgradeDiff } from './upgradeDiff';
 import {
@@ -107,15 +107,24 @@ export interface UpgradeImpactProps {
   totalCount: number;
   slotFilter: UpgradeSlotFilterId;
   onSelectSlot: (slot: UpgradeSlotFilterId) => void;
+  /** Optional precomputed snapshots (undefined = compute; null = computed unavailable). */
+  evidenceCurrent?: SharedBuildEvidence | null;
+  evidencePreview?: SharedBuildEvidence | null;
 }
 
 export function UpgradeImpact({
   build, previewBuild, targetBuild, data, index, diff, selectedCount, totalCount, slotFilter, onSelectSlot,
+  evidenceCurrent, evidencePreview,
 }: UpgradeImpactProps) {
-  const currentEvidence = useMemo(() => computeUpgradeEvidence(data, build, index), [data, build, index]);
+  const currentEvidence = useMemo(
+    () => (evidenceCurrent !== undefined ? evidenceCurrent : computeUpgradeEvidence(data, build, index)),
+    [evidenceCurrent, data, build, index],
+  );
   const previewEvidence = useMemo(
-    () => (previewBuild === build ? currentEvidence : computeUpgradeEvidence(data, previewBuild, index)),
-    [data, previewBuild, build, index, currentEvidence],
+    () => (evidencePreview !== undefined
+      ? evidencePreview
+      : (previewBuild === build ? currentEvidence : computeUpgradeEvidence(data, previewBuild, index))),
+    [evidencePreview, data, previewBuild, build, index, currentEvidence],
   );
   const targetEvidence = useMemo(
     () => (targetBuild === build ? currentEvidence : targetBuild === previewBuild ? previewEvidence : computeUpgradeEvidence(data, targetBuild, index)),

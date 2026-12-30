@@ -5,14 +5,16 @@ import type { ReplayRngMode } from './plan';
  * Pure functions so query round-trips stay unit-testable without a router.
  * ========================================================================== */
 
-export type NumbersTab = 'breakdown' | 'replay' | 'log' | 'advisor' | 'coverage' | 'optimize';
-export const NUMBERS_TABS: readonly NumbersTab[] = ['breakdown', 'replay', 'log', 'advisor', 'coverage', 'optimize'];
+export type NumbersTab = 'breakdown' | 'replay' | 'log' | 'advisor' | 'coverage' | 'optimize' | 'upgrade';
+export const NUMBERS_TABS: readonly NumbersTab[] = ['breakdown', 'replay', 'log', 'advisor', 'coverage', 'optimize', 'upgrade'];
 
 export interface NumbersUrlState {
   tab: NumbersTab;
   beat: number | null;
   rng: ReplayRngMode;
   scenario: string | null;
+  /** Stable Upgrade target key (`saved:<id>` / `shared:<id>`); null when none is selected. */
+  target: string | null;
 }
 
 const RNG_MODES: readonly ReplayRngMode[] = ['expected', 'best', 'worst'];
@@ -44,11 +46,13 @@ export function parseBeat(value: string | null | undefined): number | null {
 export function readNumbersUrlState(search: string): NumbersUrlState {
   const params = parseParams(search);
   const scenario = params.get('scenario');
+  const target = params.get('target');
   return {
     tab: parseNumbersTab(params.get('tab')),
     beat: parseBeat(params.get('beat')),
     rng: parseRngMode(params.get('rng')),
     scenario: scenario && scenario.trim() ? scenario.trim() : null,
+    target: target && target.trim() ? target.trim() : null,
   };
 }
 
@@ -57,6 +61,8 @@ export interface WriteNumbersUrlArgs {
   beat?: number | null;
   rng?: ReplayRngMode;
   scenario?: string | null;
+  /** Upgrade target key; null removes it, undefined preserves an existing one. */
+  target?: string | null;
   /** Full run-context token (`run=`); null removes it, undefined preserves an existing one. */
   run?: string | null;
   /** Existing search string to preserve unrelated params (e.g. `pick=`). */
@@ -70,6 +76,8 @@ export function writeNumbersUrlState(args: WriteNumbersUrlArgs): string {
   for (const key of args.remove ?? []) params.delete(key);
   if (args.tab && args.tab !== 'breakdown') params.set('tab', args.tab);
   else params.delete('tab');
+  if (args.target && args.target.trim()) params.set('target', args.target.trim());
+  else if (args.target === null) params.delete('target');
   if (args.beat != null && Number.isFinite(args.beat) && args.beat >= 0) params.set('beat', String(Math.floor(args.beat)));
   else params.delete('beat');
   if (args.rng && args.rng !== 'expected') params.set('rng', args.rng);

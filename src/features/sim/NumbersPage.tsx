@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, ChevronDown, FileText,
+  Activity, AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, CheckCircle2, ChevronDown, FileText,
   FlaskConical, Gauge, HeartPulse, Play, RotateCcw, Scale, Search, Settings, ShieldAlert, Sparkles,
   Swords, Timer, X, Zap,
 } from 'lucide-react';
@@ -61,8 +61,9 @@ import {
 import '../sim/sim.css';
 import './numbers.css';
 
-// Lazy-mount the embedded Optimize sub-tab so its chunk/CSS only load when visited.
+// Lazy-mount the embedded Optimize / Upgrade sub-tabs so their chunks/CSS only load when visited.
 const OptimizeWorkspace = lazy(() => import('./OptimizePage').then((m) => ({ default: m.OptimizeWorkspace })));
+const UpgradeWorkspace = lazy(() => import('../upgrade/UpgradePage').then((m) => ({ default: m.UpgradeWorkspace })));
 
 const NOTICE_VISIBLE_MS = 6000;
 
@@ -796,6 +797,8 @@ function NumbersCockpit({ id }: { id?: string }) {
   const [notice, setNotice] = useState<string | null>(() => readRouteNotice(location.state));
   const [tab, setTab] = useState<NumbersTab>(initialUrl.tab);
   const [optimizeVisited, setOptimizeVisited] = useState<boolean>(() => initialUrl.tab === 'optimize');
+  const [upgradeVisited, setUpgradeVisited] = useState<boolean>(() => initialUrl.tab === 'upgrade');
+  const [upgradeTargetKey, setUpgradeTargetKey] = useState<string | null>(initialUrl.target);
   const [optimizeHandoff, setOptimizeHandoff] = useState<unknown>(() => (
     looksLikeOptimizeHandoff(location.state) ? location.state : null
   ));
@@ -819,6 +822,7 @@ function NumbersCockpit({ id }: { id?: string }) {
   const rngRef = useRef<ReplayRngMode>(initialUrl.rng);
   const beatRef = useRef<number | null>(initialUrl.beat);
   const scenarioRef = useRef<string | null>(scenarioParam);
+  const upgradeTargetRef = useRef<string | null>(initialUrl.target);
   const lastWrittenRef = useRef<string | null>(null);
   const initialResolvedRef = useRef(initial);
   initialResolvedRef.current = initial;
@@ -842,19 +846,26 @@ function NumbersCockpit({ id }: { id?: string }) {
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  const syncUrl = useCallback((patch?: { tab?: NumbersTab; beat?: number | null; rng?: ReplayRngMode; scenario?: string | null }) => {
+  const syncUrl = useCallback((patch?: {
+    tab?: NumbersTab; beat?: number | null; rng?: ReplayRngMode; scenario?: string | null; target?: string | null;
+  }) => {
     const nextTab = patch?.tab ?? tabRef.current;
     const nextBeat = patch && 'beat' in patch ? patch.beat ?? null : beatRef.current;
     const nextRng = patch?.rng ?? rngRef.current;
     const nextScenario = patch && 'scenario' in patch ? patch.scenario ?? null : scenarioRef.current;
+    const nextTarget = patch && 'target' in patch ? patch.target ?? null : upgradeTargetRef.current;
     const search = writeNumbersUrlState({
       tab: nextTab,
+      target: nextTarget,
       beat: nextTab === 'replay' ? nextBeat : null,
       rng: nextRng,
       scenario: nextScenario ?? undefined,
       run: encodeRunOptionsParam(optionsRef.current),
     });
-    if (search === location.search && lastWrittenRef.current === location.search) return;
+    if (search === location.search) {
+      lastWrittenRef.current = null;
+      return;
+    }
     lastWrittenRef.current = search;
     navigate({ pathname: location.pathname, search, hash: location.hash }, { replace: true });
   }, [navigate, location.pathname, location.hash, location.search]);
@@ -874,13 +885,22 @@ function NumbersCockpit({ id }: { id?: string }) {
 
   // External URL changes (back/forward, pasted links).
   useEffect(() => {
-    if (location.search === lastWrittenRef.current) return;
+    if (location.search === lastWrittenRef.current) {
+      // Consume our own replace() write once so a later back/forward to the same URL is still processed.
+      lastWrittenRef.current = null;
+      return;
+    }
     const url = readNumbersUrlState(location.search);
     tabRef.current = url.tab;
     rngRef.current = url.rng;
     beatRef.current = url.beat;
     setTab(url.tab);
     if (url.tab === 'optimize') setOptimizeVisited(true);
+    if (url.tab === 'upgrade') setUpgradeVisited(true);
+    if (url.target !== upgradeTargetRef.current) {
+      upgradeTargetRef.current = url.target;
+      setUpgradeTargetKey(url.target);
+    }
     setReplayRng(url.rng);
     if (url.beat != null) {
       setReplaySeekSeq(url.beat);
@@ -1228,7 +1248,14 @@ function NumbersCockpit({ id }: { id?: string }) {
     tabRef.current = nextTab;
     setTab(nextTab);
     if (nextTab === 'optimize') setOptimizeVisited(true);
+    if (nextTab === 'upgrade') setUpgradeVisited(true);
     syncUrl({ tab: nextTab });
+  }, [syncUrl]);
+
+  const handleUpgradeTargetChange = useCallback((key: string | null) => {
+    upgradeTargetRef.current = key;
+    setUpgradeTargetKey(key);
+    syncUrl({ target: key });
   }, [syncUrl]);
 
   const clearOptimizeHandoff = useCallback(() => setOptimizeHandoff(null), []);
@@ -1353,6 +1380,7 @@ function NumbersCockpit({ id }: { id?: string }) {
     { id: 'advisor', label: 'Advisor', icon: <Sparkles size={13} aria-hidden="true" />, count: measuredStrip.length || undefined },
     { id: 'coverage', label: 'Coverage', icon: <ShieldAlert size={13} aria-hidden="true" />, count: coverageTiers ? `${coverageTiers.modeledPct}%` : undefined },
     { id: 'optimize', label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" /> },
+    { id: 'upgrade', label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" /> },
   ];
 
   const tabPanelProps = (panelTab: NumbersTab) => ({
@@ -1383,6 +1411,20 @@ function NumbersCockpit({ id }: { id?: string }) {
           build={build}
           routeState={optimizeHandoff}
           onRouteStateConsumed={clearOptimizeHandoff}
+        />
+      </Suspense>
+    </div>
+  ) : null;
+
+  // Embedded Upgrade sub-tab: same lazy keep-alive behavior; target key is owned by the URL state.
+  const upgradePanel = (upgradeVisited || tab === 'upgrade') ? (
+    <div {...tabPanelProps('upgrade')} hidden={tab !== 'upgrade'}>
+      <Suspense fallback={<div className="numbers-optimize-loading" role="status">Loading upgrade planner…</div>}>
+        <UpgradeWorkspace
+          key={build.id}
+          build={build}
+          targetKey={upgradeTargetKey}
+          onTargetKeyChange={handleUpgradeTargetChange}
         />
       </Suspense>
     </div>
@@ -1638,7 +1680,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                 idPrefix="numbers-tab"
               />
             </div>
-            {tab === 'optimize' ? optimizePanel : (
+            {tab === 'optimize' ? optimizePanel : tab === 'upgrade' ? upgradePanel : (
               <div {...tabPanelProps(tab)}>
                 <div className="sim-empty">
                   <EmptyState icon={<Sparkles size={20} />} title="No creatures in this build yet" action={<Link to={`/build/${build.id}`} className="btn btn-primary">Open the workbench <ArrowRight size={14} /></Link>}>
@@ -1648,6 +1690,7 @@ function NumbersCockpit({ id }: { id?: string }) {
               </div>
             )}
             {tab !== 'optimize' && optimizePanel}
+            {tab !== 'upgrade' && upgradePanel}
           </>
         ) : result && e && credit ? (
           <>
@@ -2329,6 +2372,7 @@ function NumbersCockpit({ id }: { id?: string }) {
             )}
 
             {optimizePanel}
+            {upgradePanel}
 
             <div className="row-wrap numbers-foot-links">
               <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} aria-hidden="true" /> Playbook</Link>

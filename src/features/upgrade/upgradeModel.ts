@@ -59,6 +59,32 @@ export function targetKey(target: UpgradeTarget): string {
   return target.key;
 }
 
+/**
+ * Stable URL key for a restorable target (`saved:<id>` / `shared:<id>`). Pasted builds cannot be
+ * restored from a URL, so they return null and are kept in memory only.
+ */
+export function targetUrlKey(target: UpgradeTarget | null | undefined): string | null {
+  if (!target) return null;
+  if (target.kind === 'saved') return target.key;
+  if (target.kind === 'shared') return target.key;
+  return null;
+}
+
+/** Parse `?target=` back into target state; unknown/invalid keys return null (safe fallback). */
+export function targetStateFromTargetKey(key: string | null | undefined): UpgradeTargetState | null {
+  const raw = (key ?? '').trim();
+  if (!raw) return null;
+  if (raw.startsWith('saved:')) {
+    const buildId = raw.slice('saved:'.length).trim();
+    return buildId ? { kind: 'saved', buildId } : null;
+  }
+  if (raw.startsWith('shared:')) {
+    const recordId = raw.slice('shared:'.length).trim();
+    return recordId ? { kind: 'shared', recordId } : null;
+  }
+  return null;
+}
+
 export function buildSavedTarget(build: Build): SavedUpgradeTarget {
   return {
     kind: 'saved',
@@ -780,6 +806,56 @@ export function filterUpgradeGroupsBySlot(
   return groups
     .map((g) => ({ ...g, actions: g.actions.filter((a) => actionMatchesSlotFilter(a, filter)) }))
     .filter((g) => g.actions.length > 0);
+}
+
+/** Filter grouped actions by a free-text query (title, detail or category label). */
+export function filterUpgradeGroupsByQuery(
+  groups: readonly UpgradeActionGroup[],
+  query: string,
+): UpgradeActionGroup[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return groups.map((g) => ({ ...g, actions: [...g.actions] }));
+  const parts = q.split(/\s+/).filter(Boolean);
+  return groups
+    .map((g) => ({
+      ...g,
+      actions: g.actions.filter((a) => {
+        const haystack = `${a.title} ${a.detail} ${g.label}`.toLowerCase();
+        return parts.every((part) => haystack.includes(part));
+      }),
+    }))
+    .filter((g) => g.actions.length > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Target-first wizard steps
+// ---------------------------------------------------------------------------
+export type UpgradeWizardStep = 'target' | 'review' | 'apply';
+
+export const UPGRADE_WIZARD_STEPS: readonly { id: UpgradeWizardStep; label: string }[] = [
+  { id: 'target', label: 'Target' },
+  { id: 'review', label: 'Review plan' },
+  { id: 'apply', label: 'Apply' },
+];
+
+export function nextUpgradeWizardStep(step: UpgradeWizardStep): UpgradeWizardStep | null {
+  const idx = UPGRADE_WIZARD_STEPS.findIndex((s) => s.id === step);
+  return idx >= 0 && idx + 1 < UPGRADE_WIZARD_STEPS.length ? UPGRADE_WIZARD_STEPS[idx + 1].id : null;
+}
+
+export function prevUpgradeWizardStep(step: UpgradeWizardStep): UpgradeWizardStep | null {
+  const idx = UPGRADE_WIZARD_STEPS.findIndex((s) => s.id === step);
+  return idx > 0 ? UPGRADE_WIZARD_STEPS[idx - 1].id : null;
+}
+
+/** Effective wizard step: no target stays on Target; an on-target match shows Target unless Apply just ran. */
+export function resolveUpgradeWizardStep(
+  step: UpgradeWizardStep,
+  state: { hasTarget: boolean; onTarget: boolean },
+): UpgradeWizardStep {
+  if (!state.hasTarget) return 'target';
+  if (state.onTarget) return step === 'apply' ? 'apply' : 'target';
+  return step;
 }
 
 // ---------------------------------------------------------------------------
