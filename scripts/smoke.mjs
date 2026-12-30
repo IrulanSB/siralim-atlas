@@ -1,4 +1,4 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas v4.6.0 (with v4.7 unreleased storage):
+// End-to-end smoke checks and screenshots for Siralim Atlas v4.7.0:
 // v4.7 storage (saved builds in IndexedDB siralim-atlas-data with verified legacy migration + fallback,
 // rolling snapshots last 3, Settings restore rows, export reminder, browser storage estimate + Protect storage):
 // Builds landing (no Home nav; icon-only Builds/Codex topbar with pure Search icon + right Jobs/Account/Shortcuts/Settings; GitHub+Owner footer;
@@ -1141,7 +1141,7 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '4.6.0' && META.version === '4.6.0', `package.json + meta.json report version 4.6.0: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '4.7.0' && META.version === '4.7.0', `package.json + meta.json report version 4.7.0: package=${PACKAGE.version} meta=${META.version}`);
 
     const brandLink = page.locator('.brand');
     assert((await brandLink.getAttribute('aria-label')) === 'Siralim Atlas — Builds' && (await brandLink.getAttribute('href')) === '#/builds', 'brand mark links to Builds landing');
@@ -3618,7 +3618,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.6.0', `backup format/version/appVersion 4.6.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.7.0', `backup format/version/appVersion 4.7.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     const backupPrefKeys = Object.keys(backupJson.prefs || {});
     assert(!Object.keys(backupJson).some((k) => /snapshot/i.test(k)) && !backupPrefKeys.some((k) => /snapshot/i.test(k)), 'slim backup excludes build snapshots (separate from builds/prefs)');
@@ -3820,7 +3820,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.6\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.6.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 4\.7\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.7.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -3939,7 +3939,7 @@ try {
       await impCtx.close();
     }
 
-    ok('Settings v4.6.0 + v4.7 storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + Protected status + Protect storage + InfoTip, Build snapshots list (N of 3 kept + rows + Restore) + export reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v4.6.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v4.6.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.7 storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + Protected status + Protect storage + InfoTip, Build snapshots list (N of 3 kept + rows + Restore) + export reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v4.7.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v4.7.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 

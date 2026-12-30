@@ -141,7 +141,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Builds/Shared master-detail rail + collapse memory; Compare inline setup + Details rail;
   no GitHub Releases links. Worker ≥6a08371 is required for the v4.4+ frontend (deployed
   2026-12-28 as version `de6fa98b-6499-4e07-a668-10284f4ec0df`, unchanged for the
-  frontend-only v4.5.0 and v4.6.0 releases published 2026-12-29).
+  frontend-only v4.5.0, v4.6.0 and v4.7.0 releases published 2026-12-29).
 - Removed things stay removed (Team tab, bottom job strip, home view toggles, legacy
   `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home nav/route, Tutorial
   route/media/scripts, public Shared status segments/pending rows, build-JSON sharing/export,
