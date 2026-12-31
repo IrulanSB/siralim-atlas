@@ -895,6 +895,12 @@ function NumbersCockpit({ id }: { id?: string }) {
   const syncUrl = useCallback((patch?: {
     tab?: NumbersTab; beat?: number | null; rng?: ReplayRngMode; scenario?: string | null; target?: string | null;
   }) => {
+    // Never rewrite the URL once another route/navigation has taken over the hash (e.g. a lazy
+    // route transition keeps this page mounted for a beat; a scrollspy update must not hijack it).
+    if (typeof window !== 'undefined') {
+      const livePath = window.location.hash.replace(/^#/, '').split('?')[0].split('#')[0];
+      if (livePath !== location.pathname) return;
+    }
     const nextTab = patch?.tab ?? tabRef.current;
     const nextBeat = patch && 'beat' in patch
       ? patch.beat ?? null

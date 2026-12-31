@@ -1137,9 +1137,13 @@
 
 /* Keep in-panel sticky bars clear of the compact Numbers toolbar. */
 .numbers-page .up-sticky { top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px)); }
-.numbers-page .opt-config {
-  top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 6px);
-  max-height: max(300px, calc(100vh - var(--workspace-h, 34px) - var(--numbers-sticky-h, 0px) - var(--header-h, 36px) - 74px));
+/* Desktop-only: at <=680px the Optimize layout stacks (.opt-config is static and
+   unconstrained), so keep the sticky rail height rule out of the phone layout. */
+@media (min-width: 681px) {
+  .numbers-page .opt-config {
+    top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 6px);
+    max-height: max(300px, calc(100vh - var(--workspace-h, 34px) - var(--numbers-sticky-h, 0px) - var(--header-h, 36px) - 74px));
+  }
 }
 @media (max-width: 680px) {
   .numbers-page .opt-mobile-switch { top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 2px); }

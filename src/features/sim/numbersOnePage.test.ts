@@ -196,8 +196,15 @@ describe('one-page Numbers page structure (source guard)', () => {
     expect(src).not.toContain('numbers-tab-panel');
     expect(src).not.toContain('numbers-tabsbar');
     expect(src).not.toContain('id="numbers-tab-tab');
+    // URL sync must not hijack a route transition while a lazy route is loading.
+    expect(src).toContain('if (livePath !== location.pathname) return;');
     const stickySrc = readPage('numbersSticky.tsx');
     expect(stickySrc).not.toContain('role="tab');
     expect(stickySrc).not.toContain('aria-selected');
+    // Desktop-only Optimize config-rail sizing must not override optimize.css's <=680px reset.
+    const css = readPage('numbers.css');
+    expect(css).toMatch(/@media \(min-width: 681px\) \{\s*\.numbers-page \.opt-config \{/);
+    const optCss = readPage('optimize.css');
+    expect(optCss).toMatch(/\.opt-config \{ order: 3; position: static; top: auto; max-height: none; overflow: visible; width: 100%; \}/);
   });
 });
