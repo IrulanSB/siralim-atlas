@@ -11,7 +11,8 @@ import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
 import { InfoTip } from './components/InfoTip';
 import { EXTERNAL_LINKS } from './lib/externalLinks';
-import { TopbarJobs } from './features/sim/optimize/OptimizeJobsStrip';
+import { OptimizeJobToastHost } from './features/sim/optimize/OptimizeJobsStrip';
+import { TopbarIcon } from './components/TopbarIcon';
 import { CloudSyncProvider } from './features/account/CloudSyncProvider';
 import { AccountMenu } from './features/account/AccountMenu';
 import { SaveChip } from './features/settings/SaveChip';
@@ -154,7 +155,7 @@ function useSlidingGlider(
       if (activeRect.width === 0 || hostRect.width === 0) { hide(); return; }
       const x = activeRect.left - hostRect.left + inset;
       const w = Math.max(0, activeRect.width - inset * 2);
-      const y = yMode === 'bottom' ? activeRect.bottom - hostRect.top - 2 : 0;
+      const y = yMode === 'bottom' ? hostRect.height - 2 : 0;
       apply({
         '--glider-x': `${x}px`,
         '--glider-y': `${y}px`,
@@ -246,7 +247,7 @@ function Topbar({
   const { pathname } = useLocation();
   const buildsActive = isBuildsSectionPath(pathname);
   const codexActive = pathname.startsWith('/codex');
-  const glider = useSlidingGlider('.topnav-link.is-active', [pathname], 'bottom', 10);
+  const glider = useSlidingGlider('.topnav-link.is-active', [pathname], 'bottom', 6);
   const paletteShortcutLabel = modKey === '⌘' ? '⌘K' : 'Ctrl+K';
   const settingsShortcutLabel = modKey === '⌘' ? '⌘,' : 'Ctrl+,';
   return (
@@ -265,7 +266,7 @@ function Topbar({
               aria-label="Builds"
               aria-current={buildsActive ? 'page' : undefined}
             >
-              <Hammer size={15} aria-hidden="true" />
+              <TopbarIcon icon={Hammer} />
             </Link>
           </InfoTip>
           <InfoTip asChild content="Codex" placement="bottom">
@@ -275,7 +276,7 @@ function Topbar({
               aria-label="Codex"
               aria-current={codexActive ? 'page' : undefined}
             >
-              <Library size={15} aria-hidden="true" />
+              <TopbarIcon icon={Library} />
             </Link>
           </InfoTip>
           <span className="topnav-glider" aria-hidden="true" style={glider.style} />
@@ -289,7 +290,7 @@ function Topbar({
               aria-haspopup="dialog"
               onClick={onOpenPalette}
             >
-              <Search size={15} aria-hidden="true" />
+              <TopbarIcon icon={Search} />
             </button>
           </InfoTip>
           <InfoTip asChild content="Riddle solver (Alt+R)" placement="bottom">
@@ -301,14 +302,12 @@ function Topbar({
               aria-haspopup="dialog"
               onClick={onOpenRiddle}
             >
-              <Puzzle size={15} aria-hidden="true" />
+              <TopbarIcon icon={Puzzle} />
             </button>
           </InfoTip>
         </div>
         <div className="topbar-tools topbar-tools-right">
           <SaveChip />
-          <TopbarJobs />
-          <AccountMenu />
           <InfoTip asChild content="Keyboard shortcuts (?)" placement="bottom">
             <button
               type="button"
@@ -318,9 +317,10 @@ function Topbar({
               aria-haspopup="dialog"
               onClick={onOpenShortcuts}
             >
-              <Keyboard size={15} aria-hidden="true" />
+              <TopbarIcon icon={Keyboard} />
             </button>
           </InfoTip>
+          <AccountMenu />
           <InfoTip asChild content={settingsShortcutLabel === '⌘,' ? 'Settings (⌘,)' : 'Settings (Ctrl+,)'} placement="bottom">
             <button
               type="button"
@@ -330,7 +330,7 @@ function Topbar({
               aria-keyshortcuts={settingsShortcutLabel === '⌘,' ? 'Meta+,' : 'Control+,'}
               onClick={onOpenSettings}
             >
-              <Settings size={15} aria-hidden="true" />
+              <TopbarIcon icon={Settings} />
             </button>
           </InfoTip>
         </div>
@@ -353,7 +353,7 @@ function MobileNav() {
           aria-label="Builds"
           aria-current={buildsActive ? 'page' : undefined}
         >
-          <Hammer size={18} aria-hidden="true" />
+          <TopbarIcon icon={Hammer} size={18} />
         </Link>
       </InfoTip>
       <InfoTip asChild content="Codex" placement="top">
@@ -363,7 +363,7 @@ function MobileNav() {
           aria-label="Codex"
           aria-current={codexActive ? 'page' : undefined}
         >
-          <Library size={18} aria-hidden="true" />
+          <TopbarIcon icon={Library} size={18} />
         </Link>
       </InfoTip>
       <span className="mobile-nav-glider" aria-hidden="true" style={glider.style} />
@@ -478,6 +478,7 @@ function RoutedApp() {
         onOpenRiddle={openRiddle}
         onOpenShortcuts={openShortcuts}
       />
+      <OptimizeJobToastHost />
       <StorageHintsEffects />
       <div className={`app-main${inBuild ? ' is-build' : ''}`}>
         <Suspense fallback={<RouteFallback />}>

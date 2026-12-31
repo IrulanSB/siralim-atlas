@@ -131,13 +131,12 @@ describe('command palette index + search', () => {
     expect(labels(tools.items)).toEqual(['Numbers', 'Optimize', 'Upgrade', 'Playbook', 'Compare', 'Share', 'Submit']);
     expect(tools.items.every((i) => i.action.type === 'build-tool' && i.action.buildId === null && i.hint === 'Pick a build')).toBe(true);
     expect(actions.label).toBe('Actions');
-    expect(labels(actions.items)).toEqual(['New build', 'Import build', 'Riddle solver', 'Keyword search', 'Submit build', 'Export backup', 'Open settings', 'Check updates']);
+    expect(labels(actions.items)).toEqual(['New build', 'Import build', 'Riddle solver', 'Submit build', 'Export backup', 'Open settings', 'Check updates']);
     const byLabel = (label: string) => actions.items.find((i) => i.label === label);
     expect(byLabel('New build')?.action).toEqual({ type: 'new-build' });
     expect(byLabel('Import build')?.action).toEqual({ type: 'navigate', to: '/builds?import=1' });
     expect(byLabel('Riddle solver')?.action).toEqual({ type: 'open-riddle' });
     expect(byLabel('Riddle solver')?.shortcut).toEqual(['Alt', 'R']);
-    expect(byLabel('Keyword search')?.action).toEqual({ type: 'open-keywords' });
     expect(byLabel('Submit build')?.action).toEqual({ type: 'build-tool', tool: 'submit', buildId: null });
     expect(byLabel('Export backup')?.action).toEqual({ type: 'export-backup' });
     expect(byLabel('Open settings')?.action).toEqual({ type: 'navigate', to: '/settings' });
@@ -164,7 +163,7 @@ describe('command palette index + search', () => {
       { id: 'all', label: 'All', count: total },
       { id: 'places', label: 'Places', count: 5 },
       { id: 'tools', label: 'Tools', count: 7 },
-      { id: 'actions', label: 'Actions', count: 8 },
+      { id: 'actions', label: 'Actions', count: 7 },
       { id: 'settings', label: 'Settings', count: SETTINGS_SECTIONS.length },
       { id: 'data-tools', label: 'Data tools', count: 9 },
     ]);
@@ -375,7 +374,7 @@ describe('command palette index + search', () => {
     const actionsScope = searchCommandIndex(idx, '', { scope: 'actions' });
     expect(actionsScope.groups.map((g) => g.id)).toEqual(['actions', 'tools']);
     expect(actionsScope.typeTabs).toEqual([
-      { id: 'all', label: 'All', count: 15 }, { id: 'actions', label: 'Actions', count: 8 }, { id: 'tools', label: 'Tools', count: 7 },
+      { id: 'all', label: 'All', count: 14 }, { id: 'actions', label: 'Actions', count: 7 }, { id: 'tools', label: 'Tools', count: 7 },
     ]);
     expect(searchCommandIndex(idx, 'numbers', { scope: 'actions' }).groups.map((g) => g.id)).toEqual(['tools']);
     expect(searchCommandIndex(idx, 'update', { scope: 'actions' }).groups[0].items[0].label).toBe('Check updates');

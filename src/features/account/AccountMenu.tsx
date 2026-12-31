@@ -4,6 +4,7 @@ import { LogOut, RefreshCw, User } from 'lucide-react';
 import { logout } from '../../lib/accountApi';
 import { initials } from '../../lib/format';
 import { InfoTip } from '../../components/InfoTip';
+import { TopbarIcon } from '../../components/TopbarIcon';
 import { useAccountSyncSummary, useCloudSyncStatus } from './CloudSyncProvider';
 import './account.css';
 
@@ -51,7 +52,7 @@ export function AccountMenu() {
           aria-current={pathname === '/profile' ? 'page' : undefined}
           onClick={() => navigate('/profile')}
         >
-          <User size={15} aria-hidden="true" />
+          <TopbarIcon icon={User} />
         </button>
       </InfoTip>
     );
@@ -95,7 +96,7 @@ export function AccountMenu() {
           aria-controls="topbar-account-menu"
           onClick={() => setOpen((value) => !value)}
         >
-          <span className="topbar-account-avatar" aria-hidden="true">{initials(name)}</span>
+          <TopbarIcon icon={User} />
           {hasAttention ? <span className="topbar-account-dot" aria-hidden="true" /> : null}
         </button>
       </InfoTip>

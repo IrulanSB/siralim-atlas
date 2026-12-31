@@ -7,7 +7,6 @@ import {
   Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Swords, Upload, Wand2, Wrench, X,
   type LucideIcon,
 } from 'lucide-react';
-import { useKeywordSearch } from '../search/KeywordSearchContext';
 import type { Build } from '../../lib/types';
 import { useAppData, useEnsureAppDataShards } from '../../lib/data';
 import { useBuildActions, useBuildsList } from '../../lib/store';
@@ -134,7 +133,6 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
   const { data, index: dataIndex } = useAppData();
   const navigate = useNavigate();
   const location = useLocation();
-  const { openKeywordSearch } = useKeywordSearch();
 
   const [render, setRender] = useState(open);
   // Only subscribe to build edits while the palette is open or animating closed.
@@ -413,11 +411,6 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
         onClose();
         onOpenRiddle?.();
         return;
-      case 'open-keywords':
-        recordRecent(item.id);
-        onClose();
-        openKeywordSearch({ mode: 'browse' });
-        return;
       case 'check-updates': {
         if (updateChecking) return;
         recordRecent(item.id);
@@ -450,7 +443,7 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
       default:
         return;
     }
-  }, [builds, createBuild, focusInput, navigate, onClose, onOpenRiddle, openKeywordSearch, pendingTool, performBuildTool, query, recordRecent, scope, type, updateChecking]);
+  }, [builds, createBuild, focusInput, navigate, onClose, onOpenRiddle, pendingTool, performBuildTool, query, recordRecent, scope, type, updateChecking]);
 
   const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {

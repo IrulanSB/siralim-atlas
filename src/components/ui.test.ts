@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement as h } from 'react';
 import { describe, expect, it } from 'vitest';
+import { Search } from 'lucide-react';
 import {
   clampStepperValue, commitStepperDraft, isStepperDraftAllowed, Modal, parseStepperDraft, stepStepperValue,
 } from './ui';
@@ -17,6 +18,7 @@ import {
 import GameIcon, { DEFAULT_GAME_ICON_SIZE, iconMonogram, prettifyIconId } from './GameIcon';
 import { SourceBadge } from './SourceCard';
 import { GlossaryTerm, GlossaryText } from './GlossaryText';
+import { TOPBAR_ICON_STROKE, TopbarIcon } from './TopbarIcon';
 import {
   HOVER_BRIDGE_MARGIN_PX, HOVER_LEAVE_GRACE_MS, InfoTip, InfoTipActions, InfoTipRow, INITIAL_INFO_TIP_STATE,
   findNestedTipHost, infoTipAllowsHover, infoTipReducer, isPointNearTipCluster, resolveTipPosition,
@@ -25,7 +27,7 @@ import {
 import { InfoTip as ObsidianInfoTip } from './obsidian';
 import { InfoTip as UiInfoTip } from './ui';
 import {
-  AnointmentPips, BulkSweep, ForgeMark, FusionSigil, GemFacets, InkSaveSigil, OrderBadge, PrintSeal,
+  AnointmentPips, BulkSweep, ForgeMark, FusionSigil, GemFacets, OrderBadge, PrintSeal,
   SCRYING_ARC_LENGTH, SCRYING_ARC_RADIUS, SCRYING_NOTCHES, ScryingRing, SlotEquip, SpecSeal, StampCheck, StatTick,
   SummonRing, clampScryingPct, classTint, phaseIndexFor, scryingLitNotches,
 } from './Motion';
@@ -410,17 +412,6 @@ describe('GameIcon + Motion', () => {
     expect(hidden).not.toContain('role=');
     expect(hidden).not.toContain('aria-valuenow');
 
-    const saved = html(createElement(InkSaveSigil, { state: 'saved' }));
-    expect(saved).toContain('ink-save-sigil is-saved');
-    expect(saved).toContain('ink-save-check');
-    expect(saved).toContain('aria-label="Changes saved"');
-    expect(html(createElement(InkSaveSigil, { state: 'saving' }))).toContain('ink-save-wave');
-    const error = html(createElement(InkSaveSigil, { state: 'error', 'aria-hidden': true }));
-    expect(error).toContain('ink-save-x');
-    expect(error).toContain('aria-hidden="true"');
-    expect(error).not.toContain('role="img"');
-    expect(html(createElement(InkSaveSigil, { state: 'idle' }))).toContain('ink-save-idle');
-
     const pips = html(createElement(AnointmentPips, { count: 5, cap: 4, bonus: 1 }));
     expect((pips.match(/class="motion-pip[ "]/g) ?? []).length).toBe(5);
     expect(pips).toContain('class="motion-pip is-filled is-bonus"');
@@ -763,6 +754,18 @@ describe('InfoTip behavior + accessibility', () => {
     expect(term).not.toMatch(/\btitle=/);
     expect(term).toContain('role="dialog"');
     expect(term).toContain('href="#/codex?entry=term%3Abrimstone"');
+  });
+});
+
+describe('TopbarIcon', () => {
+  it('renders one lucide family with fixed stroke, size and decorative aria', () => {
+    const icon = html(createElement(TopbarIcon, { icon: Search }));
+    expect(icon).toContain('lucide lucide-search');
+    expect(icon).toContain('width="16"');
+    expect(icon).toContain('height="16"');
+    expect(icon).toContain(`stroke-width="${TOPBAR_ICON_STROKE}"`);
+    expect(icon).toContain('aria-hidden="true"');
+    expect(html(createElement(TopbarIcon, { icon: Search, size: 18 }))).toContain('width="18"');
   });
 });
 

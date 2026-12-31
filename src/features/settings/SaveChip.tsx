@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, RefreshCw, Save } from 'lucide-react';
 import { InfoTip } from '../../components/InfoTip';
+import { TopbarIcon } from '../../components/TopbarIcon';
 import { useSaveStatuses } from '../../lib/store';
 import { readSaveIndicatorFromStorage, type SaveIndicatorState } from '../../lib/saveStatus';
 import { settingsSectionPath } from './settingsSections';
@@ -56,7 +57,7 @@ export function SaveChip() {
         aria-label={aria}
         onClick={() => navigate(settingsSectionPath('storage'))}
       >
-        <Icon size={13} aria-hidden="true" className={indicator.kind === 'saving' ? 'is-spinning' : undefined} />
+        <TopbarIcon icon={Icon} className={indicator.kind === 'saving' ? 'is-spinning' : undefined} />
         <span className="topbar-save-chip-label">{indicator.label}</span>
       </button>
     </InfoTip>

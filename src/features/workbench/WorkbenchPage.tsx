@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, FileQuestion,
-  MoreHorizontal, PanelRightOpen, Pencil, Search, Share2, Send, Sparkles, Trash2, Undo2, X,
+  MoreHorizontal, PanelRightOpen, Pencil, Share2, Send, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
-import { useKeywordSearch } from '../search/KeywordSearchContext';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
 import { buildSemanticFingerprint } from '../../lib/buildFingerprint';
@@ -27,7 +26,6 @@ import type {
 import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { InfoTip } from '../../components/InfoTip';
 import { EmptyState, Modal } from '../../components/ui';
-import { InkSaveSigil } from '../../components/Motion';
 import { GameIcon } from '../../components/GameIcon';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
 import { describePicker } from './pickerConfig';
@@ -378,11 +376,6 @@ function resolveMaxAction(actionId: MaximizeOptionId, build: Build, data: AppDat
   }
 }
 
-function formatSavedTime(at: number): string {
-  const d = new Date(at);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 // ---------------------------------------------------------------------------
 // Slot clipboard payloads + helpers
 // ---------------------------------------------------------------------------
@@ -559,7 +552,6 @@ export function WorkbenchPage() {
   const {
     updateBuild, patchBuild, duplicateBuild, deleteBuildWithUndo, undoBuild, redoBuild, canUndo, canRedo,
   } = useBuilds();
-  const { openKeywordSearch } = useKeywordSearch();
   const copyPrompt = useAcquisitionCopyPrompt();
   const buildRef = useRef<Build | null>(null);
   const prevPartyRef = useRef<PartySlot[] | null>(null);
@@ -615,7 +607,6 @@ export function WorkbenchPage() {
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
   const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
   const [specSealKey, setSpecSealKey] = useState(0);
-  const [savedPulsing, setSavedPulsing] = useState(false);
 
   const lastSlotRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -633,7 +624,6 @@ export function WorkbenchPage() {
   const flashTimerRef = useRef<number | null>(null);
   const fieldFlashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const jumpTimerRef = useRef<number | null>(null);
-  const prevSaveStateRef = useRef(saveStatus.state);
   const pickerRef = useRef<PickerRequest | null>(null);
   pickerRef.current = picker;
   const dockCollapsedRef = useRef(dockCollapsed);
@@ -752,17 +742,6 @@ export function WorkbenchPage() {
       document.removeEventListener('keydown', onKey);
     };
   }, [actionsOpen]);
-
-  // Saved ink pulse: replay the ink sigil settle whenever a save completes.
-  useEffect(() => {
-    const prev = prevSaveStateRef.current;
-    prevSaveStateRef.current = saveStatus.state;
-    if (saveStatus.state === 'saved' && prev === 'saving') {
-      setSavedPulsing(true);
-      const timer = window.setTimeout(() => setSavedPulsing(false), 900);
-      return () => window.clearTimeout(timer);
-    }
-  }, [saveStatus.state, saveStatus.at]);
 
   useEffect(() => { writeDockCollapsed(dockCollapsed); }, [dockCollapsed]);
 
@@ -2460,18 +2439,6 @@ export function WorkbenchPage() {
   }
 
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
-  const savedLabel = saveStatus.state === 'saving'
-    ? 'Saving…'
-    : saveStatus.state === 'error'
-      ? 'Not saved'
-      : saveStatus.at
-        ? `Saved ${formatSavedTime(saveStatus.at)}`
-        : 'Saved';
-  const saveStatusTitle = saveStatus.state === 'error'
-    ? `Changes could not be saved${saveStatus.error ? `: ${saveStatus.error.replace(/\.+$/, '')}` : ''}.`
-    : saveStatus.state === 'saving'
-      ? 'Saving changes…'
-      : 'Changes save automatically.';
   const submitHref = `/build/${encodeURIComponent(build.id)}/submit`;
 
   const handleDuplicate = () => {
@@ -2627,20 +2594,6 @@ export function WorkbenchPage() {
 
             {tabs}
 
-            <div
-              className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
-              data-save-pulse={savedPulsing ? 'on' : 'off'}
-            >
-              <InkSaveSigil
-                key={`${saveStatus.state}:${saveStatus.at ?? 0}:${savedPulsing ? 'p' : 's'}`}
-                state={saveStatus.state === 'saving' ? 'saving' : saveStatus.state === 'error' ? 'error' : 'saved'}
-                size={15}
-                aria-hidden
-              />
-              <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
-              <span className="sr-only">{saveStatusTitle}</span>
-            </div>
-
             {dockCollapsed || narrowViewport ? (
               <InfoTip asChild content="Open inspector" placement="bottom">
                 <button
@@ -2653,15 +2606,6 @@ export function WorkbenchPage() {
                 </button>
               </InfoTip>
             ) : null}
-
-            <button
-              type="button"
-              className="icon-btn wb-head-keywords"
-              onClick={() => openKeywordSearch({ mode: 'browse' })}
-              aria-label="Search keywords: traits, spells, perks, terms, statuses and properties"
-            >
-              <Search size={14} aria-hidden="true" />
-            </button>
 
             <div className="wb-head-more" ref={actionsRef}>
               <button

@@ -31,21 +31,6 @@
   background: #1b211c;
   border-color: var(--obs-gold-line-strong);
 }
-.topbar-account-avatar {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--obs-gold-line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--gold-dim);
-  color: var(--gold-bright);
-  font: 700 11px/1 var(--font-mono);
-  letter-spacing: 0;
-}
-.topbar-tool.topbar-account:hover .topbar-account-avatar { border-color: var(--gold-bright); }
 .topbar-account-dot {
   position: absolute;
   top: 3px;
@@ -934,10 +919,6 @@
   .topbar-tools .topbar-tool.topbar-account {
     width: 40px;
     padding: 0;
-  }
-  .topbar-account-avatar {
-    width: 24px;
-    height: 24px;
   }
   .topbar-account-dot { top: 6px; right: 6px; }
   .topbar-account-menu {

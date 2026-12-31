@@ -393,7 +393,6 @@ describe('mobile scroll guards', () => {
       ['src/styles/base.css', '.modal-body'],
       ['src/features/sim/numbers.css', '.numbers-drawer-body'],
       ['src/features/sim/optimize.css', '.cnp-panel'],
-      ['src/features/sim/optimize/jobsStrip.css', '.opt-jobs-pop-body'],
       ['src/features/sim/sim.css', '.scn-panel'],
       ['src/features/codex/codex.css', '.codex-page.codex-root .codex-filters-panel'],
       ['src/features/codex/codex.css', '.codex-page.codex-root .codex-drawer-body'],

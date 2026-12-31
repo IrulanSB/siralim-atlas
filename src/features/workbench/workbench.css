@@ -96,20 +96,6 @@
 .wb-head-undo { flex: none; display: inline-flex; align-items: center; gap: 0; }
 .wb-head-undo .icon-btn { width: 22px; height: 22px; }
 .wb-head-undo .icon-btn:disabled { opacity: 0.32; }
-.wb-saved {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.wb-saved.is-saving { color: var(--gold-bright); }
-.wb-saved.is-error { color: var(--danger); }
-.wb-saved svg { flex: none; }
-.wb-saved-text { font-variant-numeric: tabular-nums; }
-.wb-saved-export { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; font-size: inherit; }
 .wb-head-checks { flex: none; display: inline-flex; align-items: center; }
 .wb-legal-pill {
   display: inline-flex;
@@ -136,7 +122,6 @@
 .wb-head-maximize .mxm-trigger { height: 24px; padding: 0 6px; font-size: 11px; }
 .wb-head-more { position: relative; flex: none; }
 .wb-head-more-btn { width: 24px; height: 24px; }
-.wb-head-keywords { width: 24px; height: 24px; flex: none; }
 .wb-how-link {
   display: inline-flex;
   align-items: center;
@@ -190,7 +175,6 @@
 .wb-head-more-sep { height: 1px; margin: 3px 2px; background: var(--obs-line-strong); }
 
 @media (max-width: 1180px) {
-  .wb-saved-text { display: none; }
   .wb-name-field { flex-basis: 128px; }
   .wb-head .build-nav-tab { padding: 0 6px; font-size: 11px; }
 }
@@ -215,9 +199,6 @@
 }
 @media (max-width: 420px) {
   .wb-head-undo { display: none; }
-}
-@media (max-width: 380px) {
-  .wb-head .wb-saved { display: none; }
 }
 
 /* ==========================================================================
@@ -1736,7 +1717,6 @@
    ========================================================================== */
 .wb-head .build-nav-tabbar { flex: 1 1 auto; min-width: 0; height: 100%; }
 .wb-head .build-nav-tabs { flex: 1 1 auto; }
-.wb-saved-text { font-size: 11px; }
 /* Keep the workspace rail scrollable inside the merged header when six tabs are squeezed. */
 @media (min-width: 901px) and (max-width: 1100px) {
   .wb-head { padding: 0 6px; gap: 4px; }
@@ -1971,7 +1951,6 @@
   .wb-name-field { flex: 0 1 84px; min-width: 56px; }
   .wb-spec-chip { max-width: 30px; padding: 0 5px; }
   .wb-spec-chip-label { display: none; }
-  .wb-saved-text { display: none; }
   .wb-head-more-btn { width: 28px; height: 28px; }
   .wb-head-more-pop {
     position: fixed;

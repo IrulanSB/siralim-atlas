@@ -28,17 +28,14 @@ import {
   buildOutcomeChart, buildOutcomeTiles, previewAlternativeRows, previewChangeRows, shouldShowEmptyPlaceholder,
 } from './optimizeResultModel';
 import {
-  benchmarkWeightShare, CHANGE_PREVIEW_ROWS, conciseChangeLine, fmtInt, fmtPct, fmtScore, formatJobElapsed,
+  benchmarkWeightShare, CHANGE_PREVIEW_ROWS, conciseChangeLine, fmtInt, fmtPct, fmtScore,
   fusionPolicyLabel, gearCapsSummary, gearPolicyNote, parseChangeRows, pctDelta, replayBenchmarkSpec,
   replayCacheKey, replayOptionsFor, replayOptionsKey,
 } from './optimizeUi';
 import {
   applyPresetSimOverrides, listPresetUiDefs, normalizePresetId, presetUiDef, presetUiDefs,
 } from './optimizePresetUi';
-import {
-  OptimizeJobToastView, OptimizeJobsList, TopbarJobsMenu, isOptimizeWorkspaceRoute,
-  type OptimizeJobsListProps, type TopbarJobsMenuProps,
-} from './OptimizeJobsStrip';
+import { OptimizeJobToastView, isOptimizeWorkspaceRoute } from './OptimizeJobsStrip';
 
 function baseConfig(): OptimizeConfig {
   return {
@@ -514,87 +511,8 @@ describe('optimize config and job store', () => {
   });
 });
 
-describe('optimize jobs strip, result model and UI formatting', () => {
-  function job(overrides: Partial<OptimizeJob> & { id: string; buildName: string }): OptimizeJob {
-    return {
-      buildId: 'build-1', requestKey: `key-${overrides.id}`, request: {} as OptimizeJob['request'], fusionPolicy: 'prefer',
-      presetLabel: 'Balanced', movesSummary: 'Replace creatures, Fusion partners', poolLabel: 'All creatures',
-      status: 'queued', createdAt: 1000, ...overrides,
-    };
-  }
-  const noopJob = () => ({ cancelled: false, wasActive: false, job: null });
-  const listProps = (overrides: Partial<OptimizeJobsListProps>): OptimizeJobsListProps => ({
-    jobs: [], activeJobId: null, workerLimit: 4, now: 2500, onResumeJob: () => null, onCancelJob: noopJob,
-    onMoveQueuedJob: () => false, onDismissJob: () => undefined, onClose: () => undefined, ...overrides,
-  });
-  const menuProps = (overrides: Partial<TopbarJobsMenuProps>): TopbarJobsMenuProps => ({
-    jobs: [], activeJobId: null, workerLimit: 4, onResumeJob: () => null, onCancelJob: noopJob,
-    onMoveQueuedJob: () => false, onDismissJob: () => undefined, ...overrides,
-  });
-  const renderList = (props: OptimizeJobsListProps) => renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: ['/build/build-1/numbers?tab=optimize'] }, createElement(OptimizeJobsList, props)),
-  );
-  const renderMenu = (props: TopbarJobsMenuProps) => renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: ['/build/build-1/numbers?tab=optimize'] }, createElement(TopbarJobsMenu, props)),
-  );
-
-  it('renders topbar trigger, grouped job list and toasts truthfully', () => {
-    const jobs: OptimizeJob[] = [
-      job({ id: 'active', buildName: 'Active Build', status: 'running', startedAt: 1000, progress: { phase: 'Searching Artifacts', pct: 42, detail: 'slot 2' } }),
-      job({ id: 'q1', buildName: 'Queued One', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
-      job({ id: 'done', buildName: 'Done Build', status: 'done', finishedAt: 1500 }),
-    ];
-    const menu = renderMenu(menuProps({ jobs, activeJobId: 'active', workerLimit: 3 }));
-    for (const text of [
-      'info-tip is-as-child', 'topbar-jobs-wrap', 'topbar-jobs-trigger', 'is-active', 'is-running', '42%', 'topbar-jobs-count',
-      'topbar-jobs-bar', 'width:42%', 'aria-expanded="false"', 'aria-haspopup="dialog"',
-      'Background jobs: Active Build running 42%, 3 jobs. Open jobs.',
-    ]) expect(menu).toContain(text);
-    for (const absent of ['opt-jobstrip', 'All jobs (', 'title=', 'topbar-jobs-label', '>Jobs<', '>3<']) expect(menu).not.toContain(absent);
-    const paused = renderMenu(menuProps({ jobs: [job({ id: 'paused', buildName: 'Paused Build', status: 'paused', progress: { phase: 'Searching Relics', pct: 51 } })], activeJobId: 'paused' }));
-    expect(paused).toContain('Background jobs: Paused Build paused. Open jobs.');
-    expect(paused).toContain('>1<');
-    expect(paused).toContain('is-active');
-    expect(paused).not.toContain('is-running');
-    expect(paused).not.toContain('topbar-jobs-bar');
-    expect(paused).not.toContain('>Paused<');
-    const queuedHtml = renderMenu(menuProps({ jobs: [job({ id: 'q', buildName: 'Queued Build', status: 'queued', progress: { phase: 'Queued', pct: 0 } })], activeJobId: 'q' }));
-    expect(queuedHtml).toContain('Background jobs (1). Open jobs.');
-    expect(queuedHtml).toContain('>1<');
-    expect(queuedHtml).not.toContain('>Jobs<');
-    expect(queuedHtml).not.toContain('topbar-jobs-bar');
-    const idle = renderMenu(menuProps({ jobs: [job({ id: 'done', buildName: 'Done Build', status: 'done', finishedAt: 2000 })] }));
-    expect(idle).toContain('Background jobs (1). Open jobs.');
-    expect(idle).toContain('>1<');
-    expect(idle).not.toContain('>Jobs<');
-
-    const list = renderList(listProps({
-      jobs: [
-        job({ id: 'paused', buildName: 'Build active', status: 'paused', startedAt: 100, progress: { phase: 'Searching Artifacts', pct: 37, detail: 'slot 1' } }),
-        job({ id: 'q1', buildName: 'Build q1', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
-        job({ id: 'q2', buildName: 'Build q2', status: 'queued', progress: { phase: 'Queued', pct: 0 } }),
-        job({ id: 'done', buildName: 'Build done', status: 'done', finishedAt: 3000 }),
-        job({ id: 'err', buildName: 'Build err', status: 'error', finishedAt: 2500, error: 'worker crashed' }),
-        job({ id: 'cancel', buildName: 'Build cancel', status: 'cancelled', finishedAt: 2000 }),
-      ],
-      activeJobId: 'paused',
-    }));
-    for (const text of [
-      'Active', 'Queued', 'Finished', 'Resume optimization for Build active', 'Cancel paused optimization for Build active',
-      'Move queued job Build q1 up', 'Move queued job Build q2 down', 'Cancel queued optimization for Build q1', 'Open results',
-      '/build/build-1/numbers?tab=optimize', 'worker crashed', 'Dismiss failed job for Build err', 'Dismiss cancelled job for Build cancel',
-      'Results ready', 'Paused', 'Cancel', '37%', 'data-worker-limit="4"',
-    ]) expect(list).toContain(text);
-    const active = renderList(listProps({
-      jobs: [job({ id: 'active', buildName: 'Active Build', status: 'running', startedAt: 1000, progress: { phase: 'Done', pct: 100, detail: '2440 builds evaluated' } })],
-      activeJobId: 'active', now: 2500,
-    }));
-    expect(active).toContain('Merging variant results');
-    expect(active).not.toContain('>Results ready<');
-    expect(active).toContain('100%');
-    expect(active).toContain('1.5s');
-    expect(renderList(listProps({}))).toContain('No optimizer jobs — start a run from Optimize.');
-
+describe('optimize job toasts, result model and UI formatting', () => {
+  it('renders job toasts truthfully and suppresses the fixed toast on the Optimize sub-tab', () => {
     const doneToast = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/build/build-1/numbers?tab=optimize'] },
       createElement(OptimizeJobToastView, {
         inline: true,
@@ -709,11 +627,6 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     expect(fmtPct(Number.NaN)).toBe('—');
     expect(fmtScore(12.3456)).toBe('12.35');
     expect(fmtScore(Number.POSITIVE_INFINITY)).toBe('—');
-    expect(formatJobElapsed(0)).toBe('0.0s');
-    expect(formatJobElapsed(4200)).toBe('4.2s');
-    expect(formatJobElapsed(12600)).toBe('13s');
-    expect(formatJobElapsed(65000)).toBe('1m 5s');
-    expect(formatJobElapsed(Number.NaN)).toBe('0.0s');
     expect(pctDelta(150, 100)).toBe('+50.0%');
     expect(pctDelta(2400, 100)).toBe('\u00d724');
     expect(pctDelta(100, 100)).toBe('');

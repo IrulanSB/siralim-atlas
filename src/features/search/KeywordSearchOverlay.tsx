@@ -101,14 +101,10 @@ export function KeywordSearchOverlay({
           : 'entries';
   const subtitle = request.mode === 'filter-picker'
     ? `Filter ${contextLabel} — results apply to its search in place.`
-    : request.mode === 'insert'
-      ? `Insert into ${contextLabel} — only ${insertNoun} can be used.`
-      : 'Traits, spells, perks, terms, statuses and properties with Codex links.';
+    : `Insert into ${contextLabel} — only ${insertNoun} can be used.`;
   const placeholder = request.mode === 'filter-picker'
     ? 'Search keywords to filter this picker… (e.g., silenced, dodge, undead)'
-    : request.mode === 'insert'
-      ? insertPlaceholder(request.insertKind)
-      : 'Search traits, spells, perks, terms, statuses and properties…';
+    : insertPlaceholder(request.insertKind);
 
   const applyFilter = () => {
     const q = query.trim();

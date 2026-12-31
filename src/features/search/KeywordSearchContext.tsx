@@ -4,8 +4,8 @@ import type { MacroParamKindId } from '../../data/macroReference';
 import { KeywordSearchOverlay } from './KeywordSearchOverlay';
 
 export interface KeywordSearchRequest {
-  /** browse: lookup + Codex link; filter-picker: apply query to the open picker; insert: fill a macro parameter. */
-  mode: 'browse' | 'filter-picker' | 'insert';
+  /** filter-picker: apply query to the open picker; insert: fill a macro parameter. */
+  mode: 'filter-picker' | 'insert';
   /** Picker title or macro parameter label shown in the overlay subtitle. */
   contextLabel?: string;
   /** filter-picker: apply the trimmed query to the open picker in place. */
@@ -17,7 +17,7 @@ export interface KeywordSearchRequest {
 }
 
 export interface KeywordSearchContextValue {
-  openKeywordSearch: (request?: KeywordSearchRequest) => void;
+  openKeywordSearch: (request: KeywordSearchRequest) => void;
   closeKeywordSearch: () => void;
   isOpen: boolean;
 }
@@ -37,8 +37,8 @@ export function useKeywordSearch(): KeywordSearchContextValue {
 export function KeywordSearchProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<(KeywordSearchRequest & { key: number }) | null>(null);
 
-  const openKeywordSearch = useCallback((next?: KeywordSearchRequest) => {
-    setRequest((prev) => ({ ...(next ?? { mode: 'browse' }), key: (prev?.key ?? 0) + 1 }));
+  const openKeywordSearch = useCallback((next: KeywordSearchRequest) => {
+    setRequest((prev) => ({ ...next, key: (prev?.key ?? 0) + 1 }));
   }, []);
   const closeKeywordSearch = useCallback(() => setRequest(null), []);
   const value = useMemo<KeywordSearchContextValue>(() => ({
