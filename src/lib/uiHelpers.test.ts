@@ -5,7 +5,10 @@ import { GLOSSARY_ENTRIES } from '../data/glossary';
 import { createEmptyBuild, createEmptySlot } from './build';
 import { contextMenuEdgeIndex, contextMenuEnabledIndexes, contextMenuNextIndex, menuItem, menuSeparator, menuSubmenu, spatialNeighbor } from './contextMenu';
 import type { BoxRect, ContextMenuEntry } from './contextMenu';
-import { isTypingDescriptor, matchGlobalHotkey } from './hotkeys';
+import {
+  GLOBAL_SHORTCUT_DEFS, detectModKey, formatShortcut, isContextMenuKey, isEscapeKeyEvent,
+  isTypingDescriptor, matchGlobalHotkey,
+} from './hotkeys';
 import type { HotkeyContext, HotkeyEventLike } from './hotkeys';
 import { collectKeywordDocs, groupKeywordResults, keywordHighlightRanges, searchKeywords } from './keywordSearch';
 import { keywordInsertTypes, keywordInsertValue, keywordResultsForInsert, keywordStatusKind } from './keywordSearchUi';
@@ -239,21 +242,52 @@ describe('hotkeys, typing targets, context menu and spatial grid', () => {
     expect(matchGlobalHotkey(ev({ key: 'r', altKey: true }), ctx())).toBe('riddle');
     expect(matchGlobalHotkey(ev({ key: 'R', altKey: true }), ctx())).toBe('riddle');
     expect(matchGlobalHotkey(ev({ key: '?', shiftKey: true }), ctx())).toBe('shortcuts');
-    for (const c of [ctx({ typing: true }), ctx({ modalOpen: true }), ctx({ pickerOpen: true })]) {
+    for (const c of [
+      ctx({ typing: true }), ctx({ modalOpen: true }), ctx({ pickerOpen: true }), ctx({ menuOpen: true }), ctx({ paletteOpen: true }),
+    ]) {
       expect(matchGlobalHotkey(ev({ key: 'r', altKey: true }), c)).toBeNull();
       expect(matchGlobalHotkey(ev({ key: '?', shiftKey: true }), c)).toBeNull();
     }
     expect(matchGlobalHotkey(ev({ key: 'k', ctrlKey: true }), ctx({ typing: true }))).toBe('palette');
     expect(matchGlobalHotkey(ev({ key: 'k', ctrlKey: true }), ctx({ pickerOpen: true }))).toBe('palette');
+    expect(matchGlobalHotkey(ev({ key: 'k', ctrlKey: true }), ctx({ menuOpen: true }))).toBe('palette');
     expect(matchGlobalHotkey(ev({ key: ',', ctrlKey: true }), ctx({ typing: true, pickerOpen: true }))).toBe('settings');
     expect(matchGlobalHotkey(ev({ key: 'k', ctrlKey: true }), ctx({ modalOpen: true }))).toBeNull();
+    // Palette-only state: Ctrl/⌘+K still toggles it and Ctrl/⌘+, still navigates, single keys stay blocked.
+    expect(matchGlobalHotkey(ev({ key: 'k', ctrlKey: true }), ctx({ modalOpen: true, paletteOpen: true }))).toBe('palette');
+    expect(matchGlobalHotkey(ev({ key: ',', metaKey: true }), ctx({ modalOpen: true, paletteOpen: true }))).toBe('settings');
+    // macOS Option+R delivers key "®" with code KeyR.
+    expect(matchGlobalHotkey(ev({ key: '®', code: 'KeyR', altKey: true }), ctx())).toBe('riddle');
+    // AltGr (Ctrl+Alt) and modifier-shifted combos never trigger shortcuts.
     for (const bad of [
       ev({ key: 'x', ctrlKey: true }), ev({ key: 'k', ctrlKey: true, altKey: true }), ev({ key: 'r', altKey: true, shiftKey: true }),
+      ev({ key: 'r', altKey: true, ctrlKey: true }), ev({ key: '®', code: 'KeyR', altKey: true, ctrlKey: true }),
       ev({ key: 'r' }), ev({ key: '?', ctrlKey: true }), ev({ key: 'k', ctrlKey: true, isComposing: true }),
-      ev({ key: 'k', ctrlKey: true, repeat: true }), ev({ key: 'k', ctrlKey: true, defaultPrevented: true }),
+      ev({ key: 'k', ctrlKey: true, shiftKey: true }), ev({ key: 'k', ctrlKey: true, repeat: true }),
+      ev({ key: 'k', ctrlKey: true, defaultPrevented: true }), ev({ key: '?', shiftKey: true, altKey: true }),
     ]) {
       expect(matchGlobalHotkey(bad, ctx())).toBeNull();
     }
+    // Registry: every global def has keys, and platform labels stay consistent.
+    expect(GLOBAL_SHORTCUT_DEFS.map((d) => d.id)).toEqual(['palette', 'settings', 'riddle', 'shortcuts']);
+    expect(GLOBAL_SHORTCUT_DEFS.every((d) => d.keys.length > 0 && d.description.trim().length > 0)).toBe(true);
+    expect(detectModKey('MacIntel', 'Mozilla/5.0')).toBe('⌘');
+    expect(detectModKey('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('Ctrl');
+    expect(formatShortcut(['Mod', ','], '⌘')).toEqual(['⌘', ',']);
+    // Shared event guards: Esc ignores composition/repeat/defaultPrevented; context menu key is Shift+F10 / ContextMenu only.
+    expect(isEscapeKeyEvent({ key: 'Escape' })).toBe(true);
+    expect(isEscapeKeyEvent({ key: 'Escape', defaultPrevented: true })).toBe(false);
+    expect(isEscapeKeyEvent({ key: 'Escape', repeat: true })).toBe(false);
+    expect(isEscapeKeyEvent({ key: 'Escape', isComposing: true })).toBe(false);
+    expect(isEscapeKeyEvent({ key: 'Escape', nativeEvent: { isComposing: true } })).toBe(false);
+    expect(isEscapeKeyEvent({ key: 'Enter' })).toBe(false);
+    for (const good of [
+      { key: 'F10', shiftKey: true }, { key: 'ContextMenu' }, { key: 'ContextMenu', code: 'ContextMenu' },
+    ]) expect(isContextMenuKey(good), JSON.stringify(good)).toBe(true);
+    for (const bad of [
+      { key: 'F10' }, { key: 'F10', shiftKey: true, ctrlKey: true }, { key: 'F10', shiftKey: true, altKey: true },
+      { key: 'ContextMenu', metaKey: true }, { key: 'F10', shiftKey: true, repeat: true }, { key: 'F10', shiftKey: true, isComposing: true },
+    ]) expect(isContextMenuKey(bad), JSON.stringify(bad)).toBe(false);
     for (const typing of [
       { tagName: 'INPUT' }, { tagName: 'input', type: 'search' }, { tagName: 'INPUT', type: 'number' },
       { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true },

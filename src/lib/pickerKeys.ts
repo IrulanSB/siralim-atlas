@@ -2,8 +2,27 @@
  * Pure keyboard-navigation helpers for listbox pickers (DockPicker + Upgrade target list).
  * Keeps the key semantics testable without a DOM.
  */
+import { isContextMenuKey } from './hotkeys';
 
 export type PickerNavKey = 'ArrowDown' | 'ArrowUp' | 'Home' | 'End' | 'PageDown' | 'PageUp';
+
+/** Keycap labels shared by the `?` overlay and Settings ▸ Shortcuts. */
+export const PICKER_NAV_KEYCAPS: Readonly<Record<PickerNavKey, string>> = {
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PgUp',
+  PageDown: 'PgDn',
+};
+
+/** Action keycap tokens shared with the shortcuts reference. */
+export const PICKER_ACTION_KEYCAPS = {
+  choose: 'Enter',
+  useNext: 'Alt+Enter',
+  escape: 'Esc',
+  menu: ['Shift+F10', 'ContextMenu'],
+} as const;
 
 export interface PickerNavOptions {
   /** Rows moved by PageDown / PageUp (default 10). */
@@ -79,4 +98,65 @@ export function pickerNavTarget(
 /** Keys that belong to listbox cursor navigation (used by keydown handlers). */
 export function isPickerNavKey(key: string): key is PickerNavKey {
   return key === 'ArrowDown' || key === 'ArrowUp' || key === 'Home' || key === 'End' || key === 'PageDown' || key === 'PageUp';
+}
+
+export interface PickerKeyInput {
+  key: string;
+  code?: string;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  repeat?: boolean;
+  defaultPrevented?: boolean;
+  isComposing?: boolean;
+  /** Event target is the picker search input. */
+  onSearch: boolean;
+  /** Event target is a picker row option button (.dp-row). */
+  onRow: boolean;
+  /** Event target is a native control that owns its own keys (select/textarea/non-search input/contenteditable). */
+  nativeControl: boolean;
+  /** Event target is inside any button/link/input/select/textarea. */
+  interactive: boolean;
+}
+
+export type PickerKeyIntent =
+  | { type: 'menu' }
+  | { type: 'nav'; key: PickerNavKey; fromSearch: boolean }
+  | { type: 'choose'; useNext: boolean }
+  | { type: 'escape' }
+  | null;
+
+/**
+ * Pure picker keydown resolver shared by the creature and generic docked picker bodies.
+ * - ContextMenu / Shift+F10 opens the active row menu (from search, a row, or non-control chrome).
+ * - Nav keys move the highlighted row unless a native control owns arrows; Home/End keep their
+ *   caret behaviour while the search input is focused.
+ * - Enter chooses the highlighted row (Alt+Enter = Use & next), including when a row button has
+ *   focus; buttons/links/footer controls keep native activation and repeat never re-applies.
+ * - Esc is reported for the body (peek/filters/query first); the shell closes the picker next.
+ */
+export function matchPickerKey(input: PickerKeyInput): PickerKeyIntent {
+  if (input.defaultPrevented || input.isComposing || input.ctrlKey || input.metaKey) return null;
+  if (isContextMenuKey(input)) {
+    if (input.onSearch || input.onRow || !input.nativeControl) return { type: 'menu' };
+    return null;
+  }
+  if (input.altKey && input.key !== 'Enter') return null;
+  if (isPickerNavKey(input.key)) {
+    if (input.nativeControl) return null;
+    if ((input.key === 'Home' || input.key === 'End') && input.onSearch) return null;
+    return { type: 'nav', key: input.key, fromSearch: input.onSearch };
+  }
+  if (input.key === 'Enter') {
+    if (input.repeat) return null;
+    if (input.nativeControl) return null;
+    if (input.interactive && !input.onSearch && !input.onRow) return null;
+    return { type: 'choose', useNext: !!input.altKey };
+  }
+  if (input.key === 'Escape') {
+    if (input.repeat) return null;
+    return { type: 'escape' };
+  }
+  return null;
 }

@@ -701,6 +701,7 @@ function InspectorPanelComponent({
   ), [patchSlot, safeSlotIndex]);
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     const order: AsideTab[] = ['inspector', 'advisor', 'checks'];
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();

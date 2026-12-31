@@ -26,6 +26,7 @@ import { buildReplayOutcome, replayTruncationMessage } from './outcome';
 import { InfoTip } from '../../../components/InfoTip';
 import { GlossaryText } from '../../../components/GlossaryText';
 import { describeInstability, resolveInstabilityMetadata } from '../../../lib/sim/instability';
+import { isTypingTarget } from '../../../lib/hotkeys';
 import { ReplayStage } from './ReplayStage';
 import { ReplayControls } from './ReplayControls';
 import { ReplayInsights } from './ReplayInsights';
@@ -326,10 +327,10 @@ export function ReplayPanel({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     const target = e.target as HTMLElement | null;
+    if (isTypingTarget(e.target)) return;
     const tag = target?.tagName?.toLowerCase() ?? '';
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
     const buttonLike = tag === 'button' || tag === 'a' || tag === 'summary';
     switch (e.key) {
       case 'ArrowLeft':
@@ -354,7 +355,7 @@ export function ReplayPanel({
         break;
       case ' ':
       case 'Spacebar':
-        if (buttonLike) return;
+        if (buttonLike || e.repeat) return;
         e.preventDefault();
         togglePlay();
         break;

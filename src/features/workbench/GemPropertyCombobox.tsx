@@ -217,6 +217,7 @@ export function GemPropertyCombobox({
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
       event.stopPropagation();
@@ -230,6 +231,7 @@ export function GemPropertyCombobox({
       return;
     }
     if (event.key === 'Enter') {
+      if (event.repeat) return;
       event.preventDefault();
       event.stopPropagation();
       if (effectiveActive >= 0) {
@@ -238,7 +240,7 @@ export function GemPropertyCombobox({
       }
       return;
     }
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.repeat) {
       event.preventDefault();
       event.stopPropagation();
       closeAndRestoreFocus();
@@ -254,11 +256,10 @@ export function GemPropertyCombobox({
       className={`wb-gemp-combo${open ? ' is-open' : ''}${className ? ` ${className}` : ''}`}
       data-gem-prop-combobox={mode}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          closeAndRestoreFocus();
-        }
+        if (!open || event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeAndRestoreFocus();
       }}
     >
       <button

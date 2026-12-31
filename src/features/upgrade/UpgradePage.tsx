@@ -6,6 +6,9 @@ import {
   Gem, Info, Layers, Scale, Search, Shield, Sparkles, Star, Undo2, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import {
+  getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent,
+} from '../../lib/hotkeys';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { applyUpgradeActions, buildUpgradePlan, type UpgradeAction } from '../../lib/progression';
@@ -236,6 +239,8 @@ export function UpgradeWorkspace({
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [costPopOpen, setCostPopOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const targetTriggerRef = useRef<HTMLButtonElement>(null);
+  const pickerWasOpenRef = useRef(false);
   const costPopRef = useRef<HTMLDivElement>(null);
 
   const [rawSelected, setRawSelected] = useState<Set<string> | null | undefined>(undefined);
@@ -330,7 +335,9 @@ export function UpgradeWorkspace({
     const onPointer = (ev: PointerEvent) => {
       if (pickerRef.current && !pickerRef.current.contains(ev.target as Node)) setTargetPickerOpen(false);
     };
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setTargetPickerOpen(false); };
+    const onKey = (ev: KeyboardEvent) => {
+      if (isEscapeKeyEvent(ev) && !hasOpenMenu() && !getTopmostModalDialog()) setTargetPickerOpen(false);
+    };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -339,12 +346,29 @@ export function UpgradeWorkspace({
     };
   }, [targetPickerOpen]);
 
+  // Return focus to the target trigger when the picker closes via Esc/selection (focus lost
+  // from the unmounted panel), but never steal focus from another control the user clicked.
+  useEffect(() => {
+    const wasOpen = pickerWasOpenRef.current;
+    pickerWasOpenRef.current = targetPickerOpen;
+    if (!wasOpen || targetPickerOpen) return undefined;
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement;
+      const lost = active == null || active === document.body
+        || (active instanceof HTMLElement && !document.documentElement.contains(active));
+      if (lost) targetTriggerRef.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [targetPickerOpen]);
+
   useEffect(() => {
     if (!costPopOpen) return;
     const onPointer = (ev: PointerEvent) => {
       if (costPopRef.current && !costPopRef.current.contains(ev.target as Node)) setCostPopOpen(false);
     };
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setCostPopOpen(false); };
+    const onKey = (ev: KeyboardEvent) => {
+      if (isEscapeKeyEvent(ev) && !hasOpenMenu() && !getTopmostModalDialog()) setCostPopOpen(false);
+    };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -898,18 +922,21 @@ export function UpgradeWorkspace({
   };
 
   const onTargetSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
       moveTargetActive(e.key);
       return;
     }
     if (e.key === 'Enter') {
+      if (e.repeat) return;
       e.preventDefault();
       if (activeTargetItem) selectTarget(activeTargetItem.target);
     }
   };
 
   const onTargetListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
     const focused = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('.up-target-option[data-target-key]') : null;
     const curKey = focused?.getAttribute('data-target-key') ?? activeTargetItem?.key ?? null;
@@ -1147,6 +1174,7 @@ export function UpgradeWorkspace({
       <div className="up-target-bar-main">
         <div className="up-target-picker" ref={pickerRef}>
           <button
+            ref={targetTriggerRef}
             type="button"
             className={`up-target-trigger${targetPickerOpen ? ' is-open' : ''}${target ? ' has-target' : ''}`}
             role="combobox"
@@ -1301,7 +1329,7 @@ export function UpgradeWorkspace({
                         if (pasteError) setPasteError(null);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && pastePreviewTarget) {
+                        if (e.key === 'Enter' && pastePreviewTarget && !e.nativeEvent.isComposing && !e.repeat) {
                           e.preventDefault();
                           handlePasteLoad();
                         }

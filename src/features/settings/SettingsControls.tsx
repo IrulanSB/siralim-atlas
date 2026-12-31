@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { InfoTip as SharedInfoTip } from '../../components/InfoTip';
+import { isEscapeKeyEvent } from '../../lib/hotkeys';
 
 /* --------------------------------------------------------------------------
    InfoTip — thin settings wrapper around the shared accessible InfoTip
@@ -138,7 +139,9 @@ export function NumberSettingField({
         onFocus={() => { focused.current = true; }}
         onChange={(e) => handleChange(e.target.value)}
         onBlur={commitOnBlur}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) e.currentTarget.blur();
+        }}
       />
     </label>
   );
@@ -178,7 +181,7 @@ export function InlineConfirm({
   useEffect(() => {
     if (!confirming) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (!isEscapeKeyEvent(e)) return;
       // Capture phase: cancel the inline confirm before any page/modal Escape handling.
       e.preventDefault();
       e.stopPropagation();

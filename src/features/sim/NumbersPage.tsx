@@ -6,6 +6,9 @@ import {
   Swords, Timer, X, Zap,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import {
+  getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent, isTopmostModalDialog,
+} from '../../lib/hotkeys';
 import { useBuild } from '../../lib/store';
 import { validateBuild } from '../../lib/build';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
@@ -583,10 +586,10 @@ function RunOverridesDrawer({
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const timer = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
-      if (e.key !== 'Tab') return;
       const root = drawerRef.current;
-      if (!root) return;
+      if (!root || !isTopmostModalDialog(root) || hasOpenMenu()) return;
+      if (isEscapeKeyEvent(e)) { e.preventDefault(); onClose(); return; }
+      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const focusables = Array.from(root.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
       )).filter((el) => el.getClientRects().length > 0);
@@ -1167,7 +1170,9 @@ function NumbersCockpit({ id }: { id?: string }) {
     const onDown = (ev: MouseEvent) => {
       if (scenarioChipRef.current && !scenarioChipRef.current.contains(ev.target as Node)) setScenarioPopoverOpen(false);
     };
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setScenarioPopoverOpen(false); };
+    const onKey = (ev: KeyboardEvent) => {
+      if (isEscapeKeyEvent(ev) && !getTopmostModalDialog() && !hasOpenMenu()) setScenarioPopoverOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {

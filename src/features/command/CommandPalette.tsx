@@ -11,6 +11,7 @@ import type { Build } from '../../lib/types';
 import { useAppData, useEnsureAppDataShards } from '../../lib/data';
 import { useBuildActions, useBuildsList } from '../../lib/store';
 import { highlightText } from '../../lib/searchText';
+import { hasOpenMenu, isEscapeKeyEvent, isTopmostModalDialog } from '../../lib/hotkeys';
 import { GameIcon } from '../../components/GameIcon';
 import { Kbd } from '../../components/obsidian';
 import { CreatureSprite } from '../../components/ui';
@@ -150,6 +151,7 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
   const [shareBuild, setShareBuild] = useState<Build | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const pickerReturnRef = useRef<{ scope: PaletteScope; type: ResultTypeFilter; query: string } | null>(null);
@@ -220,11 +222,12 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
     return () => { document.body.style.overflow = prev; };
   }, [open]);
 
-  /* Escape closes from anywhere while open. */
+  /* Escape closes the palette only while it is the topmost layer (nested Share modal wins). */
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (!isEscapeKeyEvent(e) || hasOpenMenu()) return;
+      if (!isTopmostModalDialog(panelRef.current)) return;
       e.preventDefault();
       onCloseRef.current();
     };
@@ -446,7 +449,8 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
   }, [builds, createBuild, focusInput, navigate, onClose, onOpenRiddle, pendingTool, performBuildTool, query, recordRecent, scope, type, updateChecking]);
 
   const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       if (pendingTool) {
         exitPicker();
@@ -456,6 +460,8 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
       selectScope(next);
       return;
     }
+    // Leave browser/OS modifier combos (Ctrl+Tab, Ctrl+Arrow, Alt+Tab…) alone.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const len = flat.length;
@@ -467,7 +473,7 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
       return;
     }
     if (e.key === 'Enter') {
-      if (e.nativeEvent.isComposing) return;
+      if (e.repeat) return;
       const item = flat[effectiveActive];
       if (item) {
         e.preventDefault();
@@ -562,6 +568,7 @@ export function CommandPalette({ open, onClose, onOpenRiddle }: CommandPalettePr
           onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
         >
           <div
+            ref={panelRef}
             className="cmdk-panel"
             role="dialog"
             aria-modal="true"

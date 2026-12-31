@@ -12,8 +12,7 @@ export type WorkbenchShortcut =
   | 'copy-gear'
   | 'paste-gear'
   | 'undo'
-  | 'redo'
-  | 'toggle-help';
+  | 'redo';
 
 export interface ShortcutKeyEventLike {
   key: string;
@@ -24,31 +23,35 @@ export interface ShortcutKeyEventLike {
   shiftKey?: boolean;
   isComposing?: boolean;
   defaultPrevented?: boolean;
+  repeat?: boolean;
 }
 
 /**
  * Pure matcher for the Workbench's non-intrusive global shortcuts.
- * Returns null when modifiers do not match a known command so browser defaults survive.
+ * Returns null when modifiers, repeat or composition do not match a known command so
+ * browser defaults survive. The global `?` overlay shortcut lives in matchGlobalHotkey.
  */
 export function matchWorkbenchShortcut(ev: ShortcutKeyEventLike): WorkbenchShortcut | null {
-  if (ev.defaultPrevented || ev.isComposing) return null;
+  if (ev.defaultPrevented || ev.isComposing || ev.repeat) return null;
   const ctrl = !!ev.ctrlKey || !!ev.metaKey;
   const alt = !!ev.altKey;
   const shift = !!ev.shiftKey;
   const key = ev.key;
   const lower = key.length === 1 ? key.toLowerCase() : key;
+  const code = ev.code ?? '';
 
   if (ctrl && !alt) {
-    if (lower === 'z' && !shift) return 'undo';
-    if ((lower === 'z' && shift) || (lower === 'y' && !shift)) return 'redo';
+    if (shift) return lower === 'z' ? 'redo' : null;
+    if (lower === 'z') return 'undo';
+    if (lower === 'y') return 'redo';
     return null;
   }
 
   if (!ctrl && alt) {
     if (shift) return null;
-    if (key === 'ArrowLeft') return 'prev-slot';
-    if (key === 'ArrowRight') return 'next-slot';
-    const code = ev.code ?? '';
+    if (key === 'ArrowLeft' || code === 'ArrowLeft') return 'prev-slot';
+    if (key === 'ArrowRight' || code === 'ArrowRight') return 'next-slot';
+    // macOS Option+C/V yield "ç"/"√"; fall back to the physical key code.
     if (lower === 'c' || code === 'KeyC') return 'copy-gear';
     if (lower === 'v' || code === 'KeyV') return 'paste-gear';
     return null;
@@ -57,7 +60,6 @@ export function matchWorkbenchShortcut(ev: ShortcutKeyEventLike): WorkbenchShort
   if (!ctrl && !alt) {
     if (key === '[') return 'prev-slot';
     if (key === ']') return 'next-slot';
-    if (key === '?') return 'toggle-help';
   }
   return null;
 }
@@ -74,8 +76,7 @@ export const WORKBENCH_SHORTCUTS: readonly ShortcutHint[] = [
   { id: 'copy-gear', keys: ['Alt+C'], label: 'Copy gear' },
   { id: 'paste-gear', keys: ['Alt+V'], label: 'Paste gear' },
   { id: 'undo', keys: ['Ctrl/⌘+Z'], label: 'Undo' },
-  { id: 'redo', keys: ['Ctrl/⌘+Shift+Z', 'Ctrl+Y'], label: 'Redo' },
-  { id: 'toggle-help', keys: ['?'], label: 'Keyboard shortcuts' },
+  { id: 'redo', keys: ['Ctrl/⌘+Shift+Z', 'Ctrl/⌘+Y'], label: 'Redo' },
 ];
 
 export function shortcutKeysLabel(id: WorkbenchShortcut): string {

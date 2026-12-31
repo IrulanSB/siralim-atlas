@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, RefreshCw, User } from 'lucide-react';
 import { logout } from '../../lib/accountApi';
+import { isEscapeKeyEvent } from '../../lib/hotkeys';
 import { initials } from '../../lib/format';
 import { InfoTip } from '../../components/InfoTip';
 import { TopbarIcon } from '../../components/TopbarIcon';
@@ -32,7 +33,7 @@ export function AccountMenu() {
       if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (isEscapeKeyEvent(event)) setOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);

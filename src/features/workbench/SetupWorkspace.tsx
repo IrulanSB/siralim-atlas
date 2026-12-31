@@ -4,6 +4,7 @@ import { Check, Minus, Plus, Search, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, Perk, Spec } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
 import { Modal } from '../../components/ui';
+import { getTopmostModalDialog, hasOpenMenu, hasOpenPicker, isEscapeKeyEvent } from '../../lib/hotkeys';
 import { GlossaryText } from './glossary';
 import {
   DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, specCategory, specFilterCounts, specMeta,
@@ -171,13 +172,12 @@ export function SetupWorkspace({
   // Esc saves valid picks and exits to the sheet; Ctrl/Cmd+Enter confirms.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (pending) return;
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        if (document.querySelector('[aria-modal="true"]')) return;
+      if (pending || e.defaultPrevented || e.isComposing || e.repeat) return;
+      if (getTopmostModalDialog() || hasOpenMenu() || hasOpenPicker()) return;
+      if (isEscapeKeyEvent(e)) {
         e.preventDefault();
         handleSaveExit();
-      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        if (document.querySelector('[aria-modal="true"]')) return;
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         handleConfirm();
       }
@@ -224,6 +224,7 @@ export function SetupWorkspace({
   };
 
   const onLeftKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target as Element | null;
     const onSearch = target === searchRef.current;
     const onRow = !!target && typeof (target as Element).closest === 'function' && !!target.closest('.setup-row');
@@ -298,7 +299,7 @@ export function SetupWorkspace({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape' && query) {
+                  if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     e.stopPropagation();
                     setQuery('');

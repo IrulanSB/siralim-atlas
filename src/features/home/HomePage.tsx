@@ -7,6 +7,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAppData, useEnsureAppDataShards, type DeferredShard } from '../../lib/data';
+import { isEscapeKeyEvent, isTypingTarget } from '../../lib/hotkeys';
 import { RouteFallback } from '../../components/RouteFallback';
 import { homeTabFromParam, homeTabParam, type HomeTab } from './homeTabs';
 import { useBuilds } from '../../lib/store';
@@ -311,8 +312,18 @@ export function SavedBuildRow({
             onChange={(e) => onRenameDraft(e.target.value)}
             onBlur={() => onCommitRename(b)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); onCommitRename(b); }
-              else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancelRename(); }
+              if (e.nativeEvent.isComposing) return;
+              const row = e.currentTarget.closest<HTMLElement>('.hl-saved-row');
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                onCommitRename(b);
+                window.setTimeout(() => { if (row?.isConnected) row.focus({ preventScroll: true }); }, 0);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                onCancelRename();
+                window.setTimeout(() => { if (row?.isConnected) row.focus({ preventScroll: true }); }, 0);
+              }
             }}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
@@ -1443,7 +1454,7 @@ export function HomePage() {
       if (!el || el.getAttribute('data-menu-id') !== menuOpenId) setMenuOpenId(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpenId(null);
+      if (isEscapeKeyEvent(e)) setMenuOpenId(null);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -1459,7 +1470,7 @@ export function HomePage() {
       if (filtersRef.current && e.target instanceof Node && !filtersRef.current.contains(e.target)) setFiltersOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFiltersOpen(false);
+      if (isEscapeKeyEvent(e)) setFiltersOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -1529,11 +1540,10 @@ export function HomePage() {
 
   /** Saved builds list keys: ↑↓ moves selection + focus, Enter opens, F2 renames inline. */
   const handleSavedTableKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
-    if (!target) return;
-    const tag = target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+    if (!target || isTypingTarget(target)) return;
+    if (e.repeat && (e.key === 'F2' || e.key === 'Enter')) return;
     const row = target.closest<HTMLElement>('.hl-saved-row[data-build-id]');
     if (!row || !e.currentTarget.contains(row)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1567,11 +1577,10 @@ export function HomePage() {
 
   /** Shared approved rows: ↑↓ moves selection + focus and updates the rail, Enter opens. */
   const handleSharedTableKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
-    if (!target) return;
-    const tag = target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+    if (!target || isTypingTarget(target)) return;
+    if (e.repeat && e.key === 'Enter') return;
     const row = target.closest<HTMLElement>('.hl-shared-row[data-shared-id]');
     if (!row || !e.currentTarget.contains(row)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

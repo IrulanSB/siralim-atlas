@@ -72,7 +72,8 @@ export function NoteField({
         style={style}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
             e.stopPropagation();
             e.currentTarget.blur();
           }

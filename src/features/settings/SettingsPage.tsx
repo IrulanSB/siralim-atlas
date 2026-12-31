@@ -200,7 +200,7 @@ export function SettingsPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && query) {
+              if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 e.stopPropagation();
                 setQuery('');

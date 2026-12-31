@@ -32,7 +32,9 @@ import { describePicker } from './pickerConfig';
 import { Roster } from './Roster';
 import type { RosterContextAction, RosterFlash } from './Roster';
 import { nextFillTarget, supportsUseNext } from '../../lib/pickerFlow';
-import { isTypingTarget } from '../../lib/hotkeys';
+import {
+  getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent, isTypingTarget,
+} from '../../lib/hotkeys';
 import type { SlotTools } from './SlotMore';
 import { InspectorPanel } from './InspectorPanel';
 import type { InspectorMotionCue } from './InspectorPanel';
@@ -626,6 +628,8 @@ export function WorkbenchPage() {
   const jumpTimerRef = useRef<number | null>(null);
   const pickerRef = useRef<PickerRequest | null>(null);
   pickerRef.current = picker;
+  const pickerReturnFocusRef = useRef<HTMLElement | null>(null);
+  const pickerActivePrevRef = useRef(false);
   const dockCollapsedRef = useRef(dockCollapsed);
   dockCollapsedRef.current = dockCollapsed;
   /** Remembers whether the rail was collapsed before the picker took it over, so Back restores it. */
@@ -733,7 +737,7 @@ export function WorkbenchPage() {
       if (actionsRef.current && !actionsRef.current.contains(ev.target as Node)) setActionsOpen(false);
     };
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setActionsOpen(false);
+      if (isEscapeKeyEvent(ev)) setActionsOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKey);
@@ -928,7 +932,14 @@ export function WorkbenchPage() {
   }, [clearHoverTrait]);
   void selectTrait;
 
+  const rememberPickerOpener = useCallback(() => {
+    if (pickerRef.current) return;
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    pickerReturnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, []);
+
   const handleOpenPicker = useCallback((req: PickerRequest) => {
+    rememberPickerOpener();
     lastSlotRef.current = req.slotIndex;
     noteDockBeforePicker();
     setActiveSlot(req.slotIndex);
@@ -936,7 +947,7 @@ export function WorkbenchPage() {
     setDockCollapsed(false);
     setPicker(req);
     if (isNarrowDock()) setMobileDockOpen(true);
-  }, [noteDockBeforePicker, clearHoverTrait]);
+  }, [noteDockBeforePicker, clearHoverTrait, rememberPickerOpener]);
 
   const clearRouteState = useCallback(() => {
     if (!routeState) return;
@@ -1082,6 +1093,7 @@ export function WorkbenchPage() {
     setAsideTab('inspector');
     setDockCollapsed(false);
     if (slotOneEmpty) {
+      rememberPickerOpener();
       noteDockBeforePicker();
       setPicker({ kind: 'creature', slotIndex: 0 });
       if (isNarrowDock()) setMobileDockOpen(true);
@@ -1381,6 +1393,34 @@ export function WorkbenchPage() {
     if (!picker) dockRestoreRef.current = null;
   }, [picker]);
 
+  // Restore focus to the picker opener (or the active roster/box) when the picker closes,
+  // unless another surface already took focus.
+  useEffect(() => {
+    const wasActive = pickerActivePrevRef.current;
+    pickerActivePrevRef.current = pickerActive;
+    if (!wasActive || pickerActive) {
+      if (!pickerActive) pickerReturnFocusRef.current = null;
+      return undefined;
+    }
+    const target = pickerReturnFocusRef.current;
+    pickerReturnFocusRef.current = null;
+    const timer = window.setTimeout(() => {
+      const active = document.activeElement;
+      const focusLost = active == null || active === document.body
+        || (active instanceof HTMLElement && !document.documentElement.contains(active));
+      if (!focusLost) return;
+      let next: HTMLElement | null = null;
+      if (target && target.isConnected && target.getClientRects().length > 0) next = target;
+      if (!next) {
+        next = rootRef.current?.querySelector<HTMLElement>(
+          '.wb-row.is-selected .wb-row-creature, .wb-box.is-selected .wb-box-main',
+        ) ?? null;
+      }
+      next?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [pickerActive]);
+
   // Mobile bottom sheet focus contract: dialog semantics only while open on a narrow viewport,
   // initial focus inside, restore to the opener when it closes, and Esc closes the sheet.
   useEffect(() => {
@@ -1435,17 +1475,16 @@ export function WorkbenchPage() {
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     )).filter((el) => el.getClientRects().length > 0 && !el.closest('[hidden]'));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (e.defaultPrevented) return;
-        const otherModal = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'))
-          .some((el) => el !== dock && !dock.contains(el) && el.getClientRects().length > 0);
-        if (otherModal) return;
+      const topModal = getTopmostModalDialog();
+      if (isEscapeKeyEvent(e)) {
+        if (hasOpenMenu() || topModal !== dock) return;
         e.preventDefault();
         if (pickerActive) closePicker();
         else setMobileDockOpen(false);
         return;
       }
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (topModal !== dock || hasOpenMenu()) return;
       const items = focusables();
       if (items.length === 0) {
         e.preventDefault();
@@ -2358,12 +2397,12 @@ export function WorkbenchPage() {
     }
   };
 
-  // --- Global keyboard shortcuts (ignored while typing or while a modal/picker/input is open) ---
+  // --- Global keyboard shortcuts (ignored while typing or while a modal/menu/picker/input is open) ---
   useEffect(() => {
     if (!buildId) return;
     const onKeyDown = (ev: KeyboardEvent) => {
       if (picker || shareOpen || maxConfirm || deleteOpen || slotConfirm != null) return;
-      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
+      if (getTopmostModalDialog() || hasOpenMenu()) return;
       const shortcut = matchWorkbenchShortcut(ev);
       if (!shortcut) return;
       const target = ev.target instanceof Element ? ev.target : document.activeElement;
@@ -2565,8 +2604,8 @@ export function WorkbenchPage() {
                 onChange={(e) => patchBuild(build.id, { name: e.target.value })}
                 onBlur={(e) => { if (!e.currentTarget.value.trim()) patchBuild(build.id, { name: 'Untitled build' }); }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-                  else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur(); }
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur(); }
                 }}
                 placeholder="Untitled build"
                 maxLength={80}

@@ -4,7 +4,9 @@ import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, us
 import { Hammer, Keyboard, Library, Puzzle, Search, Settings } from 'lucide-react';
 import { DataProvider, useEnsureAppDataShards, type DeferredShard } from './lib/data';
 import { GlobalToast } from './components/GlobalToast';
-import { isTypingTarget, matchGlobalHotkey } from './lib/hotkeys';
+import {
+  detectModKey, getTopmostModalDialog, hasOpenMenu, hasOpenPicker, isPaletteDialog, isTypingTarget, matchGlobalHotkey,
+} from './lib/hotkeys';
 import { ShortcutsOverlay } from './components/ShortcutsOverlay';
 import { BuildsProvider } from './lib/store';
 import { OptimizeJobsProvider } from './lib/optimizeJobs';
@@ -224,11 +226,6 @@ function ShardGate({ shards, children }: { shards: readonly DeferredShard[]; chi
   return <>{children}</>;
 }
 
-function detectModKey(platform = '', userAgent = ''): '⌘' | 'Ctrl' {
-  const haystack = `${platform} ${userAgent}`;
-  return /Mac|iPhone|iPad|iPod/i.test(haystack) ? '⌘' : 'Ctrl';
-}
-
 function isBuildsSectionPath(pathname: string): boolean {
   return pathname === '/' || pathname === '/builds' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
 }
@@ -414,14 +411,21 @@ function RoutedApp() {
 
   // Global shortcuts: Ctrl/Cmd+K toggles the palette; Ctrl/Cmd+, closes the palette and
   // goes to /settings; Alt+R opens the Riddle solver; ? opens the shortcuts overlay.
-  // Alt+R / ? are ignored while typing, in a dialog/picker (matchGlobalHotkey); Ctrl/⌘
-  // combos stay global across typing and open pickers but not over an open modal.
+  // Alt+R / ? are ignored while typing, in a dialog/menu or with a picker open; Ctrl/⌘
+  // combos stay global across typing, menus and open pickers, but not over other modals.
+  // Workbench undo/redo live with the Workbench handler (ignored while typing so native
+  // text undo keeps working, and inside pickers/dialogs).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const topDialog = getTopmostModalDialog();
+      const paletteOnly = isPaletteDialog(topDialog);
+      const menuOpen = hasOpenMenu();
       const action = matchGlobalHotkey(e, {
         typing: isTypingTarget(e.target),
-        modalOpen: !!document.querySelector('.modal-layer'),
-        pickerOpen: !!document.querySelector('.wb-dock-picker'),
+        modalOpen: !!topDialog && !paletteOnly,
+        pickerOpen: hasOpenPicker(),
+        menuOpen,
+        paletteOpen: paletteOnly && !menuOpen,
       });
       if (!action) return;
       e.preventDefault();

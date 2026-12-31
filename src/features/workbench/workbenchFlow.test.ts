@@ -229,23 +229,28 @@ describe('workbench helpers', () => {
       [keyEvent({ key: 'c', altKey: true }), 'copy-gear'],
       [keyEvent({ key: 'v', code: 'KeyV', altKey: true }), 'paste-gear'],
       [keyEvent({ key: 'ç', code: 'KeyC', altKey: true }), 'copy-gear'],
+      [keyEvent({ key: '√', code: 'KeyV', altKey: true }), 'paste-gear'],
       [keyEvent({ key: 'z', ctrlKey: true }), 'undo'],
       [keyEvent({ key: 'z', metaKey: true }), 'undo'],
       [keyEvent({ key: 'z', ctrlKey: true, shiftKey: true }), 'redo'],
       [keyEvent({ key: 'y', ctrlKey: true }), 'redo'],
-      [keyEvent({ key: '?', shiftKey: true }), 'toggle-help'],
+      [keyEvent({ key: 'y', metaKey: true }), 'redo'],
     ];
     for (const [evt, expected] of mapping) expect(matchWorkbenchShortcut(evt), JSON.stringify(evt)).toBe(expected);
     for (const evt of [
       keyEvent({ key: 'x', ctrlKey: true }), keyEvent({ key: 'ArrowLeft' }), keyEvent({ key: 'ArrowLeft', altKey: true, shiftKey: true }),
       keyEvent({ key: 'c', ctrlKey: true, altKey: true }), keyEvent({ key: 'z' }),
       keyEvent({ key: 'z', ctrlKey: true, isComposing: true }), keyEvent({ key: 'z', ctrlKey: true, defaultPrevented: true }),
+      keyEvent({ key: 'z', ctrlKey: true, repeat: true }), keyEvent({ key: 'c', altKey: true, repeat: true }),
+      keyEvent({ key: '?', shiftKey: true }), keyEvent({ key: 'y', ctrlKey: true, shiftKey: true }),
+      keyEvent({ key: 'c', code: 'KeyC', altKey: true, shiftKey: true }),
     ]) {
       expect(matchWorkbenchShortcut(evt), JSON.stringify(evt)).toBeNull();
     }
-    expect(WORKBENCH_SHORTCUTS.length).toBeGreaterThanOrEqual(7);
+    expect(WORKBENCH_SHORTCUTS.map((s) => s.id)).toEqual(['prev-slot', 'next-slot', 'copy-gear', 'paste-gear', 'undo', 'redo']);
     expect(shortcutKeysLabel('copy-gear')).toBe('Alt+C');
     expect(shortcutKeysLabel('prev-slot')).toContain('[');
+    expect(shortcutKeysLabel('redo')).toBe('Ctrl/⌘+Shift+Z or Ctrl/⌘+Y');
   });
 
   it('reorders party slots keeping ids and carrying relic bearers', () => {

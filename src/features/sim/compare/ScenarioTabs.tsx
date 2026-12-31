@@ -93,6 +93,7 @@ export function ScenarioTabs({
   }, [activeKey, tabKey]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     if (tabs.length === 0) return;
     e.preventDefault();

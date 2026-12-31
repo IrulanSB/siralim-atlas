@@ -12,6 +12,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import {
+  getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent, isTypingTarget,
+} from '../../lib/hotkeys';
 import { useBuilds } from '../../lib/store';
 import { formatNumber } from '../../lib/format';
 import { Button } from '../../components/ui';
@@ -760,7 +763,7 @@ export function CodexPage() {
       setFiltersOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFiltersOpen(false);
+      if (isEscapeKeyEvent(event) && !hasOpenMenu()) setFiltersOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -1433,16 +1436,14 @@ export function CodexPage() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      const typing = !!target && (
-        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
-        || target.tagName === 'SELECT' || target.isContentEditable
-      );
-      if (event.key === '/' && !detail && !typing) {
+      if (getTopmostModalDialog() || hasOpenMenu()) return;
+      const typing = isTypingTarget(event.target);
+      if (event.key === '/' && !typing && searchRef.current) {
         event.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
+        searchRef.current.focus();
+        searchRef.current.select();
         return;
       }
       if (detail && !typing) {
@@ -1462,6 +1463,7 @@ export function CodexPage() {
   /* ---------------- tab keyboard navigation ---------------- */
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const len = displayTabs.length;
     if (len === 0) return;
     const currentIndex = displayTabs.indexOf(tab);

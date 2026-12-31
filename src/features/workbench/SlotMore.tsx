@@ -6,6 +6,7 @@ import {
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
 import { Modal } from '../../components/ui';
+import { isEscapeKeyEvent } from '../../lib/hotkeys';
 import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
 import { NetherEditor } from './NetherEditor';
@@ -133,7 +134,7 @@ export function SlotMenu({
       }
     };
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
+      if (isEscapeKeyEvent(ev)) {
         setOpen(false);
         setPendingOp(null);
       }

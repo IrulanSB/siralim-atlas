@@ -1,8 +1,11 @@
 /**
  * Keyboard shortcut reference shown in Settings ▸ Shortcuts and the `?` shortcuts overlay.
- * Workbench rows are derived from the Workbench's own shortcut matcher/table so the reference
- * cannot drift from the handler; the `?` overlay toggle is listed once under Global.
+ * Global rows come from GLOBAL_SHORTCUT_DEFS (the same action ids matchGlobalHotkey returns),
+ * Workbench rows come from WORKBENCH_SHORTCUTS, and picker navigation labels come from the
+ * shared PICKER_NAV_KEYCAPS map so the reference cannot drift from the handlers.
  */
+import { GLOBAL_SHORTCUT_DEFS } from '../../lib/hotkeys';
+import { PICKER_ACTION_KEYCAPS, PICKER_NAV_KEYCAPS } from '../../lib/pickerKeys';
 import { WORKBENCH_SHORTCUTS } from '../workbench/workbenchHelpers';
 
 export type ShortcutGroupId = 'global' | 'builder' | 'picker' | 'list' | 'codex' | 'replay';
@@ -27,31 +30,30 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     id: 'global',
     label: 'Global',
-    hint: 'Works from anywhere; Alt+R and ? are ignored while typing or in a dialog/picker.',
+    hint: 'Ctrl/⌘ combos work from anywhere except over a dialog; Alt+R and ? are ignored while typing or in a dialog/picker/menu.',
     rows: [
-      { keys: ['Ctrl/⌘+K'], description: 'Open or close the command palette' },
-      { keys: ['Ctrl/⌘+,'], description: 'Open Settings' },
-      { keys: ['Alt+R'], description: 'Open the Riddle solver (not while typing or in a dialog/picker)' },
-      { keys: ['?'], description: 'Open the keyboard shortcuts overlay (not while typing)' },
+      ...GLOBAL_SHORTCUT_DEFS.map((def) => ({ keys: [...def.keys], description: def.description })),
       { keys: ['Esc'], description: 'Close the open dialog, menu, palette, picker or drawer' },
     ],
   },
   {
     id: 'builder',
     label: 'Workbench',
-    hint: 'Sheet workspace when not typing in a field; ignored in dialogs and pickers.',
+    hint: 'Sheet workspace when not typing in a field; ignored in dialogs, menus and pickers.',
     rows: [
-      ...WORKBENCH_SHORTCUTS
-        .filter((s) => s.id !== 'toggle-help')
-        .map((s) => ({
-          keys: [...s.keys],
-          description: s.label,
-        })),
+      ...WORKBENCH_SHORTCUTS.map((s) => ({
+        keys: [...s.keys],
+        description: s.label,
+      })),
       { keys: ['↑', '↓'], description: 'Select the previous / next roster slot' },
       { keys: ['Enter'], description: 'Open the active roster creature in Inspector' },
       { keys: ['←', '→', '↑', '↓'], description: 'Move between category boxes in the 2D grid' },
       { keys: ['Enter'], description: 'Open the selected category box in Inspector' },
+      { keys: ['Alt+↑', 'Alt+↓'], description: 'Swap the focused trait with an adjacent slot; reorder a slot from its drag grip' },
       { keys: ['Shift+F10', 'ContextMenu'], description: 'Open the context menu for the focused row, tile or box' },
+      { keys: ['↑', '↓', 'Home', 'End'], description: 'Spec & Perks list: select previous / next or first / last specialization' },
+      { keys: ['Ctrl/⌘+Enter'], description: 'Spec & Perks: save and continue' },
+      { keys: ['Esc'], description: 'Spec & Perks: save valid picks and return to the Sheet' },
     ],
   },
   {
@@ -59,12 +61,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     label: 'Pickers',
     hint: 'Docked creature, trait, spell and gear pickers; the search box stays focused.',
     rows: [
-      { keys: ['↑', '↓'], description: 'Move the highlighted row' },
-      { keys: ['Home', 'End'], description: 'First / last row (moves the caret while typing in search)' },
-      { keys: ['PgUp', 'PgDn'], description: 'Move ten rows' },
-      { keys: ['Enter'], description: 'Use the highlighted row' },
-      { keys: ['Alt+Enter'], description: 'Use & next — creature, fusion partner or artifact trait' },
-      { keys: ['Esc'], description: 'Close peek, filters or search first; then close the picker' },
+      { keys: [PICKER_NAV_KEYCAPS.ArrowUp, PICKER_NAV_KEYCAPS.ArrowDown], description: 'Move the highlighted row' },
+      { keys: [PICKER_NAV_KEYCAPS.Home, PICKER_NAV_KEYCAPS.End], description: 'First / last row (moves the caret while typing in search)' },
+      { keys: [PICKER_NAV_KEYCAPS.PageUp, PICKER_NAV_KEYCAPS.PageDown], description: 'Move ten rows' },
+      { keys: [PICKER_ACTION_KEYCAPS.choose], description: 'Use the highlighted row' },
+      { keys: [PICKER_ACTION_KEYCAPS.useNext], description: 'Use & next — creature, fusion partner or artifact trait' },
+      { keys: [...PICKER_ACTION_KEYCAPS.menu], description: 'Open the context menu for the highlighted row' },
+      { keys: [PICKER_ACTION_KEYCAPS.escape], description: 'Close peek, filters or search first; then close the picker' },
     ],
   },
   {

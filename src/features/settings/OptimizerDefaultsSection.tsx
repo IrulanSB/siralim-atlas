@@ -325,7 +325,9 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
             placeholder="Preset name"
             aria-label="Optimizer preset name"
             onChange={(e) => setPresetName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSavePreset(); } }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) { e.preventDefault(); onSavePreset(); }
+            }}
           />
           <button type="button" className="btn btn-sm" onClick={onSavePreset} disabled={!presetName.trim()}>
             <Save size={13} aria-hidden="true" /> Save global as preset

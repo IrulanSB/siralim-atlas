@@ -754,16 +754,18 @@ export function InfoTip({
   });
   const pos = layout?.pos ?? null;
 
-  // Esc closes and restores focus to the trigger when focus was inside the popup.
+  // Esc closes the popup; it only consumes the key (and restores focus to the trigger) when
+  // focus is inside the popup, so a hovered tooltip never swallows Esc for a dialog/palette.
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
       const active = document.activeElement;
+      const focusInPopup = !!(active && popRef.current?.contains(active));
       apply({ type: 'escape' });
-      if (active && popRef.current?.contains(active)) {
+      if (focusInPopup) {
+        event.preventDefault();
+        event.stopPropagation();
         triggerRef.current?.focus({ preventScroll: true });
       }
     };
@@ -819,14 +821,6 @@ export function InfoTip({
     event.preventDefault();
     event.stopPropagation();
     if (!disabled) apply({ type: 'triggerClick' });
-  };
-
-  const onTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'Escape' && isOpen) {
-      event.preventDefault();
-      event.stopPropagation();
-      apply({ type: 'escape' });
-    }
   };
 
   const preferredWidth = typeof maxWidth === 'number' && Number.isFinite(maxWidth)
@@ -903,7 +897,6 @@ export function InfoTip({
           aria-haspopup={variant === 'dialog' ? 'dialog' : undefined}
           disabled={disabled}
           onClick={onTriggerClick}
-          onKeyDown={onTriggerKeyDown}
         >
           {children ?? <Info size={14} aria-hidden="true" focusable="false" className="info-tip-glyph" />}
         </button>

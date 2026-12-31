@@ -7,6 +7,7 @@ import {
   FileText, ListChecks, Printer, RefreshCw, RotateCcw, Share2, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import { isEscapeKeyEvent } from '../../lib/hotkeys';
 import { useBuild, useBuilds } from '../../lib/store';
 import { effectiveCreatureClass, summarizeIssues, validateBuild } from '../../lib/build';
 import { prunePerkOrderForSpec, selectedPerksInOrder } from '../../lib/perkOrder';
@@ -1698,14 +1699,14 @@ export function PlaybookPage() {
 
   useEffect(() => {
     if (!inlineOptionsOpen) return;
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setInlineOptionsOpen(false); };
+    const onKey = (ev: KeyboardEvent) => { if (isEscapeKeyEvent(ev)) setInlineOptionsOpen(false); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [inlineOptionsOpen]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setMobileMenuOpen(false); };
+    const onKey = (ev: KeyboardEvent) => { if (isEscapeKeyEvent(ev)) setMobileMenuOpen(false); };
     const onPointer = (ev: PointerEvent) => {
       if (mobileMenuRef.current && !mobileMenuRef.current.contains(ev.target as Node)) setMobileMenuOpen(false);
     };

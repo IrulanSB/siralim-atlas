@@ -462,16 +462,8 @@ export function buildToolLabel(tool: BuildToolId): string {
   return BUILD_TOOL_DEFS.find((def) => def.id === tool)?.label ?? tool;
 }
 
-/** Platform-aware primary modifier label for keyboard hints. */
-export function detectModKey(platform = '', userAgent = ''): '⌘' | 'Ctrl' {
-  const haystack = `${platform} ${userAgent}`;
-  return /Mac|iPhone|iPad|iPod/i.test(haystack) ? '⌘' : 'Ctrl';
-}
-
-/** Replace the 'Mod' shortcut token with the OS-aware modifier label. */
-export function formatShortcut(parts: readonly string[], modLabel: string): string[] {
-  return parts.map((part) => (part === 'Mod' ? modLabel : part));
-}
+/** Platform-aware modifier label + palette shortcut formatter (shared with the shell). */
+export { detectModKey, formatShortcut } from '../../lib/hotkeys';
 
 export function scopeLabel(scope: PaletteScope): string {
   return PALETTE_SCOPES.find((s) => s.id === scope)?.label ?? scope;

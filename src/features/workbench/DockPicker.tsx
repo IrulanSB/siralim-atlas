@@ -40,7 +40,8 @@ import { PickerPeek } from './PickerPeek';
 import {
   ContextMenu, menuItem, menuSeparator, useContextMenu, type ContextMenuEntry,
 } from '../../components/ContextMenu';
-import { isPickerNavKey, pickerNavTarget } from '../../lib/pickerKeys';
+import { matchPickerKey, pickerNavTarget } from '../../lib/pickerKeys';
+import { getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent } from '../../lib/hotkeys';
 import { useKeywordSearch } from '../search/KeywordSearchContext';
 
 export interface DockPickerProps {
@@ -1154,7 +1155,9 @@ function CreaturePickerBody({
     const rowEl = listRef.current?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`) ?? null;
     const anchor = rowEl ?? inputRef.current;
     const rect = anchor?.getBoundingClientRect();
-    if (rect) rowMenu.openRow(activeIndex, rect.left, rect.bottom + 2, rowEl ?? inputRef.current);
+    const active = document.activeElement;
+    const restoreFocus = active instanceof HTMLElement && active !== document.body ? active : (rowEl ?? inputRef.current);
+    if (rect) rowMenu.openRow(activeIndex, rect.left, rect.bottom + 2, restoreFocus);
   };
 
   useEffect(() => {
@@ -1209,59 +1212,55 @@ function CreaturePickerBody({
     const root = scrollRootRef.current;
     if (!root) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey) return;
       const input = inputRef.current;
-      if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
-        const target = ev.target instanceof Element ? ev.target : null;
-        const onRow = target?.closest('.dp-row');
-        if (target === input || onRow || !ownsArrowKeys(target, input)) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          openActiveMenuRef.current();
-        }
+      const target = ev.target instanceof Element ? ev.target : null;
+      const intent = matchPickerKey({
+        key: ev.key, code: ev.code, shiftKey: ev.shiftKey, altKey: ev.altKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey,
+        repeat: ev.repeat, defaultPrevented: ev.defaultPrevented, isComposing: ev.isComposing,
+        onSearch: target === input,
+        onRow: !!target?.closest('.dp-row'),
+        nativeControl: ownsArrowKeys(target, input),
+        interactive: !!target?.closest('button, a, select, textarea, input'),
+      });
+      if (!intent) return;
+      if (intent.type === 'menu') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openActiveMenuRef.current();
         return;
       }
-      if (ev.altKey && ev.key !== 'Enter') return;
-      if (ownsArrowKeys(ev.target, input)) return;
-      if (isPickerNavKey(ev.key)) {
-        if ((ev.key === 'Home' || ev.key === 'End') && ev.target === input) return;
+      if (intent.type === 'nav') {
         ev.preventDefault();
-        const next = pickerNavTarget(ev.key, activeIndex, results.length, {
+        const next = pickerNavTarget(intent.key, activeIndex, results.length, {
           page: 10,
           isDisabled: (idx) => disabledEntry(results[idx]),
         });
         if (next != null && next !== activeIndex) moveCursor(next);
         return;
       }
-      if (ev.key === 'Enter') {
-        if (ev.repeat) return;
-        const interactive = ev.target instanceof Element
-          && !!ev.target.closest('button, a, select, textarea, input');
-        if (interactive && ev.target !== input) return;
+      if (intent.type === 'choose') {
         const pick = activeIndex >= 0 ? results[activeIndex] : undefined;
         if (!pick || disabledEntry(pick)) return;
         ev.preventDefault();
-        if (ev.altKey) {
+        if (intent.useNext) {
           if (onUseNext) useNext(pick);
         } else {
           choose(pick);
         }
         return;
       }
-      if (ev.key === 'Escape') {
-        if (hover) {
-          // Hover peek closes first; keep the picker open for the next Esc.
-          ev.preventDefault();
-          ev.stopPropagation();
-          clearHover();
-        } else if (filtersOpen) {
-          ev.preventDefault();
-          setFiltersOpen(false);
-        } else if (query) {
-          ev.preventDefault();
-          setQuery('');
-          setFilter('query', '');
-        }
+      if (hover) {
+        // Hover peek closes first; keep the picker open for the next Esc.
+        ev.preventDefault();
+        ev.stopPropagation();
+        clearHover();
+      } else if (filtersOpen) {
+        ev.preventDefault();
+        setFiltersOpen(false);
+      } else if (query) {
+        ev.preventDefault();
+        setQuery('');
+        setFilter('query', '');
       }
     };
     root.addEventListener('keydown', onKey);
@@ -1896,7 +1895,9 @@ function GenericPickerBody({
     const rowEl = listRef.current?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`) ?? null;
     const anchor = rowEl ?? inputRef.current;
     const rect = anchor?.getBoundingClientRect();
-    if (rect) rowMenu.openRow(activeIndex, rect.left, rect.bottom + 2, rowEl ?? inputRef.current);
+    const active = document.activeElement;
+    const restoreFocus = active instanceof HTMLElement && active !== document.body ? active : (rowEl ?? inputRef.current);
+    if (rect) rowMenu.openRow(activeIndex, rect.left, rect.bottom + 2, restoreFocus);
   };
 
   const toggleQuick = (id: string) => {
@@ -1945,55 +1946,51 @@ function GenericPickerBody({
     const root = scrollRootRef.current;
     if (!root) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey) return;
       const input = inputRef.current;
-      if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
-        const target = ev.target instanceof Element ? ev.target : null;
-        const onRow = target?.closest('.dp-row');
-        if (target === input || onRow || !ownsArrowKeys(target, input)) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          openActiveMenuRef.current();
-        }
+      const target = ev.target instanceof Element ? ev.target : null;
+      const intent = matchPickerKey({
+        key: ev.key, code: ev.code, shiftKey: ev.shiftKey, altKey: ev.altKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey,
+        repeat: ev.repeat, defaultPrevented: ev.defaultPrevented, isComposing: ev.isComposing,
+        onSearch: target === input,
+        onRow: !!target?.closest('.dp-row'),
+        nativeControl: ownsArrowKeys(target, input),
+        interactive: !!target?.closest('button, a, select, textarea, input'),
+      });
+      if (!intent) return;
+      if (intent.type === 'menu') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openActiveMenuRef.current();
         return;
       }
-      if (ev.altKey && ev.key !== 'Enter') return;
-      if (ownsArrowKeys(ev.target, input)) return;
-      if (isPickerNavKey(ev.key)) {
-        if ((ev.key === 'Home' || ev.key === 'End') && ev.target === input) return;
+      if (intent.type === 'nav') {
         ev.preventDefault();
-        const next = pickerNavTarget(ev.key, activeIndex, navigable.length, { page: 10 });
+        const next = pickerNavTarget(intent.key, activeIndex, navigable.length, { page: 10 });
         if (next != null && next !== activeIndex) moveCursor(next);
         return;
       }
-      if (ev.key === 'Enter') {
-        if (ev.repeat) return;
-        const interactive = ev.target instanceof Element
-          && !!ev.target.closest('button, a, select, textarea, input');
-        if (interactive && ev.target !== input) return;
+      if (intent.type === 'choose') {
         const pick = activeIndex >= 0 ? navigable[activeIndex] : undefined;
         if (!pick) return;
         ev.preventDefault();
-        if (ev.altKey) {
+        if (intent.useNext) {
           if (onUseNext) useNext(pick);
         } else {
           choose(pick);
         }
         return;
       }
-      if (ev.key === 'Escape') {
-        if (hover) {
-          // Hover peek closes first; keep the picker open for the next Esc.
-          ev.preventDefault();
-          ev.stopPropagation();
-          clearHover();
-        } else if (filtersOpen) {
-          ev.preventDefault();
-          setFiltersOpen(false);
-        } else if (query) {
-          ev.preventDefault();
-          setQuery('');
-        }
+      if (hover) {
+        // Hover peek closes first; keep the picker open for the next Esc.
+        ev.preventDefault();
+        ev.stopPropagation();
+        clearHover();
+      } else if (filtersOpen) {
+        ev.preventDefault();
+        setFiltersOpen(false);
+      } else if (query) {
+        ev.preventDefault();
+        setQuery('');
       }
     };
     root.addEventListener('keydown', onKey);
@@ -2353,11 +2350,14 @@ export function DockPicker({
   const keywordFilterRef = useRef<((query: string) => void) | null>(null);
   const { openKeywordSearch } = useKeywordSearch();
 
-  // Esc returns to the Inspector unless a popup/modal already consumed it or the body cleared a filter.
+  // Esc returns to the Inspector unless a menu/modal owns Esc, a higher dialog is open,
+  // or the body already consumed it (peek/filters/search first).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (!isEscapeKeyEvent(e) || hasOpenMenu()) return;
+      const ownModal = rootRef.current?.closest<HTMLElement>('[role="dialog"][aria-modal="true"]') ?? null;
+      const topModal = getTopmostModalDialog();
+      if (topModal && topModal !== ownModal) return;
       e.preventDefault();
       onClose();
     };

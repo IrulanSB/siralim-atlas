@@ -84,7 +84,14 @@ import {
   settingsSectionLabel, settingsSectionPath, writeStoredSettingsSection,
 } from './settingsSections';
 import { SETTINGS_SEARCH_FIELDS, highlightParts, searchSettings, tokenizeSettingsQuery } from './settingsSearch';
-import { WORKBENCH_SHORTCUTS } from '../workbench/workbenchHelpers';
+import { WORKBENCH_SHORTCUTS, matchWorkbenchShortcut } from '../workbench/workbenchHelpers';
+import {
+  GLOBAL_SHORTCUT_DEFS, isContextMenuKey, matchGlobalHotkey, type HotkeyContext, type HotkeyEventLike,
+} from '../../lib/hotkeys';
+import {
+  PICKER_ACTION_KEYCAPS, PICKER_NAV_KEYCAPS, isPickerNavKey, matchPickerKey, pickerNavTarget,
+  type PickerKeyInput,
+} from '../../lib/pickerKeys';
 import { SHORTCUT_GROUPS, SHORTCUT_OVERLAY_GROUPS, SHORTCUT_OVERLAY_GROUP_IDS } from './shortcutsData';
 import {
   backupSummaryLine, buildNamesPreview, formatBackupDate, formatBytes, formatDateTime, pluralize, readLocalStats,
@@ -532,17 +539,122 @@ describe('settings sections, search, shortcuts and helpers', () => {
       }
     }
     const builder = SHORTCUT_GROUPS.find((g) => g.id === 'builder')!;
-    const derived = WORKBENCH_SHORTCUTS.filter((s) => s.id !== 'toggle-help').map((s) => ({ keys: [...s.keys], description: s.label }));
+    const derived = WORKBENCH_SHORTCUTS.map((s) => ({ keys: [...s.keys], description: s.label }));
     expect(builder.rows.slice(0, derived.length)).toEqual(derived);
     const builderText = builder.rows.flatMap((r) => r.keys).join(' ');
-    for (const key of ['[', ']', 'Alt+C', 'Alt+V', 'Ctrl/⌘+Z', 'Ctrl+Y', '↑', 'F10']) expect(builderText).toContain(key);
+    for (const key of ['[', ']', 'Alt+C', 'Alt+V', 'Ctrl/⌘+Z', 'Ctrl/⌘+Y', '↑', 'F10', 'Ctrl/⌘+Enter']) expect(builderText).toContain(key);
     expect(builder.rows.some((r) => r.keys.includes('?'))).toBe(false);
     const allKeys = (id: string) => SHORTCUT_GROUPS.find((g) => g.id === id)!.rows.flatMap((r) => r.keys);
     expect(allKeys('global')).toEqual(expect.arrayContaining(['Ctrl/⌘+K', 'Ctrl/⌘+,', 'Alt+R', '?', 'Esc']));
-    expect(allKeys('picker')).toEqual(expect.arrayContaining(['↑', '↓', 'Home', 'End', 'PgUp', 'PgDn', 'Enter', 'Alt+Enter', 'Esc']));
+    expect(allKeys('picker')).toEqual(expect.arrayContaining(['↑', '↓', 'Home', 'End', 'PgUp', 'PgDn', 'Enter', 'Alt+Enter', 'Shift+F10', 'ContextMenu', 'Esc']));
     expect(allKeys('list')).toEqual(expect.arrayContaining(['↑', '↓', 'Enter', 'F2', 'Shift+F10', 'Right-click', 'Esc']));
     expect(allKeys('codex')).toEqual(expect.arrayContaining(['/', '[', ']', '←', '→', 'Home', 'End']));
     expect(allKeys('replay')).toEqual(expect.arrayContaining(['←', '→', '↑', '↓', 'Space', 'Home']));
+  });
+
+  it('keeps the overlay reference and shortcut handlers consistent in both directions', () => {
+    const allKeys = (id: string) => SHORTCUT_GROUPS.find((g) => g.id === id)!.rows.flatMap((r) => r.keys);
+    const globalCtx: HotkeyContext = { typing: false, modalOpen: false, pickerOpen: false };
+    const ev = (patch: Partial<HotkeyEventLike>): HotkeyEventLike => ({
+      key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...patch,
+    });
+
+    // Global: rows come from GLOBAL_SHORTCUT_DEFS, and every def id is reachable by matchGlobalHotkey
+    // from the exact keycaps shown (plus Esc handled by overlays).
+    const globalRows = SHORTCUT_GROUPS.find((g) => g.id === 'global')!.rows;
+    const globalDefRows = globalRows.filter((r) => !r.keys.includes('Esc'));
+    expect(globalDefRows).toEqual(GLOBAL_SHORTCUT_DEFS.map((d) => ({ keys: [...d.keys], description: d.description })));
+    expect(globalRows.some((r) => r.keys.length === 1 && r.keys[0] === 'Esc')).toBe(true);
+    const globalActions = new Set<string>();
+    for (const def of GLOBAL_SHORTCUT_DEFS) {
+      const events: HotkeyEventLike[] = def.id === 'palette'
+        ? [ev({ key: 'k', ctrlKey: true }), ev({ key: 'K', metaKey: true })]
+        : def.id === 'settings'
+          ? [ev({ key: ',', ctrlKey: true }), ev({ key: ',', metaKey: true })]
+          : def.id === 'riddle'
+            ? [ev({ key: 'r', altKey: true }), ev({ key: 'R', altKey: true }), ev({ key: '®', code: 'KeyR', altKey: true })]
+            : [ev({ key: '?', shiftKey: true })];
+      for (const event of events) {
+        const action = matchGlobalHotkey(event, globalCtx);
+        expect(action, `${def.id} ${JSON.stringify(event)}`).toBe(def.id);
+        if (action) globalActions.add(action);
+      }
+    }
+    expect([...globalActions].sort()).toEqual(GLOBAL_SHORTCUT_DEFS.map((d) => d.id).sort());
+    // Unlisted keys/mods must not trigger any global action.
+    for (const bad of [
+      ev({ key: '?', shiftKey: true, ctrlKey: true }), ev({ key: 'r', altKey: true, ctrlKey: true }),
+      ev({ key: 'k', ctrlKey: true, shiftKey: true }), ev({ key: '?', shiftKey: true, repeat: true }),
+    ]) expect(matchGlobalHotkey(bad, globalCtx)).toBeNull();
+
+    // Workbench: every WORKBENCH_SHORTCUTS row is derived from the handler table and every id
+    // is reachable by matchWorkbenchShortcut from its displayed keycaps (2-way).
+    const workbenchIds = new Set(WORKBENCH_SHORTCUTS.map((s) => s.id));
+    const reachable = new Set<string>();
+    for (const evt of [
+      ev({ key: '[' }), ev({ key: 'ArrowLeft', altKey: true }),
+      ev({ key: ']' }), ev({ key: 'ArrowRight', altKey: true }),
+      ev({ key: 'c', altKey: true }), ev({ key: 'ç', code: 'KeyC', altKey: true }),
+      ev({ key: 'v', altKey: true }), ev({ key: '√', code: 'KeyV', altKey: true }),
+      ev({ key: 'z', ctrlKey: true }), ev({ key: 'z', metaKey: true }),
+      ev({ key: 'z', ctrlKey: true, shiftKey: true }), ev({ key: 'Z', metaKey: true, shiftKey: true }),
+      ev({ key: 'y', ctrlKey: true }), ev({ key: 'y', metaKey: true }),
+    ]) {
+      const action = matchWorkbenchShortcut(evt);
+      if (action) reachable.add(action);
+    }
+    expect([...reachable].sort()).toEqual([...workbenchIds].sort());
+
+    // Context menus: Shift+F10 / ContextMenu trigger helper matches the listed keycaps.
+    expect(isContextMenuKey(ev({ key: 'F10', shiftKey: true }))).toBe(true);
+    expect(isContextMenuKey(ev({ key: 'ContextMenu' }))).toBe(true);
+    expect(isContextMenuKey(ev({ key: 'ContextMenu', code: 'ContextMenu' }))).toBe(true);
+    expect(isContextMenuKey(ev({ key: 'F10' }))).toBe(false);
+    expect(isContextMenuKey(ev({ key: 'F10', shiftKey: true, ctrlKey: true }))).toBe(false);
+
+    // Pickers: every PickerNavKey is shown via PICKER_NAV_KEYCAPS and every listed keycap maps
+    // to a matchPickerKey intent (2-way, no missing/extra keys).
+    const pickerKeys = allKeys('picker');
+    const expectedPickerKeys = new Set<string>([
+      ...Object.values(PICKER_NAV_KEYCAPS),
+      PICKER_ACTION_KEYCAPS.choose,
+      PICKER_ACTION_KEYCAPS.useNext,
+      ...PICKER_ACTION_KEYCAPS.menu,
+      PICKER_ACTION_KEYCAPS.escape,
+    ]);
+    expect(new Set(pickerKeys)).toEqual(expectedPickerKeys);
+    const basePicker: PickerKeyInput = {
+      key: '', onSearch: false, onRow: false, nativeControl: false, interactive: false,
+    };
+    expect(Object.keys(PICKER_NAV_KEYCAPS).sort()).toEqual(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+    for (const [key, cap] of Object.entries(PICKER_NAV_KEYCAPS)) {
+      expect(isPickerNavKey(key)).toBe(true);
+      expect(pickerKeys).toContain(cap);
+      const intent = matchPickerKey({ ...basePicker, key });
+      expect(intent).toEqual({ type: 'nav', key, fromSearch: false });
+      expect(pickerNavTarget(key, 5, 12)).not.toBeNull();
+    }
+    expect(matchPickerKey({ ...basePicker, key: 'Home', onSearch: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'End', onSearch: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'ArrowDown', nativeControl: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'Enter', onSearch: true })).toEqual({ type: 'choose', useNext: false });
+    expect(matchPickerKey({ ...basePicker, key: 'Enter', altKey: true, onSearch: true })).toEqual({ type: 'choose', useNext: true });
+    expect(matchPickerKey({ ...basePicker, key: 'Enter', onRow: true, interactive: true })).toEqual({ type: 'choose', useNext: false });
+    expect(matchPickerKey({ ...basePicker, key: 'Enter', interactive: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'Enter', repeat: true, onSearch: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'Escape' })).toEqual({ type: 'escape' });
+    expect(matchPickerKey({ ...basePicker, key: 'Escape', repeat: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'Escape', defaultPrevented: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'F10', shiftKey: true, onSearch: true })).toEqual({ type: 'menu' });
+    expect(matchPickerKey({ ...basePicker, key: 'ContextMenu', onRow: true })).toEqual({ type: 'menu' });
+    expect(matchPickerKey({ ...basePicker, key: 'F10', shiftKey: true, nativeControl: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'ArrowDown', ctrlKey: true })).toBeNull();
+    expect(matchPickerKey({ ...basePicker, key: 'ArrowDown', isComposing: true })).toBeNull();
+
+    // Lists: the listed keycaps are exactly the keyboard affordances documented for lists.
+    expect(new Set(allKeys('list'))).toEqual(new Set([
+      '↑', '↓', 'Enter', 'F2', 'Home', 'End', 'Shift+F10', 'ContextMenu', 'Right-click', 'Long-press', '←', '→', 'Esc',
+    ]));
   });
 
   it('normalizes section aliases, deep links, resolution precedence and stored section', () => {

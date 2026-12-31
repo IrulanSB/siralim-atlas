@@ -51,7 +51,7 @@ export function ShortcutsOverlay({ open, onClose }: { open: boolean; onClose: ()
           ))}
         </div>
         <p className="shortcuts-overlay-foot">
-          Full reference: Settings ▸ Shortcuts. More text in Settings or on the top-bar keyboard button.
+          Full reference: Settings ▸ Shortcuts. Ctrl/⌘ combos stay global; other shortcuts ignore typing, dialogs and open menus.
         </p>
       </div>
     </Modal>

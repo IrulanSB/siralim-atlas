@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import { isEscapeKeyEvent } from '../../lib/hotkeys';
 import {
   groupKeywordResults, keywordHighlightRanges, searchKeywords,
   type KeywordHighlightRange, type KeywordSearchResult,
@@ -71,7 +72,7 @@ export function KeywordSearchOverlay({
     document.body.style.overflow = 'hidden';
     const focusTimer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 0);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (!isEscapeKeyEvent(event)) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
@@ -146,7 +147,7 @@ export function KeywordSearchOverlay({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && request.mode === 'filter-picker') {
+                if (event.key === 'Enter' && request.mode === 'filter-picker' && !event.nativeEvent.isComposing && !event.repeat) {
                   event.preventDefault();
                   applyFilter();
                 }

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { Confidence } from '../lib/types';
 import { CLASS_SLUG, CONFIDENCE_HELP, CONFIDENCE_LABEL, classColor, initials } from '../lib/format';
 import { sourceLabel } from '../lib/sourceLabels';
+import { hasOpenMenu, isEscapeKeyEvent, isTopmostModalDialog } from '../lib/hotkeys';
 
 export function Eyebrow({ children }: { children: React.ReactNode }) {
   return <div className="eyebrow">{children}</div>;
@@ -142,12 +143,15 @@ export function Modal({ open, onClose, title, subtitle, size = 'md', children, f
       (preferred ?? card).focus({ preventScroll: true });
     }, 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // Only the topmost dialog handles Esc/Tab; a context/menu popup or an inline
+      // control that already handled Esc keeps priority over closing the dialog.
+      if (!card || !isTopmostModalDialog(card) || hasOpenMenu()) return;
+      if (isEscapeKeyEvent(e)) {
         e.preventDefault();
         onCloseRef.current();
         return;
       }
-      if (e.key !== 'Tab' || !card) return;
+      if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const items = focusables();
       if (items.length === 0) {
         e.preventDefault();
@@ -263,6 +267,7 @@ export function Stepper({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowUp') {
       e.preventDefault();
       stepBy(1);
@@ -270,10 +275,12 @@ export function Stepper({
       e.preventDefault();
       stepBy(-1);
     } else if (e.key === 'Enter') {
+      if (e.repeat) return;
       e.preventDefault();
       commit(draft);
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setDraft(String(value));
     }
   };

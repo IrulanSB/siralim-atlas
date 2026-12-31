@@ -135,7 +135,7 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
       return;
     }
     if (e.key === 'Enter') {
-      if (rows.length === 0) return;
+      if (rows.length === 0 || e.repeat) return;
       e.preventDefault();
       go(rows[activeIndex]);
     }

@@ -28,6 +28,7 @@ import {
   menuItem, menuSeparator, menuSubmenu, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
 } from '../../components/ContextMenu';
 import { nextStepCueFromParty, type StepCue } from '../../lib/pickerFlow';
+import { hasOpenMenu, isEscapeKeyEvent, isTypingTarget } from '../../lib/hotkeys';
 
 export type { StepCue } from '../../lib/pickerFlow';
 
@@ -502,7 +503,7 @@ function TraitSlot({
           onClickCapture={traitTrigger.onClickCapture}
           onKeyDown={(e) => {
             traitTrigger.onKeyDown(e);
-            if (!e.altKey || !onSwapKey) return;
+            if (!e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || e.repeat || e.nativeEvent.isComposing || !onSwapKey) return;
             if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
             else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
           }}
@@ -833,7 +834,7 @@ const RosterRow = React.memo(function RosterRow({
           onDragStart={(e) => onDragStart(slotIndex, e)}
           onDragEnd={onDragEnd}
           onKeyDown={(e) => {
-            if (!e.altKey) return;
+            if (!e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || e.repeat || e.nativeEvent.isComposing) return;
             if (e.key === 'ArrowUp' && slotIndex > 0) { e.preventDefault(); onReorderSlot(slotIndex, slotIndex - 1); }
             else if (e.key === 'ArrowDown' && !isLast) { e.preventDefault(); onReorderSlot(slotIndex, slotIndex + 1); }
           }}
@@ -1362,7 +1363,7 @@ function RosterComponent({
   useEffect(() => {
     if (!peek && !compare) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (isEscapeKeyEvent(event) && !hasOpenMenu()) {
         closePeekNow();
       }
     };
@@ -1568,10 +1569,10 @@ function RosterComponent({
 
   /** Roster keyboard: ↑↓ selects the previous/next slot (focus follows), Enter opens its Inspector. */
   const handleRosterListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (isTypingTarget(e.target)) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
     const row = target?.closest<HTMLElement>('[data-slot-index]') ?? null;
     if (!row || !e.currentTarget.contains(row)) return;
     const current = Number(row.getAttribute('data-slot-index'));

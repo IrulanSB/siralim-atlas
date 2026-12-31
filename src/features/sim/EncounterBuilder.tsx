@@ -91,7 +91,9 @@ export function DraftNumberInput({
       onFocus={handleFocus}
       onChange={(e) => handleChange(e.target.value)}
       onBlur={handleBlur}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) (e.target as HTMLInputElement).blur();
+      }}
     />
   );
 }
@@ -229,6 +231,7 @@ function SearchSelect({
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setOpen(true);
@@ -237,12 +240,13 @@ function SearchSelect({
       e.preventDefault();
       setCursor((c) => Math.max(0, c - 1));
     } else if (e.key === 'Enter') {
+      if (e.repeat) return;
       if (open && filtered.length > 0) {
         e.preventDefault();
         choose(filtered[Math.min(cursor, filtered.length - 1)]);
       }
     } else if (e.key === 'Escape') {
-      if (open) {
+      if (open && !e.repeat) {
         e.preventDefault();
         e.stopPropagation();
         close();
@@ -406,6 +410,7 @@ function SpellSearchSelect({
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setOpen(true);
@@ -414,12 +419,13 @@ function SpellSearchSelect({
       e.preventDefault();
       setCursor((c) => Math.max(0, c - 1));
     } else if (e.key === 'Enter') {
+      if (e.repeat) return;
       if (open && filtered.length > 0) {
         e.preventDefault();
         choose(filtered[Math.min(cursor, filtered.length - 1)]);
       }
     } else if (e.key === 'Escape') {
-      if (open) {
+      if (open && !e.repeat) {
         e.preventDefault();
         e.stopPropagation();
         close();

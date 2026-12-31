@@ -10,6 +10,7 @@ import {
   type ContextMenuItem,
   type ContextMenuSubmenu,
 } from '../lib/contextMenu';
+import { isContextMenuKey } from '../lib/hotkeys';
 import './contextMenu.css';
 
 export type {
@@ -234,6 +235,9 @@ function ContextMenuPanel({ state, onClose }: ContextMenuPanelProps) {
   }, [onClose]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) return;
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const inMenu = !!activeEl && !!rootRef.current && rootRef.current.contains(activeEl);
     const level = inMenu && activeEl?.dataset.menuLevel === '1' ? 1 : 0;
@@ -482,8 +486,8 @@ export function useContextMenuTrigger(
   }, [clearLongPress]);
 
   const onKeyDown = useCallback((e: React.KeyboardEvent<HTMLElement>) => {
-    if (optsRef.current.disabled) return;
-    if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+    if (optsRef.current.disabled || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (!isContextMenuKey(e)) return;
     const items = getItemsRef.current();
     if (!items || items.length === 0) return;
     e.preventDefault();
@@ -613,7 +617,8 @@ export function useContextMenuDelegation(
   }, [clearLongPress]);
 
   const onKeyDown = useCallback((e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (!isContextMenuKey(e)) return;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const target = active && e.currentTarget.contains(active) ? active : (e.target instanceof HTMLElement ? e.target : null);
     if (!target) return;
