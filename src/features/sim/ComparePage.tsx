@@ -2299,7 +2299,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
           icon={<Scale size={20} />}
           title="Build not found"
           action={(
-            <Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Builds</Link>
+            <Link to="/builds" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Builds</Link>
           )}
         >
           This build isn't in Saved builds. It may have been removed, or saved on another device.
@@ -2803,7 +2803,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                   <button type="button" className="btn btn-primary" onClick={openNewBuild}>
                     <Plus size={14} aria-hidden="true" /> Create build
                   </button>
-                  <Link to="/?import=1" className="btn"><Upload size={14} aria-hidden="true" /> Import build</Link>
+                  <Link to="/builds?import=1" className="btn"><Upload size={14} aria-hidden="true" /> Import build</Link>
                   <button type="button" className="btn" onClick={() => openPicker({ mode: 'add' })}>
                     Choose builds
                   </button>
@@ -3835,7 +3835,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                   <p>No saved builds yet.</p>
                   <div className="compare-empty-actions">
                     <button type="button" className="btn btn-sm" onClick={openNewBuild}>New build</button>
-                    <Link to="/?import=1" className="btn btn-sm" onClick={() => setPicker(null)}>Import build</Link>
+                    <Link to="/builds?import=1" className="btn btn-sm" onClick={() => setPicker(null)}>Import build</Link>
                   </div>
                 </div>
               ) : filteredMyRows.length === 0 ? (

@@ -805,7 +805,7 @@ export function buildToMarkdown(
     if (!shared.isShared) return;
     lines.push(`**Where this build comes from:** ${esc(formatSharedAttribution(guide.origin))}${shared.isEdited ? ` — **${esc(shared.badgeLabel ?? 'locally edited')}**` : ''}.`);
     if (shared.isEdited && shared.record) {
-      lines.push(`- Original approved shared build: ${esc(shared.record.name)}${shared.record.slug ? ` (#/?shared=${encodeURIComponent(shared.record.slug)})` : ''}`);
+      lines.push(`- Original approved shared build: ${esc(shared.record.name)}${shared.record.slug ? ` (#/shared/${encodeURIComponent(shared.record.slug)})` : ''}`);
     }
     const linkBits: string[] = [];
     if (guide.origin.sourceUrl) linkBits.push(`[Source](${guide.origin.sourceUrl})`);

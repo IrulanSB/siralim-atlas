@@ -111,7 +111,7 @@ export function MacroImportPage() {
             <div className="macro-import-guidance" role="note">
               <FileUp size={13} aria-hidden="true" />
               <span>
-                No local builds yet — <Link to="/">create or import a build</Link> first.
+                No local builds yet — <Link to="/builds">create or import a build</Link> first.
               </span>
             </div>
           ) : (

@@ -2465,7 +2465,7 @@ export function WorkbenchPage() {
             icon={<FileQuestion size={20} />}
             title="Build not found"
             action={(
-              <Link to="/" className="btn btn-primary">
+              <Link to="/builds" className="btn btn-primary">
                 <ArrowLeft size={15} aria-hidden="true" /> Back to builds
               </Link>
             )}
@@ -2490,7 +2490,7 @@ export function WorkbenchPage() {
   const handleDelete = () => {
     setDeleteOpen(false);
     void deleteBuildWithUndo(build.id);
-    navigate('/');
+    navigate('/builds');
   };
 
   // --- Slot tools passed to the Team → Gear panel ---
@@ -2592,7 +2592,7 @@ export function WorkbenchPage() {
         build={build}
         renderBar={(tabs) => (
           <header className="wb-head">
-            <Link to="/" className="wb-back" aria-label="All builds">
+            <Link to="/builds" className="wb-back" aria-label="All builds">
               <ArrowLeft size={14} aria-hidden="true" />
             </Link>
 

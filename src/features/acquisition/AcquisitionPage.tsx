@@ -60,7 +60,7 @@ export function AcquisitionPage() {
             icon={<ListChecks size={20} aria-hidden="true" />}
             title="Build not found"
             action={(
-              <Link to="/" className="btn btn-primary">
+              <Link to="/builds" className="btn btn-primary">
                 <ArrowLeft size={15} aria-hidden="true" /> Back to builds
               </Link>
             )}

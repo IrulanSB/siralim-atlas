@@ -1746,7 +1746,7 @@ function NumbersCockpit({ id }: { id?: string }) {
   if (!build) {
     return (
       <div className="sim-page">
-        <EmptyState icon={<BarChart3 size={20} />} title="Build not found" action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to Saved builds</Link>}>
+        <EmptyState icon={<BarChart3 size={20} />} title="Build not found" action={<Link to="/builds" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to Saved builds</Link>}>
           Build not in Saved builds.
         </EmptyState>
       </div>

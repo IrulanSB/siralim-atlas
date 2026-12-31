@@ -656,9 +656,11 @@ export interface SavedPreviewProps {
   index: DataIndexes;
   originInfo?: SavedOriginView | null;
   submissionStatus?: SubmissionReceiptStatus | 'In review' | 'Approved' | 'Needs changes' | 'Declined' | null;
+  /** Header kicker; defaults to "Saved build". Curated showcase pages pass their own label. */
+  kicker?: string;
 }
 
-export function SavedBuildPreviewBody({ build, data, index, originInfo = null, submissionStatus = null }: SavedPreviewProps) {
+export function SavedBuildPreviewBody({ build, data, index, originInfo = null, submissionStatus = null, kicker = 'Saved build' }: SavedPreviewProps) {
   const issues = useMemo(() => validateBuild(build, data, index), [build, data, index]);
   const sum = useMemo(() => summarizeIssues(issues), [issues]);
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
@@ -673,7 +675,7 @@ export function SavedBuildPreviewBody({ build, data, index, originInfo = null, s
           <GameIcon kind="spec" id={specId || 'spec:deprived'} size={30} decorative />
         </span>
         <div className="bp-head-main">
-          <span className="bp-kicker">Saved build</span>
+          <span className="bp-kicker">{kicker}</span>
           <h3 className="bp-title">{build.name}</h3>
           <div className="bp-sub">
             <span>{specName}</span>

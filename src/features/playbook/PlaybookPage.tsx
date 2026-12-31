@@ -470,7 +470,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       const linkParts: ReactNode[] = [];
       if (sourceUrl) linkParts.push(<a key="source" href={sourceUrl} target="_blank" rel="noreferrer noopener">Source</a>);
       if (plannerUrl) linkParts.push(<a key="planner" href={plannerUrl} target="_blank" rel="noreferrer noopener">Planner link</a>);
-      if (shared.isEdited && record) linkParts.push(<Link key="approved" to={`/?shared=${encodeURIComponent(record.slug)}`}>View approved build</Link>);
+      if (shared.isEdited && record) linkParts.push(<Link key="approved" to={`/shared/${encodeURIComponent(record.slug)}`}>View approved build</Link>);
       return (
         <p className="plan-origin">
           <strong>Where this build comes from:</strong> {sharedText}.
@@ -2254,7 +2254,7 @@ export function PlaybookPage() {
             title="Build not found"
             line="Build not in Saved builds."
             embers={false}
-            actions={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to builds</Link>}
+            actions={<Link to="/builds" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to builds</Link>}
           />
         </div>
       </div>

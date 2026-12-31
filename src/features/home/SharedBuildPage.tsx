@@ -527,7 +527,7 @@ export function SharedBuildPage() {
                 <button type="button" className="btn btn-sm btn-gold shared-retry-btn" onClick={retry}>
                   <RefreshCw size={12} aria-hidden="true" /> Retry
                 </button>
-                <Link to="/?tab=shared" className="btn btn-sm btn-ghost">
+                <Link to="/builds?tab=shared" className="btn btn-sm btn-ghost">
                   <ChevronLeft size={13} aria-hidden="true" /> Shared builds
                 </Link>
               </span>
@@ -545,7 +545,7 @@ export function SharedBuildPage() {
               <h1>Build not found</h1>
               <p>{apiBase ? 'Not an approved shared build.' : 'Not in the bundled shared snapshot.'}</p>
             </div>
-            <Link to="/?tab=shared" className="btn btn-sm btn-primary">
+            <Link to="/builds?tab=shared" className="btn btn-sm btn-primary">
               <ChevronLeft size={13} aria-hidden="true" /> Shared builds
             </Link>
           </section>
@@ -603,7 +603,7 @@ export function SharedBuildPage() {
     <div className="shared-page">
       <div className="page-wrap shared-wrap">
         <nav className="shared-crumb" aria-label="Breadcrumb">
-          <Link to="/?tab=shared" className="shared-back-link">
+          <Link to="/builds?tab=shared" className="shared-back-link">
             <ChevronLeft size={13} aria-hidden="true" /> Shared builds
           </Link>
           {apiBase !== null && showSnapshotBadge && snapshotChip}

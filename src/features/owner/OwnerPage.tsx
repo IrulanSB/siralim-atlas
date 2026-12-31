@@ -1708,7 +1708,7 @@ export function OwnerPage() {
       <div className="page-wrap owner-wrap">
         <nav className="owner-crumb" aria-label="Breadcrumb">
           <Link to="/" className="shared-back-link"><ArrowLeft size={13} aria-hidden="true" /> Back to Atlas</Link>
-          <Link to="/?tab=shared" className="shared-back-link"><ExternalLink size={12} aria-hidden="true" /> View Shared builds</Link>
+          <Link to="/builds?tab=shared" className="shared-back-link"><ExternalLink size={12} aria-hidden="true" /> View Shared builds</Link>
         </nav>
 
         <header className="owner-header">

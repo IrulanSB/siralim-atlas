@@ -851,7 +851,7 @@ export function HomePage() {
   const openImport = () => { setImportError(null); setImportOpen(true); };
   const closeImport = () => {
     resetImportState();
-    if (code) navigate('/', { replace: true });
+    if (code) navigate('/builds', { replace: true });
   };
   const startNewBuild = () => { const b = createBuild(); navigate(`/build/${b.id}`, { state: { chooseSpec: true } }); };
 
@@ -1099,7 +1099,7 @@ export function HomePage() {
     } else {
       setImportError(res.error ?? 'That build share link could not be read.');
       setImportOpen(true);
-      navigate('/', { replace: true });
+      navigate('/builds', { replace: true });
     }
   }, [code, data, index, importBuild, navigate]);
 

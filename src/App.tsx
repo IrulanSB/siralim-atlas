@@ -25,8 +25,10 @@ import { compareRedirectSearch } from './features/home/homeTabs';
 import { dataRedirectTarget } from './features/data/dataSections';
 import { setSearchParam } from './features/sim/replay/urlState';
 
-// Route-level code splitting: the shell, Workbench route helpers and Home each load on
-// demand. Workbox precaches all built JS chunks, so offline navigation still works.
+// Route-level code splitting: the shell, Workbench route helpers, welcome home and Builds load
+// on demand. Workbox precaches all built JS chunks, so offline navigation still works.
+const WelcomeHomePage = lazy(() => import('./features/home/WelcomeHomePage').then((m) => ({ default: m.WelcomeHomePage })));
+const ShowcaseBuildPage = lazy(() => import('./features/home/ShowcaseBuildPage').then((m) => ({ default: m.ShowcaseBuildPage })));
 const HomePage = lazy(() => import('./features/home/HomePage').then((m) => ({ default: m.HomePage })));
 const CommandPalette = lazy(() => import('./features/command/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 const WorkbenchPage = lazy(() => import('./features/workbench/WorkbenchPage').then((m) => ({ default: m.WorkbenchPage })));
@@ -227,7 +229,8 @@ function ShardGate({ shards, children }: { shards: readonly DeferredShard[]; chi
 }
 
 function isBuildsSectionPath(pathname: string): boolean {
-  return pathname === '/' || pathname === '/builds' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
+  return pathname === '/builds' || pathname.startsWith('/builds/') || pathname.startsWith('/build/')
+    || pathname.startsWith('/import/') || pathname.startsWith('/shared/') || pathname.startsWith('/showcase/');
 }
 
 function Topbar({
@@ -250,8 +253,8 @@ function Topbar({
   return (
     <header className={`topbar${inBuild ? ' is-build' : ''}`}>
       <div className="topbar-inner">
-        <InfoTip asChild content="Siralim Atlas — Builds" placement="bottom">
-          <Link to="/builds" className="brand" aria-label="Siralim Atlas — Builds">
+        <InfoTip asChild content="Siralim Atlas — Home" placement="bottom">
+          <Link to="/" className="brand" aria-label="Siralim Atlas — Home">
             <BrandMark />
           </Link>
         </InfoTip>
@@ -488,11 +491,12 @@ function RoutedApp() {
         <Suspense fallback={<RouteFallback />}>
           <div key={pathname} className="route-stage page-enter">
             <Routes>
-              <Route path="/" element={<HomePage />} />
+              <Route path="/" element={<WelcomeHomePage />} />
               <Route path="/builds" element={<HomePage />} />
-              <Route path="/guides" element={<Navigate to="/" replace />} />
-              <Route path="/guides/:slug" element={<Navigate to="/" replace />} />
-              <Route path="/guides/:slug/:stageId" element={<Navigate to="/" replace />} />
+              <Route path="/guides" element={<Navigate to="/builds" replace />} />
+              <Route path="/guides/:slug" element={<Navigate to="/builds" replace />} />
+              <Route path="/guides/:slug/:stageId" element={<Navigate to="/builds" replace />} />
+              <Route path="/tutorial" element={<Navigate to="/builds" replace />} />
               <Route path="/build/:id" element={<WorkbenchPage />} />
               <Route path="/build/:id/submit" element={<ShardGate shards={SCENARIO_SHARDS}><SubmitPage /></ShardGate>} />
               <Route path="/build/:id/fusion" element={<FusionRedirect />} />
@@ -509,11 +513,13 @@ function RoutedApp() {
               <Route path="/compare" element={<CompareRedirect />} />
               <Route path="/codex" element={<ShardGate shards={CODEX_SHARDS}><CodexPage /></ShardGate>} />
               <Route path="/data" element={<DataRedirect />} />
-              <Route path="/submit" element={<Navigate to="/" replace />} />
+              <Route path="/submit" element={<Navigate to="/builds" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/profile" element={<AccountPage />} />
               <Route path="/account" element={<Navigate to="/profile" replace />} />
+              <Route path="/shared" element={<Navigate to="/builds?tab=shared" replace />} />
               <Route path="/shared/:slug" element={<SharedBuildPage />} />
+              <Route path="/showcase/:slug" element={<ShowcaseBuildPage />} />
               <Route path="/owner" element={<OwnerPage />} />
               <Route path="/macro/import/:code" element={<MacroImportPage />} />
               <Route path="/build/:id/macro/import/:code" element={<MacroImportPage />} />

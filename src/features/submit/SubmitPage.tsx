@@ -322,7 +322,7 @@ function SubmitPageMissing() {
             </div>
           </div>
           <div>
-            <Link to="/" className="btn btn-sm btn-primary">
+            <Link to="/builds" className="btn btn-sm btn-primary">
               <ArrowLeft size={13} aria-hidden="true" /> Back to Builds
             </Link>
           </div>

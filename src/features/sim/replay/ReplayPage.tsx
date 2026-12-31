@@ -129,7 +129,7 @@ function ReplayRoute({ id }: { id?: string }) {
         <EmptyState
           icon={<BarChart3 size={20} />}
           title="Build not found"
-          action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to Saved builds</Link>}
+          action={<Link to="/builds" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to Saved builds</Link>}
         >
           This build isn’t in Saved builds. It may have been removed, or saved on another device.
         </EmptyState>

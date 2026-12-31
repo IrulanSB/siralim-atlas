@@ -328,7 +328,7 @@ describe('honesty + copy guards', () => {
     expect(html).toContain('<title>Siralim Atlas — Siralim Ultimate Build Planner</title>');
     expect(html).toContain('content="Siralim Atlas — Siralim Ultimate Build Planner"');
     expect(app).toContain('<span className="footer-title">Siralim Atlas</span>');
-    expect(app).toContain('aria-label="Siralim Atlas — Builds"');
+    expect(app).toContain('aria-label="Siralim Atlas — Home"');
     expect(app).not.toMatch(/\bSourcebook\b/i);
     const footerStart = app.indexOf('function ShellFooter()');
     const footerEnd = app.indexOf('function RoutedApp()');
