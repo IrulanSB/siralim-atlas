@@ -294,9 +294,17 @@ interface ExecCtx {
   canDodge?: boolean;
   /** True when this execution originates from an approximate coverage clause. */
   approx?: boolean;
+  /** Spell text forces this cast's damaging hits to critically hit ("always deals critical damage"). */
+  forceCrit?: boolean;
 }
 
 function cloneStats(s: StatBlock): StatBlock { return { ...s }; }
+
+function statusStrengthOf(st: StatusState | undefined): number {
+  if (!st || st.turns <= 0) return 0;
+  const p = Number.isFinite(st.potency) ? st.potency : 1;
+  return Math.max(0, Math.min(1, p));
+}
 
 function classMod(attackerClass: string, defenderClass: string): number {
   if (!attackerClass || !defenderClass) return 1;
@@ -733,14 +741,159 @@ class Battle {
     return clamp01((f.rules.extraActionChance ?? 0) + this.scopedSum(f, (b) => b.extraActionChance));
   }
 
-  private actionChanceMultFor(f: FighterState): number {
+  private actionChanceMultFor(f: FighterState, triggerCategories?: string[]): number {
     let m = Math.max(0, f.rules.actionChanceMult ?? 1);
     for (const bag of this.scopedBagsFor(f)) m *= Math.max(0, bag.actionChanceMult ?? 1);
+    if (triggerCategories && triggerCategories.length > 0) {
+      const applyMap = (map: Record<string, number> | undefined) => {
+        if (!map) return;
+        for (const cat of triggerCategories) {
+          const v = map[cat];
+          if (typeof v === 'number' && Number.isFinite(v)) m *= Math.max(0, v);
+        }
+      };
+      applyMap(f.rules.actionChanceMultByTrigger);
+      for (const bag of this.scopedBagsFor(f)) applyMap(bag.actionChanceMultByTrigger);
+    }
     return m;
   }
 
-  private triggerExtraActivationsFor(f: FighterState): number {
-    return Math.max(0, (f.rules.triggerExtraActivations ?? 0) + this.scopedSum(f, (b) => b.triggerExtraActivations));
+  private triggerExtraActivationsFor(f: FighterState, triggerCategories?: string[]): number {
+    let total = Math.max(0, (f.rules.triggerExtraActivations ?? 0) + this.scopedSum(f, (b) => b.triggerExtraActivations));
+    if (triggerCategories && triggerCategories.length > 0) {
+      const sumMap = (map: Record<string, number> | undefined) => {
+        if (!map) return 0;
+        let s = 0;
+        for (const cat of triggerCategories) {
+          const v = map[cat];
+          if (typeof v === 'number' && Number.isFinite(v)) s += v;
+        }
+        return s;
+      };
+      total += sumMap(f.rules.triggerExtraActivationsByTrigger);
+      for (const bag of this.scopedBagsFor(f)) total += sumMap(bag.triggerExtraActivationsByTrigger);
+    }
+    return Math.max(0, total);
+  }
+
+  /** High-confidence trigger categories used to gate actionChance rules named by their effect text. */
+  private triggerCategoriesFor(trigger: TriggerId, binding?: IrBindingRuntime | null): string[] {
+    const cats = new Set<string>();
+    const add = (...xs: string[]) => { for (const x of xs) cats.add(x); };
+    switch (trigger) {
+      case 'after_attack': case 'after_attack_damage': case 'before_attack':
+        add('attack'); break;
+      case 'after_attacked':
+        add('attacked'); break;
+      case 'after_cast': case 'after_spell_cast': case 'after_manual_cast': case 'before_cast':
+        add('cast'); break;
+      case 'after_defend': case 'before_defend':
+        add('defend'); break;
+      case 'after_provoke': case 'before_provoke':
+        add('provoke'); break;
+      case 'after_critical': case 'after_crit_received':
+        add('critical', 'crit'); break;
+      case 'after_dodged': case 'after_enemy_dodge':
+        add('dodge'); break;
+      case 'turn_start':
+        add('turn_start'); break;
+      case 'turn_end':
+        add('turn_end'); break;
+      case 'after_heal': case 'after_healed': case 'after_ally_healed':
+        add('heal'); break;
+      case 'after_death': case 'after_ally_death':
+        add('death'); break;
+      case 'after_resurrect':
+        add('resurrect'); break;
+      case 'after_buff_gained':
+        add('buff'); break;
+      case 'after_status_applied':
+        add('status', 'debuff'); break;
+      case 'after_minion_gained': case 'after_minion_lost':
+        add('minion'); break;
+      case 'after_timeline_move':
+        add('timeline'); break;
+      case 'after_stat_gain': case 'after_stat_loss': case 'after_stat_change':
+        add('stat'); break;
+      default:
+        break;
+    }
+    if (binding?.sourceKind === 'trait') add('innate', 'trait');
+    return [...cats];
+  }
+
+  private gemPotencyPropertyMult(caster: FighterState | null, gem: GemRuntime | null | undefined): number {
+    if (!gem) return 1;
+    let bonus = gem.gemPotencyBonus ?? 0;
+    if (gem.props.some((p) => p.propKey === 'CASCADING')) {
+      const max = Math.max(1, gem.maxCharges ?? gem.spell?.charges ?? 15);
+      const cur = caster ? caster.gemCharges[gem.gemIndex] : undefined;
+      const current = typeof cur === 'number' && Number.isFinite(cur) ? cur : max;
+      const missing = Math.max(0, max - current);
+      bonus += SIM_CONSTANTS.gemCascadingPctPerMissingCharge * missing;
+    }
+    return Math.max(0, 1 + bonus);
+  }
+
+  private gemPropDamagePct(gem: GemRuntime | null | undefined): number {
+    if (!gem) return 0;
+    let pct = 0;
+    for (const p of gem.props) pct += p.damagePct ?? 0;
+    return pct;
+  }
+
+  private gemPropPenPct(gem: GemRuntime | null | undefined): number {
+    if (!gem) return 0;
+    let pct = 0;
+    for (const p of gem.props) pct += p.defensePenPct ?? 0;
+    return pct;
+  }
+
+  /** Chance (0..1) a status persists when it would be removed/consumed, from rules + side bags. */
+  private statusPersistChance(target: FighterState, status: StatusId, source?: FighterState | null): number {
+    const bags = [target.rules, ...this.scopedBagsFor(target, source ?? null)];
+    let miss = 1;
+    for (const bag of bags) {
+      const p = bag.statusPersistByStatus?.[status] ?? 0;
+      if (p > 0) miss *= 1 - clamp01(p);
+      if (STATUS_REGISTRY[status]?.beneficial) {
+        const all = bag.custom?.['lc:status-persist-all-buffs'] ?? 0;
+        if (all > 0) miss *= 1 - clamp01(all);
+      }
+    }
+    return 1 - miss;
+  }
+
+  /** Decide whether a persist-on-consume roll keeps the status. */
+  private rollStatusPersist(ownerSide: 'ally' | 'enemy', chance: number): boolean {
+    if (chance <= 0) return false;
+    if (chance >= 1) return true;
+    if (this.rngMode === 'expected') return chance >= 0.5;
+    return this.procChance(ownerSide, chance) >= 1;
+  }
+
+  private customScopedSum(f: FighterState, key: string, vs?: FighterState | null): number {
+    let sum = f.rules.custom?.[key] ?? 0;
+    for (const bag of this.scopedBagsFor(f, vs)) sum += bag.custom?.[key] ?? 0;
+    return sum;
+  }
+
+  private statusExtraActivationsFor(f: FighterState, status: StatusId, vs?: FighterState | null): number {
+    let sum = f.rules.statusExtraActivationsByStatus?.[status] ?? 0;
+    for (const bag of this.scopedBagsFor(f, vs)) sum += bag.statusExtraActivationsByStatus?.[status] ?? 0;
+    return Math.max(0, sum);
+  }
+
+  /** Inverted potency offset advance: Late Confessions keep chance + Lucid Dreams 50% slower depletion. */
+  private advanceInvertedOffset(source: FighterState, st: StatusState, amount: number): void {
+    if (!(amount > 0)) return;
+    const keepChance = this.statusPersistChance(source, 'inverted', null);
+    if (keepChance > 0 && this.rollStatusPersist(source.side, keepChance)) return;
+    const lossReduction = clamp01(this.customScopedSum(source, 'lc:inverted-loss-mult', null));
+    st.invertedOffset = (st.invertedOffset ?? 0) + amount * (1 - lossReduction);
+    if (Number.isFinite(st.potency) && st.invertedOffset >= st.potency) {
+      this.removeStatus(source, 'inverted', 'expire', { actor: source });
+    }
   }
 
   private hasStatus(f: FighterState | null | undefined, id: StatusId): boolean {
@@ -757,10 +910,18 @@ class Battle {
     return false;
   }
 
-  private statusImmune(f: FighterState, id: StatusId): boolean {
+  private statusImmune(f: FighterState, id: StatusId, inflictor?: FighterState | null): boolean {
+    if (inflictor && (inflictor.rules.custom[`ignore-status-immunity:${id}`] || inflictor.rules.custom['ignore-status-immunity:all'])) return false;
     if (f.statusImmunity.includes(id) || f.rules.statusImmunity.includes(id)) return true;
-    if (f.rules.flags.immuneToDebuffs && STATUS_REGISTRY[id].kind === 'debuff') return true;
-    if (f.immuneStatusAll && STATUS_REGISTRY[id].kind === 'debuff') return true;
+    const kind = STATUS_REGISTRY[id].kind;
+    if (f.rules.flags.immuneToDebuffs && kind === 'debuff') return true;
+    if (f.rules.flags.immuneToBuffs && kind === 'buff') return true;
+    for (const bag of this.scopedBagsFor(f)) {
+      if (bag.statusImmunity.includes(id)) return true;
+      if (bag.flags.immuneToDebuffs && kind === 'debuff') return true;
+      if (bag.flags.immuneToBuffs && kind === 'buff') return true;
+    }
+    if (f.immuneStatusAll && kind === 'debuff') return true;
     const def = STATUS_REGISTRY[id];
     if (def.kind === 'debuff' && this.hasStatus(f, 'immune')) return true;
     if (id === 'burning' && this.anyTraitOn(f.side, (m) => !!m.burningImmuneAllies)) return true;
@@ -789,8 +950,23 @@ class Battle {
     f.actedThisTurn = false;
   }
 
+  /** Custom per-turn cap named by a trait/perk (e.g. "can only heal 1 time per turn"). */
+  private customActionCap(owner: FighterState, category: string): number | null {
+    const key = category === 'healing_received' ? 'lc:cap-healing-received-per-turn'
+      : category === 'stats_gained' ? 'lc:cap-stat-gains-per-turn'
+        : category === 'damage_taken' ? 'lc:cap-damage-taken-per-turn'
+          : category === 'buffs_gained' ? 'lc:cap-buffs-per-turn'
+            : null;
+    if (!key) return null;
+    const raw = this.customScopedSum(owner, key, null);
+    if (!(raw > 0)) return null;
+    return Math.max(0, Math.floor(raw));
+  }
+
   private claimActionCounter(owner: FighterState, category: string, amount = 1): boolean {
-    const limit = SIM_CONSTANTS.actionCategoryLimitPerTurn + (owner.rules.actionLimitBonus ?? 0);
+    let limit = SIM_CONSTANTS.actionCategoryLimitPerTurn + (owner.rules.actionLimitBonus ?? 0);
+    const customCap = this.customActionCap(owner, category);
+    if (customCap != null) limit = Math.min(limit, customCap);
     const cur = owner.turnCounters[category] ?? 0;
     if (cur >= limit) {
       this.noteLimit(`${owner.name} reached the action limit for ${category} (${limit}/turn)`);
@@ -868,6 +1044,11 @@ class Battle {
     const trigger = ev.trigger;
     const subject = ev.subject ?? null;
     const actor = ev.actor ?? null;
+    if (binding.gemIndex != null
+      && (trigger === 'after_cast' || trigger === 'after_spell_cast' || trigger === 'after_manual_cast')) {
+      // A gem-property cast trigger (e.g. Chance to Cast Twice) belongs to that socketed gem's spell only.
+      if (!ev.gem || ev.gem.gemIndex !== binding.gemIndex) return false;
+    }
     if (trigger === 'after_dodged') {
       if (!subject) return false;
       return owner === subject || (binding.teamWide && owner.side === subject.side);
@@ -2140,9 +2321,7 @@ class Battle {
 
   /** Expected-mode chance weighting: control status potency stores the probability (best/worst = 1/0). */
   private statusStrength(st: StatusState | undefined): number {
-    if (!st || st.turns <= 0) return 0;
-    const p = Number.isFinite(st.potency) ? st.potency : 1;
-    return Math.max(0, Math.min(1, p));
+    return statusStrengthOf(st);
   }
 
   private frozenBlockStrength(f: FighterState): number {
@@ -2232,11 +2411,12 @@ class Battle {
   }
 
   private spellPotency(attacker: FighterState, spellClass: string, tier: SpellTier, opts: { extraPotencyPct?: number; gemDamagePct?: number; gemPotencyMult?: number; burningSpell?: boolean } = {}): number {
-    // "% Intelligence Used" table, plus caster spell potency modifiers.
+    // "% Intelligence Used" table, plus caster spell potency modifiers. Gem-property Damage Increased
+    // is a post-defense spell damage modifier (applied in spellDamage), not potency.
     const immolation = opts.burningSpell && attacker.side === 'ally' ? this.maxPerkFlag((m) => m.immolationPct) : 0;
     const offClass = spellClass && attacker.klass && spellClass !== attacker.klass ? attacker.offClassSpellPct : 0;
     const classBonus = spellClass ? (attacker.spellClassPct[spellClass] ?? 0) : 0;
-    const factor = (1 + attacker.spellPotencyPct + (opts.extraPotencyPct ?? 0) + (opts.gemDamagePct ?? 0) + immolation + offClass + classBonus)
+    const factor = (1 + attacker.spellPotencyPct + (opts.extraPotencyPct ?? 0) + immolation + offClass + classBonus)
       * attacker.rules.spellPotencyMult * this.scopedProduct(attacker, (b) => b.spellPotencyMult)
       * (opts.gemPotencyMult ?? 1);
     return attacker.stats.intelligence * tier.potency * factor;
@@ -2253,7 +2433,7 @@ class Battle {
     const ignore = Math.min(0.9, tier.ignoreDefense + (opts.ignoreDefenseExtra ?? 0) + attacker.rules.spellIgnoreDefense + this.scopedSum(attacker, (b) => b.spellIgnoreDefense));
     const def = this.effectiveDefense(target, ignore);
     const base = Math.max(potency - def, 0);
-    let mods = 1 + attacker.dealtPct.spell + (opts.extraDamagePct ?? 0) + (opts.burningSpellDamagePct ?? 0);
+    let mods = 1 + attacker.dealtPct.spell + (opts.extraDamagePct ?? 0) + (opts.gemDamagePct ?? 0) + (opts.burningSpellDamagePct ?? 0);
     mods *= this.classFactor(attacker, target, spellClass || attacker.klass);
     mods *= this.outgoingStatusMult(attacker, 'spell');
     const silenced = attacker.statuses.silenced;
@@ -2352,13 +2532,13 @@ class Battle {
     if (source && source !== target && !opts.ignoreInverted && this.hasStatus(source, 'inverted')) {
       const offsetAdd = attempted;
       const dmg = Math.max(1, Math.round(attempted));
-      this.applyDamage(target, dmg, sourceName, 'other', { attacker: source, action: 'Inverted healing becomes damage', damageKind: 'indirect' });
       const st = source.statuses.inverted;
-      if (st) {
-        st.invertedOffset = (st.invertedOffset ?? 0) + offsetAdd;
-        if (Number.isFinite(st.potency) && st.invertedOffset >= st.potency) {
-          this.removeStatus(source, 'inverted', 'expire', { actor: source });
-        }
+      const extraActivations = this.statusExtraActivationsFor(source, 'inverted', target);
+      const activations = Math.max(1, Math.floor(1 + extraActivations + 1e-9));
+      for (let i = 0; i < activations; i += 1) {
+        if (!target.alive) break;
+        this.applyDamage(target, dmg, sourceName, 'other', { attacker: source, action: i === 0 ? 'Inverted healing becomes damage' : 'Inverted healing becomes damage (additional activation)', damageKind: 'indirect' });
+        if (st && source.statuses.inverted) this.advanceInvertedOffset(source, st, offsetAdd);
       }
       return 0;
     }
@@ -2567,6 +2747,11 @@ class Battle {
     }
     // Clear-focused scoring: enemy damage credit is capped at remaining target HP (no overkill credit)
     // and cumulatively at the target's max HP (healing does not allow double-crediting the same HP).
+    const dmgCap = this.customActionCap(target, 'damage_taken');
+    if (dmgCap != null && (target.turnCounters.damage_taken ?? 0) >= dmgCap) {
+      this.noteLimit(`${target.name} reached the custom damage-taken limit (${dmgCap}/turn)`);
+      return 0;
+    }
     const enemyTarget = target.side === 'enemy';
     let credited = dmg;
     if (this.clearObjective && enemyTarget && !target.isDummy) {
@@ -2615,10 +2800,36 @@ class Battle {
         });
       }
     }
-    // Damage wakes Sleeping creatures (any damage).
+    // Damage wakes Sleeping creatures (any damage), modified by statusChance wake rules
+    // (Dream Touch flat -1 = never wake from attacks; Siren cards flat -0.25 = 25% chance to stay asleep).
     if (hpDamage > 0 && this.hasStatus(target, 'sleeping')) {
-      this.removeStatus(target, 'sleeping', 'expire', { actor: opts.attacker ?? null });
-      this.addLog(this.turn, target.name, 'wakes up', { side: target.side === 'ally' ? 'enemy' : 'ally', note: 'damaged while Sleeping' });
+      const wakeMods = this.scopedStatusActivation(target, 'sleeping', opts.attacker ?? null);
+      const wakeChance = combineStatusActivation(1, wakeMods);
+      const st = target.statuses.sleeping!;
+      let wakes = false;
+      if (wakeChance <= 0) wakes = false;
+      else if (wakeChance >= 1) wakes = true;
+      else if (this.rngMode === 'expected') {
+        // Keep the residual skip probability as potency (1 = fully asleep, 0 = awake).
+        const residual = Math.max(0, Math.min(1, (statusStrengthOf(st) || 1) * (1 - wakeChance)));
+        if (residual <= 1e-9) wakes = true;
+        else { st.potency = residual; st.weighted = true; }
+      } else {
+        const wakeSuccess = target.side === 'ally' ? this.rngMode === 'best' : this.rngMode === 'worst';
+        wakes = wakeSuccess;
+      }
+      if (wakes) {
+        this.removeStatus(target, 'sleeping', 'expire', { actor: opts.attacker ?? null });
+        this.addLog(this.turn, target.name, 'wakes up', { side: target.side === 'ally' ? 'enemy' : 'ally', note: 'damaged while Sleeping' });
+        // Vivid Nightmares: after an enemy wakes up from Sleeping, it takes 20% max Health damage.
+        const wakeDmgPct = Math.max(0, this.customScopedSum(target, 'lc:wake-damage-pct', opts.attacker ?? null));
+        if (wakeDmgPct > 0 && target.alive && depth < 3) {
+          const wakeDmg = Math.max(1, Math.round(target.maxHp * wakeDmgPct));
+          this.applyDamage(target, wakeDmg, 'Trait: Vivid Nightmares', 'trait', {
+            attacker: opts.attacker ?? null, action: 'Vivid Nightmares wake damage', damageKind: 'indirect', depth: depth + 1,
+          });
+        }
+      }
     }
     // Leeching heals the attacker for a share of post-mitigation health damage.
     if (opts.attacker && !opts.noLeech && opts.attacker !== target && hpDamage > 0 && opts.attacker.alive) {
@@ -2799,9 +3010,20 @@ class Battle {
     const chance = opts.chance ?? 1;
     if (chance <= 0) return false;
     // Immunity (Immune buff, statusImmunity rules, side-wide Burning immunity, legacy traits).
-    if (def.kind === 'debuff' && this.statusImmune(target, status)) return false;
+    if (this.statusImmune(target, status, opts.inflictor)) return false;
     if (status === 'burning' && this.anyTraitOn(target.side, (m) => !!m.burningImmuneAllies)) return false;
     const existing = target.statuses[status];
+    if (!existing && def.beneficial) {
+      const buffCap = this.customActionCap(target, 'buffs_gained');
+      if (buffCap != null) {
+        const cur = target.turnCounters.buffs_gained ?? 0;
+        if (cur >= buffCap) {
+          this.noteLimit(`${target.name} reached the custom buff-gain limit (${buffCap}/turn)`);
+          return false;
+        }
+        target.turnCounters.buffs_gained = cur + 1;
+      }
+    }
     if (!existing && !this.claimActionCounter(target, 'statuses_gained')) return false;
 
     const chanceWeight = this.rngMode === 'expected' && chance < 1 ? chance : 1;
@@ -3308,7 +3530,9 @@ class Battle {
     // Poisoned
     const pois = f.statuses.poisoned;
     if (pois && f.alive) {
-      const raw = this.poisonedTickRaw(f, pois);
+      let raw = this.poisonedTickRaw(f, pois);
+      const poisonCapPct = Math.max(0, Math.min(1, this.customScopedSum(f, 'lc:poisoned-damage-cap-pct', null)));
+      if (poisonCapPct > 0 && raw > f.hp * poisonCapPct) raw = Math.max(0, Math.round(f.hp * poisonCapPct));
       if (raw > 0) {
         this.applyDamage(f, raw, 'Poisoned', 'poisoned', {
           action: 'takes Poisoned damage', damageKind: 'indirect',
@@ -3351,7 +3575,54 @@ class Battle {
           traceActor: this.traceEvents ? (source ?? f) : undefined,
         });
       }
-      this.removeStatus(f, 'bomb', 'consume', { actor: source, silent: true });
+      // Additional detonations: Dimensional Stability (flat), Master of Toxdwellers (independent
+      // 50% per Toxdweller on the rule owner's side), Deathwalker's Destruction (repeat chance).
+      const toxChancePer = Math.max(0, this.customScopedSum(f, 'lc:bomb-extra-detonation-toxdwellers', source));
+      const toxSide = source ? source.side : this.opposingSide(f.side);
+      const toxCount = this.allOnSide(toxSide).filter((x) => x.alive && (x.family || '').toLowerCase().includes('toxdweller')).length;
+      const toxExtra = toxChancePer * toxCount;
+      const flatExtra = Math.max(0, this.customScopedSum(f, 'lc:bomb-extra-detonations', source));
+      const repeatChance = clamp01(this.customScopedSum(f, 'lc:bomb-repeat-chance', source));
+      let extraDetonations = 0;
+      if (this.rngMode === 'expected') {
+        extraDetonations = flatExtra + toxExtra;
+        if (repeatChance > 0 && repeatChance < 1) extraDetonations += Math.min(10, repeatChance / (1 - repeatChance));
+        else if (repeatChance >= 1) extraDetonations += 10;
+      } else {
+        const favorsDefenderSide = f.side === 'ally' ? this.rngMode === 'best' : this.rngMode === 'worst';
+        const proc = (p: number) => (p >= 1 || (p > 0 && (f.side === 'ally' ? (this.rngMode === 'worst') : (this.rngMode === 'best'))));
+        extraDetonations = Math.floor(flatExtra);
+        if (toxChancePer > 0) extraDetonations += proc(toxChancePer) ? toxCount : 0;
+        if (repeatChance > 0 && (f.side === 'enemy' ? this.rngMode === 'best' : this.rngMode === 'worst')) extraDetonations += 5;
+        void favorsDefenderSide;
+      }
+      extraDetonations = Math.min(10, Math.max(0, extraDetonations));
+      if (extraDetonations > 0 && dmg > 0 && f.alive) {
+        const extraAmount = Math.max(0, Math.round(dmg * extraDetonations));
+        if (extraAmount > 0) {
+          this.applyDamage(f, extraAmount, 'Bomb (additional detonation)', 'other', {
+            action: 'takes additional Bomb detonations', damageKind: 'indirect',
+            traceKind: 'statusTick', statusId: 'bomb', approx: true,
+          });
+        }
+      }
+      const persistChance = clamp01(this.statusPersistChance(f, 'bomb', source));
+      let persisted = false;
+      if (persistChance > 0 && f.alive) {
+        if (this.rngMode === 'expected') {
+          if (persistChance >= 1) persisted = true;
+          else {
+            // Geometric survival expectation: next tick's potency is weighted by the persist chance.
+            bomb.potency = Math.max(0, bomb.potency * persistChance);
+            bomb.basePotency = bomb.potency;
+            persisted = bomb.potency > 1e-6;
+          }
+        } else {
+          const favorSide = f.side === 'ally' ? 'enemy' : 'ally';
+          persisted = this.procChance(favorSide, persistChance) >= 1;
+        }
+      }
+      if (!persisted) this.removeStatus(f, 'bomb', 'consume', { actor: source, silent: true });
       this.counters.statusTicks += 1;
       this.emitEvent('after_status_effect', { actor: source, subject: f, target: f, status: 'bomb', amount: dmg, outcome: 'detonated' });
       this.emitEvent('after_status_tick', { actor: source, subject: f, target: f, status: 'bomb', amount: dmg, outcome: 'damaged' });
@@ -3452,8 +3723,21 @@ class Battle {
         this.emitEvent('after_status_tick', { actor: null, subject: f, target: f, status: 'mania', amount, outcome: 'damaged' });
       }
     }
-    // Frozen: failed thaw checks double next turn's chance.
-    if (f.statuses.frozen) f.statuses.frozen.frozenTurns = (f.statuses.frozen.frozenTurns ?? 0) + 1;
+    // Frozen: failed thaw checks double next turn's chance (Yeti T3 can suppress the increase).
+    if (f.statuses.frozen) {
+      const skipChance = clamp01(this.customScopedSum(f, 'lc:frozen-skip-double', null));
+      let skip = false;
+      if (skipChance >= 1) skip = true;
+      else if (skipChance > 0) {
+        if (this.rngMode === 'expected') {
+          f.statuses.frozen.frozenTurns = (f.statuses.frozen.frozenTurns ?? 0) + (1 - skipChance);
+          skip = true;
+        } else {
+          skip = f.side === 'enemy' ? this.rngMode === 'best' : this.rngMode === 'worst';
+        }
+      }
+      if (!skip) f.statuses.frozen.frozenTurns = (f.statuses.frozen.frozenTurns ?? 0) + 1;
+    }
     // Decrement finite-duration statuses at end of the owner's turn.
     for (const id of [...STATUS_IDS]) {
       const st = f.statuses[id];
@@ -3590,6 +3874,8 @@ class Battle {
     control?: SimTraceControl;
     /** True only for real attack actions (manual/extra attacks); triggered damage must not re-fire after_attack. */
     attackAction?: boolean;
+    /** Guaranteed critical hit from spell text ("This spell always deals critical damage"). */
+    forceCrit?: boolean;
   }): { dealt: number; hpDamage: number; dodged: boolean; crit: boolean; blocked: boolean; finalDamage: number; critBonus: number; attempted: boolean } {
     const { attacker, target, kind } = opts;
     const zero = { dealt: 0, hpDamage: 0, dodged: false, crit: false, blocked: false, finalDamage: 0, critBonus: 0, attempted: false };
@@ -3603,10 +3889,7 @@ class Battle {
       const inv = attacker.statuses.inverted!;
       const healAmt = Math.max(1, Math.round(base * probWeight));
       this.healCreature(attacker, target, healAmt, opts.sourceName || 'Inverted', { ignoreInverted: true });
-      inv.invertedOffset = (inv.invertedOffset ?? 0) + healAmt;
-      if (Number.isFinite(inv.potency) && inv.invertedOffset >= inv.potency) {
-        this.removeStatus(attacker, 'inverted', 'expire', { actor: attacker });
-      }
+      this.advanceInvertedOffset(attacker, inv, healAmt);
       return { ...zero, blocked: true, attempted: true, finalDamage: healAmt };
     }
 
@@ -3647,6 +3930,8 @@ class Battle {
     let dodged = false;
     let dodgeWeight = 0;
     if (!dummy && opts.canDodge && kind !== 'indirect') {
+      const defenderBags = this.scopedBagsFor(target, attacker);
+      const attackerBags = this.scopedBagsFor(attacker, target);
       const dodge = computeDodge({
         attackerSpeed: this.effectiveSpeed(attacker),
         defenderSpeed: this.effectiveSpeed(target),
@@ -3656,7 +3941,10 @@ class Battle {
         defenderIsBoss: target.isBoss,
         defenderRules: target.rules,
         attackerRules: attacker.rules,
+        extraBags: defenderBags,
+        attackerExtraBags: attackerBags,
         spell,
+        realmDepth: this.resolved?.realmDepth ?? this.options.realmDepth,
         statusStrength: (id) => this.statusStrength(target.statuses[id]),
         resistant: (id) => this.statusResistant(target, id),
         statusChanceMods: (id) => this.scopedStatusActivation(target, id, attacker),
@@ -3702,12 +3990,33 @@ class Battle {
     let crit = false;
     let critWeight = 0;
     let critBonus = 0;
-    if (!dummy && kind !== 'indirect' && opts.canCrit) {
+    if (!dummy && kind !== 'indirect' && opts.canCrit && opts.forceCrit) {
       const critResult = computeCrit({
         attackerSpeed: this.effectiveSpeed(attacker),
         defenderSpeed: this.effectiveSpeed(target),
         attackerRules: attacker.rules,
         defenderRules: target.rules,
+        extraBags: this.scopedBagsFor(attacker, target),
+        defenderExtraBags: this.scopedBagsFor(target, attacker),
+        statusStrength: (id) => this.statusStrength(attacker.statuses[id]),
+        resistant: (id) => this.statusResistant(attacker, id),
+        statusChanceMods: (id) => this.scopedStatusActivation(attacker, id, target),
+        mode: this.rngMode,
+        attackerIsPlayer: attacker.side === 'ally',
+        canCrit: true,
+        bypassStone: true,
+      });
+      critBonus = critResult.bonus;
+      crit = true;
+      base *= critResult.multiplier;
+    } else if (!dummy && kind !== 'indirect' && opts.canCrit) {
+      const critResult = computeCrit({
+        attackerSpeed: this.effectiveSpeed(attacker),
+        defenderSpeed: this.effectiveSpeed(target),
+        attackerRules: attacker.rules,
+        defenderRules: target.rules,
+        extraBags: this.scopedBagsFor(attacker, target),
+        defenderExtraBags: this.scopedBagsFor(target, attacker),
         statusStrength: (id) => this.statusStrength(attacker.statuses[id]),
         resistant: (id) => this.statusResistant(attacker, id),
         statusChanceMods: (id) => this.scopedStatusActivation(attacker, id, target),
@@ -3823,7 +4132,12 @@ class Battle {
   private checkActionNegation(attacker: FighterState, target: FighterState, kind: DamageKind, actionName?: string): boolean {
     if (kind !== 'attack' && kind !== 'spell') return false;
     if (this.hasStatus(target, 'shelled') && SIM_CONSTANTS.shelledNegatesNextAttackOrSpell) {
-      this.removeStatus(target, 'shelled', 'consume', { actor: attacker });
+      const persist = this.statusPersistChance(target, 'shelled', attacker);
+      if (this.rollStatusPersist(target.side, persist)) {
+        // Escamotage/Unending Boon kept Shelled after negating this action.
+      } else {
+        this.removeStatus(target, 'shelled', 'consume', { actor: attacker });
+      }
       this.addLog(this.turn, target.name, `negates ${actionName ?? kind}`, { side: target.side === 'ally' ? 'enemy' : 'ally', note: 'Shelled' });
       if (this.traceEvents) {
         this.traceEvent('other', target, {
@@ -3897,8 +4211,9 @@ class Battle {
     if (!this.evalConditions(clause.conditions, ctx)) return;
     if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${binding.sourceId}:${clause.id}:${event.trigger}:${binding.gemIndex ?? ''}`)) return;
     let baseWeight = this.conditionChanceWeight(clause.conditions, ctx);
+    const triggerCats = this.triggerCategoriesFor(event.trigger, binding);
     if ((clause.chance ?? 1) < 1) {
-      const chance = clamp01((clause.chance ?? 1) * this.actionChanceMultFor(owner));
+      const chance = clamp01((clause.chance ?? 1) * this.actionChanceMultFor(owner, triggerCats));
       if (this.rngMode === 'expected') baseWeight *= chance;
       else {
         const roll = this.procChance(owner.side, chance);
@@ -3923,25 +4238,33 @@ class Battle {
       });
     }
     this.executeClauseActions(owner, binding.ir, clause, { ...ctx, weight: baseWeight }, binding);
-    // "Effects activate N additional times" / chance-based extra activations.
-    const extraActivations = this.triggerExtraActivationsFor(owner);
+    // "Effects activate N additional times" / chance-based extra activations (gated by trigger category).
+    const extraActivations = this.triggerExtraActivationsFor(owner, triggerCats);
     if (extraActivations > 0 && event.trigger !== 'battle_start' && event.trigger !== 'wave_start' && event.trigger !== 'after_start_of_battle_effects') {
-      const full = Math.min(5, Math.floor(extraActivations + 1e-9));
+      const full = Math.min(15, Math.floor(extraActivations + 1e-9));
       for (let i = 0; i < full; i += 1) {
         if (!owner.alive) break;
+        // Every additional activation counts toward the per-turn/per-battle/category trigger caps.
+        if (!this.canFireTrigger(owner, event.trigger)) break;
+        this.consumeTriggerCap(owner, event.trigger);
+        this.counters.triggersFired += 1;
+        this.triggerUsageCounts[event.trigger] = (this.triggerUsageCounts[event.trigger] ?? 0) + 1;
         this.executeClauseActions(owner, binding.ir, clause, { ...ctx, weight: baseWeight }, binding);
       }
       const frac = extraActivations - Math.floor(extraActivations);
-      if (frac > 1e-9 && owner.alive) {
+      if (frac > 1e-9 && owner.alive && this.canFireTrigger(owner, event.trigger)) {
         const fracWeight = this.rngMode === 'expected' ? frac : this.procChance(owner.side, frac);
         if (fracWeight > 0) {
+          this.consumeTriggerCap(owner, event.trigger);
+          this.counters.triggersFired += 1;
+          this.triggerUsageCounts[event.trigger] = (this.triggerUsageCounts[event.trigger] ?? 0) + 1;
           this.executeClauseActions(owner, binding.ir, clause, { ...ctx, weight: baseWeight * (this.rngMode === 'expected' ? fracWeight : 1) }, binding);
         }
       }
     }
   }
 
-  private executeIRClauseDirect(owner: FighterState, ir: EffectIR, clause: EffectClause, event: TriggerEvent, sourceName: string, opts?: { weight?: number; automatic?: boolean; gem?: GemRuntime | null; spellModel?: SpellModel | null; sourceIR?: EffectIR; control?: SimTraceControl; controlNote?: string }): void {
+  private executeIRClauseDirect(owner: FighterState, ir: EffectIR, clause: EffectClause, event: TriggerEvent, sourceName: string, opts?: { weight?: number; automatic?: boolean; gem?: GemRuntime | null; spellModel?: SpellModel | null; sourceIR?: EffectIR; control?: SimTraceControl; controlNote?: string; forceCrit?: boolean }): void {
     const ctx: ExecCtx = {
       actor: owner,
       owner,
@@ -3955,13 +4278,15 @@ class Battle {
       spellModel: opts?.spellModel ?? null,
       sourceIR: opts?.sourceIR ?? ir,
       approx: this.traceEvents ? effectiveClauseTier(clause) === 'approx' : undefined,
+      forceCrit: opts?.forceCrit,
       ...(opts?.control ? { control: opts.control, controlNote: opts.controlNote } : {}),
     };
     if (!this.evalConditions(clause.conditions, ctx)) return;
     if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${ir.sourceId}:${clause.id}`)) return;
     let baseWeight = this.conditionChanceWeight(clause.conditions, ctx) * (ctx.weight ?? 1);
+    const directCats = this.triggerCategoriesFor(cachedTriggerId(clause.trigger) ?? 'passive');
     if ((clause.chance ?? 1) < 1) {
-      const chance = clamp01((clause.chance ?? 1) * this.actionChanceMultFor(owner));
+      const chance = clamp01((clause.chance ?? 1) * this.actionChanceMultFor(owner, directCats));
       if (this.rngMode === 'expected') baseWeight *= chance;
       else if (this.procChance(owner.side, chance) <= 0) return;
     }
@@ -3976,6 +4301,10 @@ class Battle {
     if (actions.length === 0) return;
     for (const action of actions) {
       if (action.type === 'doNothing') continue;
+      // "This spell always deals critical damage": the flag is applied by the damage resolution itself,
+      // not by mutating target/owner crit rules during the cast.
+      if (ctx.forceCrit && action.type === 'modifyCrit' && action.stat === 'chance' && action.mode === 'set' && (action.value ?? 0) >= 1) continue;
+      if (ctx.forceCrit && action.type === 'modifyRule' && action.rule === 'critChance' && action.mode === 'set' && (action.value ?? 0) >= 1) continue;
       // On-attack/on-cast damage modifiers are applied to the triggering action itself before it resolves.
       if ((ctx.event?.trigger === 'after_attack' || ctx.event?.trigger === 'after_cast') && this.isTriggeredDamageRuleAction(action)) continue;
       const isRuleAction = action.type === 'modifyRule' || action.type === 'modifyDodge' || action.type === 'modifyCrit';
@@ -4299,10 +4628,27 @@ class Battle {
             const rawUnclamped = Number.isFinite(rawScaled) ? rawScaled * mult : 0;
             const raw = Number.isFinite(rawUnclamped) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, rawUnclamped)) : 0;
             const fromDamageDealt = action.amount.scaling === 'damageDealt';
+            const pureAdditional = action.additional === true && !fromDamageDealt;
             let base: number;
             let canDodge = action.canDodge;
             let canCrit = action.canCrit;
-            if (fromDamageDealt) {
+            if (pureAdditional) {
+              // Errata: "Additional" damage is added after modifiers and bypasses Defense (attack/spell)
+              // and damage reduction; indirect additional damage still subtracts 20% Defense.
+              base = kind === 'indirect'
+                ? Math.max(0, Math.round(raw - SIM_CONSTANTS.indirectDefensePct * hitTarget.stats.defense))
+                : Math.round(raw);
+              if (kind === 'attack') {
+                canDodge = action.canDodge ?? true;
+                canCrit = action.canCrit ?? true;
+              } else if (kind === 'spell') {
+                canDodge = action.canDodge ?? (hitTarget.rules.spellDodgeRatio > 0);
+                canCrit = action.canCrit ?? SIM_CONSTANTS.critAppliesToSpells;
+              } else {
+                canDodge = false;
+                canCrit = false;
+              }
+            } else if (fromDamageDealt) {
               // "Deals damage equal to X% of the damage dealt": the scaled amount is already final
               // damage from the triggering hit, so do not re-apply attack/spell/indirect modifiers
               // (re-applying them compounded Shadow Scythe/Sweeping Smash-style effects exponentially).
@@ -4325,20 +4671,21 @@ class Battle {
               canCrit = action.canCrit ?? true;
             } else if (kind === 'spell') {
               const gemForSpell = ctx.gem ?? null;
-              const gemDamagePct = gemForSpell ? gemForSpell.tier * 0.01 * gemForSpell.props.filter((p) => p.damagePctPerTier).length : 0;
-              const gemPen = gemForSpell ? gemForSpell.tier * 0.01 * gemForSpell.props.filter((p) => p.defensePenPerTier).length : 0;
+              const gemDamagePct = this.gemPropDamagePct(gemForSpell);
+              const gemPen = this.gemPropPenPct(gemForSpell);
+              const gemPropertyMult = this.gemPotencyPropertyMult(owner, gemForSpell);
               const spellClass = ctx.spellModel?.klass ?? owner.klass;
               const offClass = spellClass && owner.klass && spellClass !== owner.klass ? owner.offClassSpellPct : 0;
               const classBonus = spellClass ? (owner.spellClassPct[spellClass] ?? 0) : 0;
               const immolation = ctx.spellModel?.pyromancerBurningSpell && owner.side === 'ally' ? this.maxPerkFlag((m) => m.immolationPct) : 0;
-              const potFactor = Math.max(0, 1 + owner.spellPotencyPct + gemDamagePct + offClass + classBonus + immolation)
+              const potFactor = Math.max(0, 1 + owner.spellPotencyPct + offClass + classBonus + immolation)
                 * Math.max(0, owner.rules.spellPotencyMult) * this.scopedProduct(owner, (b) => b.spellPotencyMult, hitTarget)
-                * Math.max(0, ctx.gem?.rules?.spellPotencyMult ?? 1);
+                * Math.max(0, ctx.gem?.rules?.spellPotencyMult ?? 1)
+                * gemPropertyMult;
               const matchedTier = SPELL_TIERS.find((t) => Math.abs(t.potency - action.amount.value) < 0.03) ?? ctx.spellModel?.damage?.tier ?? null;
               const tierIgnore = matchedTier?.ignoreDefense ?? 0;
-              const ignorePct = Math.max(action.ignoreDefensePct ?? 0, tierIgnore) + gemPen
-                + owner.rules.spellIgnoreDefense + this.scopedSum(owner, (b) => b.spellIgnoreDefense);
-              base = this.spellDamagePower(owner, hitTarget, raw * potFactor, { ignoreDefensePct: ignorePct, additional: action.additional, spellClass });
+              const ignorePct = (action.ignoreDefensePct ?? 0) + tierIgnore + gemPen;
+              base = this.spellDamagePower(owner, hitTarget, raw * potFactor, { ignoreDefensePct: ignorePct, extraDamagePct: gemDamagePct, additional: action.additional, spellClass });
               const isAoeSpell = action.targetOverride?.kind === 'allEnemies' || action.targetOverride?.kind === 'allCreatures'
                 || ((ctx.clauseTargetKind === 'allEnemies' || ctx.clauseTargetKind === 'allCreatures') && !(action.tags ?? []).some((t) => /bounce|chain/i.test(t)));
               if (isAoeSpell) base = Math.round(base * SIM_CONSTANTS.aoeSpellFactor);
@@ -4353,6 +4700,7 @@ class Battle {
               attacker: owner, target: hitTarget, baseDamage: base, kind, canDodge: !!canDodge, canCrit: !!canCrit,
               sourceName, actionName: label, contributionKind, weight, ignoreShelled: true, ctx,
               spellName: ctx.spellModel?.name, approx: ctx.approx,
+              forceCrit: kind !== 'indirect' && ctx.forceCrit === true,
               ...(ctx.control && (ctx.control !== 'confused' || hitTarget.side === owner.side)
                 ? { note: ctx.controlNote, control: ctx.control }
                 : {}),
@@ -4642,6 +4990,10 @@ class Battle {
           && ctx.event
           && String(ctx.event.trigger).startsWith('after_')
           && ctx.event.trigger !== 'after_start_of_battle_effects') return;
+        if (action.type === 'modifyRule' && action.rule === 'dodgeChance' && action.mode === 'set' && (action.value ?? 0) <= 0) {
+          owner.rules.flags.cannotBeDodged = true;
+          return;
+        }
         const recipients = this.ruleRecipients(owner, action, ctx, target);
         for (const r of recipients) {
           if (!r.alive) continue;
@@ -4729,11 +5081,11 @@ class Battle {
     return this.scalingFor(amount, ctx, target);
   }
 
-  private spellDamagePower(attacker: FighterState, target: FighterState, potency: number, opts: { ignoreDefensePct?: number; additional?: boolean; spellClass?: string } = {}): number {
+  private spellDamagePower(attacker: FighterState, target: FighterState, potency: number, opts: { ignoreDefensePct?: number; extraDamagePct?: number; additional?: boolean; spellClass?: string } = {}): number {
     const ignore = Math.min(0.9, (opts.ignoreDefensePct ?? 0) + attacker.rules.spellIgnoreDefense + this.scopedSum(attacker, (b) => b.spellIgnoreDefense));
     const def = opts.additional ? 0 : this.effectiveDefense(target, ignore);
     const base = Math.max(potency - def, 0);
-    let mods = 1 + attacker.dealtPct.spell;
+    let mods = 1 + attacker.dealtPct.spell + (opts.extraDamagePct ?? 0);
     mods *= this.classFactor(attacker, target, opts.spellClass || attacker.klass);
     mods *= this.outgoingStatusMult(attacker, 'spell');
     const silenced = attacker.statuses.silenced;
@@ -4788,8 +5140,9 @@ class Battle {
 
   private performIRAttackAction(owner: FighterState, action: AttackAction | ExtraAttackAction, ctx: ExecCtx, binding: IrBindingRuntime | null): void {
     const isExtra = action.type === 'extraAttack';
-    const hits = isExtra ? 1 : Math.max(1, Math.min(10, Math.round(action.hits ?? 1)));
-    const count = isExtra ? Math.max(1, Math.min(20, Math.round(action.count ?? 1))) : 1;
+    const attackCapOnce = this.customScopedSum(owner, 'lc:cap-attacks-once') > 0;
+    const hits = attackCapOnce ? 1 : (isExtra ? 1 : Math.max(1, Math.min(10, Math.round(action.hits ?? 1))));
+    const count = attackCapOnce ? 1 : (isExtra ? Math.max(1, Math.min(20, Math.round(action.count ?? 1))) : 1);
     const multiplier = action.multiplier ?? 1;
     const canDodge = action.canDodge ?? true;
     const canCrit = action.canCrit ?? true;
@@ -4960,6 +5313,25 @@ class Battle {
         }
       }
       if (!ref) continue;
+      if (action.type === 'extraCast' && gem) {
+        const idx = gem.gemIndex;
+        const charges = caster.gemCharges[idx];
+        if (charges != null) {
+          const arcaneFree = this.hasStatus(caster, 'arcane') || (caster.rules.custom.arcaneChainFree ?? 0) > 0;
+          const freeFlag = (caster.rules.custom.freeSpellCharges ?? 0) > 0;
+          const kindle = caster.side === 'ally' && ref.model.pyromancerBurningSpell && this.maxPerkFlag((m) => m.kindleTheFlame ? 1 : 0) > 0;
+          if (!arcaneFree && !freeFlag && !kindle) {
+            if (charges <= 1e-9) continue;
+            const cost = this.rngMode === 'expected' ? clamp01(ctx.weight ?? 1) : 1;
+            if (cost > 0) {
+              caster.gemCharges[idx] = Math.max(0, charges - cost);
+              this.emitEvent('after_charge_spent', { actor: caster, subject: caster, target: caster, amount: cost, outcome: 'spent' });
+            }
+          } else if (freeFlag) {
+            delete caster.rules.custom.freeSpellCharges;
+          }
+        }
+      }
       if (action.type === 'extraCast' && action.requireCharges && gem) {
         const cIdx = gem.gemIndex;
         if (caster.gemCharges[cIdx] != null && caster.gemCharges[cIdx]! <= 0) continue;
@@ -5066,12 +5438,17 @@ class Battle {
     let actual = delta;
     if (delta > 0) {
       const base = Math.max(1, baseRef?.[stat] ?? old);
-      const threshold = target.rules.flags.furtherBeyond ? SIM_CONSTANTS.statGainDiminishingThresholdFurtherBeyond : SIM_CONSTANTS.statGainDiminishingThreshold;
-      if (old < base * threshold && newVal > base * threshold) {
-        const curAt = base * threshold;
-        const gain = Math.max(base * threshold * (1 - curAt / (curAt + (newVal - curAt))), SIM_CONSTANTS.statGainDiminishingMinPct * (newVal - old));
+      const thresholdMult = 1 + Math.max(0, this.customScopedSum(target, 'lc:stat-gain-threshold-pct', null));
+      const threshold = (target.rules.flags.furtherBeyond ? SIM_CONSTANTS.statGainDiminishingThresholdFurtherBeyond : SIM_CONSTANTS.statGainDiminishingThreshold) * thresholdMult;
+      const total = old + delta;
+      if (total >= base * threshold) {
+        // Exact errata: max(base x threshold x (1 - current/(current+value)), 1% x value).
+        const gain = Math.max(
+          base * threshold * (1 - old / Math.max(1e-9, total)),
+          SIM_CONSTANTS.statGainDiminishingMinPct * delta,
+        );
         newVal = old + gain;
-        actual = newVal - old;
+        actual = gain;
       }
     } else {
       const floor = Math.max(stat === 'health' ? 1 : 0, (baseRef?.[stat] ?? old) * SIM_CONSTANTS.statFloorPctOfStart);
@@ -5521,7 +5898,7 @@ class Battle {
       }
       order.unshift(target);
       if (!this.timelineTopPriority.includes(target.uid)) this.timelineTopPriority.unshift(target.uid);
-      if (opts.resetTurnLimits !== false && SIM_CONSTANTS.timelineTopResetsTurnLimits) this.resetTurnCounters(target);
+      // Moving to the top does not itself reset turn limits; the immediate turn start resets all limits.
       changed = !wasTop || true;
     } else if (to === 'bottom') {
       order.splice(idx, 1);
@@ -5951,7 +6328,12 @@ class Battle {
       }
     }
     caster.bonusSpellDamageMult = prevSpellMult;
-    if (arcane) this.removeStatus(caster, 'arcane', 'consume', { actor: caster, silent: true });
+    if (arcane) {
+      // Arcane protects this cast and all additional casts from charge consumption until the
+      // cast (including after-cast triggers) finishes.
+      caster.rules.custom.arcaneChainFree = (caster.rules.custom.arcaneChainFree ?? 0) + 1;
+      this.consumeArcaneForCast(caster, gem);
+    }
     this.battleSpellsCast.push({ caster, model, gem });
     if (manual) this.triggerMinionManualCastHooks(caster);
     if (manual) {
@@ -5965,10 +6347,38 @@ class Battle {
       }
     }
     const primary = targets[0] ?? null;
-    this.emitEvent('after_cast', { actor: caster, subject: caster, target: primary, spellModel: model, weight: expectedChance, outcome: 'cast' });
-    this.emitEvent('after_spell_cast', { actor: caster, subject: caster, target: primary, spellModel: model, weight: expectedChance, outcome: 'cast' });
-    if (manual) this.emitEvent('after_manual_cast', { actor: caster, subject: caster, target: primary, spellModel: model, weight: expectedChance, outcome: 'cast' });
-    this.emitEvent('after_effect_activates', { actor: caster, subject: caster, target: primary, spellModel: model, weight: expectedChance, outcome: 'cast' });
+    try {
+      this.emitEvent('after_cast', { actor: caster, subject: caster, target: primary, spellModel: model, gem, weight: expectedChance, outcome: 'cast' });
+      this.emitEvent('after_spell_cast', { actor: caster, subject: caster, target: primary, spellModel: model, gem, weight: expectedChance, outcome: 'cast' });
+      if (manual) this.emitEvent('after_manual_cast', { actor: caster, subject: caster, target: primary, spellModel: model, gem, weight: expectedChance, outcome: 'cast' });
+      this.emitEvent('after_effect_activates', { actor: caster, subject: caster, target: primary, spellModel: model, gem, weight: expectedChance, outcome: 'cast' });
+    } finally {
+      if (arcane) caster.rules.custom.arcaneChainFree = Math.max(0, (caster.rules.custom.arcaneChainFree ?? 1) - 1);
+    }
+  }
+
+  private addGemCharge(caster: FighterState, gem: GemRuntime, amount: number): void {
+    const idx = gem.gemIndex;
+    const cur = caster.gemCharges[idx];
+    if (cur == null || !(amount > 0)) return;
+    const max = Math.max(1, gem.maxCharges ?? gem.spell?.charges ?? 15);
+    caster.gemCharges[idx] = Math.min(max, cur + amount);
+  }
+
+  /** Consume Arcane (or keep it via Escamotage/Grimoire), grant Grimoire T1 charge chance, then remove. */
+  private consumeArcaneForCast(caster: FighterState, gem: GemRuntime | null): void {
+    if (!this.hasStatus(caster, 'arcane')) return;
+    const chargeChance = clamp01(this.customScopedSum(caster, 'lc:arcane-charge-chance', caster));
+    if (gem && chargeChance > 0 && caster.gemCharges[gem.gemIndex] != null) {
+      if (this.rngMode === 'expected') this.addGemCharge(caster, gem, chargeChance);
+      else if (this.procChance(caster.side, chargeChance) >= 1) this.addGemCharge(caster, gem, 1);
+    }
+    const persist = this.statusPersistChance(caster, 'arcane', caster);
+    if (this.rollStatusPersist(caster.side, persist)) {
+      this.addLog(this.turn, caster.name, 'maintains Arcane', { side: caster.side, note: 'Arcane persisted' });
+      return;
+    }
+    this.removeStatus(caster, 'arcane', 'consume', { actor: caster, silent: true });
   }
 
   private executeSpellIR(caster: FighterState, model: SpellModel, irs: EffectIR[], opts: {
@@ -5987,11 +6397,17 @@ class Battle {
     ]);
     let isAoe = false;
     let harmful = false;
+    let forceCrit = false;
     for (const ir of irs) {
       for (const clause of ir.clauses ?? []) {
         if (clause.tier === 'unmodeled') continue;
         if (this.isAoeTargetSelector(clause.target)) isAoe = true;
         if (clause.actions.some((a) => this.actionIsHarmful(a))) harmful = true;
+        if (clause.actions.some((a) =>
+          (a.type === 'modifyCrit' && a.stat === 'chance' && a.mode === 'set' && (a.value ?? 0) >= 1)
+          || (a.type === 'modifyRule' && a.rule === 'critChance' && a.mode === 'set' && (a.value ?? 0) >= 1))) {
+          forceCrit = true;
+        }
       }
     }
     let branches: { target: FighterState; weight: number; control?: SimTraceControl }[] = [{ target: primaryBase, weight: opts.chanceWeight }];
@@ -6025,6 +6441,7 @@ class Battle {
           };
           this.executeIRClauseDirect(caster, ir, clause, event, opts.sourceLabel, {
             weight, automatic: opts.automatic, gem: opts.gem, spellModel: model, sourceIR: ir,
+            forceCrit,
             ...(control ? { control, controlNote: this.controlNoteFor(control) } : {}),
           });
           this.emitEvent('after_targeted_by_cast', { actor: caster, subject: target, target: caster, spellModel: model, weight });
@@ -6051,8 +6468,9 @@ class Battle {
     const spellApprox = opts.approx === true;
     const branchWeight = opts.weight ?? 1;
     const effectiveChance = expectedChance * branchWeight;
-    const gemDamagePct = gem ? gem.tier * 0.01 * (gem.props.filter((p) => p.damagePctPerTier).length) : 0;
-    const gemPen = gem ? gem.tier * 0.01 * (gem.props.filter((p) => p.defensePenPerTier).length) : 0;
+    const gemDamagePct = this.gemPropDamagePct(gem);
+    const gemPen = this.gemPropPenPct(gem);
+    const gemPropertyMult = this.gemPotencyPropertyMult(caster, gem);
     const hasExtraTarget = gem ? gem.props.some((p) => p.extraTarget) : false;
     const burningSpell = !!model.pyromancerBurningSpell;
     let burningSpellDamagePct = 0;
@@ -6072,7 +6490,7 @@ class Battle {
         aoe: opts2.aoe,
         burningSpell,
         gemDamagePct,
-        gemPotencyMult: gem?.rules?.spellPotencyMult ?? 1,
+        gemPotencyMult: gemPropertyMult * (gem?.rules?.spellPotencyMult ?? 1),
         burningSpellDamagePct,
       });
       const weightedBase = baseDmg * chanceScaledBase * (opts2.mult ?? 1);
@@ -6277,8 +6695,9 @@ class Battle {
       }
       return;
     }
-    const baseAttacks = Math.max(1, Math.min(15, 1 + attacker.extraAttacks + Math.round(attacker.rules.extraAttacks ?? 0)));
-    const extraAttackChance = this.extraAttackChanceFor(attacker);
+    const attackCapOnce = this.customScopedSum(attacker, 'lc:cap-attacks-once') > 0;
+    const baseAttacks = attackCapOnce ? 1 : Math.max(1, Math.min(15, 1 + attacker.extraAttacks + Math.round(attacker.rules.extraAttacks ?? 0)));
+    const extraAttackChance = attackCapOnce ? 0 : this.extraAttackChanceFor(attacker);
     const extraAttackWeight = extraAttackChance > 0
       ? (this.rngMode === 'expected' ? extraAttackChance : this.procChance(attacker.side, extraAttackChance))
       : 0;
@@ -6471,7 +6890,11 @@ class Battle {
     // Reset defensive stances and per-turn limits at the start of the creature's own turn.
     f.defending = false;
     f.provoking = false;
-    this.resetTurnCounters(f);
+    // Errata: turn limits reset for every creature on the field whenever any creature starts its turn
+    // (moving to the top of the timeline does not reset them by itself; the immediate turn does).
+    for (const x of this.allFighterStates()) {
+      if (x.alive) this.resetTurnCounters(x);
+    }
     if (f.extraTurns > 0) f.extraTurns = 0;
 
     this.resolveSnaredBreaks();
@@ -6683,8 +7106,9 @@ class Battle {
     const foes = this.orderedFoes(caster.side);
     if (foes.length === 0) return 0;
     const targetSide = this.opposingSide(caster.side);
-    const gemDamagePct = gem.tier * 0.01 * gem.props.filter((p) => p.damagePctPerTier).length;
-    const gemPen = gem.tier * 0.01 * gem.props.filter((p) => p.defensePenPerTier).length;
+    const gemDamagePct = this.gemPropDamagePct(gem);
+    const gemPen = this.gemPropPenPct(gem);
+    const gemPropertyMult = this.gemPotencyPropertyMult(caster, gem);
     let value = 0;
     const burningSpell = !!model.pyromancerBurningSpell;
     const bsd = model.applies.includes('burning') ? this.maxTraitOnFighter(caster, (m) => m.spellBurningDealtPct) : 0;
@@ -6719,7 +7143,7 @@ class Battle {
     if (model.damage) {
       const fire = (tgt: FighterState, tier: SpellTier, aoe: boolean, mult = 1) => {
         const dmg = this.spellDamage(caster, tgt, model.klass, tier, {
-          ignoreDefenseExtra: gemPen, aoe, burningSpell, gemDamagePct, gemPotencyMult: gem.rules?.spellPotencyMult ?? 1, burningSpellDamagePct: bsd,
+          ignoreDefenseExtra: gemPen, aoe, burningSpell, gemDamagePct, gemPotencyMult: gemPropertyMult * (gem.rules?.spellPotencyMult ?? 1), burningSpellDamagePct: bsd,
         });
         return dmg * mult;
       };
@@ -6945,10 +7369,15 @@ class Battle {
     } else if (action.kind === 'defend' || action.kind === 'provoke') {
       if (execWeight >= 0.999 || this.rngMode !== 'expected') this.doDefendOrProvoke(f, action.kind);
     }
-    // Invisible is removed after the creature takes an action.
+    // Invisible is removed after the creature takes an action; Memoriae/Shade/Unending Boon can keep it.
     if (f.alive && this.hasStatus(f, 'invisible')) {
-      this.removeStatus(f, 'invisible', 'consume', { actor: f, silent: true });
-      this.addLog(this.turn, f.name, 'becomes visible', { side: f.side });
+      const persist = this.statusPersistChance(f, 'invisible', null);
+      if (!this.rollStatusPersist(f.side, persist)) {
+        this.removeStatus(f, 'invisible', 'consume', { actor: f, silent: true });
+        this.addLog(this.turn, f.name, 'becomes visible', { side: f.side });
+      } else {
+        this.addLog(this.turn, f.name, 'maintains Invisible', { side: f.side, note: 'Invisible persisted' });
+      }
     }
     f.actedThisTurn = true;
     this.emitEvent('after_action', { actor: f, subject: f, target: targetBefore, outcome: action.kind });
@@ -6967,8 +7396,8 @@ class Battle {
     this.startOfTurn(f);
     if (!f.alive) return;
     const frozenBlocked = this.hasStatus(f, 'frozen') && this.statusStrength(f.statuses.frozen) >= 1;
-    const sleepBlocked = this.hasStatus(f, 'sleeping')
-      && (this.rngMode !== 'expected' || this.statusStrength(f.statuses.sleeping) >= 1);
+    const sleepStrengthVal = f.statuses.sleeping ? this.statusStrength(f.statuses.sleeping) : 0;
+    const sleepBlocked = !!f.statuses.sleeping && (this.rngMode !== 'expected' || sleepStrengthVal >= 1);
     if (frozenBlocked || sleepBlocked) {
       this.addLog(this.turn, f.name, frozenBlocked ? 'is Frozen and skips the turn' : 'is Sleeping and skips the turn', { side: f.side });
       if (this.traceEvents) {
@@ -6986,14 +7415,18 @@ class Battle {
       return;
     }
     if (f.isDummy) { this.currentActorForEvents = null; return; }
-    this.emitEvent('before_action', { actor: f, subject: f, weight: 1 });
+    // Expected-mode partial sleep (e.g. chance-applied Sleeping or Siren wake retention): act with
+    // probability (1 - residual sleep potency) instead of a binary skip.
+    const sleepActionWeight = this.rngMode === 'expected' && sleepStrengthVal > 0 && sleepStrengthVal < 1
+      ? 1 - sleepStrengthVal : 1;
+    this.emitEvent('before_action', { actor: f, subject: f, weight: sleepActionWeight });
     let actionsToRun = 1 + Math.min(15, Math.max(0, Math.floor(f.extraTurns)));
     f.extraTurns = 0;
     let safety = 0;
     for (let ai = 0; ai < actionsToRun && safety < 20; ai += 1, safety += 1) {
       if (!f.alive) break;
       if (this.aliveEnemies().length === 0 || this.aliveAllies().length === 0) break;
-      this.executeChosenAction(f, ai > 0);
+      this.executeChosenAction(f, ai > 0, sleepActionWeight);
       if (f.extraTurns > 0) {
         actionsToRun = Math.min(1 + 15, actionsToRun + Math.floor(f.extraTurns));
         f.extraTurns = 0;
@@ -7003,7 +7436,7 @@ class Battle {
       const extraActionChance = this.extraActionChanceFor(f);
       if (extraActionChance > 0) {
         const exW = this.rngMode === 'expected' ? extraActionChance : this.procChance(f.side, extraActionChance);
-        if (exW > 0 && f.alive) this.executeChosenAction(f, true, exW);
+        if (exW > 0 && f.alive) this.executeChosenAction(f, true, exW * sleepActionWeight);
       }
     }
     this.pendingExtraTurnActors = this.pendingExtraTurnActors.filter((a) => a !== f);

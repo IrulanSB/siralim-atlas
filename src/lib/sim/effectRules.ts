@@ -899,7 +899,7 @@ const rules: NamedEffectRule[] = [
           trigger: 'passive',
           conditions: [{ type: 'allRace', race: 'Cockatrices' }],
           target: targetAllAllies,
-          actions: [A.rule('actionChance', 0.25, { scope: 'allies', note: 'innate traits have a 25% chance to activate even if damaged between turns' })],
+          actions: [A.rule('actionChance', 0.25, { scope: 'allies', triggerFilter: ['innate'], note: 'innate traits have a 25% chance to activate even if damaged between turns' })],
           tier: 'approx',
           assumptionIds: ['parser.partial_text'],
           tags: ['trait', 'chance', 'conditional'],
@@ -1501,6 +1501,517 @@ const rules: NamedEffectRule[] = [
           tier: 'approx',
           assumptionIds: ['parser.partial_text'],
           tags: ['confused', 'chance', 'conditional'],
+        }),
+      },
+    ],
+  },
+  // -------------------------------------------------------------------------
+  // Accuracy pass 3: status activation/persistence, action limits, crit scoping
+  // -------------------------------------------------------------------------
+  {
+    sourceId: 'trait:memoriae',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('statusChance', 0.75, { mode: 'flat', status: 'invisible', scope: 'allies', limitCategory: 'status-persist', note: '75% chance to maintain Invisible after attacking/acting' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['invisible', 'status', 'chance', 'persist'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:dream-touch',
+    clauses: [
+      {
+        match: /after this creature attacks/i,
+        build: () => ({
+          trigger: 'after_attack',
+          target: targetPrimary,
+          actions: [A.status('sleeping')],
+          tags: ['sleeping', 'status', 'attack'],
+        }),
+      },
+      {
+        match: /never wake up/i,
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('statusChance', -1, { mode: 'flat', status: 'sleeping', scope: 'enemies', limitCategory: 'statusThaw', note: 'your creatures attacks never wake Sleeping enemies' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['sleeping', 'status', 'modifier'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:vivid-nightmares',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 0.2, { mode: 'flat', scope: 'enemies', limitCategory: 'wake-damage-pct', note: 'after an enemy wakes from Sleeping, it takes 20% max Health damage' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['sleeping', 'damage', 'wake'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:not-quite-a-dud',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('statusChance', 0.5, { mode: 'flat', status: 'bomb', scope: 'enemies', limitCategory: 'status-persist', note: '50% chance Bomb is not removed when it detonates' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['bomb', 'status', 'persist'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:master-of-toxdwellers',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('statusChance', 0.5, { mode: 'flat', status: 'bomb', scope: 'enemies', stacking: 'independent', limitCategory: 'bomb-extra-detonation-toxdwellers', note: 'independent 50% chance per Toxdweller for an additional Bomb detonation' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['bomb', 'status', 'chance'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:deathwalker-s-destruction',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 0.5, { mode: 'flat', scope: 'enemies', limitCategory: 'bomb-repeat-chance', note: '50% chance to repeat Bomb detonation damage (repeatable)' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['bomb', 'damage', 'repeat'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:languid-limbs',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 1, { mode: 'flag', flag: true, scope: 'enemies', limitCategory: 'cap-attacks-once', note: 'enemies can only attack once at a time (single hit/attack action cap; attack-again edge cases approximate)' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['attack', 'limit'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:wretchedness',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [
+            A.modCrit(0.5, { scope: 'allies', stacking: 'additive' }),
+            A.rule('dodgeChance', 0, { mode: 'set', scope: 'enemies', note: 'attacks against Vulnerable enemies cannot be dodged' }),
+          ],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['crit', 'dodge', 'vulnerable', 'conditional'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:big-wings',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetSelf,
+          actions: [
+            A.modCrit(1, { mode: 'set', scope: 'self' }),
+            A.rule('dodgeChance', 0, { mode: 'set', scope: 'enemies', note: 'enemies cannot dodge its attacks' }),
+          ],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['crit', 'dodge', 'conditional'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:unassigned:escamotage',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [
+            A.rule('statusChance', 0.8, { mode: 'flat', status: 'arcane', scope: 'allies', limitCategory: 'status-persist', note: '80% chance Arcane persists when it would be removed' }),
+            A.rule('statusChance', 0.8, { mode: 'flat', status: 'shelled', scope: 'allies', limitCategory: 'status-persist', note: '80% chance Shelled persists when it would be removed' }),
+          ],
+          tags: ['arcane', 'shelled', 'status', 'persist'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:warden:unending-boon',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 0.5, { mode: 'flat', scope: 'allies', limitCategory: 'status-persist-all-buffs', note: '50% chance a buff that would be forcefully removed persists' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['buff', 'status', 'persist'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:dreamshade:late-confessions',
+    clauses: [
+      {
+        build: (ctx) => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('statusChance', Math.min(0.5, 0.05 * Math.max(1, ctx.rank ?? 1)), { mode: 'flat', status: 'inverted', scope: 'enemies', limitCategory: 'inverted-potency-keep', note: '5% chance per rank (max 50%) Inverted potency is not decreased when it activates' })],
+          tier: 'approx',
+          assumptionIds: ['parser.rank_scaling'],
+          tags: ['inverted', 'status', 'chance'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:dreamshade:lucid-dreams',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 0.5, { mode: 'flat', scope: 'enemies', limitCategory: 'inverted-loss-mult', note: 'Inverted loses 50% less potency when it activates' })],
+          tags: ['inverted', 'status', 'modifier'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:engineer:dimensional-stability',
+    clauses: [
+      {
+        build: (ctx) => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', Math.min(2, Math.max(1, ctx.rank ?? 1)), { mode: 'flat', scope: 'enemies', limitCategory: 'bomb-extra-detonations', note: 'enemies Bomb debuffs detonate 1 additional time per rank (max 2)' })],
+          tier: 'approx',
+          assumptionIds: ['parser.rank_scaling'],
+          tags: ['bomb', 'status', 'rank'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:yeti-tier-1',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('statusChance', -0.05, { mode: 'flat', status: 'frozen', scope: 'enemies', limitCategory: 'statusThaw', note: 'Frozen enemies have 5% lower base chance to thaw' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['frozen', 'status', 'thaw'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:yeti-tier-2',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('statusChance', -0.1, { mode: 'flat', status: 'frozen', scope: 'enemies', limitCategory: 'statusThaw', note: 'Frozen enemies have 10% lower chance to thaw each turn' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['frozen', 'status', 'thaw'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:yeti-tier-3',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 0.5, { mode: 'flat', scope: 'enemies', limitCategory: 'frozen-skip-double', note: '50% chance Frozen enemies do not gain an increased thaw chance at end of turn' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['frozen', 'status', 'thaw'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:reaper-tier-3',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.modCrit(0.1, { mode: 'set', stat: 'minChance', scope: 'allies' })],
+          tags: ['crit', 'chance'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:grimoire-tier-1',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 0.05, { mode: 'flat', scope: 'allies', limitCategory: 'arcane-charge-chance', note: 'Arcane buffs have a 5% chance to grant the Spell Gem an extra charge when they activate' })],
+          tags: ['arcane', 'charges', 'chance'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:grimoire-tier-2',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('statusChance', 0.1, { mode: 'flat', status: 'arcane', scope: 'allies', limitCategory: 'status-persist', note: 'Arcane buffs have a 10% chance to not be removed after casting a spell' })],
+          tags: ['arcane', 'status', 'persist'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'card-tier:shade-tier-2',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('statusChance', 0.1, { mode: 'flat', status: 'invisible', scope: 'allies', limitCategory: 'status-persist', note: 'Invisible buffs have a 10% chance to not be removed after attacking or casting spells' })],
+          tags: ['invisible', 'status', 'persist'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:rough-recovery',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 1, { mode: 'flat', scope: 'enemies', limitCategory: 'cap-healing-received-per-turn', note: 'enemies can only heal each other 1 time per turn' })],
+          tags: ['healing', 'limit', 'enemy'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:meaningless-mind',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 1, { mode: 'flat', scope: 'enemies', limitCategory: 'cap-stat-gains-per-turn', note: 'enemies can only gain each stat 1 time per turn' })],
+          tags: ['stats', 'limit', 'enemy'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:faulty-fortune',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllEnemies,
+          actions: [A.rule('other', 1, { mode: 'flat', scope: 'enemies', limitCategory: 'cap-buffs-per-turn', note: 'enemies can only gain 1 buff per turn' })],
+          tags: ['buff', 'limit', 'enemy'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'trait:vext-s-boldness',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 0.5, { mode: 'percent', scope: 'allies', limitCategory: 'stat-gain-threshold-pct', note: "increases your creatures' maximum stat limit before diminishing returns by 50%" })],
+          tags: ['stats', 'limit'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:bloodmage:hemostasis',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 1, { mode: 'flat', scope: 'allies', limitCategory: 'cap-damage-taken-per-turn', note: 'your creatures can take damage a maximum of 1 time during their turn' })],
+          tags: ['limit', 'defense'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:windrunner:further-beyond',
+    clauses: [
+      {
+        build: (ctx) => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 0.1 * Math.max(1, ctx.rank ?? 1), { mode: 'percent', scope: 'allies', limitCategory: 'stat-gain-threshold-pct', note: 'increases maximum stat limit before diminishing returns by 10% per rank (max 100%)' })],
+          tags: ['stats', 'limit'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:unassigned:taste-for-treasure',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 1, { mode: 'flag', flag: true, scope: 'allies', limitCategory: 'gem-capacity-handled', note: 'Guardian +5 Spell Gem slots handled by shared gem capacity' })],
+          tags: ['gem', 'capacity'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:pariah:introversion',
+    clauses: [
+      {
+        match: /only use 3 creatures/i,
+        build: () => ({
+          trigger: 'passive',
+          target: targetSelf,
+          actions: [A.rule('other', 3, { mode: 'flat', scope: 'self', limitCategory: 'party-size-limit', note: 'you can only use 3 creatures at a time (planning limit; simulator still evaluates listed party)' })],
+          tier: 'approx',
+          assumptionIds: ['parser.partial_text'],
+          tags: ['party', 'limit'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:royal:highborn',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetSelf,
+          actions: [A.rule('other', 3, { mode: 'flat', scope: 'self', limitCategory: 'anointment-capacity', note: 'can equip 3 additional Anointments (5 after ascending others)' })],
+          tags: ['anointment', 'capacity'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:royal:master-of-all',
+    clauses: [
+      {
+        build: () => ({
+          trigger: 'passive',
+          target: targetSelf,
+          actions: [A.rule('other', 10, { mode: 'flat', scope: 'self', limitCategory: 'anointment-capacity', note: 'can equip 10 additional Anointments' })],
+          tags: ['anointment', 'capacity'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:druid:companion',
+    clauses: [
+      {
+        build: (ctx) => ({
+          trigger: 'passive',
+          target: targetSelf,
+          actions: [A.rule('other', Math.max(1, ctx.rank ?? 1), { mode: 'flat', scope: 'self', limitCategory: 'party-size-limit', note: 'can have 1 additional creature per rank in your group (Druid perk accounting)' })],
+          tier: 'approx',
+          assumptionIds: ['parser.rank_scaling'],
+          tags: ['party', 'limit'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:fanatic:army-of-gods',
+    clauses: [
+      {
+        build: (ctx) => ({
+          trigger: 'passive',
+          target: targetSelf,
+          actions: [A.rule('other', Math.max(1, ctx.rank ?? 1), { mode: 'flat', scope: 'self', limitCategory: 'party-size-limit', note: 'can have 1 additional Avatar creature per rank (max 2)' })],
+          tier: 'approx',
+          assumptionIds: ['parser.rank_scaling'],
+          tags: ['party', 'limit'],
+        }),
+      },
+    ],
+  },
+  {
+    sourceId: 'perk:toxicologist:diagnosis',
+    clauses: [
+      {
+        match: /always have Poisoned/i,
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.status('poisoned', { turns: 'permanent', targetOverride: targetAllAllies })],
+          tags: ['poisoned', 'status'],
+        }),
+      },
+      {
+        match: /maximum of 50% of their Current health/i,
+        build: () => ({
+          trigger: 'passive',
+          target: targetAllAllies,
+          actions: [A.rule('other', 0.5, { mode: 'flat', scope: 'allies', limitCategory: 'poisoned-damage-cap-pct', note: 'your creatures can take at most 50% of current Health as Poisoned damage' })],
+          tags: ['poisoned', 'status', 'limit'],
         }),
       },
     ],

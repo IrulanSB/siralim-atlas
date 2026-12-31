@@ -1,5 +1,5 @@
 import type { ArtifactMod, GemProp, Perk, Relic, Spell, Trait } from '../types';
-import { CLASS_PRIMARY_STAT, SIM_CONSTANTS, SPELL_TIERS, type SpellTier } from './assumptions';
+import { CLASS_PRIMARY_STAT, SIM_CONSTANTS, SPELL_TIERS, gemCastTwiceChanceAtTier, gemPropertyPctAtTier, type SpellTier } from './assumptions';
 import type { StatKey } from './types';
 import type { CoverageTier, EffectIR, EffectIRSummary } from './ir';
 import { collectEffectAssumptionIds, summarizeEffectIR } from './ir';
@@ -1057,8 +1057,11 @@ function buildArtifactModModel(mod: ArtifactMod): ArtifactModModel {
 export interface GemPropModel {
   modeled: boolean;
   rules: string[];
-  damagePctPerTier?: number;
-  defensePenPerTier?: number;
+  /** Raw data property key (e.g. SHARED/MAGNETIC/SINGULAR/CASCADING/MORECHARGES). */
+  propKey?: string;
+  /** Resolved tier-scaled potency/damage fractions for this analyzed gem tier. */
+  damagePct?: number;
+  defensePenPct?: number;
   extraTarget?: boolean;
   classSwap?: string;
   ignored?: string;
@@ -1071,16 +1074,27 @@ export interface GemPropModel {
 }
 
 function buildGemPropModel(prop: GemProp, tier = 1): GemPropModel {
-  const out: GemPropModel = { modeled: false, rules: [] };
+  const out: GemPropModel = { modeled: false, rules: [], propKey: prop.key };
   const name = prop.name;
+  const t = Math.max(1, Math.min(15, Math.round(Number.isFinite(tier) ? tier : 1)));
   if (name === 'Increased Damage') {
-    out.damagePctPerTier = 0.01; out.modeled = true; out.rules.push('+1% damage per gem tier (property text scaled by tier)');
+    out.damagePct = gemPropertyPctAtTier(t);
+    out.modeled = true;
+    out.rules.push(`+${Math.round(out.damagePct * 100)}% spell damage (35% base +5% per gem tier in 2.0)`);
   } else if (name === 'Defense Penetration') {
-    out.defensePenPerTier = 0.01; out.modeled = true; out.rules.push('+1% Defense penetration per gem tier');
+    out.defensePenPct = 0.01 * t;
+    out.modeled = true;
+    out.rules.push(`+${t}% Defense penetration at gem tier ${t}`);
   } else if (name === 'Casts on Extra Target') {
     out.extraTarget = true; out.modeled = true; out.rules.push('single-target spell also hits one extra enemy');
   } else if (name.startsWith('Class Swap: ')) {
     out.classSwap = name.slice('Class Swap: '.length); out.modeled = true; out.rules.push(`allows ${out.classSwap} spells (legality only)`);
+  } else if (name.startsWith('Generous')) {
+    out.modeled = true; out.rules.push('other party creatures gain Ethereal copies with 1 charge');
+  } else if (name === 'Magnetic' || name === 'Singular' || name === 'Cascading') {
+    out.modeled = true; out.rules.push(`${name}: adds ${name === 'Magnetic' ? '15% per same-spell copy' : name === 'Singular' ? '50% per empty spell slot' : '5% per missing charge'} potency`);
+  } else if (name === 'Chance to Cast Twice') {
+    out.modeled = true; out.rules.push(`${Math.round(gemCastTwiceChanceAtTier(t) * 100)}% chance to cast this spell twice at gem tier ${t}`);
   }
   if (!out.modeled) out.ignored = `gem property: ${prop.text || name}`;
   attachIr(out, parseGemPropIR(prop, tier));

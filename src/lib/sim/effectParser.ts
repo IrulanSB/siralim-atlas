@@ -35,7 +35,7 @@ import {
   numberFromWord,
   splitClauseSlices,
 } from './effectLexicon';
-import { SPELL_TIERS } from './assumptions';
+import { SPELL_TIERS, gemCastTwiceChanceAtTier, gemPropertyPctAtTier } from './assumptions';
 import {
   applyPerkRankScaling,
   extractChance,
@@ -1317,8 +1317,8 @@ function buildGemPropIR(prop: GemProp, tier = 1): EffectIR {
   switch (key) {
     case 'INCREASEDDAMAGE': {
       draft.tier = 'exact';
-      addAction(draft, { type: 'modifyRule', rule: 'damageDealt', mode: 'percent', value: 0.01, scope: 'self', note: 'Damage Increased By 1%' });
-      draft.scaling = perTier(0.01);
+      const pct = gemPropertyPctAtTier(tier);
+      addAction(draft, { type: 'modifyRule', rule: 'damageDealt', mode: 'percent', value: pct, scope: 'self', note: `Damage Increased By ${Math.round(pct * 100)}% (35% base +5% per gem tier in 2.0)` });
       addDraftTag(draft, 'gem', 'damage-modifier');
       break;
     }
@@ -1331,8 +1331,8 @@ function buildGemPropIR(prop: GemProp, tier = 1): EffectIR {
     }
     case 'INCREASEDHEALING': {
       draft.tier = 'exact';
-      addAction(draft, { type: 'modifyRule', rule: 'healingDone', mode: 'percent', value: 0.01, scope: 'self', note: 'Healing Increased By 1%' });
-      draft.scaling = perTier(0.01);
+      const pct = gemPropertyPctAtTier(tier);
+      addAction(draft, { type: 'modifyRule', rule: 'healingDone', mode: 'percent', value: pct, scope: 'self', note: `Healing Increased By ${Math.round(pct * 100)}% (35% base +5% per gem tier in 2.0)` });
       addDraftTag(draft, 'gem', 'healing');
       break;
     }
@@ -1345,9 +1345,9 @@ function buildGemPropIR(prop: GemProp, tier = 1): EffectIR {
     }
     case 'STATPOTENCY': {
       draft.tier = 'exact';
-      addAction(draft, { type: 'modifyRule', rule: 'statGain', mode: 'percent', value: 0.01, scope: 'self', note: 'Stat changes increased by 1%' });
-      addAction(draft, { type: 'modifyRule', rule: 'statLoss', mode: 'percent', value: 0.01, scope: 'self', note: 'Stat changes increased by 1%' });
-      draft.scaling = perTier(0.01);
+      const pct = gemPropertyPctAtTier(tier);
+      addAction(draft, { type: 'modifyRule', rule: 'statGain', mode: 'percent', value: pct, scope: 'self', note: `Stat changes increased by ${Math.round(pct * 100)}% (35% base +5% per gem tier in 2.0)` });
+      addAction(draft, { type: 'modifyRule', rule: 'statLoss', mode: 'percent', value: pct, scope: 'self', note: `Stat changes increased by ${Math.round(pct * 100)}% (35% base +5% per gem tier in 2.0)` });
       addDraftTag(draft, 'gem', 'stats');
       break;
     }
@@ -1387,9 +1387,9 @@ function buildGemPropIR(prop: GemProp, tier = 1): EffectIR {
     case 'CASTSTWICE': {
       draft.trigger = 'after_cast';
       draft.tier = 'approx';
+      draft.scaling = { per: 'custom', amount: 0.03, formula: '58% at tier 1, +3% per tier, capped at 100% (precomputed)' };
       addAssumption(draft, 'parser.default_timing');
-      addAction(draft, { type: 'extraCast', count: 1, chance: 0.01, note: '1% chance to cast twice' });
-      draft.scaling = perTier(0.01);
+      addAction(draft, { type: 'extraCast', count: 1, chance: gemCastTwiceChanceAtTier(tier), note: `${Math.round(gemCastTwiceChanceAtTier(tier) * 100)}% chance to cast twice (58% at tier 1, +3% per tier)` });
       addDraftTag(draft, 'gem', 'spell', 'cast', 'chance');
       break;
     }
@@ -1424,31 +1424,30 @@ function buildGemPropIR(prop: GemProp, tier = 1): EffectIR {
     }
     case 'SHARED': {
       draft.tier = 'approx';
-      addAssumption(draft, 'parser.unstated_magnitude');
-      addAction(draft, { type: 'modifyRule', rule: 'targeting', mode: 'flag', flag: true, scope: 'allies', limitCategory: 'generous-shared', note: 'Generous: spell effect shared with an ally (assumed)' });
-      addDraftTag(draft, 'gem', 'targeting');
+      addAssumption(draft, 'gem.generous');
+      addAction(draft, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope: 'self', limitCategory: 'gem-generous', note: 'Generous: other party creatures gain Ethereal copies of this Spell Gem with 1 charge' });
+      addDraftTag(draft, 'gem', 'generous', 'ethereal');
       break;
     }
     case 'MAGNETIC': {
       draft.tier = 'approx';
-      addAssumption(draft, 'parser.unstated_magnitude');
-      addAction(draft, { type: 'modifyRule', rule: 'targeting', mode: 'flag', flag: true, scope: 'enemies', limitCategory: 'magnetic', note: 'Magnetic: pulls/redirects spell targeting (assumed)' });
-      addDraftTag(draft, 'gem', 'targeting');
+      addAssumption(draft, 'gem.magnetic');
+      addAction(draft, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope: 'self', limitCategory: 'gem-magnetic', note: 'Magnetic: +15% spell potency per copy of this spell gem across the party (including Ethereal copies)' });
+      addDraftTag(draft, 'gem', 'magnetic', 'potency');
       break;
     }
     case 'SINGULAR': {
       draft.tier = 'approx';
-      addAssumption(draft, 'parser.unstated_magnitude');
-      addAction(draft, { type: 'modifyRule', rule: 'targeting', mode: 'set', value: 1, scope: 'enemies', limitCategory: 'singular', note: 'Singular: restricts spell to a single target (assumed)' });
-      addDraftTag(draft, 'gem', 'targeting');
+      addAssumption(draft, 'gem.singular');
+      addAction(draft, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope: 'self', limitCategory: 'gem-singular', note: 'Singular: +50% spell potency per empty Spell Gem slot (code value)' });
+      addDraftTag(draft, 'gem', 'singular', 'potency');
       break;
     }
     case 'CASCADING': {
-      draft.trigger = 'after_kill';
       draft.tier = 'approx';
-      addAssumption(draft, 'parser.default_timing');
-      addAction(draft, { type: 'extraCast', count: 1, note: 'Cascading: recasts this spell after a kill (assumed)' });
-      addDraftTag(draft, 'gem', 'spell', 'cast');
+      addAssumption(draft, 'gem.cascading');
+      addAction(draft, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope: 'self', limitCategory: 'gem-cascading', note: 'Cascading: +5% spell potency per missing charge (code value)' });
+      addDraftTag(draft, 'gem', 'cascading', 'potency');
       break;
     }
     case 'POTENCYATTACK':

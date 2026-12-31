@@ -83,6 +83,30 @@ function overlaps(draft: ClauseDraft, start: number, end: number): boolean {
   return isActionRangeOverlap(draft, start, end);
 }
 
+/** Trigger-category gate for actionChance rules named by the effect text (attack/cast/defend/turn etc.). */
+function actionChanceTriggerFilter(text: string): string[] | undefined {
+  const cats = new Set<string>();
+  const t = text.toLowerCase();
+  if (/\bstart[- ]of[- ](?:the\s+|their\s+|its\s+|each\s+)?turn\b|\bstart-of-turn\b/.test(t)) cats.add('turn_start');
+  if (/\bend[- ]of[- ](?:the\s+|their\s+|its\s+|each\s+)?turn\b|\bend-of-turn\b/.test(t)) cats.add('turn_end');
+  const attacked = /\bwhen[- ]attacked\b|\bafter [^.;]{0,30}\bis attacked\b|\bwhen attacked\b/.test(t);
+  if (/\bon-attack\b/.test(t) || (/\battacks?\b|\battack\b/.test(t) && !attacked)) cats.add('attack');
+  if (attacked) cats.add('attacked');
+  if (/\bon-cast\b|\bcasts?\b|\bcast a spell\b/.test(t)) cats.add('cast');
+  if (/\bon-defend\b|\bdefends?\b/.test(t)) cats.add('defend');
+  if (/\bon-provoke\b|\bprovokes?\b/.test(t)) cats.add('provoke');
+  if (/\bon-critical\b|\bcritical damage\b|\bcritically\b|\bcritical\b/.test(t)) cats.add('critical');
+  if (/\bon-dodge\b|\bdodges?\b/.test(t)) cats.add('dodge');
+  if (/\bon-heal\b|\bheals?\b|\bhealed\b/.test(t)) cats.add('heal');
+  if (/\bon-death\b|\bdies?\b|\bkilled\b|\bwhen dead\b/.test(t)) cats.add('death');
+  if (/\bon-resurrect\b|\bresurrect/.test(t)) cats.add('resurrect');
+  if (/\bon-buff\b|\bgain(?:s|ed)? a buff\b/.test(t)) cats.add('buff');
+  if (/\bon-debuff\b|\b(?:gain|receive)(?:s|d)? a debuff\b/.test(t)) cats.add('debuff');
+  if (/\bon-minion\b|\bminion/.test(t)) cats.add('minion');
+  if (/\binnate traits?\b/.test(t)) cats.add('innate');
+  return cats.size > 0 ? [...cats] : undefined;
+}
+
 function resolveScope(text: string, tags: Record<string, string[]> | undefined, fallback: RuleModifierScope = 'self'): RuleModifierScope {
   const t = text.toLowerCase();
   if (/\ball creatures\b|\bevery creature\b/.test(t)) return 'allCreatures';
@@ -2285,6 +2309,9 @@ function parseTimelineAndActions(draft: ClauseDraft, source: EffectSourceInfo): 
     const start = m.index;
     const end = m.index + m[0].length;
     if (overlaps(draft, start, end)) continue;
+    // "on-defend"/"on-provoke" trigger references are not actual actions.
+    if (/on-$/i.test(text.slice(Math.max(0, start - 3), start))) continue;
+    if (/^\s*effects?\b/i.test(text.slice(end))) continue;
     const before = draft.normText.slice(Math.max(0, start - 26), start);
     if (/\b(?:while|when|after|if|before)\b/i.test(before)) continue;
     if (/\b(?:that|who)\s+(?:is|are)\s*$/i.test(before)) continue;
@@ -2529,7 +2556,7 @@ function parseDodgeCritNegation(draft: ClauseDraft, source: EffectSourceInfo): v
           type: 'modifyCrit',
           stat: 'chance',
           mode: 'flat',
-          value: pct,
+          value: /lower/i.test(m[0]) ? -pct : pct,
           independent,
           scope,
           stacking: independent ? 'independent' : 'additive',
@@ -2574,7 +2601,20 @@ function parseDodgeCritNegation(draft: ClauseDraft, source: EffectSourceInfo): v
       applyTarget(draft, source, action, 'beneficial', undefined, start, end);
       pushAction(draft, action, { start, end });
       addDraftTag(draft, 'charges');
-    } else if (/be removed|activate/.test(what)) {
+    } else if (/^activate\b/.test(what)) {
+      const extraMatch = /(\d+|one|two|three|four)\s+additional\s+times?/i.exec(what);
+      const extra = extraMatch ? (numberFromWord(extraMatch[1]) ?? Number(extraMatch[1])) : 1;
+      const filter = actionChanceTriggerFilter(draft.normText.slice(Math.max(0, start - 110), Math.min(draft.normText.length, end + 30)));
+      const action: ModifyRuleAction = {
+        type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: extra, chance: pct, scope,
+        ...(filter ? { triggerFilter: filter } : {}),
+        note: m[0].trim(),
+      };
+      applyTarget(draft, source, action, 'beneficial', undefined, start, end);
+      pushAction(draft, action, { start, end });
+      addAssumption(draft, 'parser.partial_text');
+      addDraftTag(draft, 'trigger', 'chance', 'modifier');
+    } else if (/be removed/.test(what)) {
       const action: EffectAction = { type: 'avoidDamage', kind: 'any', mode: 'chance', chance: pct, note: m[0].trim() };
       applyTarget(draft, source, action, 'beneficial', undefined, start, end);
       pushAction(draft, action, { start, end });
@@ -2871,13 +2911,16 @@ function parseRuleModifiers(draft: ClauseDraft, source: EffectSourceInfo): void 
     const end = m.index + m[0].length;
     if (overlaps(draft, start, end)) continue;
     const n = m[1] ? numberFromWord(m[1]) ?? 1 : 1;
+    const ruleForText: ModifyRuleAction['rule'] = /attack/i.test(m[0]) ? 'extraAttackChance' : /cast/i.test(m[0]) ? 'extraCastChance' : 'actionChance';
+    const triggerFilter = ruleForText === 'actionChance' ? actionChanceTriggerFilter(text) : undefined;
     const action: ModifyRuleAction = {
       type: 'modifyRule',
-      rule: /attack/i.test(m[0]) ? 'extraAttackChance' : /cast/i.test(m[0]) ? 'extraCastChance' : 'actionChance',
+      rule: ruleForText,
       mode: 'flat',
       value: n,
       scope: resolveScope(draft.normText.slice(Math.max(0, start - 70), start), source.dataTags, 'self'),
       note: `triggers ${n} additional time(s)`,
+      ...(triggerFilter ? { triggerFilter } : {}),
     };
     pushAction(draft, action, { start, end });
     addDraftTag(draft, 'trigger', 'modifier');
@@ -4552,6 +4595,7 @@ function parseExtraPatterns(draft: ClauseDraft, source: EffectSourceInfo): void 
       value: 1,
       chance: Number(m[2]) / 100,
       scope: 'allies',
+      triggerFilter: ['provoke'],
       limitCategory: 'afterProvoke',
       note: m[0].trim(),
     };
@@ -5657,12 +5701,28 @@ function parseExtraPatterns(draft: ClauseDraft, source: EffectSourceInfo): void 
     const start = m.index;
     const end = m.index + m[0].length;
     if (overlaps(draft, start, end)) continue;
-    const mult = /twice/i.test(m[2]) ? 2 : m[3] ? Number(m[2]) : 2;
     const st = extractStatuses(norm.slice(Math.max(0, start - 50), start + m[0].length))[0];
+    if (!st) {
+      // No status named: "your creatures' innate traits activate 1 additional time" is a targeted
+      // actionChance (trigger-category gated), not a global statusChance multiplier.
+      const extra = /twice/i.test(m[2]) ? 1 : m[3] ? Math.max(1, Number(m[3]) - 1) : 1;
+      const filter = actionChanceTriggerFilter(text);
+      const action: ModifyRuleAction = {
+        type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: extra,
+        scope: resolveScope(norm.slice(Math.max(0, start - 50), start), source.dataTags, 'self'),
+        ...(filter ? { triggerFilter: filter } : {}),
+        note: m[0].trim(),
+      };
+      pushAction(draft, action, { start, end });
+      addAssumption(draft, 'parser.partial_text');
+      addDraftTag(draft, 'trigger', 'modifier');
+      continue;
+    }
+    const mult = /twice/i.test(m[2]) ? 2 : m[3] ? Number(m[2]) : 2;
     const action: ModifyRuleAction = { type: 'modifyRule', rule: 'statusChance', mode: 'multiplier', value: mult, status: st, scope: resolveScope(norm.slice(Math.max(0, start - 50), start), source.dataTags, 'self'), note: m[0].trim() };
     pushAction(draft, action, { start, end });
     addAssumption(draft, 'parser.partial_text');
-    if (st) addDraftTag(draft, st);
+    addDraftTag(draft, st);
     addDraftTag(draft, 'status');
   }
   // "status debuffs gain X% potency"

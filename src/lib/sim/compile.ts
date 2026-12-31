@@ -136,10 +136,22 @@ function actionIsStaticRule(action: EffectAction): action is ModifyRuleAction | 
 
 /** Rule keys routed into side-scoped bags when the IR action carries an allies/enemies/allCreatures scope. */
 const SCOPED_STATIC_RULE_KEYS: ReadonlySet<string> = new Set([
-  'statusDuration', 'statusPotency', 'statusChance',
+  'statusDuration', 'statusPotency', 'statusChance', 'statusImmunity',
   'damageDealt', 'attackDamage', 'spellDamage', 'indirectDamage', 'damageTaken',
   'spellPotency', 'spellIgnoreDefense', 'healingDone', 'healingReceived',
   'extraAttackChance', 'extraActionChance', 'extraCastChance', 'actionChance',
+  'critDamage',
+]);
+
+/** Named custom limitCategory rules routed to side-scoped bags (e.g. Languid Limbs, bomb modifiers). */
+const SCOPED_CUSTOM_CATEGORIES: ReadonlySet<string> = new Set([
+  'cap-attacks-once', 'arcane-charge-chance', 'bomb-extra-detonations',
+  'bomb-extra-detonation-toxdwellers', 'bomb-extra-detonation', 'bomb-repeat-chance',
+  'inverted-loss-mult', 'status-persist', 'status-persist-all-buffs', 'wake-damage-pct',
+  'frozen-skip-double',
+  'cap-healing-received-per-turn', 'cap-stat-gains-per-turn', 'cap-buffs-per-turn',
+  'cap-damage-taken-per-turn', 'stat-gain-threshold-pct', 'poisoned-damage-cap-pct',
+  'party-size-limit', 'anointment-capacity', 'gem-capacity-handled',
 ]);
 
 /** Actions whose rule handlers already weight by action.chance internally. */
@@ -306,9 +318,28 @@ function processIR(
         if (conditionalClauseText && action.type === 'modifyRule' && (action.rule === 'spellDamage' || action.rule === 'damageDealt' || action.rule === 'damageTaken' || action.rule === 'attackDamage' || action.rule === 'indirectDamage')) continue;
         if (action.type === 'modifyRule' && (action.klass || action.race) && (action.rule === 'damageDealt' || action.rule === 'spellDamage' || action.rule === 'attackDamage' || action.rule === 'indirectDamage' || action.rule === 'damageTaken')) continue;
         const rule = action.type === 'modifyRule' ? action.rule : null;
-        const actionScope = action.type === 'modifyRule' ? action.scope : undefined;
-        if (action.type === 'modifyRule' && rule && SCOPED_STATIC_RULE_KEYS.has(rule)
-          && (actionScope === 'allies' || actionScope === 'enemies' || actionScope === 'allCreatures')) {
+        const actionScope = action.scope;
+        // "Your attacks cannot be dodged" / "Enemies cannot dodge ..." rules set the owner's
+        // cannot-be-dodged flag instead of dropping the owner's own dodge chance to 0.
+        if (action.type === 'modifyRule' && rule === 'dodgeChance' && action.mode === 'set' && (action.value ?? 0) <= 0) {
+          opts.staticRules.flags.cannotBeDodged = true;
+          continue;
+        }
+        const scopeApplies = actionScope === 'allies' || actionScope === 'enemies' || actionScope === 'allCreatures';
+        if (scopeApplies && (action.type === 'modifyDodge' || action.type === 'modifyCrit')) {
+          applyIRRuleMod(opts.scopedRules[actionScope], action);
+          continue;
+        }
+        if (action.type === 'modifyRule' && rule === 'statusImmunity' && action.mode === 'flag' && action.flag === false) {
+          // "Enemies cannot be immune to X" / "X resistance is ignored" applies to the effect owner's attempts.
+          applyIRRuleMod(opts.staticRules, action);
+          continue;
+        }
+        if (action.type === 'modifyRule' && rule && SCOPED_STATIC_RULE_KEYS.has(rule) && scopeApplies) {
+          applyIRRuleMod(opts.scopedRules[actionScope], expectedStaticRuleAction(action));
+          continue;
+        }
+        if (action.type === 'modifyRule' && action.limitCategory && SCOPED_CUSTOM_CATEGORIES.has(action.limitCategory) && scopeApplies) {
           applyIRRuleMod(opts.scopedRules[actionScope], expectedStaticRuleAction(action));
           continue;
         }

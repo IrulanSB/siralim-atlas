@@ -211,19 +211,19 @@ describe('curated formulas data', () => {
 
     // Dodge.
     expect(SIM_CONSTANTS.dodgeBasePct).toBe(0.05);
-    expect(speedDodgeContribution(200, 100)).toBeCloseTo(0.30, 8);
-    expect(speedDodgeContribution(100, 200)).toBe(0);
+    expect(speedDodgeContribution(200, 100)).toBeCloseTo(0.10, 8);
+    expect(speedDodgeContribution(100, 200)).toBeCloseTo(0.05, 8);
     const dodge = (attackerSpeed: number, defenderSpeed: number) => computeDodge({
       attackerSpeed, defenderSpeed, attackerLevel: 100, defenderLevel: 100,
       defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected',
     }).chance;
-    expect(dodge(100, 200)).toBeCloseTo(0.35, 8);
+    expect(dodge(100, 200)).toBeCloseTo(0.10, 8);
     expect(dodge(100, 100)).toBeCloseTo(0.05, 8);
-    expect(1 - (1 - 0.35) * (1 - 0.20)).toBeCloseTo(0.48, 8);
+    expect(1 - (1 - 0.10) * (1 - 0.20)).toBeCloseTo(0.28, 8);
     const dodgeEntry = formulaById('dodge-chance')!;
     const dodgeText = dodgeEntry.examples.map((e) => `${e.calculation} ${e.outcome}`).join(' ');
-    expect(dodgeText).toContain('35%');
-    expect(dodgeText).toContain('48%');
+    expect(dodgeText).toContain('10%');
+    expect(dodgeText).toContain('28%');
     expect(dodgeEntry.label).toBe('Modeled');
   });
 });

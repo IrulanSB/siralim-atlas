@@ -156,8 +156,16 @@ export interface RuleMods {
   extraCastChance: number;
   /** Expected number of additional activations of owned triggered effects ("activate 1 additional time"). */
   triggerExtraActivations: number;
+  /** Per-trigger-category extra activations for gated actionChance rules. */
+  triggerExtraActivationsByTrigger: Record<string, number>;
   /** Multiplier applied to chance-based activation of owned triggered effects ("chance is doubled"). */
   actionChanceMult: number;
+  /** Per-trigger-category chance multipliers for gated actionChance rules. */
+  actionChanceMultByTrigger: Record<string, number>;
+  /** Expected extra activations per status (e.g. Bomb extra detonations, Inverted extra heals). */
+  statusExtraActivationsByStatus: Partial<Record<StatusId, number>>;
+  /** Chance (0..1) a status persists when it would be removed/consumed. */
+  statusPersistByStatus: Partial<Record<StatusId, number>>;
   avoidDamage: AvoidDamageRule[];
   /** Per-turn category cap bonus, resurrection/trait cap bonuses. */
   actionLimitBonus: number;
@@ -216,7 +224,11 @@ export function createRuleMods(): RuleMods {
     extraActionChance: 0,
     extraCastChance: 0,
     triggerExtraActivations: 0,
+    triggerExtraActivationsByTrigger: {},
     actionChanceMult: 1,
+    actionChanceMultByTrigger: {},
+    statusExtraActivationsByStatus: {},
+    statusPersistByStatus: {},
     avoidDamage: [],
     actionLimitBonus: 0,
     resurrectionLimitBonus: 0,
@@ -245,6 +257,10 @@ export function cloneRuleMods(r: RuleMods): RuleMods {
     statusDurationByStatus: { ...r.statusDurationByStatus },
     statusDurationFlatByStatus: { ...r.statusDurationFlatByStatus },
     statusDamageTakenByStatus: { ...r.statusDamageTakenByStatus },
+    triggerExtraActivationsByTrigger: { ...(r.triggerExtraActivationsByTrigger ?? {}) },
+    actionChanceMultByTrigger: { ...(r.actionChanceMultByTrigger ?? {}) },
+    statusExtraActivationsByStatus: { ...(r.statusExtraActivationsByStatus ?? {}) },
+    statusPersistByStatus: { ...(r.statusPersistByStatus ?? {}) },
     avoidDamage: r.avoidDamage.map((a) => ({ ...a })),
     custom: { ...r.custom },
   };
@@ -313,7 +329,21 @@ export function mergeRuleModsInto(target: RuleMods, source: Partial<RuleMods>): 
   target.extraActionChance = clamp01(target.extraActionChance + (source.extraActionChance ?? 0));
   target.extraCastChance = clamp01(target.extraCastChance + (source.extraCastChance ?? 0));
   target.triggerExtraActivations += source.triggerExtraActivations ?? 0;
+  for (const [k, v] of Object.entries(source.triggerExtraActivationsByTrigger ?? {})) {
+    target.triggerExtraActivationsByTrigger[k] = (target.triggerExtraActivationsByTrigger[k] ?? 0) + v;
+  }
   target.actionChanceMult *= source.actionChanceMult ?? 1;
+  for (const [k, v] of Object.entries(source.actionChanceMultByTrigger ?? {})) {
+    target.actionChanceMultByTrigger[k] = (target.actionChanceMultByTrigger[k] ?? 1) * v;
+  }
+  for (const [id, v] of Object.entries(source.statusExtraActivationsByStatus ?? {}) as [StatusId, number][]) {
+    target.statusExtraActivationsByStatus[id] = (target.statusExtraActivationsByStatus[id] ?? 0) + (v ?? 0);
+  }
+  for (const [id, v] of Object.entries(source.statusPersistByStatus ?? {}) as [StatusId, number][]) {
+    const p = Math.max(0, Math.min(1, v ?? 0));
+    const prev = Math.max(0, Math.min(1, target.statusPersistByStatus[id] ?? 0));
+    target.statusPersistByStatus[id] = 1 - (1 - prev) * (1 - p);
+  }
   if (source.avoidDamage) target.avoidDamage.push(...source.avoidDamage.map((a) => ({ ...a })));
   target.actionLimitBonus += source.actionLimitBonus ?? 0;
   target.resurrectionLimitBonus += source.resurrectionLimitBonus ?? 0;
@@ -388,15 +418,9 @@ export function statusActivationChanceForRules(rules: RuleMods | null | undefine
  */
 export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyDodgeAction | ModifyCritAction): void {
   if (action.type === 'modifyDodge') {
-    if (action.scope === 'enemies') {
-      if (action.mode === 'set') {
-        if (action.value <= 0) bag.flags.cannotBeDodged = true;
-        else bag.custom.enemyDodgeSet = action.value;
-      } else {
-        bag.custom.enemyDodgeFlat = (bag.custom.enemyDodgeFlat ?? 0) + action.value;
-      }
-      return;
-    }
+    // Scoped static effects are routed into side-scoped bags during compilation; runtime
+    // triggers resolve concrete recipients before calling this helper, so callers never rely
+    // on action.scope here.
     if (action.independent) {
       const p = clamp01(evalModifier(action.mode, action.value, 0));
       // independent values are probabilities, not percentages
@@ -410,9 +434,7 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
         bag.dodgeChanceFlat += action.value;
         break;
       case 'multiplier':
-        bag.dodgeChancePercent += (1 + action.value) - 1;
-        bag.dodgeChanceFlat += 0;
-        // multiplier expressed as e.g. 1.5 -> 50% more base dodge; handled in formula
+        // multiplier expressed as e.g. 1.5 -> 50% more base dodge; handled in the formula once.
         bag.custom.dodgeMultiplier = (bag.custom.dodgeMultiplier ?? 1) * Math.max(0, action.value || 1);
         break;
       case 'set':
@@ -423,11 +445,6 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
   }
   if (action.type === 'modifyCrit') {
     const stat = action.stat;
-    if (action.scope === 'enemies') {
-      if (stat === 'chance') bag.custom.enemyCritChanceFlat = (bag.custom.enemyCritChanceFlat ?? 0) + action.value;
-      else if (stat === 'damage') bag.custom.enemyCritDamageFlat = (bag.custom.enemyCritDamageFlat ?? 0) + action.value;
-      return;
-    }
     if (action.independent && stat === 'chance') {
       const ind = action.mode === 'flat' ? action.value : clamp01(action.value);
       if (ind > 0) bag.critIndependent.push(clamp01(ind));
@@ -501,7 +518,8 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
       bag.critChanceMax = bag.critChanceMax == null ? value : Math.min(bag.critChanceMax, value);
       break;
     case 'critDamage':
-      bag.critDamageBonusFlat += value;
+      if (mode === 'multiplier') bag.critDamageBonusFlat += (value || 1) - 1;
+      else bag.critDamageBonusFlat += value;
       break;
     case 'damageDealt':
       if (mode === 'multiplier' || mode === 'percent') bag.damageDealtMult *= applyMult(1);
@@ -576,10 +594,36 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
       break;
     case 'statusChance': {
       const chanceWeight = action.chance != null && action.chance < 1 ? Math.max(0, action.chance) : 1;
+      const category = action.limitCategory;
+      if (category === 'extra-status-activation') {
+        // Deterministic / expected additional activations of a status (e.g. Inverted heal extra time).
+        if (action.status) {
+          const st = action.status;
+          const add = mode === 'multiplier' ? Math.max(0, (value || 1) - 1) : Math.max(0, value) * chanceWeight;
+          bag.statusExtraActivationsByStatus[st] = (bag.statusExtraActivationsByStatus[st] ?? 0) + add;
+        }
+        break;
+      }
+      if (category === 'status-persist' || category === 'bomb-persist' || category === 'inverted-potency-keep') {
+        if (action.status) {
+          const st = action.status;
+          const p = Math.max(0, Math.min(1, (mode === 'percent' ? value : mode === 'multiplier' ? (value || 1) - 1 : value) * chanceWeight));
+          const prev = Math.max(0, Math.min(1, bag.statusPersistByStatus[st] ?? 0));
+          bag.statusPersistByStatus[st] = 1 - (1 - prev) * (1 - p);
+        }
+        break;
+      }
+      if (action.status && (category === 'bomb-extra-detonation-toxdwellers' || category === 'bomb-extra-detonation')) {
+        // Named bomb-detonation modifiers read by the engine through scoped custom keys.
+        const key = `lc:${category}`;
+        bag.custom[key] = (bag.custom[key] ?? 0) + Math.max(0, value) * chanceWeight;
+        break;
+      }
       if (action.status) {
         const st = action.status;
         if (mode === 'flat') {
-          const add = Math.max(0, value) * chanceWeight;
+          // Preserve sign: negative flat modifiers (e.g. Dream Touch -1 wake, Frozen -5% thaw) reduce the roll.
+          const add = value * chanceWeight;
           if (action.stacking === 'independent') {
             const list = bag.statusChanceIndependentByStatus[st] ?? [];
             list.push(clamp01(add));
@@ -599,13 +643,20 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
       } else if (mode === 'multiplier') {
         bag.statusChanceMult *= Math.max(0, value || 1);
       } else if (mode === 'flat') {
-        bag.custom.statusChanceFlatAll = (bag.custom.statusChanceFlatAll ?? 0) + Math.max(0, value) * chanceWeight;
+        bag.custom.statusChanceFlatAll = (bag.custom.statusChanceFlatAll ?? 0) + value * chanceWeight;
       }
       break;
     }
     case 'statusImmunity':
-      if (action.status) pushUnique(bag.statusImmunity, action.status);
-      if (action.flag && !action.status) {
+      if (action.limitCategory === 'debuff') {
+        bag.flags.immuneToDebuffs = true;
+      } else if (action.limitCategory === 'buff') {
+        bag.flags.immuneToBuffs = true;
+      } else if (action.mode === 'flag' && action.flag === false) {
+        bag.custom[`ignore-status-immunity:${action.status ?? 'all'}`] = 1;
+      } else if (action.status) {
+        pushUnique(bag.statusImmunity, action.status);
+      } else if (action.flag) {
         for (const id of Object.keys(STATUS_REGISTRY) as StatusId[]) pushUnique(bag.statusImmunity, id);
       }
       break;
@@ -629,6 +680,16 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
     }
     case 'actionChance': {
       const chanceWeight = action.chance != null && action.chance < 1 ? Math.max(0, action.chance) : 1;
+      const filters = (action.triggerFilter ?? []).map((f) => f.toLowerCase()).filter(Boolean);
+      if (filters.length > 0) {
+        for (const key of filters) {
+          if (mode === 'multiplier') bag.actionChanceMultByTrigger[key] = (bag.actionChanceMultByTrigger[key] ?? 1) * Math.max(0, value || 1);
+          else if (mode === 'percent') bag.actionChanceMultByTrigger[key] = (bag.actionChanceMultByTrigger[key] ?? 1) * Math.max(0, 1 + value * chanceWeight);
+          else if (mode === 'set') bag.triggerExtraActivationsByTrigger[key] = Math.max(0, value) * chanceWeight;
+          else if (mode === 'flat') bag.triggerExtraActivationsByTrigger[key] = (bag.triggerExtraActivationsByTrigger[key] ?? 0) + Math.max(0, value) * chanceWeight;
+        }
+        break;
+      }
       if (mode === 'multiplier') bag.actionChanceMult *= Math.max(0, value || 1);
       else if (mode === 'percent') bag.actionChanceMult *= Math.max(0, 1 + value * chanceWeight);
       else if (mode === 'set') bag.triggerExtraActivations = Math.max(0, value) * chanceWeight;
@@ -666,6 +727,11 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
         if (action.status && action.limitCategory === 'burning-heals') bag.flags.burningHeals = true;
       }
       bag.custom[`rule:${rule}`] = (bag.custom[`rule:${rule}`] ?? 0) + value;
+      if (action.limitCategory) {
+        const key = `lc:${action.limitCategory}`;
+        const add = mode === 'percent' ? value * (action.chance != null && action.chance < 1 ? action.chance : 1) : mode === 'multiplier' ? (value || 1) - 1 : (action.flag && !value ? 1 : value);
+        bag.custom[key] = (bag.custom[key] ?? 0) + add;
+      }
       break;
   }
 }
@@ -698,13 +764,16 @@ export function statValue(stats: StatBlock, key: StatKey | 'highest' | 'lowest')
   return stats[key] ?? 0;
 }
 
-/** Speed-based additive dodge contribution (percentage points, 0..0.30). */
+/**
+ * Speed-based dodge chance (total from Speed/base): 5% base, or 5% x (defender Speed / attacker Speed)
+ * when the dodger is faster, capped at 30% from Speed alone (exact errata formula).
+ */
 export function speedDodgeContribution(defenderSpeed: number, attackerSpeed: number): number {
   const d = Math.max(0, defenderSpeed);
   const a = Math.max(1, attackerSpeed);
-  if (d <= a) return 0;
-  const ratio = (d - a) / a;
-  return Math.min(SIM_CONSTANTS.dodgeSpeedContributionCap, ratio * SIM_CONSTANTS.dodgeSpeedContributionCap);
+  const base = SIM_CONSTANTS.dodgeBasePct;
+  if (d <= a) return base;
+  return Math.min(SIM_CONSTANTS.dodgeSpeedContributionCap, base * (d / a));
 }
 
 export interface DodgeInputs {
@@ -724,6 +793,11 @@ export interface DodgeInputs {
   resistant?: (id: StatusId) => boolean;
   /** Optional engine-side status activation modifiers (rules + side-scoped bags). */
   statusChanceMods?: (id: StatusId) => StatusActivationMods | null | undefined;
+  /** Side-scoped static rule bags that apply to the defender/attacker. */
+  extraBags?: RuleMods[];
+  attackerExtraBags?: RuleMods[];
+  /** Realm depth for the enemy early-floor dodge caps (below floor 20: 30%, below floor 40: 60%). */
+  realmDepth?: number;
   mode: RngMode;
   /** Entity that benefits from the roll relative to the player: true when the defender is the player's ally. */
   defenderIsPlayer: boolean;
@@ -748,10 +822,16 @@ export interface DodgeResult {
 export function computeDodge(input: DodgeInputs): DodgeResult {
   const dRules = input.defenderRules ?? createRuleMods();
   const aRules = input.attackerRules ?? createRuleMods();
+  const dBags = input.extraBags ?? [];
+  const aBags = input.attackerExtraBags ?? [];
   const spell = !!input.spell;
   let blockedByStone = false;
   let cannotDodge = !!dRules.flags.cannotDodge;
   let alwaysDodge = !!dRules.flags.alwaysDodge || !!dRules.flags.perfectDodge;
+  for (const b of dBags) {
+    if (b.flags.cannotDodge) cannotDodge = true;
+    if (b.flags.alwaysDodge || b.flags.perfectDodge) alwaysDodge = true;
+  }
 
   const statusStrength = input.statusStrength ?? (() => 0);
   const resistant = input.resistant ?? (() => false);
@@ -761,14 +841,12 @@ export function computeDodge(input: DodgeInputs): DodgeResult {
   if (stoneStr >= 1 && !resistant('stone')) {
     blockedByStone = true;
     cannotDodge = true;
-  } else if (stoneStr > 0) {
-    const stoneFactor = resistant('stone') ? 1 - 0.5 * stoneStr : 1 - stoneStr;
-    // handled below as a multiplier on chances
   }
 
+  for (const b of aBags) if (b.flags.cannotBeDodged || b.flags.ignoreDodge) cannotDodge = true;
   if (aRules.flags.cannotBeDodged || aRules.flags.ignoreDodge) cannotDodge = true;
   // Assumption: anti-dodge ("cannot be dodged") wins over always-dodge unless the defender also ignores anti-dodge.
-  if (dRules.flags.ignoreCannotBeDodged && !aRules.flags.unblockable) {
+  if ((dRules.flags.ignoreCannotBeDodged || dBags.some((b) => b.flags.ignoreCannotBeDodged)) && !aRules.flags.unblockable && !aBags.some((b) => b.flags.unblockable)) {
     cannotDodge = false;
   }
 
@@ -776,27 +854,47 @@ export function computeDodge(input: DodgeInputs): DodgeResult {
     ? (resistant('stone') ? Math.max(0, 1 - 0.5 * (stoneStr >= 1 ? 1 : stoneStr)) : Math.max(0, 1 - stoneStr))
     : 1;
 
-  // Base 5% + speed contribution (up to +30 percentage points), additive.
+  // Exact errata formula: 5% base; when faster, 5% x (defender Speed / attacker Speed), capped at 30% from Speed.
+  // Trait/perk/card dodge chances are added on top of the Speed-derived chance.
+  let speedContribution: number;
+  if (spell) speedContribution = 0;
+  else speedContribution = speedDodgeContribution(input.defenderSpeed, input.attackerSpeed);
   const baseBasePct: number = SIM_CONSTANTS.dodgeBasePct;
-  let base: number = baseBasePct;
-  const speedContribution = spell ? 0 : speedDodgeContribution(input.defenderSpeed, input.attackerSpeed);
-  if (!spell) base += speedContribution;
-  // Additive "greater chance to dodge" modifiers.
-  if (!spell) {
-    base += aRules.custom.enemyDodgeFlat ?? 0;
-    if (aRules.custom.enemyDodgeSet != null) base = Math.min(base, aRules.custom.enemyDodgeSet);
-    base += dRules.dodgeChanceFlat;
-    base *= 1 + dRules.dodgeChancePercent;
-    base *= dRules.custom.dodgeMultiplier ?? 1;
-    base *= 1 + (dRules.custom.dodgeBasePercent ?? 0);
-    if (dRules.dodgeChanceSet != null) base = dRules.dodgeChanceSet;
-    // MAX(dodge chance, base) style minimum modifiers.
-    if (dRules.dodgeChanceMin != null) base = Math.max(base, dRules.dodgeChanceMin);
-  } else {
-    // Serenity: fraction of base+Speed dodge applied to single-target spells; ignores independent chances.
+  let base: number = spell ? baseBasePct * clamp01(dRules.spellDodgeRatio) : speedContribution;
+  let dodgeSet: number | null = dRules.dodgeChanceSet;
+  let dodgeMin: number | null = dRules.dodgeChanceMin;
+  let dodgeMax: number | null = dRules.dodgeChanceMax;
+  let dodgePercent = dRules.dodgeChancePercent;
+  let dodgeMultiplier = dRules.custom.dodgeMultiplier ?? 1;
+  let dodgeBasePercent = dRules.custom.dodgeBasePercent ?? 0;
+  let enemyDodgeFlat = aRules.custom.enemyDodgeFlat ?? 0;
+  let enemyDodgeSet: number | null = aRules.custom.enemyDodgeSet ?? null;
+  let dodgeFlatSum = dRules.dodgeChanceFlat;
+  for (const b of dBags) {
+    dodgeFlatSum += b.dodgeChanceFlat;
+    dodgePercent += b.dodgeChancePercent;
+    dodgeMultiplier *= b.custom.dodgeMultiplier ?? 1;
+    dodgeBasePercent += b.custom.dodgeBasePercent ?? 0;
+    if (b.dodgeChanceSet != null) dodgeSet = b.dodgeChanceSet;
+    if (b.dodgeChanceMin != null) dodgeMin = Math.max(dodgeMin ?? 0, b.dodgeChanceMin);
+    if (b.dodgeChanceMax != null) dodgeMax = dodgeMax == null ? b.dodgeChanceMax : Math.min(dodgeMax, b.dodgeChanceMax);
+  }
+  for (const b of aBags) {
+    enemyDodgeFlat += b.custom.enemyDodgeFlat ?? 0;
+    if (b.custom.enemyDodgeSet != null) enemyDodgeSet = b.custom.enemyDodgeSet;
+  }
+  if (spell) {
     const ratio = clamp01(dRules.spellDodgeRatio);
-    base = base * ratio;
-    if (dRules.dodgeChanceSet != null) base = Math.min(base, dRules.dodgeChanceSet * ratio);
+    if (dodgeSet != null) base = Math.min(base, dodgeSet * ratio);
+  } else {
+    base += enemyDodgeFlat;
+    if (enemyDodgeSet != null) base = Math.min(base, enemyDodgeSet);
+    base += dodgeFlatSum;
+    base *= 1 + dodgePercent;
+    base *= dodgeMultiplier;
+    base *= 1 + dodgeBasePercent;
+    if (dodgeSet != null) base = dodgeSet;
+    if (dodgeMin != null) base = Math.max(base, dodgeMin);
   }
   if (spell) blockedByStone = stoneStr >= 1 && !resistant('stone');
   base *= stoneFactor;
@@ -811,6 +909,7 @@ export function computeDodge(input: DodgeInputs): DodgeResult {
       independentList.push(clamp01(agile));
     }
     for (const p of dRules.dodgeIndependent) independentList.push(clamp01(p));
+    for (const b of dBags) for (const p of b.dodgeIndependent) independentList.push(clamp01(p));
   }
   let independentChance = 0;
   if (independentList.length > 0) {
@@ -825,18 +924,22 @@ export function computeDodge(input: DodgeInputs): DodgeResult {
 
   // Caps.
   let cap: number = SIM_CONSTANTS.dodgeOverallCapPct;
-  if (SIM_CONSTANTS.dodgeLowLevelCapEqualsLevel && input.attackerLevel > 0 && !spell) {
-    cap = Math.min(cap, Math.max(0, input.attackerLevel / 100));
+  if (SIM_CONSTANTS.dodgeLowLevelCapEqualsLevel && input.defenderLevel > 0 && input.defenderLevel < 25 && !spell) {
+    // A creature below level 25 can dodge at most its level percent.
+    cap = Math.min(cap, Math.max(0, input.defenderLevel / 100));
   }
-  if (input.defenderSide === 'enemy') {
-    // Enemy floor caps: normal enemies 30%, bosses / high-level enemies 60%.
-    const high = !!input.defenderIsBoss || (input.attackerLevel > 0 && input.defenderLevel >= input.attackerLevel * 2);
-    const floorCap: number = high ? SIM_CONSTANTS.dodgeEnemyFloorCapHigh : SIM_CONSTANTS.dodgeEnemyFloorCap;
-    cap = Math.min(cap, floorCap);
+  if (input.defenderSide === 'enemy' && input.realmDepth != null && input.realmDepth > 0) {
+    // Errata: enemies in normal battles have lower maximum dodge on early floors.
+    if (input.realmDepth < 20) cap = Math.min(cap, SIM_CONSTANTS.dodgeEnemyFloorCap);
+    else if (input.realmDepth < 40) cap = Math.min(cap, SIM_CONSTANTS.dodgeEnemyFloorCapHigh);
   }
-  if (dRules.dodgeChanceMax != null) cap = Math.min(cap, dRules.dodgeChanceMax);
-  if (dRules.dodgeChanceMin != null) cap = Math.max(cap, dRules.dodgeChanceMin);
+  if (dodgeMax != null) cap = Math.min(cap, dodgeMax);
+  if (dodgeMin != null) cap = Math.max(cap, dodgeMin);
 
+  // Minimum 5% chance (except anti-dodge/Stone/never-dodge overrides) for attack dodge.
+  const minChance = spell ? 0 : SIM_CONSTANTS.dodgeBasePct;
+  const forcedZero = cannotDodge || (dodgeSet != null && dodgeSet <= 0);
+  if (!forcedZero && !spell) base = Math.max(base, minChance);
   const baseClamped = clamp(base, 0, cap);
   const combinedRaw = 1 - (1 - baseClamped) * (1 - independentChance);
   const chance = clamp(combinedRaw, 0, cap);
@@ -857,7 +960,7 @@ export function computeDodge(input: DodgeInputs): DodgeResult {
   return {
     chance,
     effective,
-    baseChance: baseBasePct + speedContribution,
+    baseChance: baseBasePct,
     speedContribution,
     independentChance,
     cappedChance,
@@ -879,6 +982,9 @@ export interface CritInputs {
   resistant?: (id: StatusId) => boolean;
   /** Optional engine-side status activation modifiers (rules + side-scoped bags). */
   statusChanceMods?: (id: StatusId) => StatusActivationMods | null | undefined;
+  /** Side-scoped static rule bags that apply to attacker/defender. */
+  extraBags?: RuleMods[];
+  defenderExtraBags?: RuleMods[];
   mode: RngMode;
   /** True when the attacker belongs to the player. */
   attackerIsPlayer: boolean;
@@ -929,13 +1035,17 @@ export function critBonusFromSpeed(attackerSpeed: number, defenderSpeed: number)
 export function computeCrit(input: CritInputs): CritResult {
   const aRules = input.attackerRules ?? createRuleMods();
   const dRules = input.defenderRules ?? createRuleMods();
+  const aBags = input.extraBags ?? [];
+  const dBags = input.defenderExtraBags ?? [];
   const statusStrength = input.statusStrength ?? (() => 0);
   const resistant = input.resistant ?? (() => false);
   const canCrit = input.canCrit !== false;
   let blockedByStone = false;
-  let cannotCrit = !!aRules.flags.cannotCrit || !!dRules.flags.cannotBeCrit || !canCrit;
-  let alwaysCrit = !!aRules.flags.alwaysCrit || !!dRules.flags.alwaysBeCrit;
-  if (aRules.flags.critIgnoresBlock && !canCrit) cannotCrit = false;
+  let cannotCrit = !!aRules.flags.cannotCrit || !!dRules.flags.cannotBeCrit || !canCrit
+    || aBags.some((b) => b.flags.cannotCrit) || dBags.some((b) => b.flags.cannotBeCrit);
+  let alwaysCrit = !!aRules.flags.alwaysCrit || !!dRules.flags.alwaysBeCrit
+    || aBags.some((b) => b.flags.alwaysCrit) || dBags.some((b) => b.flags.alwaysBeCrit);
+  if ((aRules.flags.critIgnoresBlock || aBags.some((b) => b.flags.critIgnoresBlock)) && !canCrit) cannotCrit = false;
 
   const attackerStone = statusStrength('stone');
   let stoneFactor = 1;
@@ -951,10 +1061,30 @@ export function computeCrit(input: CritInputs): CritResult {
 
   const baseFromSpeed = critChanceFromSpeed(input.attackerSpeed, input.defenderSpeed);
   let base = baseFromSpeed;
-  base += aRules.critChanceFlat + (aRules.custom.enemyCritChanceFlat ?? 0);
-  base *= 1 + aRules.critChancePercent;
-  base *= (aRules.custom.critMultiplier ?? 1) * (1 + (aRules.custom.critBasePercent ?? 0));
-  if (aRules.critChanceSet != null) base = aRules.critChanceSet;
+  let critFlat = aRules.critChanceFlat;
+  let critPercent = aRules.critChancePercent;
+  let critMultiplier = (aRules.custom.critMultiplier ?? 1) * (1 + (aRules.custom.critBasePercent ?? 0));
+  let critSet = aRules.critChanceSet;
+  let critMin = aRules.critChanceMin;
+  let critMax = aRules.critChanceMax;
+  let critBonusFlat = aRules.critDamageBonusFlat;
+  for (const b of aBags) {
+    critFlat += b.critChanceFlat;
+    critPercent += b.critChancePercent;
+    critMultiplier *= (b.custom.critMultiplier ?? 1) * (1 + (b.custom.critBasePercent ?? 0));
+    if (b.critChanceSet != null) critSet = b.critChanceSet;
+    if (b.critChanceMin != null) critMin = Math.max(critMin ?? 0, b.critChanceMin);
+    if (b.critChanceMax != null) critMax = critMax == null ? b.critChanceMax : Math.min(critMax, b.critChanceMax);
+    critBonusFlat += b.critDamageBonusFlat;
+  }
+  for (const b of dBags) {
+    if (b.critChanceMin != null) critMin = Math.max(critMin ?? 0, b.critChanceMin);
+    if (b.critChanceMax != null) critMax = critMax == null ? b.critChanceMax : Math.min(critMax, b.critChanceMax);
+  }
+  base += critFlat;
+  base *= 1 + critPercent;
+  base *= critMultiplier;
+  if (critSet != null) base = critSet;
   base *= stoneFactor;
 
   const independentList: number[] = [];
@@ -965,7 +1095,9 @@ export function computeCrit(input: CritInputs): CritResult {
     independentList.push(clamp01(savage * stoneFactor));
   }
   for (const p of aRules.critIndependent) independentList.push(clamp01(p * stoneFactor));
+  for (const b of aBags) for (const p of b.critIndependent) independentList.push(clamp01(p * stoneFactor));
   if (dRules.critIndependent.length) for (const p of dRules.critIndependent) independentList.push(clamp01(p));
+  for (const b of dBags) for (const p of b.critIndependent) independentList.push(clamp01(p));
   let independentChance = 0;
   if (independentList.length > 0) {
     let miss = 1;
@@ -978,13 +1110,13 @@ export function computeCrit(input: CritInputs): CritResult {
     blockedByStone = blockedByStone || attackerStone >= 1 || !canCrit;
     combined = 0;
   }
-  const minC = aRules.critChanceMin ?? SIM_CONSTANTS.critChanceMinPct;
-  const maxC = aRules.critChanceMax ?? 1;
+  const minC = critMin ?? SIM_CONSTANTS.critChanceMinPct;
+  const maxC = critMax ?? 1;
   combined = clamp(combined, minC, maxC);
   if (cannotCrit) combined = 0;
   if (alwaysCrit && !cannotCrit) combined = 1;
 
-  let bonus = critBonusFromSpeed(input.attackerSpeed, input.defenderSpeed) + aRules.critDamageBonusFlat + (aRules.custom.enemyCritDamageFlat ?? 0);
+  let bonus = critBonusFromSpeed(input.attackerSpeed, input.defenderSpeed) + critBonusFlat;
   bonus = Math.max(SIM_CONSTANTS.critDamageMinBonusPct, bonus);
   // Allow a "critDamage" set/flag? Keep additive per assumption.
   const multiplier = 1 + bonus;

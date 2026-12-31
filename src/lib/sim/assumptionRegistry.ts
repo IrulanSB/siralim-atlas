@@ -60,12 +60,12 @@ const ENTRIES: AssumptionEntry[] = [
   {
     id: 'dodge.formula',
     headline:
-      'Dodge is modeled as a base 5% chance plus up to 30 percentage points from Speed (overall cap 90%, low-level cap equal to attacker level, enemy floor caps 30%/60%).',
+      'Dodge is 5% base, or 5% x (defender Speed / attacker Speed) when faster (max 30% from Speed); trait/perk/card dodge adds on top, overall cap 90%, level <25 cap = level%, enemy early-floor caps 30%/60%.',
     text:
-      'Base dodge chance is 5%. The defender-vs-attacker Speed difference contributes up to +30 percentage points, the final dodge chance is capped at 90%, low-level dodge cannot exceed the attacker\'s level (in percentage points), and enemy level-advantage floor caps are 30% (normal) / 60% (high/boss). The exact Speed ratio curve is not published; the engine clamps a ratio-scaled contribution between 0 and the 30-point cap.',
+      'Exact errata formula: base dodge chance is 5%. If the dodger is faster than the attacker, the Speed-derived chance is 5% x (dodger Speed / attacker Speed), up to a maximum of 30% from Speed alone. Dodge chance from traits, perks and cards is then added on top and can pass 30%. Overall maximum 90%; a creature below level 25 has a maximum equal to its level percent. Enemies in normal battles have a lower maximum on early floors: 30% below floor 20 and 60% below floor 40. Minimum 5% except anti-dodge/never-dodge effects.',
     category: 'dodge',
-    confidence: 'community-formula',
-    source: 'wiki formula summary + community-derived caps',
+    confidence: 'source-backed',
+    source: 'wiki.gg Formulas & Errata (Great Big List of Siralim Ultimate Formulas and Errata)',
     usedBy: ['dodge', 'engine', 'ir', 'status:agile', 'status:stone'],
     constants: [
       'dodgeBasePct',
@@ -80,8 +80,10 @@ const ENTRIES: AssumptionEntry[] = [
       speedContributionCapPct: 0.3,
       overallCapPct: 0.9,
       lowLevelCapEqualsLevel: true,
-      enemyFloorCapPct: 0.3,
-      enemyFloorCapHighPct: 0.6,
+      lowLevelCapThreshold: 25,
+      minChancePct: 0.05,
+      enemyEarlyFloor20CapPct: 0.3,
+      enemyEarlyFloor40CapPct: 0.6,
     },
   },
   {
@@ -104,13 +106,13 @@ const ENTRIES: AssumptionEntry[] = [
   {
     id: 'dodge.enemy_floor_caps',
     text:
-      'Enemy dodge floors are capped at 30% for normal enemies and 60% for bosses/high-level enemies. The exact condition selecting 60% is not documented, so the split is an explicit assumption exposed for tuning.',
+      'Enemies in normal battles have lower dodge maximums on early floors: capped at 30% below realm floor 20 and 60% below realm floor 40 (errata). Boss/high-level flags do not select the cap; realm depth does.',
     category: 'dodge',
-    confidence: 'explicit-assumption',
-    source: 'community report with unclear trigger condition',
+    confidence: 'source-backed',
+    source: 'wiki.gg Formulas & Errata (early-floor enemy dodge maximums)',
     usedBy: ['dodge', 'engine'],
     constants: ['dodgeEnemyFloorCap', 'dodgeEnemyFloorCapHigh'],
-    params: { normalCapPct: 0.3, highOrBossCapPct: 0.6 },
+    params: { belowFloor20CapPct: 0.3, belowFloor40CapPct: 0.6 },
   },
   {
     id: 'crit.formula',
@@ -576,13 +578,13 @@ const ENTRIES: AssumptionEntry[] = [
     headline:
       'Each action category (attacks, casts, statuses gained, damage taken, healing received, stat/minion gains or losses) is capped at 15 per turn per creature; resurrection is capped at 10 per battle; extra traits are capped at 10 at a time.',
     text:
-      'Creatures can attack, cast, receive buffs/debuffs/minions, gain stats, lose stats, take damage and receive healing at most 15 times per turn per category. Each creature can resurrect at most 10 times per battle. Each creature can have at most 10 traits gained in battle at any given time (fusion/artifact/nether traits do not count). Moving a creature to the top of the Timeline resets these per-turn limits.',
+      'Creatures can attack, cast, receive buffs/debuffs/minions, gain stats, lose stats, take damage and receive healing at most 15 times per turn per category. Each creature can resurrect at most 10 times per battle. Each creature can have at most 10 traits gained in battle at any given time (fusion/artifact/nether traits do not count). Turn limits reset for every creature on the field whenever any creature starts its turn (moving to the top does not reset them by itself).',
     category: 'actions',
     confidence: 'source-backed',
     source: 'wiki combat action limits',
     usedBy: ['actions', 'engine', 'trigger:after_attack', 'trigger:after_cast', 'trigger:after_resurrect'],
     constants: ['actionLimitPerTurn', 'actionCategoryLimitPerTurn', 'resurrectionLimitPerBattle', 'extraTraitLimitAtOnce', 'timelineTopResetsTurnLimits'],
-    params: { perCategoryPerTurn: 15, resurrectionsPerBattle: 10, extraTraitsAtOnce: 10, topTimelineResetsTurnLimits: true },
+    params: { perCategoryPerTurn: 15, resurrectionsPerBattle: 10, extraTraitsAtOnce: 10, resetsOnAnyTurnStart: true },
   },
   {
     id: 'stat.floors',
@@ -611,15 +613,15 @@ const ENTRIES: AssumptionEntry[] = [
   {
     id: 'timeline.rules',
     headline:
-      'Moving a creature to the top of the Timeline sends the current top creature to the bottom and resets per-turn action limits; moving to the bottom is ignored by boss enemies.',
+      'Moving a creature to the top of the Timeline sends the current top creature to the bottom; turn limits reset when any creature starts its turn, not by the move itself; moving to the bottom is ignored by boss enemies.',
     text:
-      'Effects that move a creature to the top of the Timeline send the creature currently at the top to the bottom and reset all per-turn action limits for the moved creature. Effects that move a creature to the bottom do not work on enemies in boss battles. Timeline order is deterministic for ties; Snared pins a creature to the bottom until it breaks free.',
+      'Effects that move a creature to the top of the Timeline send the creature currently at the top to the bottom. Moving to the top does not itself reset per-turn action limits; the immediate turn start does (all creatures reset their limits whenever any creature starts its turn). Effects that move a creature to the bottom do not work on enemies in boss battles. Timeline order is deterministic for ties; Snared pins a creature to the bottom until it breaks free.',
     category: 'timeline',
     confidence: 'source-backed',
     source: 'wiki timeline movement rules',
     usedBy: ['timeline', 'engine', 'status:snared', 'trigger:after_timeline_move'],
     constants: ['timelineTopSendsTopToBottom', 'timelineBottomImmuneBoss', 'timelineTopResetsTurnLimits'],
-    params: { topSendsTopToBottom: true, bottomImmuneOnBoss: true, topResetsTurnLimits: true },
+    params: { topSendsTopToBottom: true, bottomImmuneOnBoss: true, topResetsTurnLimits: false, turnStartResetsAllLimits: true },
   },
   {
     id: 'minion.rules',
@@ -644,6 +646,62 @@ const ENTRIES: AssumptionEntry[] = [
     usedBy: ['minions', 'engine'],
     constants: ['minionDefaultLeaveChancePct'],
     params: { lesserDemonPct: 0.05, standardPct: 0.25, greaterDemonPct: 0.35, fallbackPct: 0.25 },
+  },
+
+  // -------------------------------------------------------------------------
+  // Spell Gem properties (Generous / Magnetic / Singular / Cascading)
+  // -------------------------------------------------------------------------
+  {
+    id: 'gem.generous',
+    headline:
+      'Generous grants every other party creature an Ethereal copy of the Spell Gem with exactly 1 charge (even with Obelisk).',
+    text:
+      'Generous (data key SHARED): each other creature on the caster side receives a temporary Ethereal copy of the socketed Spell Gem. Ethereal copies always have 1 charge, even with the Obelisk trait, and count as copies of the spell for Magnetic potency. The simulator adds the copies during party derivation.',
+    category: 'combat',
+    confidence: 'source-backed',
+    source: 'wiki.gg Formulas & Errata (Spell Gem Properties) + game key SHARED',
+    usedBy: ['gem', 'ir', 'derive', 'engine'],
+    constants: ['gemGenerousEtherealCharges'],
+    params: { etherealCopyCharges: 1, countsForMagnetic: true },
+  },
+  {
+    id: 'gem.magnetic',
+    headline:
+      'Magnetic adds +15% spell potency per copy of the same Spell Gem across the caster side, including Ethereal (Generous) copies.',
+    text:
+      'Magnetic multiplies the spell base potency: each Spell Gem with the same spell across the caster\'s side (including Etheral copies, counting gems rather than creatures) contributes +15% potency. Magnetic, Singular and Cascading bonuses add together first, then multiply base potency before spell-stat enchantments and other potency modifiers.',
+    category: 'combat',
+    confidence: 'source-backed',
+    source: 'wiki.gg Formulas & Errata (Spell Gem Properties) + wiki.gg Spell Gems',
+    usedBy: ['gem', 'ir', 'engine'],
+    constants: ['gemMagneticPctPerCopy'],
+    params: { pctPerCopy: 0.15, includesEtherealCopies: true, addsBeforeMultiplyingBase: true },
+  },
+  {
+    id: 'gem.singular',
+    headline:
+      'Singular adds +50% spell potency per empty Spell Gem slot in the code (+30% printed).',
+    text:
+      'Singular adds +50% spell potency per empty Spell Gem slot on the creature (game code value; the in-game description prints 30%). The simulator uses the creature\'s legal Spell Gem capacity minus equipped permanent Spell Gems. Singular adds together with Magnetic and Cascading before multiplying base potency.',
+    category: 'combat',
+    confidence: 'source-backed',
+    source: 'wiki.gg Formulas & Errata (Singular code value 50% per empty slot)',
+    usedBy: ['gem', 'ir', 'engine'],
+    constants: ['gemSingularPctPerEmptySlot'],
+    params: { pctPerEmptySlot: 0.5, printedPct: 0.3 },
+  },
+  {
+    id: 'gem.cascading',
+    headline:
+      'Cascading adds +5% spell potency per missing charge in the code (+3% printed).',
+    text:
+      'Cascading adds +5% spell potency per charge missing from the socketed Spell Gem\'s maximum (game code value; the in-game description prints 3%). It adds together with Magnetic and Singular before multiplying base potency.',
+    category: 'combat',
+    confidence: 'source-backed',
+    source: 'wiki.gg Formulas & Errata (Cascading code value 5% per missing charge)',
+    usedBy: ['gem', 'ir', 'engine'],
+    constants: ['gemCascadingPctPerMissingCharge'],
+    params: { pctPerMissingCharge: 0.05, printedPct: 0.03 },
   },
 
   // -------------------------------------------------------------------------

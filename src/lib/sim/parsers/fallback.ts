@@ -612,9 +612,17 @@ export function runTagFallback(draft: ClauseDraft, source: EffectSourceInfo): bo
       }
       case 'minion_modifier': {
         if (draft.actions.some((a) => a.type === 'modifyRule' && /minion/i.test(a.rule))) break;
-        const value = pct ?? PARSER_DEFAULTS.unstatedPercent;
-        if (pct == null) addAssumption(draft, 'parser.unstated_magnitude');
-        addAction(draft, source, ruleAction('minionEffectiveness', /\bless|lower|reduc/i.test(text) ? -value : value, { scope: /\byour creatures|allies/i.test(lower) ? 'allies' : 'self' }), false);
+        const scope: ModifyRuleAction['scope'] = /\byour creatures|allies/i.test(lower) ? 'allies' : /\benem/i.test(lower) ? 'enemies' : 'self';
+        // Only explicit minion power/damage/effectiveness wording maps to damage effectiveness;
+        // "persist through death", "stack cap", "never go away" etc. stay non-numeric flags.
+        if (/\b(?:more|less)\s+powerful\b|\b(?:more|less)\s+effective\b|minion\s+damage|damage\s+of\s+(?:your\s+)?minions|\beffectiveness\b/i.test(text)) {
+          const value = pct ?? PARSER_DEFAULTS.unstatedPercent;
+          if (pct == null) addAssumption(draft, 'parser.unstated_magnitude');
+          addAction(draft, source, ruleAction('minionEffectiveness', /\bless|lower|reduc/i.test(text) ? -value : value, { scope }), false);
+        } else {
+          addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope, limitCategory: 'minion-behavior', note: text.trim() }, false);
+          addAssumption(draft, 'parser.partial_text');
+        }
         addDraftTag(draft, 'minion');
         mark();
         break;
@@ -656,14 +664,50 @@ export function runTagFallback(draft: ClauseDraft, source: EffectSourceInfo): bo
         const n = firstNumber(text) ?? 1;
         const scope: ModifyRuleAction['scope'] = /\byour creatures|allies/i.test(lower) ? 'allies' : /\benem/i.test(lower) ? 'enemies' : 'self';
         const extraRepeat = /\b(?:additional|extra|more)\s+times?\b/i.test(text);
-        const rule: RuleModifierKey = /\bresurrect/i.test(text) ? 'resurrectionLimit' : /\btrait/i.test(text) ? 'extraTraitLimit'
-          : /attack/i.test(text) && extraRepeat ? 'extraAttackChance'
-            : /\bcast/i.test(text) && extraRepeat ? 'extraCastChance' : 'actionLimit';
-        if (rule === 'actionLimit' && /\bonly\s+attack\s+once\b/i.test(text)) {
+        if (/\bonly\s+attack\s+once\b/i.test(text)) {
           addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope, limitCategory: 'single-attack-cap', note: text.trim() }, false);
           addAssumption(draft, 'parser.partial_text');
-        } else {
+          addDraftTag(draft, 'limit');
+          mark();
+          break;
+        }
+        if (/\badditional\s+(?:creature|avatar|anointment)/i.test(text) || /\bonly\s+use\s+\d+\s+creatures?\b/i.test(text)
+          || /\bcan\s+equip\s+\d+\s+additional\s+Anointments?\b/i.test(text)) {
+          addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'flat', value: n, scope, limitCategory: 'party-size-limit', note: text.trim() }, false);
+          addAssumption(draft, 'parser.partial_text');
+          addDraftTag(draft, 'limit');
+          mark();
+          break;
+        }
+        if (/\badditional\s+stacks?\b/i.test(text)) {
+          addAction(draft, source, { type: 'modifyRule', rule: 'minionStacks', mode: 'flat', value: n, scope, note: text.trim() }, false);
+          addDraftTag(draft, 'limit');
+          mark();
+          break;
+        }
+        if (/\bmaximum\s+of\s+\d+%\s+of.*health\b|\bdamage.{0,30}(?:exceed|prevented)\b|\bcannot\s+take\s+damage\s+that\s+exceeds\b/i.test(text)) {
+          addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope, limitCategory: 'damage-cap', note: text.trim() }, false);
+          addAssumption(draft, 'parser.partial_text');
+          addDraftTag(draft, 'limit');
+          mark();
+          break;
+        }
+        if (/\bmaximum\s+stat\s+limit|diminishing\s+returns|further\s+beyond\b/i.test(text)) {
+          addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'percent', value: pct ?? 0.1, scope, limitCategory: 'stat-gain-threshold-pct', note: text.trim() }, false);
+          if (pct == null) addAssumption(draft, 'parser.unstated_magnitude');
+          addAssumption(draft, 'parser.partial_text');
+          addDraftTag(draft, 'limit');
+          mark();
+          break;
+        }
+        if (/\b(?:additional|extra|more)\s+times?\b|\bper\s+turn\b/i.test(text)) {
+          const rule: RuleModifierKey = /\bresurrect/i.test(text) ? 'resurrectionLimit' : /\btrait/i.test(text) ? 'extraTraitLimit'
+            : /attack/i.test(text) && extraRepeat ? 'extraAttackChance'
+              : /\bcast/i.test(text) && extraRepeat ? 'extraCastChance' : 'actionLimit';
           addAction(draft, source, { type: 'modifyRule', rule, mode: 'flat', value: n, scope, chance }, false);
+        } else {
+          addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope, limitCategory: 'limit-note', note: text.trim() }, false);
+          addAssumption(draft, 'parser.partial_text');
         }
         addDraftTag(draft, 'limit');
         mark();

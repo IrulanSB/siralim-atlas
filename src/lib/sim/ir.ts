@@ -912,6 +912,10 @@ export interface ModifyRuleAction extends ActionBase {
   stacking?: RuleStacking;
   stat?: StatKey;
   limitCategory?: string;
+  /** Optional trigger-category gate for actionChance rules (e.g. attack/cast/turn_start). */
+  triggerFilter?: string[];
+  /** Optional decay applied to repeated activations of the same triggered effect (0..1 factor per repeat). */
+  repeatDecay?: number;
 }
 
 /** Convenience action for dodge-rule modifiers (equivalent to modifyRule with rule dodgeChance/dodgeChanceIndependent). */

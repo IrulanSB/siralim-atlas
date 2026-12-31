@@ -214,24 +214,52 @@ describe('engine dodge, crit and determinism', () => {
       defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected',
     });
     expect(base.chance).toBeCloseTo(SIM_CONSTANTS.dodgeBasePct, 8);
-    expect(base.speedContribution).toBe(0);
+    expect(base.speedContribution).toBeCloseTo(0.05, 8);
     const faster = computeDodge({
       attackerSpeed: 100, defenderSpeed: 200, attackerLevel: 100, defenderLevel: 100,
       defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected',
     });
-    expect(faster.speedContribution).toBeCloseTo(0.30, 8);
-    expect(faster.chance).toBeCloseTo(0.35, 8);
+    // Exact errata: 5% x (200/100) = 10% from Speed, not +30 points.
+    expect(faster.speedContribution).toBeCloseTo(0.10, 8);
+    expect(faster.chance).toBeCloseTo(0.10, 8);
+    const muchFaster = computeDodge({
+      attackerSpeed: 100, defenderSpeed: 900, attackerLevel: 100, defenderLevel: 100,
+      defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected',
+    });
+    expect(muchFaster.speedContribution).toBeCloseTo(0.30, 8);
+    expect(muchFaster.chance).toBeCloseTo(0.30, 8);
+    // Trait dodge adds on top of the Speed-derived chance and can exceed 30%.
+    const trained = createRuleMods();
+    trained.dodgeChanceFlat = 0.20;
+    expect(computeDodge({
+      attackerSpeed: 100, defenderSpeed: 200, attackerLevel: 100, defenderLevel: 100,
+      defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected', defenderRules: trained,
+    }).chance).toBeCloseTo(0.30, 8);
 
-    const enemyNormal = computeDodge({
+    // Enemy early-floor caps: 30% below floor 20, 60% below floor 40 (not boss/high flags).
+    const boosted = createRuleMods();
+    boosted.dodgeChanceFlat = 0.5;
+    const enemyFloor10 = computeDodge({
       attackerSpeed: 100, defenderSpeed: 200, attackerLevel: 100, defenderLevel: 100,
-      defenderSide: 'enemy', defenderIsPlayer: false, mode: 'expected',
+      defenderSide: 'enemy', defenderIsPlayer: false, mode: 'expected', defenderRules: boosted, realmDepth: 10,
     });
-    expect(enemyNormal.chance).toBeCloseTo(0.30, 8);
-    const enemyBoss = computeDodge({
+    expect(enemyFloor10.chance).toBeCloseTo(0.30, 8);
+    const enemyFloor30 = computeDodge({
       attackerSpeed: 100, defenderSpeed: 200, attackerLevel: 100, defenderLevel: 100,
-      defenderSide: 'enemy', defenderIsPlayer: false, defenderIsBoss: true, mode: 'expected',
+      defenderSide: 'enemy', defenderIsPlayer: false, mode: 'expected', defenderRules: boosted, realmDepth: 30,
     });
-    expect(enemyBoss.chance).toBeCloseTo(0.35, 8);
+    expect(enemyFloor30.chance).toBeCloseTo(0.60, 8);
+    const enemyFloor50 = computeDodge({
+      attackerSpeed: 100, defenderSpeed: 200, attackerLevel: 100, defenderLevel: 100,
+      defenderSide: 'enemy', defenderIsPlayer: false, mode: 'expected', defenderRules: boosted, realmDepth: 50,
+    });
+    expect(enemyFloor50.chance).toBeCloseTo(0.60, 8);
+    // Below level 25 the creature's maximum dodge equals its level percent.
+    const lowLevel = computeDodge({
+      attackerSpeed: 100, defenderSpeed: 900, attackerLevel: 100, defenderLevel: 10,
+      defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected', defenderRules: boosted,
+    });
+    expect(lowLevel.chance).toBeCloseTo(0.10, 8);
 
     const agile = computeDodge({
       attackerSpeed: 100, defenderSpeed: 100, attackerLevel: 100, defenderLevel: 100,
@@ -1850,11 +1878,10 @@ describe('gem property tier scaling, card tier validity and duration rules', () 
     const t1 = evaluateBuild(make(1, 'gemprop:caststwice'), world.data, world.index, opts, 'gem-tier').expected.totalDamage;
     const t15 = evaluateBuild(make(15, 'gemprop:caststwice'), world.data, world.index, opts, 'gem-tier').expected.totalDamage;
     expect(base).toBeGreaterThan(0);
-    expect(t1).toBeGreaterThan(base);
-    expect(t15).toBeGreaterThan(t1);
-    expect(t1).toBeLessThan(base * 1.08);
-    expect(t15).toBeGreaterThan(base * 1.05);
-    expect(t15).toBeLessThan(base * 1.45);
+    expect(t1).toBeGreaterThan(base * 1.3);
+    expect(t15).toBeGreaterThanOrEqual(t1);
+    // Tier-1 Cast Twice is 58% (errata), not 1%; the additional cast can chain until charges run out.
+    expect(t1).toBeLessThan(base * 3.2);
   });
 
   it('binds gem-property casts to the socketed gem rather than the first gem slot', () => {
@@ -1883,8 +1910,8 @@ describe('gem property tier scaling, card tier validity and duration rules', () 
     const base = evaluateBuild(make(false), world.data, world.index, opts, 'gem-bind').expected.totalDamage;
     const withProp = evaluateBuild(make(true), world.data, world.index, opts, 'gem-bind').expected.totalDamage;
     expect(base).toBeGreaterThan(0);
-    expect(withProp).toBeGreaterThan(base);
-    expect(withProp).toBeLessThan(base * 1.02);
+    // Cast Twice on gem slot 2 must not fire when gem slot 1 (the big bolt) is cast.
+    expect(withProp).toBe(base);
   });
 
   it('ignores zero/negative card target tiers in derivation', () => {
@@ -2169,8 +2196,8 @@ describe('accuracy pass 2: modifier consumption, side-scoped rules, gem scope an
     const healBase = evaluateBuild(healBuild(null), healWorld.data, healWorld.index, healOpts, 'gem-heal');
     const healProp = evaluateBuild(healBuild('gemprop:increasedhealing'), healWorld.data, healWorld.index, healOpts, 'gem-heal');
     expect(healBase.expected.healingDone).toBeGreaterThan(0);
-    expect(healProp.expected.healingDone).toBeGreaterThan(healBase.expected.healingDone);
-    expect(healProp.expected.healingDone).toBeLessThan(healBase.expected.healingDone * 1.25);
+    expect(healProp.expected.healingDone).toBeGreaterThan(healBase.expected.healingDone * 1.5);
+    expect(healProp.expected.healingDone).toBeLessThan(healBase.expected.healingDone * 2.1);
 
     const traitHeal = traitSpec('Trait Heal Tick', [
       makeClause('turn_start', selfTarget, [{ type: 'heal', amount: { scaling: 'flat', value: 50 }, targetOverride: selfTarget }]),
@@ -2423,5 +2450,375 @@ describe('accuracy pass 2: modifier consumption, side-scoped rules, gem scope an
       expect(Number.isFinite(v.damage)).toBe(true);
       expect(Number.isFinite(v.damageTaken)).toBe(true);
     }
+  });
+});
+
+describe('accuracy pass 3: gem properties, actionChance gating and residual mechanics', () => {
+  it('models Generous copies, Magnetic/Singular potency bonuses and Cascading missing-charge scaling', () => {
+    const bolt = spellSpec('FE Probe Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 100, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ], 2);
+    const world = makeWorld([], [bolt]);
+    const fillGem = (b: Build, slot: number, prop: string | null, withSpell = true) => {
+      b.party[slot]!.gems = b.party[slot]!.gems.map((g, i) => ({
+        ...g,
+        spellId: withSpell && i === 0 ? bolt.id : null,
+        tier: 15,
+        propertyIds: i === 0 ? [prop, null, null] : [null, null, null],
+      }));
+    };
+    const opts = dummyOpts({ horizon: 1, dummy: { hp: 1e9, defense: 0 } });
+
+    // Generous: other creatures receive an Ethereal copy with 1 charge and no copied properties.
+    const generousBuild = makeBuild(world, [], ['creature:fe-caster', 'creature:fe-caster']);
+    fillGem(generousBuild, 0, 'gemprop:shared');
+    fillGem(generousBuild, 1, null, false);
+    const generousDerived = deriveParty(generousBuild, world.data, world.index, opts);
+    expect(generousDerived.allies[0]!.gemModels).toHaveLength(1);
+    expect(generousDerived.allies[1]!.gemModels).toHaveLength(1);
+    expect(generousDerived.allies[1]!.gemModels[0]).toMatchObject({ ethereal: true, maxCharges: 1 });
+    expect(generousDerived.allies[1]!.gemModels[0]!.spell.id).toBe(bolt.id);
+    expect(generousDerived.allies[1]!.gemModels[0]!.props).toEqual([]);
+    const generousDamage = evaluateBuild(generousBuild, world.data, world.index, opts, 'p3-gen').expected.totalDamage;
+    const plainOne = makeBuild(world, [], ['creature:fe-caster']);
+    fillGem(plainOne, 0, null);
+    expect(generousDamage).toBeGreaterThan(evaluateBuild(plainOne, world.data, world.index, opts, 'p3-gen').expected.totalDamage);
+
+    // Magnetic: +15% potency per copy of the same spell across the party (2 copies here).
+    const magBuild = makeBuild(world, [], ['creature:fe-caster', 'creature:fe-caster']);
+    fillGem(magBuild, 0, 'gemprop:magnetic');
+    fillGem(magBuild, 1, null);
+    const magDerived = deriveParty(magBuild, world.data, world.index, opts);
+    expect(magDerived.allies[0]!.gemModels[0]!.gemPotencyBonus).toBeCloseTo(0.30, 8);
+    const magDamage = evaluateBuild(magBuild, world.data, world.index, opts, 'p3-mag').expected.totalDamage;
+    const noMagBuild = makeBuild(world, [], ['creature:fe-caster', 'creature:fe-caster']);
+    fillGem(noMagBuild, 0, null);
+    fillGem(noMagBuild, 1, null);
+    const noMagDamage = evaluateBuild(noMagBuild, world.data, world.index, opts, 'p3-mag').expected.totalDamage;
+    expect(magDamage / noMagDamage).toBeCloseTo(1.15, 4);
+
+    // Generous Ethereal copies count toward Magnetic copies of the original spell.
+    const genMagBuild = makeBuild(world, [], ['creature:fe-caster', 'creature:fe-caster']);
+    fillGem(genMagBuild, 0, 'gemprop:magnetic');
+    // Swap gem 0 property slot 2 to Generous via direct edit.
+    genMagBuild.party[0]!.gems[0]!.propertyIds = ['gemprop:magnetic', 'gemprop:shared', null];
+    fillGem(genMagBuild, 1, null, false);
+    const genMagDerived = deriveParty(genMagBuild, world.data, world.index, opts);
+    expect(genMagDerived.allies[0]!.gemModels[0]!.gemPotencyBonus).toBeCloseTo(0.30, 8);
+
+    // Singular: +50% potency per empty Spell Gem slot (base capacity 3, 1 equipped => 2 empty).
+    const singBuild = makeBuild(world, [], ['creature:fe-caster']);
+    fillGem(singBuild, 0, 'gemprop:singular');
+    const singDerived = deriveParty(singBuild, world.data, world.index, opts);
+    expect(singDerived.allies[0]!.gemModels[0]!.gemPotencyBonus).toBeCloseTo(1.0, 8);
+    const singDamage = evaluateBuild(singBuild, world.data, world.index, opts, 'p3-sing').expected.totalDamage;
+    expect(singDamage).toBe(200);
+
+    // Cascading: +5% potency per missing charge (gem has 2 charges; 2 casts => 1 then 2 missing).
+    const twoTurn = dummyOpts({ horizon: 2, dummy: { hp: 1e9, defense: 0 } });
+    const cascBase: Build = makeBuild(world, [], ['creature:fe-caster']);
+    fillGem(cascBase, 0, null);
+    const cascBuild: Build = makeBuild(world, [], ['creature:fe-caster']);
+    fillGem(cascBuild, 0, 'gemprop:cascading');
+    const cascBaseDmg = evaluateBuild(cascBase, world.data, world.index, twoTurn, 'p3-casc').expected.totalDamage;
+    const cascDmg = evaluateBuild(cascBuild, world.data, world.index, twoTurn, 'p3-casc').expected.totalDamage;
+    expect(cascBaseDmg).toBe(200);
+    expect(cascDmg).toBe(215);
+  });
+
+  it('gates actionChance extras by trigger category and counts them against trigger caps', () => {
+    const pulses = () => [
+      makeClause('turn_start', selfTarget, [
+        { type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 1000 }, targetOverride: allEnemies },
+      ]),
+      makeClause('after_attack', selfTarget, [
+        { type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 2000 }, targetOverride: allEnemies },
+      ]),
+    ];
+    const opts = dummyOpts({ horizon: 2, dummy: { hp: 1_000_000_000, defense: 0 } });
+    const base = runSynthetic(traitSpec('Gated Base', pulses()), opts, { creatures: ['creature:fe-ally'] });
+    const baseTotal = base.result.expected.totalDamage;
+
+    const turnFilter = runSynthetic(traitSpec('Gated Turn', [
+      ...pulses(),
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: 1, scope: 'self', triggerFilter: ['turn_start'] }]),
+    ]), opts, { creatures: ['creature:fe-ally'] });
+    expect(turnFilter.result.expected.totalDamage - baseTotal).toBe(2000);
+
+    const attackFilter = runSynthetic(traitSpec('Gated Attack', [
+      ...pulses(),
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: 1, scope: 'self', triggerFilter: ['attack'] }]),
+    ]), opts, { creatures: ['creature:fe-ally'] });
+    expect(attackFilter.result.expected.totalDamage - baseTotal).toBe(4000);
+  });
+
+  it('models Sleeping wake modifiers, Bomb persistence/extra detonations, Inverted rules and Languid Limbs', () => {
+    // Sleeping wake: -1 flat wake modifier keeps the target asleep through damage.
+    const sleepPulse = () => [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'sleeping', turns: 3 }]),
+      makeClause('turn_start', selfTarget, [
+        { type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 100 }, targetOverride: allEnemies },
+      ]),
+    ];
+    const bruteOpts = encounterOpts([{ creatureId: 'creature:fe-brute' }], { horizon: 2 });
+    const baseSleep = runSynthetic(traitSpec('Sleep Base', sleepPulse()), bruteOpts, { creatures: ['creature:fe-ally'] });
+    const heldSleep = runSynthetic(traitSpec('Sleep Held', [
+      ...sleepPulse(),
+      makeClause('passive', selfTarget, [{
+        type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: -1, status: 'sleeping', scope: 'enemies', limitCategory: 'statusThaw',
+      }]),
+    ]), bruteOpts, { creatures: ['creature:fe-ally'] });
+    expect(baseSleep.result.expected.damageTaken).toBeGreaterThan(0);
+    expect(heldSleep.result.expected.damageTaken).toBe(0);
+    expect(baseSleep.result.expected.log.some((l) => l.includes('wakes up'))).toBe(true);
+    expect(heldSleep.result.expected.log.some((l) => l.includes('wakes up'))).toBe(false);
+
+    // Bomb persistence: best-case keeps the Bomb for a second detonation; worst-case removes it.
+    const bombTrait = traitSpec('Bomb Seed', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'bomb', potency: 100 }]),
+    ]);
+    const bombBuild = makeWorld([bombTrait]);
+    const bombPlayer = makeBuild(bombBuild, [bombTrait.name], ['creature:fe-caster']);
+    const bombOpts = encounterOpts([{ creatureId: 'creature:fe-brute' }], { horizon: 2 });
+    const bombBase = evaluateBuild(bombPlayer, bombBuild.data, bombBuild.index, bombOpts, 'p3-bomb');
+    const bombCount = (log: string[]) => log.filter((l) => l.includes('takes Bomb damage')).length;
+    expect(bombCount(bombBase.best.log)).toBe(1);
+    expect(bombCount(bombBase.worst.log)).toBe(1);
+    const persistTrait = traitSpec('Bomb Persist', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'bomb', potency: 100 }]),
+      makeClause('passive', selfTarget, [{
+        type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 0.5, status: 'bomb', scope: 'enemies', limitCategory: 'status-persist',
+      }]),
+    ]);
+    const persistWorld = makeWorld([persistTrait]);
+    const persistBuild = makeBuild(persistWorld, [persistTrait.name], ['creature:fe-caster']);
+    const persisted = evaluateBuild(persistBuild, persistWorld.data, persistWorld.index, bombOpts, 'p3-bomb');
+    expect(bombCount(persisted.best.log)).toBe(2);
+    expect(bombCount(persisted.worst.log)).toBe(1);
+    // Expected mode halves remaining Bomb potency after the first detonation (geometric survival).
+    const tickAmounts = persisted.expected.log.filter((l) => l.includes('takes Bomb damage')).map((l) => Number(/\(([\d,]+)\)/.exec(l)?.[1].replace(/,/g, '') ?? 0));
+    if (tickAmounts.length >= 2) expect(tickAmounts[1]).toBeLessThan(tickAmounts[0]);
+
+    // Dimensional Stability style extra detonation doubles the single-tick Bomb damage.
+    const extraTrait = traitSpec('Bomb Double', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'bomb', potency: 100 }]),
+      makeClause('passive', selfTarget, [{
+        type: 'modifyRule', rule: 'other', mode: 'flat', value: 1, scope: 'enemies', limitCategory: 'bomb-extra-detonations',
+      }]),
+    ]);
+    const extraWorld = makeWorld([extraTrait]);
+    const extraBuild = makeBuild(extraWorld, [extraTrait.name], ['creature:fe-caster']);
+    const oneTurn = encounterOpts([{ creatureId: 'creature:fe-brute' }], { horizon: 1 });
+    const baseOne = evaluateBuild(bombPlayer, bombBuild.data, bombBuild.index, oneTurn, 'p3-bomb1');
+    const extraOne = evaluateBuild(extraBuild, extraWorld.data, extraWorld.index, oneTurn, 'p3-bomb1');
+    expect(extraOne.expected.totalDamage).toBeGreaterThan(baseOne.expected.totalDamage * 1.8);
+
+    // Inverted/named perks and Amalgam relic R60: parse + derive into scoped bags.
+    const world = makeWorld();
+    const late = data.perks.find((p) => p.name === 'Late Confessions')!;
+    const lucid = data.perks.find((p) => p.name === 'Lucid Dreams')!;
+    const invBuild = makeBuild(world, [], ['creature:fe-caster']);
+    invBuild.anointments = [late.id, lucid.id];
+    const invDerived = deriveParty(invBuild, world.data, world.index, dummyOpts());
+    expect(invDerived.allies[0]!.scopeRules?.enemies.statusPersistByStatus.inverted).toBeCloseTo(0.05, 6);
+    expect(invDerived.allies[0]!.scopeRules?.enemies.custom['lc:inverted-loss-mult']).toBeCloseTo(0.5, 6);
+    const amalgam = data.relics.find((r) => r.name === 'Amalgam')!;
+    const relicBuild = makeBuild(world, [], ['creature:fe-caster']);
+    relicBuild.relics = [{ id: 'relic_test', relicId: amalgam.id, bearer: 0, rank: 60 }];
+    const relicDerived = deriveParty(relicBuild, world.data, world.index, dummyOpts());
+    expect(relicDerived.allies[0]!.scopeRules?.enemies.statusExtraActivationsByStatus.inverted).toBe(1);
+
+    // Languid Limbs caps enemy attacks to one attack per action (multi-attack ally loses extra hits).
+    const multiTrait = traitSpec('Triple Strike', [
+      makeClause('passive', selfTarget, [{ type: 'extraAttack', count: 2 }]),
+    ]);
+    const mw = makeWorld([multiTrait]);
+    const mb = makeBuild(mw, [multiTrait.name], ['creature:fe-ally']);
+    const noLanguid = evaluateBuild(mb, mw.data, mw.index, encounterOpts([{ creatureId: 'creature:fe-brute' }], { horizon: 1 }), 'p3-lang');
+    const withLanguid = evaluateBuild(mb, mw.data, mw.index, encounterOpts([{ creatureId: 'creature:fe-brute', traitIds: ['trait:languid-limbs'] }], { horizon: 1 }), 'p3-lang');
+    expect(noLanguid.expected.totalDamage).toBeGreaterThan(0);
+    expect(withLanguid.expected.totalDamage).toBeLessThan(noLanguid.expected.totalDamage * 0.5);
+  });
+
+  it('models status persistence for Invisible and Arcane/charges, and crit/scoped card rules', () => {
+    // Invisible persistence: Memoriae-style flat 75% chance to keep Invisible after acting.
+    const invisTrait = traitSpec('Invis Start', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'invisible', turns: 3 }]),
+    ]);
+    const persistTrait = traitSpec('Invis Persist', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'invisible', turns: 3 }]),
+      makeClause('passive', selfTarget, [{
+        type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 0.75, status: 'invisible', scope: 'allies', limitCategory: 'status-persist',
+      }]),
+    ]);
+    const o = dummyOpts({ horizon: 1 });
+    const lost = runSynthetic(invisTrait, o, { creatures: ['creature:fe-ally'] });
+    const kept = runSynthetic(persistTrait, o, { creatures: ['creature:fe-ally'] });
+    expect(lost.result.worst.log.some((l) => l.includes('becomes visible'))).toBe(true);
+    expect(kept.result.best.log.some((l) => l.includes('maintains Invisible'))).toBe(true);
+    expect(kept.result.worst.log.some((l) => l.includes('becomes visible'))).toBe(true);
+
+    // Arcane: one free cast and a free additional cast chain; Escamotage-style 100% persist keeps it.
+    const oneChargeBolt = spellSpec('FE One Charge Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 1000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ], 1);
+    const gemWorld = makeWorld([], [oneChargeBolt]);
+    const arcaneTrait = traitSpec('Arcane Start', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'arcane', turns: 'default' }]),
+    ]);
+    const escamotageTrait = traitSpec('Arcane Persist', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'arcane', turns: 'default' }]),
+      makeClause('passive', selfTarget, [{
+        type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 1, status: 'arcane', scope: 'allies', limitCategory: 'status-persist',
+      }]),
+    ]);
+    const threeTurn = dummyOpts({ horizon: 3, dummy: { hp: 1_000_000_000, defense: 0 } });
+    const arcaneWorld = makeWorld([arcaneTrait], [oneChargeBolt]);
+    const escWorld = makeWorld([escamotageTrait], [oneChargeBolt]);
+    const mk = (w: ReturnType<typeof makeWorld>, traitName: string | null) => {
+      const b = makeBuild(w, traitName ? [traitName] : [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({ ...g, spellId: i === 0 ? w.ids['FE One Charge Bolt'] : null, tier: 1, propertyIds: [null, null, null] }));
+      return b;
+    };
+    const plainRes = evaluateBuild(mk(gemWorld, null), gemWorld.data, gemWorld.index, threeTurn, 'p3-arcane');
+    const arcaneRes = evaluateBuild(mk(arcaneWorld, arcaneTrait.name), arcaneWorld.data, arcaneWorld.index, threeTurn, 'p3-arcane');
+    const persistRes = evaluateBuild(mk(escWorld, escamotageTrait.name), escWorld.data, escWorld.index, threeTurn, 'p3-arcane');
+    // 1 charge => one cast, then basic attacks (1 dmg each) on remaining turns.
+    expect(plainRes.expected.totalDamage).toBe(1002);
+    // Arcane adds one free cast on T2, leaves one basic attack on T3.
+    expect(arcaneRes.expected.totalDamage).toBe(2001);
+    // Persistent Arcane adds a free cast on T3 (3 x 1000, no basic attacks).
+    expect(persistRes.expected.totalDamage).toBe(3000);
+
+    // Crit sign/scoping: Valkyrie T1 lowers enemy crit chance (not player's), T2 lowers enemy crit damage.
+    const val1 = analyzeGenericText('Valkyrie Tier 1', data.cards.find((c) => c.family === 'Valkyrie')!.tiers[0]!.text);
+    const val1Action = val1.ir!.clauses[0]!.actions.find((a) => a.type === 'modifyCrit');
+    expect(val1Action).toMatchObject({ type: 'modifyCrit', stat: 'chance', mode: 'flat', value: -0.1, scope: 'enemies' });
+    const critWorld = makeWorld();
+    const cardId = data.cards.find((c) => c.family === 'Valkyrie')!.id;
+    const cb = makeBuild(critWorld, [], ['creature:fe-ally']);
+    cb.cardTargets = { [cardId]: 2 };
+    const cd = deriveParty(cb, critWorld.data, critWorld.index, dummyOpts());
+    expect(cd.allies[0]!.scopeRules?.enemies.critDamageBonusFlat).toBeCloseTo(-0.3, 8);
+    expect(cd.allies[0]!.rules!.critDamageBonusFlat).toBe(0);
+    const enemyCritBag = cd.allies[0]!.scopeRules!.enemies;
+    const attackerBag = createRuleMods();
+    const enemyAttackerRules = createRuleMods();
+    const critWithCard = computeCrit({
+      attackerSpeed: 100, defenderSpeed: 100, mode: 'expected', attackerIsPlayer: false,
+      attackerRules: enemyAttackerRules, extraBags: [enemyCritBag], defenderRules: attackerBag,
+    });
+    const critWithout = computeCrit({ attackerSpeed: 100, defenderSpeed: 100, mode: 'expected', attackerIsPlayer: false });
+    expect(critWithCard.bonus).toBeCloseTo(critWithout.bonus - 0.3, 8);
+    // Wretchedness named rule sets cannot-be-dodged instead of zeroing own dodge.
+    const wTrait = trait('Wretchedness');
+    const wWorld = makeWorld();
+    const wb = makeBuild(wWorld, [], ['creature:fe-ally']);
+    wb.party[0]!.artifactTraitId = wTrait.id;
+    const wd = deriveParty(wb, wWorld.data, wWorld.index, dummyOpts());
+    expect(wd.allies[0]!.rules!.flags.cannotBeDodged).toBe(true);
+    expect(wd.allies[0]!.rules!.dodgeChanceSet).toBeNull();
+  });
+
+  it('applies additional damage, stat-gain diminishing returns, immunity and custom action caps correctly', () => {
+    // Additional attack damage bypasses defense and damage reduction; indirect still subtracts 20% Defense.
+    const addTrait = traitSpec('Flat Additional', [
+      makeClause('turn_start', allEnemies, [{
+        type: 'dealDamage', damageKind: 'attack', additional: true,
+        amount: { scaling: 'stat', stat: 'attack', value: 1, from: 'actor' }, targetOverride: allEnemies,
+      }]),
+    ]);
+    const addWorld = makeWorld([addTrait]);
+    const addBuild = makeBuild(addWorld, [addTrait.name], ['creature:fe-ally']);
+    const armored = evaluateBuild(addBuild, addWorld.data, addWorld.index, dummyOpts({ horizon: 1, dummy: { hp: 1e9, defense: 1_000_000 } }), 'p3-add');
+    const allyAtk = armored.expected.combatants.find((c) => c.side === 'ally')!.final.attack;
+    expect(armored.expected.totalDamage).toBe(allyAtk);
+    const addIndTrait = traitSpec('Indirect Additional', [
+      makeClause('turn_start', allEnemies, [{
+        type: 'dealDamage', damageKind: 'indirect', additional: true,
+        amount: { scaling: 'stat', stat: 'attack', value: 1, from: 'actor' }, targetOverride: allEnemies,
+      }]),
+    ]);
+    const indWorld = makeWorld([addIndTrait]);
+    const indBuild = makeBuild(indWorld, [addIndTrait.name], ['creature:fe-ally']);
+    const indRes = evaluateBuild(indBuild, indWorld.data, indWorld.index, dummyOpts({ horizon: 1, dummy: { hp: 1e9, defense: 100 } }), 'p3-add');
+    expect(indRes.expected.totalDamage).toBe(allyAtk - 20);
+
+    // Exact errata diminishing returns: base 40, +1000 gain => max(200*(1 - 40/1040), 10) = 192.31.
+    const boostTrait = traitSpec('Huge Attack Boost', [
+      makeClause('turn_start', selfTarget, [{
+        type: 'modifyStats', operation: 'add', stats: ['attack'], amount: 1000, mode: 'flat', targetOverride: selfTarget,
+      }]),
+    ]);
+    const boostWorld = makeWorld([boostTrait]);
+    const boostBuild = makeBuild(boostWorld, [boostTrait.name], ['creature:fe-ally']);
+    const boosted = evaluateBuild(boostBuild, boostWorld.data, boostWorld.index, dummyOpts({ horizon: 1 }), 'p3-dim');
+    const finalAtk = boosted.expected.combatants.find((c) => c.side === 'ally')!.final.attack;
+    expect(finalAtk).toBeCloseTo(40 + Math.max(200 * (1 - 40 / 1040), 10), 4);
+    // Further Beyond raises the threshold to 10x base (500% -> 1000%); 300 gain is not diminished.
+    const boost300 = traitSpec('Boost 300', [
+      makeClause('turn_start', selfTarget, [{
+        type: 'modifyStats', operation: 'add', stats: ['attack'], amount: 300, mode: 'flat', targetOverride: selfTarget,
+      }]),
+    ]);
+    const fbDerivedTrait = traitSpec('Further Threshold', [
+      makeClause('passive', allAllies, [{
+        type: 'modifyRule', rule: 'other', mode: 'percent', value: 1, scope: 'allies', limitCategory: 'stat-gain-threshold-pct',
+      }]),
+    ]);
+    const fbW = makeWorld([boost300, fbDerivedTrait]);
+    const fbBld = makeBuild(fbW, [boost300.name, fbDerivedTrait.name], ['creature:fe-ally', 'creature:fe-buddy']);
+    const fbRes = evaluateBuild(fbBld, fbW.data, fbW.index, dummyOpts({ horizon: 1 }), 'p3-dim');
+    expect(fbRes.expected.combatants.find((c) => c.side === 'ally')!.final.attack).toBeCloseTo(40 + 300, 4);
+    const fbPlainW = makeWorld([boost300]);
+    const fbPlainB = makeBuild(fbPlainW, [boost300.name], ['creature:fe-ally']);
+    const fbPlain = evaluateBuild(fbPlainB, fbPlainW.data, fbPlainW.index, dummyOpts({ horizon: 1 }), 'p3-dim');
+    const plainFinal = fbPlain.expected.combatants.find((c) => c.side === 'ally')!.final.attack;
+    expect(plainFinal).toBeCloseTo(40 + Math.max(200 * (1 - 40 / 340), 3), 4);
+
+    // Immunity to debuffs blocks Vulnerable even from the same-side application.
+    const immuneTrait = traitSpec('Debuff Immunity', [
+      makeClause('passive', allAllies, [{ type: 'modifyRule', rule: 'statusImmunity', mode: 'percent', value: 1, scope: 'allies', limitCategory: 'debuff' }]),
+    ]);
+    const immunBug = traitSpec('Try Debuff', [
+      makeClause('turn_start', allAllies, [{ type: 'applyStatus', status: 'vulnerable', turns: 3, targetOverride: allAllies }]),
+    ]);
+    const immWorld = makeWorld([immuneTrait, immunBug]);
+    const immBuild = makeBuild(immWorld, [immunBug.name], ['creature:fe-ally']);
+    immBuild.party[0]!.artifactTraitId = immWorld.ids[immuneTrait.name]!;
+    const immRes = evaluateBuild(immBuild, immWorld.data, immWorld.index, dummyOpts({ horizon: 1 }), 'p3-imm');
+    expect(immRes.expected.trace?.events.some((e) => e.kind === 'statusApply' && e.statusId === 'vulnerable')).toBe(false);
+    const noImmBuild = makeBuild(immWorld, [immunBug.name], ['creature:fe-ally']);
+    const noImmRes = evaluateBuild(noImmBuild, immWorld.data, immWorld.index, dummyOpts({ horizon: 1 }), 'p3-imm');
+    expect(noImmRes.expected.trace?.events.some((e) => e.kind === 'statusApply' && e.statusId === 'vulnerable')).toBe(true);
+
+    // Hemostasis caps damage instances received per turn to 1 (enemy two-hit trait deals half).
+    const twoHits = traitSpec('Two Hits', [
+      makeClause('turn_start', allEnemies, [{
+        type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 100 }, targetOverride: allEnemies,
+      }]),
+      makeClause('turn_start', allEnemies, [{
+        type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 100 }, targetOverride: allEnemies,
+      }]),
+    ]);
+    const hemoTrait = traitSpec('Hemo Cap', [
+      makeClause('passive', allAllies, [{
+        type: 'modifyRule', rule: 'other', mode: 'flat', value: 1, scope: 'allies', limitCategory: 'cap-damage-taken-per-turn',
+      }]),
+    ]);
+    const capW = makeWorld([twoHits, hemoTrait]);
+    const capOpts = encounterOpts([{ creatureId: 'creature:fe-target-a', traitIds: [capW.ids[twoHits.name]!] }], { horizon: 1 });
+    const capB = makeBuild(capW, [], ['creature:fe-ally']);
+    capB.party[0]!.artifactTraitId = capW.ids[hemoTrait.name]!;
+    const capRes = evaluateBuild(capB, capW.data, capW.index, capOpts, 'p3-cap');
+    const noCapB = makeBuild(capW, [], ['creature:fe-ally']);
+    const noCapRes = evaluateBuild(noCapB, capW.data, capW.index, capOpts, 'p3-cap');
+    // 100 + 100 trait hits plus the encounter's default 2-damage enemy spell; cap blocks the 2nd hit and spell.
+    expect(noCapRes.expected.damageTaken).toBe(202);
+    expect(capRes.expected.damageTaken).toBe(100);
   });
 });

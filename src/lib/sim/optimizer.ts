@@ -1313,8 +1313,8 @@ function resolveConstraintsAndLocks(req: OptimizerRequestInput, data: AppData, i
 function gemPropScore(prop: GemProp): number {
   const m = analyzeGemProp(prop);
   let s = 0;
-  if (m.damagePctPerTier) s += m.damagePctPerTier * 1000;
-  if (m.defensePenPerTier) s += m.defensePenPerTier * 1000;
+  if (m.damagePct) s += m.damagePct * 100;
+  if (m.defensePenPct) s += m.defensePenPct * 100;
   if (m.extraTarget) s += 250;
   for (const tag of effectTagsOf(m)) s += TAG_HEURISTIC[tag] ?? 0;
   s += (m.rules?.length ?? 0) * 3;

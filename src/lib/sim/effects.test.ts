@@ -606,22 +606,22 @@ describe('relic rank passives, artifact mods and gem properties', () => {
       expect(missingAssumptionIds(model.assumptionIds ?? [])).toEqual([]);
     }
     const byId = (id: string) => analyzeGemProp(data.gemProps.find((p) => p.id === id)!);
-    expect(byId('gemprop:increaseddamage').damagePctPerTier).toBe(0.01);
-    expect(byId('gemprop:increaseddamage').ir!.clauses[0]!.actions[0]).toMatchObject({ type: 'modifyRule', rule: 'damageDealt', value: 0.01 });
-    expect(byId('gemprop:defensepenetration').defensePenPerTier).toBe(0.01);
+    expect(byId('gemprop:increaseddamage').damagePct).toBeCloseTo(0.35, 8);
+    expect(byId('gemprop:increaseddamage').ir!.clauses[0]!.actions[0]).toMatchObject({ type: 'modifyRule', rule: 'damageDealt', value: 0.35 });
+    expect(byId('gemprop:defensepenetration').defensePenPct).toBe(0.01);
     expect(byId('gemprop:castsonextraenemy').extraTarget).toBe(true);
     expect(byId('gemprop:swapchaos').classSwap).toBe('Chaos');
 
     const actionChecks: [string, Partial<EffectAction>][] = [
       ['gemprop:castonattack', { type: 'castSpell', chance: 0.01 }],
-      ['gemprop:caststwice', { type: 'extraCast', chance: 0.01 }],
+      ['gemprop:caststwice', { type: 'extraCast', chance: 0.58 }],
       ['gemprop:attackafter', { type: 'attack', chance: 0.01 }],
       ['gemprop:defendafter', { type: 'defend', chance: 0.01 }],
       ['gemprop:provokeafter', { type: 'provoke', chance: 0.01 }],
-      ['gemprop:increasedhealing', { type: 'modifyRule', rule: 'healingDone', value: 0.01 }],
+      ['gemprop:increasedhealing', { type: 'modifyRule', rule: 'healingDone', value: 0.35 }],
       ['gemprop:duration', { type: 'modifyRule', rule: 'statusDuration', value: 1 }],
       ['gemprop:morecharges', { type: 'modifyCharges' }],
-      ['gemprop:statpotency', { type: 'modifyRule', rule: 'statGain', value: 0.01 }],
+      ['gemprop:statpotency', { type: 'modifyRule', rule: 'statGain', value: 0.35 }],
     ];
     for (const [id, expected] of actionChecks) {
       expect(byId(id).ir!.clauses[0]!.actions[0], id).toMatchObject(expected);
@@ -646,15 +646,28 @@ describe('relic rank passives, artifact mods and gem properties', () => {
     // Gem property magnitudes scale with the socketed gem's tier (default tier 1 stays the printed base).
     const at15 = (id: string) => analyzeGemProp(data.gemProps.find((p) => p.id === id)!, 15);
     const action0 = (model: ReturnType<typeof analyzeGemProp>) => model.ir!.clauses[0]!.actions[0] as { value?: number; chance?: number };
-    expect(action0(byId('gemprop:increaseddamage')).value).toBeCloseTo(0.01, 8);
-    expect(action0(at15('gemprop:increaseddamage')).value).toBeCloseTo(0.15, 8);
+    expect(action0(byId('gemprop:increaseddamage')).value).toBeCloseTo(0.35, 8);
+    expect(action0(at15('gemprop:increaseddamage')).value).toBeCloseTo(1.05, 8);
     expect(action0(byId('gemprop:castonattack')).chance).toBeCloseTo(0.01, 8);
     expect(action0(at15('gemprop:castonattack')).chance).toBeCloseTo(0.15, 8);
-    expect(action0(at15('gemprop:caststwice')).chance).toBeCloseTo(0.15, 8);
-    expect(action0(at15('gemprop:increasedhealing')).value).toBeCloseTo(0.15, 8);
+    expect(action0(byId('gemprop:caststwice')).chance).toBeCloseTo(0.58, 8);
+    expect(action0(at15('gemprop:caststwice')).chance).toBeCloseTo(1, 8);
+    expect(action0(byId('gemprop:increasedhealing')).value).toBeCloseTo(0.35, 8);
+    expect(action0(at15('gemprop:increasedhealing')).value).toBeCloseTo(1.05, 8);
     expect(action0(at15('gemprop:duration')).value).toBe(15);
-    expect(action0(at15('gemprop:statpotency')).value).toBeCloseTo(0.15, 8);
+    expect(action0(byId('gemprop:statpotency')).value).toBeCloseTo(0.35, 8);
+    expect(action0(at15('gemprop:statpotency')).value).toBeCloseTo(1.05, 8);
     expect(action0(at15('gemprop:potencyattack')).value).toBeCloseTo(0.15, 8);
+    // Pass 3: Generous/Magnetic/Singular/Cascading are potency mechanics, not targeting/recast flags.
+    for (const [id, category] of [
+      ['gemprop:shared', 'gem-generous'], ['gemprop:magnetic', 'gem-magnetic'],
+      ['gemprop:singular', 'gem-singular'], ['gemprop:cascading', 'gem-cascading'],
+    ] as const) {
+      const clause = byId(id).ir!.clauses[0]!;
+      expect(clause.actions[0], id).toMatchObject({ type: 'modifyRule', rule: 'other', limitCategory: category });
+      expect(clause.tier, id).toBe('approx');
+      expect(clause.assumptionIds.join(' '), id).toMatch(/^gem\./);
+    }
   });
 });
 
@@ -1554,5 +1567,110 @@ describe('effect IR summaries and constants', () => {
     expect(SIM_CONSTANTS.critFromSpeedModeled).toBe(false);
     expect(SIM_CONSTANTS.scornedSilencedOverwriteEachOther).toBe(true);
     expect(SIM_CONSTANTS.disarmedArtifactHealthKept).toBe(true);
+  });
+});
+
+describe('accuracy pass 3 parser models: gated actionChance, status persistence and scoped rules', () => {
+  const actionsOf = (name: string) => {
+    const model = analyzeTrait(traitByName(name));
+    return (model.ir?.clauses ?? []).flatMap((c) => c.actions);
+  };
+  const actionsOfPerk = (name: string, rank = 1) => {
+    const model = analyzePerk(perkByName(name), rank);
+    return (model.ir?.clauses ?? []).flatMap((c) => c.actions);
+  };
+  const actionsOfCard = (family: string, tier: number) => {
+    const card = data.cards.find((c) => c.family === family)!;
+    const def = card.tiers.find((t) => t.tier === tier)!;
+    return (analyzeGenericText(`${family} Tier ${tier}`, def.text).ir?.clauses ?? []).flatMap((c) => c.actions);
+  };
+
+  it('gates actionChance rules by their named trigger categories', () => {
+    const filterOf = (name: string) => {
+      const a = actionsOf(name).find((x) => x.type === 'modifyRule' && x.rule === 'actionChance');
+      return a && a.type === 'modifyRule' ? a.triggerFilter ?? [] : [];
+    };
+    expect(filterOf('Master of Hemomancers')).toEqual(expect.arrayContaining(['attack', 'attacked']));
+    expect(filterOf('Master of Asuras')).toEqual(expect.arrayContaining(['critical']));
+    expect(filterOf('Master of Amphisbaenas')).toEqual(expect.arrayContaining(['innate']));
+    expect(filterOf('Lost In Forever')).toEqual(expect.arrayContaining(['turn_start']));
+    expect(filterOf('Outgrow')).toEqual(expect.arrayContaining(['turn_end']));
+    expect(filterOf('True North')).toEqual(expect.arrayContaining(['turn_start', 'turn_end']));
+    expect(filterOf('Mathemagic')).toEqual(expect.arrayContaining(['attack', 'cast', 'defend', 'provoke']));
+    expect(actionsOf('Mathemagic')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: 1, chance: 0.5,
+    }));
+    expect(actionsOf('Mathemagic').some((a) => a.type === 'avoidDamage' || a.type === 'defend' || a.type === 'provoke')).toBe(false);
+  });
+
+  it('parses statusChance persistence/wake/detonation, Inverted and limit rules', () => {
+    expect(actionsOf('Memoriae')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 0.75, status: 'invisible', limitCategory: 'status-persist',
+    }));
+    expect(actionsOf('Dream Touch')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: -1, status: 'sleeping', limitCategory: 'statusThaw',
+    }));
+    expect(actionsOf('Not Quite A Dud')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 0.5, status: 'bomb', limitCategory: 'status-persist',
+    }));
+    expect(actionsOf('Master of Toxdwellers')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', value: 0.5, status: 'bomb', limitCategory: 'bomb-extra-detonation-toxdwellers',
+    }));
+    expect(actionsOf('Deathwalker\'s Destruction')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'other', limitCategory: 'bomb-repeat-chance',
+    }));
+    expect(actionsOf('Vivid Nightmares')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'other', value: 0.2, limitCategory: 'wake-damage-pct',
+    }));
+    expect(actionsOf('Languid Limbs')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'other', limitCategory: 'cap-attacks-once',
+    }));
+    expect(actionsOfPerk('Late Confessions', 5)).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', value: 0.25, status: 'inverted', limitCategory: 'inverted-potency-keep',
+    }));
+    expect(actionsOfPerk('Lucid Dreams')).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'other', value: 0.5, limitCategory: 'inverted-loss-mult',
+    }));
+    expect(actionsOfPerk('Dimensional Stability', 2)).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'other', value: 2, limitCategory: 'bomb-extra-detonations',
+    }));
+    expect(actionsOfPerk('Escamotage')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ rule: 'statusChance', status: 'arcane', value: 0.8, limitCategory: 'status-persist' }),
+      expect.objectContaining({ rule: 'statusChance', status: 'shelled', value: 0.8, limitCategory: 'status-persist' }),
+    ]));
+    expect(actionsOfPerk('Hemostasis')).toContainEqual(expect.objectContaining({
+      rule: 'other', limitCategory: 'cap-damage-taken-per-turn',
+    }));
+    expect(actionsOfPerk('Further Beyond', 10)).toContainEqual(expect.objectContaining({
+      rule: 'other', value: 1, limitCategory: 'stat-gain-threshold-pct',
+    }));
+    expect(actionsOf('Rough Recovery')).toContainEqual(expect.objectContaining({ rule: 'other', limitCategory: 'cap-healing-received-per-turn' }));
+    expect(actionsOf('Meaningless Mind')).toContainEqual(expect.objectContaining({ rule: 'other', limitCategory: 'cap-stat-gains-per-turn' }));
+    expect(actionsOf('Faulty Fortune')).toContainEqual(expect.objectContaining({ rule: 'other', limitCategory: 'cap-buffs-per-turn' }));
+    expect(actionsOfPerk('Diagnosis')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'applyStatus', status: 'poisoned' }),
+      expect.objectContaining({ rule: 'other', value: 0.5, limitCategory: 'poisoned-damage-cap-pct' }),
+    ]));
+  });
+
+  it('parses card status/crit fixes and scoped crit/dodge modifiers', () => {
+    expect(actionsOfCard('Valkyrie', 1)).toContainEqual(expect.objectContaining({
+      type: 'modifyCrit', stat: 'chance', mode: 'flat', value: -0.1, scope: 'enemies',
+    }));
+    expect(actionsOfCard('Reaper', 3)).toContainEqual(expect.objectContaining({
+      type: 'modifyCrit', stat: 'minChance', mode: 'set', value: 0.1, scope: 'allies',
+    }));
+    expect(actionsOfCard('Grimoire', 1)).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'other', value: 0.05, limitCategory: 'arcane-charge-chance',
+    }));
+    expect(actionsOfCard('Grimoire', 2)).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', status: 'arcane', value: 0.1, limitCategory: 'status-persist',
+    }));
+    expect(actionsOfCard('Shade', 2)).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', status: 'invisible', value: 0.1, limitCategory: 'status-persist',
+    }));
+    expect(actionsOfCard('Yeti', 2)).toContainEqual(expect.objectContaining({
+      type: 'modifyRule', rule: 'statusChance', status: 'frozen', value: -0.1, limitCategory: 'statusThaw',
+    }));
   });
 });

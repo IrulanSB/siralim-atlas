@@ -75,14 +75,25 @@ export const SIM_CONSTANTS = {
   // See assumptionRegistry.ts for ids/explanations backing these values.
   // -------------------------------------------------------------------------
 
-  /** Dodge: base 5%; Speed difference adds up to +30 percentage points; overall cap 90%; low-level cap = attacker level. */
+  /** Exact errata dodge formula: base 5%; if faster, 5% x (defender Speed / attacker Speed), capped at 30% from Speed; overall 90%; below level 25 max = level%. */
   dodgeBasePct: 0.05,
   dodgeSpeedContributionCap: 0.30,
   dodgeOverallCapPct: 0.90,
   dodgeLowLevelCapEqualsLevel: true,
-  /** Enemy level-advantage floor caps (normal / high-or-boss); exact split is an explicit assumption. */
+  /** Enemy early-floor caps in normal battles: 30% below floor 20 and 60% below floor 40. */
   dodgeEnemyFloorCap: 0.30,
   dodgeEnemyFloorCapHigh: 0.60,
+
+  /** Exact errata / wiki.gg gem-property mechanics (potency multipliers applied before spell-stat modifiers). */
+  gemMagneticPctPerCopy: 0.15,
+  gemSingularPctPerEmptySlot: 0.50,
+  gemCascadingPctPerMissingCharge: 0.05,
+  gemGenerousEtherealCharges: 1,
+  gemCastTwiceBasePct: 0.58,
+  gemCastTwicePerTierPct: 0.03,
+  /** 2.0 Spell Gem property strength: 35% base + 5% per tier for Damage/Healing/Stats properties. */
+  gemPropertyBasePct: 0.35,
+  gemPropertyPerTierPct: 0.05,
 
   /** Crit chance: base 5%; when faster, 5% x attackerSpeed / targetSpeed (minimum 5%). */
   critBaseChancePct: 0.05,
@@ -167,6 +178,18 @@ export const GATE_ALLY_LEVEL = SIM_CONSTANTS.gateAllyLevel;
 
 /** Gate of the Gods enemy level table (wiki): Difficulty 1..10 -> enemy level. */
 export const GATE_ENEMY_LEVEL_TABLE: Record<number, number> = { ...SIM_CONSTANTS.gateEnemyLevelByDifficulty };
+
+/** 2.0 Spell Gem Damage/Healing/Stats property strength at a gem tier (35% base +5% per tier above 1). */
+export function gemPropertyPctAtTier(tier: number): number {
+  const t = Math.max(1, Math.min(15, Math.round(Number.isFinite(tier) ? tier : 1)));
+  return SIM_CONSTANTS.gemPropertyBasePct + SIM_CONSTANTS.gemPropertyPerTierPct * (t - 1);
+}
+
+/** 2.0 Spell Gem "Chance to Cast Twice" chance at a gem tier (58% at tier 1, +3% per tier, capped 100%). */
+export function gemCastTwiceChanceAtTier(tier: number): number {
+  const t = Math.max(1, Math.min(15, Math.round(Number.isFinite(tier) ? tier : 1)));
+  return Math.min(1, SIM_CONSTANTS.gemCastTwiceBasePct + SIM_CONSTANTS.gemCastTwicePerTierPct * (t - 1));
+}
 
 /** Clamp a Gate difficulty to 1..10 and return the fixed enemy level from the wiki table. */
 export function gateEnemyLevel(difficulty: number | null | undefined): number {

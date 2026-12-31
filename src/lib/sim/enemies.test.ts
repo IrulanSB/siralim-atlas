@@ -138,7 +138,7 @@ describe('enemy derivation and loadouts', () => {
     expect(enemy.gemModels).toHaveLength(1);
     expect(enemy.gemModels[0]!.spell.name).toBe('Fireball');
     expect(enemy.gemModels[0]!.tier).toBe(10);
-    expect(enemy.gemModels[0]!.props.some((p) => p.damagePctPerTier)).toBe(true);
+    expect(enemy.gemModels[0]!.props.some((p) => p.damagePct)).toBe(true);
 
     expect(derived.coverage.entries.every((e) => !e.slotLabel || !e.slotLabel.startsWith('Wave 1'))).toBe(true);
     expect(derived.enemyCoverage.entries.some((e) => e.kind === 'trait' && e.name.includes('Pyre') && e.slotLabel?.includes('Wave 1'))).toBe(true);

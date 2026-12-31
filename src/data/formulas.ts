@@ -334,27 +334,26 @@ export const FORMULA_GROUPS: readonly FormulaGroup[] = [
         title: 'Dodge chance',
         label: 'Modeled',
         formula:
-          'Dodge = min(cap, 5% base + min(30%, ((defenderSpeed − attackerSpeed) / attackerSpeed) × 30%) when defender is faster) with independent chances multiplied',
+          'Dodge = min(cap, 5% × (defenderSpeed ÷ attackerSpeed) when faster, else 5%, + trait/card dodge) with independent chances multiplied',
         explanation:
-          'Attacks can be dodged with a base 5% chance that rises by up to +30 percentage points from a Speed advantage. Independent dodge chances (such as Agile, assumed 20%) roll separately. The overall cap is 90%; low-level attacks cap dodge at attacker level / 100, and enemy defender caps are 30% (normal) or 60% (high-level/boss).',
+          'Exact errata formula: base dodge is 5%; if the dodger is faster, 5% × (defender Speed ÷ attacker Speed), up to a maximum of 30% from Speed alone. Dodge chance from traits, perks and cards is then added on top and can pass 30%. Independent dodge chances (such as Agile, assumed 20%) roll separately. The overall cap is 90%; a creature below level 25 has a maximum equal to its level percent; enemies in normal battles are capped at 30% below floor 20 and 60% below floor 40. Minimum 5% except anti-dodge/never-dodge/Stone.',
         breakdown: [
-          'Base dodge: 5% (dodgeBasePct).',
-          'Speed contribution: 0 if defender Speed ≤ attacker Speed; otherwise min(30%, (defenderSpeed − attackerSpeed) / attackerSpeed × 30%). Single-target spells use 0 unless modified.',
-          'Independent chances combine as 1 − Π(1 − p), then the total is clamped to the defender cap.',
-          'Caps: overall 90% (dodgeOverallCapPct); low-level cap attackerLevel / 100; enemy-side floor caps 30% normal / 60% high-or-boss.',
+          'Base/Speed dodge: 5% when slower or equal; faster dodger gets min(30%, 5% × defenderSpeed / attackerSpeed). Single-target spells use 0 unless Serenity applies.',
+          'Trait/perk/card additive dodge is added on top of the Speed-derived chance; independent chances combine as 1 − Π(1 − p), then the total is clamped to the cap.',
+          'Caps: overall 90% (dodgeOverallCapPct); below level 25 max = defenderLevel / 100; enemy early-floor caps 30% below floor 20 and 60% below floor 40.',
           'Stone prevents dodging unless the effect bypasses it; Agile adds an assumed independent 20% chance (modeled).',
         ],
         examples: [
-          { label: 'Equal Speed 100 vs 100', calculation: '5% base + 0 speed contribution = 5%.', outcome: '5% dodge chance.' },
-          { label: 'Defender Speed 200 vs attacker Speed 100', calculation: '5% + min(30%, ((200 − 100) / 100) × 30%) = 5% + 30% = 35%.', outcome: '35% dodge chance.' },
+          { label: 'Equal Speed 100 vs 100', calculation: '5% base (not faster) = 5%.', outcome: '5% dodge chance.' },
+          { label: 'Defender Speed 200 vs attacker Speed 100', calculation: 'min(30%, 5% × 200 / 100) = 10%.', outcome: '10% dodge chance.' },
           {
-            label: '35% base plus independent Agile (assumed 20%)',
-            calculation: '1 − (1 − 0.35) × (1 − 0.20) = 1 − 0.52 = 0.48.',
-            outcome: '48% combined dodge chance (under the 90% cap).',
+            label: '10% base plus independent Agile (assumed 20%)',
+            calculation: '1 − (1 − 0.10) × (1 − 0.20) = 1 − 0.72 = 0.28.',
+            outcome: '28% combined dodge chance (under the 90% cap).',
           },
         ],
         caveats: [
-          'The exact Speed curve is not published; the ratio-scaled contribution and enemy 30%/60% floor split are explicit modeled assumptions. Agile\'s 20% magnitude is assumed because game text prints no number.',
+          'Agile\'s 20% magnitude is assumed because game text prints no number. Serenity applies a fraction of base dodge only to spells.',
         ],
         references: [
           { kind: 'assumption', id: 'dodge.formula' },

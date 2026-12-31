@@ -1,5 +1,6 @@
 import type { AppData, ArtifactMod, ArtifactType, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, Trait } from '../types';
 import { specPerks } from '../build';
+import { gemSlotLimitForSlot } from '../gems';
 import { personalityBenefitPctFromText, personalityMultipliers, personalityRuleOf } from '../personality';
 import { CLASS_PRIMARY_STAT, SIM_CONSTANTS } from './assumptions';
 import {
@@ -38,6 +39,10 @@ export interface GemRuntime {
   rules?: RuleMods;
   /** IR from the raw spell data or parser model, when present. */
   ir?: EffectIR[];
+  /** True for battle-only Ethereal copies (e.g. Generous) that disappear after battle. */
+  ethereal?: boolean;
+  /** Precomputed additive potency bonus from Magnetic/Singular gem properties (0.15/0.50 per step). */
+  gemPotencyBonus?: number;
 }
 
 export interface ArtifactTriggerRuntime {
@@ -106,6 +111,8 @@ export interface FighterRuntime {
   artifactStatSlotTotal?: number;
   /** Static stat points added after percent scaling (IR modifyStats flat). */
   flatStatBonus?: Partial<Record<StatKey, number>>;
+  /** Legal Spell Gem capacity used by the Singular gem property (empty slots = capacity - permanent gems). */
+  gemSlotCapacity?: number;
 }
 
 export interface PartyPassive {
@@ -1124,11 +1131,11 @@ function deriveEnemyForcesCached(resolved: ResolvedScenario, data: AppData, inde
  */
 function gemScopedRulesFromCompile(pm: GemPropModel, compiled: ModelCompileResult): RuleMods {
   const rules = cloneRuleMods(compiled.rules);
-  if (pm.damagePctPerTier != null) {
+  if (pm.damagePct != null) {
     rules.damageDealtMult = 1;
     rules.damageDealtKindMult = { attack: 1, spell: 1, indirect: 1 };
   }
-  if (pm.defensePenPerTier != null) rules.spellIgnoreDefense = 0;
+  if (pm.defensePenPct != null) rules.spellIgnoreDefense = 0;
   // Static spell potency was mapped to legacy fields during compilation; move it onto the gem rule bag.
   const legacyPotency = compiled.legacyFromIR?.spellPotencyPct ?? 0;
   if (legacyPotency !== 0) rules.spellPotencyMult *= Math.max(0, 1 + legacyPotency);
@@ -1147,7 +1154,7 @@ function gemMaxCharges(spell: Spell, tier: number, moreChargesProps: number): nu
 
 /** Damage/penetration gem properties are applied per-tier on the gem's spell by the engine legacy path. */
 function isLegacyTierScaledGemProp(pm: GemPropModel): boolean {
-  return pm.damagePctPerTier != null || pm.defensePenPerTier != null;
+  return pm.damagePct != null || pm.defensePenPct != null;
 }
 
 export function deriveParty(build: Build, data: AppData, index: DataIndexes, options: SimOptions): DerivedParty {
@@ -1617,12 +1624,8 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         } else {
           unmodeledRankTexts.push(`R${rr.rank}: ${summarizeIgnoredText(rr.text)}`);
         }
-        if (res.passive.teamWide || /your creatures|allies/i.test(rr.text)) {
-          partyPassives.push({ source: `Relic: ${relic.name} R${rr.rank}`, ownerSlot: i, model: res.passive, compiled: rcompRank });
-        } else {
-          ownPassives.push({ model: res.passive, compiled: rcompRank });
-          addCompiledToAggregate(agg, rcompRank);
-        }
+        // rcomp already compiled every unlocked rank line through parseRelicIR; the per-rank
+        // loop above is kept for coverage/label metadata only so rules are not applied twice.
       }
       if (rankClauses && rankClauses.length > 0) {
         const total = rankClauses.length;
@@ -1706,6 +1709,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       klass, baseStats: raw, maxHp: 1, traitIds, traitModels, gemModels, artifactType, artifactTrigger,
       artifactLabel, relicLabel, missingStats, traitNames, spellGemNames,
       fused: !!partner, fusionId: slot.fusionId ?? null,
+      gemSlotCapacity: gemSlotLimitForSlot(slot, data, index),
     };
     working.push({
       runtime: runtimeBase, rawBase: raw, personalityRule: personalityRuleOf(data, slot.personality),
@@ -1902,6 +1906,55 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       artifactStatSlotTotal,
       flatStatBonus: statFlat,
     });
+  }
+
+  // ---- Spell Gem property post-pass: Generous Ethereal copies + Magnetic / Singular potency ----
+  // Generous: every OTHER party creature gets an Ethereal copy of the gem with exactly 1 charge
+  // (even with Obelisk). Copies do not recursively generate more copies.
+  const originalGems = allies.map((a) => a.gemModels.filter((g) => !g.ethereal));
+  for (let ownerIdx = 0; ownerIdx < allies.length; ownerIdx += 1) {
+    const owner = allies[ownerIdx]!;
+    const generousGems = originalGems[ownerIdx]!.filter((g) => g.props.some((p) => p.propKey === 'SHARED'));
+    for (const gem of generousGems) {
+      for (let targetIdx = 0; targetIdx < allies.length; targetIdx += 1) {
+        if (targetIdx === ownerIdx) continue;
+        const target = allies[targetIdx]!;
+        if (target.gemModels.some((g) => g.ethereal && g.spell.id === gem.spell.id)) continue;
+        const copyIndex = target.gemModels.length;
+        target.gemModels.push({
+          gemIndex: copyIndex,
+          spell: gem.spell,
+          model: gem.model,
+          tier: gem.tier,
+          // Ethereal copies created in battle do not copy enchantments/properties (wiki.gg Spell Gems),
+          // and always have exactly 1 charge even with Obelisk.
+          props: [],
+          propNames: [],
+          maxCharges: SIM_CONSTANTS.gemGenerousEtherealCharges,
+          rules: undefined,
+          ir: gem.ir,
+          ethereal: true,
+        });
+      }
+    }
+  }
+  // Magnetic counts every copy of the spell across the party, including Ethereal copies.
+  for (const owner of allies) {
+    for (const gem of owner.gemModels) {
+      let bonus = gem.gemPotencyBonus ?? 0;
+      const propKeys = new Set(gem.props.map((p) => p.propKey));
+      if (propKeys.has('MAGNETIC')) {
+        let copies = 0;
+        for (const a of allies) for (const g of a.gemModels) if (g.spell.id === gem.spell.id) copies += 1;
+        bonus += SIM_CONSTANTS.gemMagneticPctPerCopy * copies;
+      }
+      if (propKeys.has('SINGULAR')) {
+        const permanentOnOwner = owner.gemModels.filter((g) => !g.ethereal).length;
+        const empty = Math.max(0, (owner.gemSlotCapacity ?? owner.gemModels.length) - permanentOnOwner);
+        bonus += SIM_CONSTANTS.gemSingularPctPerEmptySlot * empty;
+      }
+      if (bonus > 0) gem.gemPotencyBonus = bonus;
+    }
   }
 
   return {
