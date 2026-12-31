@@ -1,14 +1,18 @@
 /**
- * Unified Acquisition checklist (Workstream G).
+ * Unified Acquisition checklist (Workstream G, expanded v2).
  *
  * One cross-tracked list per build covering every needed item; ticks live on the
  * build (`Build.acquisitionDone`) so progress persists locally + cloud sync and
- * travels in share codes, backups and submissions. Sourcing details come from
- * the snapshot claims/rules via `src/lib/acquisition.ts` — nothing invented.
+ * travels in share codes, backups and submissions. Nothing invented: sourcing
+ * details come from the snapshot claims/rules via `src/lib/acquisition.ts`.
  *
- * Default view is the phase-first farm route: Next up, phase progress strip,
- * phase sections in route order with per-phase bulk Mark done / Clear + one-step
- * Undo, and an explicit Unknown sources group for claim-less tasks.
+ * Two views over the same tasks + ticks:
+ * - Farm board (default, source-first): route cards, full-width shopping list,
+ *   stage/category sidebar, route bulk Mark done / Clear + show-done toggle.
+ * - Route command (phase-first): progress dashboard, Next up spotlight + queue,
+ *   collapsible phase sections, per-phase bulk, Unknown group + right rail.
+ * Both share search, state/source/category filters, Copy menu, Undo strip and
+ * exact-previous-tick single-step Undo.
  */
 import {
   useCallback,
@@ -17,49 +21,57 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Check, Copy, ExternalLink, FileText, ListChecks, LockKeyhole, MapPin, RotateCcw, Search, Undo2, X,
-} from 'lucide-react';
+import { LayoutGrid, ListChecks } from 'lucide-react';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
-import { EVIDENCE_KINDS } from '../../lib/format';
 import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
-import { SourcesBlock } from '../../components/SourceCard';
 import {
-  ACQUISITION_CATEGORY_LABELS,
-  acquisitionTaskSource,
-  acquisitionTaskSourceLines,
+  applyAcquisitionIdsBulk,
   applyAcquisitionPhaseBulk,
   buildAcquisitionTasks,
   formatAcquisitionRemainingText,
-  isAcquisitionUnknownSourceTask,
   nextAcquisitionTask,
   sanitizeAcquisitionDone,
   setAcquisitionDone,
   summarizeAcquisitionSourceCounts,
   summarizeAcquisitionTasks,
   undoAcquisitionTicks,
-  type AcquisitionCategory,
-  type AcquisitionClaimView,
-  type AcquisitionPhaseProgress,
-  type AcquisitionTask,
   type AcquisitionTaskProgress,
 } from '../../lib/acquisition';
+import {
+  buildAcquisitionRoutes,
+  formatAcquisitionByRouteText,
+  formatAcquisitionShoppingText,
+  formatAcquisitionUnknownText,
+  type AcquisitionRoute,
+} from '../../lib/acquisitionRoutes';
+import { buildAcquisitionGuide } from '../../lib/guide';
+import {
+  getTopmostModalDialog,
+  hasOpenMenu,
+  hasOpenModalDialog,
+  isTypingTarget,
+} from '../../lib/hotkeys';
 import { copyTextToClipboard } from '../../lib/submissions';
 import {
-  ACQUISITION_SOURCE_FILTERS,
-  ACQUISITION_STATE_FILTERS,
+  ACQUISITION_VIEWS,
   defaultAcquisitionUiStorage,
   filterAcquisitionTasks,
   readAcquisitionUiState,
   writeAcquisitionUiState,
-  type AcquisitionSourceFilter,
-  type AcquisitionStateFilter,
   type AcquisitionUiState,
   type AcquisitionUiStorage,
+  type AcquisitionView,
 } from './acquisitionUi';
+import {
+  CopyFallbackModal,
+  UndoStrip,
+  type AcquisitionCopyKind,
+} from './AcquisitionParts';
+import { FarmBoardView } from './FarmBoardView';
+import { RouteCommandView } from './RouteCommandView';
 import './acquisition.css';
+import './acquisitionV2.css';
 
 export interface AcquisitionPanelProps {
   build: Build;
@@ -88,243 +100,14 @@ export interface AcquisitionButtonProps {
   onUpdate?: (updater: (build: Build) => Build) => void;
 }
 
-function categoryLabel(category: AcquisitionCategory): string {
-  return ACQUISITION_CATEGORY_LABELS[category];
-}
-
-/** Aggregate source badge (Game / Wiki / Game + Wiki / Unknown) opening shared SourcesBlock in an InfoTip dialog. */
-function TaskSourceChip({ task }: { task: AcquisitionTask }) {
-  const info = acquisitionTaskSource(task);
-  return (
-    <InfoTip
-      plain
-      variant="dialog"
-      hoverOpen
-      placement="top"
-      maxWidth={380}
-      contentClassName="wb-source-tip-pop acq-source-tip-pop"
-      triggerClassName="acq-source-trigger"
-      label={`Sources for ${task.title}: ${info.label}`}
-      content={(
-        <SourcesBlock
-          claims={task.claims}
-          title={task.title}
-          subtitle={task.subtitle || undefined}
-          emptyText="No sources recorded for this item."
-          compact
-        />
-      )}
-    >
-      <span className={`acq-source acq-source-${info.tone}`} data-acq-source={info.label}>
-        {info.label}
-      </span>
-    </InfoTip>
-  );
-}
-
-function ClaimList({ views }: { views: AcquisitionClaimView[] }) {
-  if (views.length === 0) {
-    return (
-      <p className="acq-claim-empty">
-        No sources recorded — track manually. Rules-derived details above come from snapshot rules.
-      </p>
-    );
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
   }
-  return (
-    <ul className="acq-claims">
-      {views.map((view, i) => {
-        const { claim } = view;
-        const kindLabel = EVIDENCE_KINDS[claim.kind] ?? claim.kind;
-        return (
-          <li key={`${claim.kind}-${claim.label}-${i}`} className="acq-claim">
-            <div className="acq-claim-head">
-              <span className="acq-claim-kind">{kindLabel}</span>
-              <span className={`acq-source acq-source-${view.tone}`}>{view.label}</span>
-            </div>
-            <div className="acq-claim-label">{claim.label}</div>
-            {claim.detail ? <p className="acq-claim-note">{claim.detail}</p> : null}
-            {(claim.location || claim.cost || claim.prerequisites) ? (
-              <dl className="acq-claim-meta">
-                {claim.location ? <div><dt>Where</dt><dd>{claim.location}</dd></div> : null}
-                {claim.cost ? <div><dt>Cost</dt><dd>{claim.cost}</dd></div> : null}
-                {claim.prerequisites ? <div><dt>Requires</dt><dd>{claim.prerequisites}</dd></div> : null}
-              </dl>
-            ) : null}
-            {view.url ? (
-              <a className="acq-claim-link" href={view.url} target="_blank" rel="noreferrer noopener">
-                {view.url} <ExternalLink size={11} aria-hidden="true" />
-              </a>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function TaskRow({
-  task, checked, isNext, onToggle,
-}: {
-  task: AcquisitionTask;
-  checked: boolean;
-  isNext: boolean;
-  onToggle: (id: string) => void;
-}) {
-  const info = acquisitionTaskSource(task);
-  const claimCount = info.claimCount;
-  return (
-    <li
-      className={`acq-row acq-task${checked ? ' is-done' : ''}${isNext ? ' is-next' : ''}`}
-      data-acq-id={task.id}
-      data-acq-category={task.category}
-      data-acq-type={task.type}
-      data-acq-phase={task.phase}
-      data-acq-source={info.label}
-    >
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={checked}
-        aria-label={`${checked ? 'Uncheck' : 'Check'} ${task.title}${task.qty ? ` (${task.qty})` : ''}`}
-        className={`acq-check${checked ? ' is-done' : ''}`}
-        onClick={() => onToggle(task.id)}
-      >
-        {checked ? <Check size={13} aria-hidden="true" /> : null}
-      </button>
-      <div className="acq-row-main">
-        <div className="acq-row-title">
-          <strong>{task.title}</strong>
-          {task.qty ? <span className="acq-qty">{task.qty}</span> : null}
-          {isNext ? <span className="acq-next-tag">Next</span> : null}
-          <TaskSourceChip task={task} />
-          <span className="acq-claim-count" aria-label={`${claimCount} source claim${claimCount === 1 ? '' : 's'}`}>
-            {claimCount} claim{claimCount === 1 ? '' : 's'}
-          </span>
-        </div>
-        {task.subtitle ? <p className="acq-row-sub">{task.subtitle}</p> : null}
-        {(task.where || task.cost || task.gate) ? (
-          <div className="acq-row-meta">
-            {task.where ? <span className="acq-meta-where">{task.where}</span> : null}
-            {task.cost ? <span className="acq-meta-cost">{task.cost}</span> : null}
-            {task.gate ? <span className="acq-meta-gate">{task.gate}</span> : null}
-          </div>
-        ) : null}
-        <details className="acq-details">
-          <summary className="acq-details-summary">
-            How to get &amp; sources{claimCount > 0 ? ` (${claimCount})` : ' · unknown source'}
-          </summary>
-          <div className="acq-details-body">
-            {task.uses.length > 0 ? (
-              <div className="acq-detail-group">
-                <span className="acq-detail-kicker">Needed for</span>
-                <ul className="acq-bullets">
-                  {task.uses.map((use) => <li key={use}>{use}</li>)}
-                </ul>
-              </div>
-            ) : null}
-            {task.steps.length > 0 ? (
-              <div className="acq-detail-group">
-                <span className="acq-detail-kicker">How to get</span>
-                <ul className="acq-bullets">
-                  {task.steps.map((step) => <li key={step}>{step}</li>)}
-                </ul>
-              </div>
-            ) : null}
-            {(task.prerequisites.length > 0 || task.notes.length > 0) ? (
-              <div className="acq-detail-group">
-                <span className="acq-detail-kicker">Requirements &amp; notes</span>
-                <ul className="acq-bullets">
-                  {task.prerequisites.map((prereq) => <li key={`req-${prereq}`}>{prereq}</li>)}
-                  {task.notes.map((note) => <li key={`note-${note}`}>{note}</li>)}
-                </ul>
-              </div>
-            ) : null}
-            <div className="acq-detail-group">
-              <span className="acq-detail-kicker">Source claims</span>
-              <ClaimList views={task.claimViews} />
-            </div>
-          </div>
-        </details>
-      </div>
-    </li>
-  );
-}
-
-function NextUpCard({ task, phase }: { task: AcquisitionTask; phase: AcquisitionPhaseProgress | null }) {
-  const info = acquisitionTaskSource(task);
-  const sourceLines = acquisitionTaskSourceLines(task, 2);
-  return (
-    <section className="acq-nextup" aria-label="Next up" data-acq-nextup={task.id}>
-      <div className="acq-nextup-top">
-        <span className="acq-kicker">Next up</span>
-        {phase ? <span className="acq-nextup-phase">{phase.band} · {phase.title}</span> : null}
-        <span className="acq-nextup-cat">{categoryLabel(task.category)}</span>
-      </div>
-      <div className="acq-nextup-main">
-        <strong className="acq-nextup-title">{task.title}</strong>
-        {task.qty ? <span className="acq-qty">{task.qty}</span> : null}
-        <TaskSourceChip task={task} />
-        <span className="acq-claim-count">
-          {info.claimCount} claim{info.claimCount === 1 ? '' : 's'}
-        </span>
-      </div>
-      {!info.hasClaims ? (
-        <p className="acq-nextup-line is-unknown">No sources recorded — track manually</p>
-      ) : null}
-      {sourceLines.map((line) => (
-        <p className="acq-nextup-line" key={line}>
-          <MapPin size={11} aria-hidden="true" />
-          <span>{line}</span>
-        </p>
-      ))}
-      {task.gate ? (
-        <p className="acq-nextup-line">
-          <LockKeyhole size={11} aria-hidden="true" />
-          <span>{task.gate}</span>
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-function AllDoneCard({ total }: { total: number }) {
-  return (
-    <section className="acq-nextup acq-caught-up" role="status" aria-label="All caught up">
-      <div className="acq-nextup-top">
-        <span className="acq-kicker">Route complete</span>
-      </div>
-      <strong className="acq-nextup-title">All caught up</strong>
-      <p className="acq-nextup-line">Every one of {total} acquisition item{total === 1 ? '' : 's'} is ticked off.</p>
-    </section>
-  );
-}
-
-function PhaseStrip({
-  phases, activePhaseId,
-}: {
-  phases: AcquisitionPhaseProgress[];
-  activePhaseId: AcquisitionTask['phase'] | null;
-}) {
-  return (
-    <ol className="acq-phase-strip" aria-label="Route phases">
-      {phases.map((phase) => {
-        const complete = phase.total > 0 && phase.done === phase.total;
-        const active = activePhaseId === phase.phase;
-        return (
-          <li
-            key={phase.phase}
-            className={`acq-phase-chip${complete ? ' is-done' : ''}${active ? ' is-active' : ''}`}
-            aria-label={`${phase.band} ${phase.title}: ${phase.done} of ${phase.total} done`}
-            data-acq-phase-chip={phase.phase}
-          >
-            {complete ? <Check size={10} aria-hidden="true" /> : null}
-            <span>{phase.band}</span>
-            <b>{phase.done}/{phase.total}</b>
-          </li>
-        );
-      })}
-    </ol>
-  );
 }
 
 export function AcquisitionPanel({
@@ -338,12 +121,15 @@ export function AcquisitionPanel({
   onProgressChange,
 }: AcquisitionPanelProps) {
   const tasks = useMemo(() => buildAcquisitionTasks(build, data, index), [build, data, index]);
+  const guide = useMemo(() => buildAcquisitionGuide(build, data, index), [build, data, index]);
   const taskIds = useMemo(() => new Set(tasks.map((task) => task.id)), [tasks]);
   const rawDone = build.acquisitionDone;
   const persistedDone = useMemo(() => sanitizeAcquisitionDone(rawDone) ?? [], [rawDone]);
   const validDone = useMemo(() => persistedDone.filter((id) => taskIds.has(id)), [persistedDone, taskIds]);
   const [done, setDone] = useState<string[]>(validDone);
   const [undo, setUndo] = useState<{ label: string; previous: string[] } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDone(validDone);
@@ -406,22 +192,51 @@ export function AcquisitionPanel({
   const [search, setSearch] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [fallback, setFallback] = useState<{ text: string; label: string } | null>(null);
+
   useEffect(() => {
     setSearch('');
     setConfirmReset(false);
     setUndo(null);
     setCopyStatus(null);
+    setFallback(null);
   }, [build.id]);
+
   useEffect(() => {
     if (!copyStatus) return;
-    const timer = window.setTimeout(() => setCopyStatus(null), 3200);
+    const timer = window.setTimeout(() => setCopyStatus(null), 3600);
     return () => window.clearTimeout(timer);
   }, [copyStatus]);
+
+  // `/` focuses the search input (ignored while typing, in menus or another modal).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.defaultPrevented || event.repeat || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (hasOpenMenu()) return;
+      if (hasOpenModalDialog()) {
+        const top = getTopmostModalDialog();
+        if (!top || !rootRef.current || !top.contains(rootRef.current)) return;
+      }
+      const input = searchInputRef.current;
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const doneSet = useMemo(() => new Set(done), [done]);
   const tokens = useMemo(() => search.trim().toLowerCase().split(/\s+/).filter(Boolean), [search]);
   const sourceCounts = useMemo(() => summarizeAcquisitionSourceCounts(tasks), [tasks]);
-  const stateCounts = useMemo<Record<AcquisitionStateFilter, number>>(() => ({
+  const remainingCounts = useMemo(
+    () => summarizeAcquisitionSourceCounts(tasks.filter((task) => !doneSet.has(task.id))),
+    [tasks, doneSet],
+  );
+  const stateCounts = useMemo<Record<AcquisitionUiState['state'], number>>(() => ({
     all: tasks.length,
     missing: tasks.length - progress.done,
     done: progress.done,
@@ -432,17 +247,21 @@ export function AcquisitionPanel({
     () => filterAcquisitionTasks(tasks, done, ui, search),
     [tasks, done, ui, search],
   );
-
+  const routes = useMemo(
+    () => buildAcquisitionRoutes(tasks, done, data),
+    [tasks, done, data],
+  );
   const nextUp = useMemo(() => nextAcquisitionTask(tasks, done), [tasks, done]);
-  const nextUpPhase = useMemo(
-    () => (nextUp ? progress.phases.find((phase) => phase.phase === nextUp.phase) ?? null : null),
-    [nextUp, progress.phases],
-  );
+  const activePhaseId = useMemo(() => {
+    const active = progress.phases.find((phase) => phase.done < phase.total);
+    return active?.phase ?? null;
+  }, [progress.phases]);
   const missingCount = tasks.length - progress.done;
-  const unknownVisible = useMemo(
-    () => filteredTasks.filter((task) => isAcquisitionUnknownSourceTask(task)),
-    [filteredTasks],
-  );
+  const unknownMissing = remainingCounts.unknown;
+  const totalShopLines = guide.shopping.reduce((sum, group) => sum + group.items.length, 0);
+
+  const hasActiveFilters = ui.state !== 'all' || ui.category !== 'all' || ui.source !== 'all'
+    || ui.stage !== 'all' || ui.route !== 'all' || tokens.length > 0;
 
   const baseClass = `acq-panel${fill ? ' acq-panel-fill' : ''}${className ? ` ${className}` : ''}`.trim();
 
@@ -457,314 +276,186 @@ export function AcquisitionPanel({
     );
   }
 
-  const hasActiveFilters = ui.state !== 'all' || ui.category !== 'all' || ui.source !== 'all' || tokens.length > 0;
-  const allDone = progress.total > 0 && progress.done === progress.total;
+  const clearFilters = () => {
+    setSearch('');
+    patchUi({ state: 'all', category: 'all', source: 'all', stage: 'all', route: 'all' });
+  };
 
   const onReset = () => {
     commitDone([], { label: 'Reset progress', previous: done });
     setConfirmReset(false);
   };
 
-  const markPhaseDone = (phase: AcquisitionPhaseProgress) => {
-    const result = applyAcquisitionPhaseBulk(tasks, done, phase.phase, true);
+  const onRouteBulk = (route: AcquisitionRoute, checked: boolean) => {
+    const result = applyAcquisitionIdsBulk(
+      tasks,
+      done,
+      route.tasks.map((task) => task.id),
+      checked,
+      route.label,
+    );
     if (!result) return;
     commitDone(result.done, result.undo);
   };
 
-  const clearPhase = (phase: AcquisitionPhaseProgress) => {
-    const result = applyAcquisitionPhaseBulk(tasks, done, phase.phase, false);
+  const onPhaseBulk = (phase: AcquisitionTaskProgress['phases'][number], checked: boolean) => {
+    const result = applyAcquisitionPhaseBulk(tasks, done, phase.phase, checked);
     if (!result) return;
     commitDone(result.done, result.undo);
   };
 
-  const copyRemaining = async () => {
-    const text = formatAcquisitionRemainingText(tasks, done, { buildName: build.name });
+  const copyPayload = async (kind: AcquisitionCopyKind) => {
+    let text = '';
+    let label = 'Remaining list';
+    let status = '';
+    if (kind === 'remaining') {
+      text = formatAcquisitionRemainingText(tasks, done, { buildName: build.name });
+      label = 'Remaining list';
+      status = `Copied ${missingCount} remaining item${missingCount === 1 ? '' : 's'}.`;
+    } else if (kind === 'shopping') {
+      text = formatAcquisitionShoppingText(guide, build.name);
+      label = 'Shopping list';
+      status = `Copied shopping list (${totalShopLines} lines · full build).`;
+    } else if (kind === 'byRoute') {
+      text = formatAcquisitionByRouteText(tasks, done, { buildName: build.name, data });
+      label = 'By farm route';
+      const routeCount = routes.filter((route) => !route.complete).length;
+      status = `Copied ${missingCount} item${missingCount === 1 ? '' : 's'} across ${routeCount} route${routeCount === 1 ? '' : 's'}.`;
+    } else {
+      text = formatAcquisitionUnknownText(tasks, done, { buildName: build.name, snapshot: data.meta.snapshot });
+      label = 'Unknown sources';
+      status = `Copied ${unknownMissing} unknown-source item${unknownMissing === 1 ? '' : 's'}.`;
+    }
     try {
       const ok = await copyTextToClipboard(text);
-      setCopyStatus(ok
-        ? `Copied ${missingCount} remaining item${missingCount === 1 ? '' : 's'}.`
-        : 'Clipboard blocked — copy unavailable.');
+      if (ok) {
+        setCopyStatus(status);
+      } else {
+        setCopyStatus('Clipboard blocked — copy from the text box.');
+        setFallback({ text, label });
+      }
     } catch {
-      setCopyStatus('Clipboard blocked — copy unavailable.');
+      setCopyStatus('Clipboard blocked — copy from the text box.');
+      setFallback({ text, label });
     }
   };
 
+  const jumpToTask = (task: { id: string; phase: AcquisitionUiState['stage'] }) => {
+    if (hasActiveFilters) clearFilters();
+    if (task.phase !== 'all') {
+      patchUi({ phaseCollapsed: { ...ui.phaseCollapsed, [task.phase]: false } });
+    }
+    window.setTimeout(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      const el = root.querySelector<HTMLElement>(`[data-acq-id="${task.id}"]`);
+      if (!el) return;
+      el.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      el.classList.add('is-flash');
+      window.setTimeout(() => el.classList.remove('is-flash'), 1200);
+    }, 40);
+  };
+
+  const jumpToPhase = (phaseId: NonNullable<Exclude<AcquisitionUiState['stage'], 'all'>>) => {
+    if (hasActiveFilters) clearFilters();
+    patchUi({ phaseCollapsed: { ...ui.phaseCollapsed, [phaseId]: false } });
+    window.setTimeout(() => {
+      const root = rootRef.current;
+      const section = root?.querySelector<HTMLElement>(`[data-acq-phase-section="${phaseId}"]`);
+      section?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    }, 40);
+  };
+
+  const viewPropsBase = {
+    build,
+    data,
+    index,
+    tasks,
+    doneSet,
+    progress,
+    filteredTasks,
+    nextUp,
+    guide,
+    routes,
+    sourceCounts,
+    remainingCounts,
+    stateCounts,
+    ui,
+    activePhaseId,
+    search,
+    searchInputRef,
+    onSearchChange: setSearch,
+    onClearSearch: () => setSearch(''),
+    onPatchUi: patchUi,
+    onClearFilters: clearFilters,
+    hasActiveFilters,
+    onToggleTask: toggleTask,
+    onCopy: (kind: AcquisitionCopyKind) => void copyPayload(kind),
+    confirmReset,
+    onAskReset: () => setConfirmReset(true),
+    onCancelReset: () => setConfirmReset(false),
+    onConfirmReset: onReset,
+  };
+
   return (
-    <div className={baseClass} role="region" aria-label="Acquisition checklist">
-      <div className="acq-panel-head">
-        <div className="acq-progress-block">
-          <div className="acq-progress-top">
-            <span className="acq-progress-count" role="status" aria-live="polite">
-              <strong>{progress.done}</strong>/{progress.total} done
-            </span>
-            <span className="acq-progress-pct">{progress.pct}%</span>
-            <InfoTip
-              placement="bottom"
-              label="About the Acquisition checklist"
-              content={`One unified checklist for ${build.name || 'this build'}, derived from the 2.0 snapshot acquisition claims and rules. Ticks are saved with the build, cloud sync, share codes, backups and submissions.`}
-            />
-          </div>
-          <div
-            className="acq-progress-track"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={progress.total}
-            aria-valuenow={progress.done}
-            aria-label={`Acquisition checklist progress: ${progress.done} of ${progress.total} done`}
-          >
-            <span className="acq-progress-fill" style={{ width: `${progress.pct}%` }} aria-hidden="true" />
-          </div>
-          <div className="acq-progress-sub">
-            <span>Saved with this build</span>
-            <span aria-hidden="true"> · </span>
-            <span>Snapshot {data.meta.snapshot}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{missingCount} left</span>
-            <span aria-hidden="true"> · </span>
-            <span>{sourceCounts.unknown} unknown source{sourceCounts.unknown === 1 ? '' : 's'}</span>
-          </div>
-        </div>
-        <div className="acq-panel-actions">
-          {undo ? (
-            <span className="acq-undo-wrap">
-              <button
-                type="button"
-                className="acq-undo-btn"
-                onClick={undoLast}
-                aria-label={`Undo: ${undo.label}`}
-                data-acq-undo=""
-              >
-                <Undo2 size={12} aria-hidden="true" /> Undo
-              </button>
-              <span className="acq-undo-label" role="status" aria-live="polite">{undo.label}</span>
-            </span>
-          ) : null}
-          {confirmReset ? (
-            <span className="acq-reset-confirm" role="group" aria-label="Confirm reset acquisition progress">
-              <span className="acq-reset-q">Clear {progress.done} tick{progress.done === 1 ? '' : 's'}?</span>
-              <button type="button" className="acq-reset acq-reset-yes" onClick={onReset}>Confirm reset</button>
-              <button type="button" className="acq-reset" onClick={() => setConfirmReset(false)}>Cancel</button>
-            </span>
-          ) : (
+    <div className={baseClass} role="region" aria-label="Acquisition checklist" ref={rootRef}>
+      <div className="acq-viewbar">
+        <div className="acq-view-switch" role="group" aria-label="Acquisition view">
+          {ACQUISITION_VIEWS.map((view) => (
             <button
+              key={view.id}
               type="button"
-              className="acq-reset"
-              onClick={() => setConfirmReset(true)}
-              disabled={progress.done === 0}
-              aria-label="Reset acquisition progress"
+              className={`acq-view-btn${ui.view === view.id ? ' is-active' : ''}`}
+              data-acq-view={view.id}
+              aria-pressed={ui.view === view.id}
+              onClick={() => patchUi({ view: view.id as AcquisitionView })}
             >
-              <RotateCcw size={12} aria-hidden="true" /> Reset progress
+              {view.id === 'farm' ? <LayoutGrid size={13} aria-hidden="true" /> : <ListChecks size={13} aria-hidden="true" />}
+              {view.label}
             </button>
+          ))}
+        </div>
+        <span className="acq-view-hint">
+          {ui.view === 'farm' ? 'Source-first farm plan' : 'Phase-first route & Next up'}
+        </span>
+        <InfoTip
+          placement="bottom"
+          label="About Acquisition views"
+          title="Two views, one checklist"
+          content={(
+            <>
+              <p>Farm board groups the same tasks by recorded source route and leads with the full-build shopping list. Route command keeps the phase-first route map, Next up and collapsible phase checklist.</p>
+              <p>Both views share ticks (Build.acquisitionDone), bulk actions, Undo, filters, copy options and the Playbook hand-off.</p>
+            </>
           )}
-        </div>
+        />
+        <span className="acq-kbd-hint" aria-hidden="true"><kbd>/</kbd> search</span>
       </div>
 
-      <div className="acq-toolbar">
-        <div className="acq-search" role="search">
-          <Search size={13} aria-hidden="true" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search items, sources…"
-            aria-label="Search acquisition items"
-            spellCheck={false}
-          />
-          {search ? (
-            <button type="button" className="acq-search-clear" onClick={() => setSearch('')} aria-label="Clear search">
-              <X size={12} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        <div className="acq-filters" role="group" aria-label="Filter acquisition by state">
-          {ACQUISITION_STATE_FILTERS.map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              className={`acq-chip${ui.state === filter.id ? ' is-active' : ''}`}
-              aria-pressed={ui.state === filter.id}
-              onClick={() => patchUi({ state: filter.id })}
-              data-acq-state-filter={filter.id}
-            >
-              {filter.label} <span className="acq-chip-count">{stateCounts[filter.id]}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <UndoStrip undo={undo} onUndo={undoLast} />
+      {copyStatus ? (
+        <div className="acq-copy-status acq-copy-status-bar" role="status" aria-live="polite">{copyStatus}</div>
+      ) : null}
 
-      <div className="acq-subfilters">
-        <select
-          className="acq-select"
-          aria-label="Filter acquisition by category"
-          value={ui.category}
-          onChange={(e) => patchUi({ category: e.target.value as AcquisitionUiState['category'] })}
-        >
-          <option value="all">All categories</option>
-          {progress.categories.map((cat) => (
-            <option key={cat.category} value={cat.category}>
-              {cat.label} ({cat.done}/{cat.total})
-            </option>
-          ))}
-        </select>
-        <select
-          className="acq-select"
-          aria-label="Filter acquisition by source"
-          value={ui.source}
-          onChange={(e) => patchUi({ source: e.target.value as AcquisitionSourceFilter })}
-        >
-          {ACQUISITION_SOURCE_FILTERS.map((filter) => (
-            <option key={filter.id} value={filter.id}>
-              {filter.id === 'all'
-                ? filter.label
-                : `${filter.label} (${sourceCounts[filter.id]})`}
-            </option>
-          ))}
-        </select>
-        <div className="acq-extras">
-          <button
-            type="button"
-            className="acq-extra-btn"
-            onClick={() => void copyRemaining()}
-            disabled={missingCount === 0}
-          >
-            <Copy size={12} aria-hidden="true" /> Copy remaining
-          </button>
-          <Link to={`/build/${encodeURIComponent(build.id)}/playbook`} className="acq-extra-link">
-            <FileText size={12} aria-hidden="true" /> Playbook
-          </Link>
-          {copyStatus ? <span className="acq-copy-status" role="status">{copyStatus}</span> : null}
-        </div>
-      </div>
+      {ui.view === 'route' ? (
+        <RouteCommandView
+          {...viewPropsBase}
+          onPhaseBulk={onPhaseBulk}
+          onJumpTask={(task) => jumpToTask({ id: task.id, phase: task.phase })}
+          onJumpPhase={jumpToPhase}
+        />
+      ) : (
+        <FarmBoardView
+          {...viewPropsBase}
+          onRouteBulk={onRouteBulk}
+        />
+      )}
 
-      <div className="acq-view">
-        {nextUp ? (
-          <NextUpCard task={nextUp} phase={nextUpPhase} />
-        ) : allDone ? (
-          <AllDoneCard total={progress.total} />
-        ) : null}
-
-        {progress.phases.length > 0 ? (
-          <PhaseStrip phases={progress.phases} activePhaseId={nextUp?.phase ?? null} />
-        ) : null}
-
-        {filteredTasks.length === 0 ? (
-          <div className="acq-no-matches">
-            {allDone && ui.state === 'missing' ? (
-              <p className="acq-all-done">All acquisition items are checked off.</p>
-            ) : (
-              <p className="acq-all-done">No acquisition items match these filters.</p>
-            )}
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                className="acq-clear-filters"
-                onClick={() => {
-                  setSearch('');
-                  patchUi({ state: 'all', category: 'all', source: 'all' });
-                }}
-              >
-                Clear search &amp; filters
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          <>
-            {progress.phases.map((phase) => {
-              const phaseVisible = filteredTasks.filter(
-                (task) => task.phase === phase.phase && !isAcquisitionUnknownSourceTask(task),
-              );
-              if (phaseVisible.length === 0) return null;
-              const phaseAll = tasks.filter((task) => task.phase === phase.phase);
-              const phaseDoneCount = phaseAll.reduce((sum, task) => sum + (doneSet.has(task.id) ? 1 : 0), 0);
-              const phaseMissingCount = phaseAll.length - phaseDoneCount;
-              const headingId = `acq-phase-${phase.phase}`;
-              return (
-                <section
-                  className="acq-phase"
-                  key={phase.phase}
-                  aria-labelledby={headingId}
-                  data-acq-phase={phase.phase}
-                  data-acq-phase-section={phase.phase}
-                >
-                  <header className="acq-phase-head">
-                    <span className="acq-phase-band">{phase.band}</span>
-                    <h3 id={headingId}>{phase.title}</h3>
-                    <span className="acq-phase-count">{phase.done}/{phase.total}</span>
-                    <span className="acq-phase-bar" aria-hidden="true">
-                      <i style={{ width: `${phase.pct}%` }} />
-                    </span>
-                    <div className="acq-phase-actions">
-                      <button
-                        type="button"
-                        className="acq-bulk-btn acq-bulk-done"
-                        onClick={() => markPhaseDone(phase)}
-                        disabled={phaseMissingCount === 0}
-                        aria-label={`Mark done: ${phase.title}`}
-                      >
-                        Mark done
-                      </button>
-                      <button
-                        type="button"
-                        className="acq-bulk-btn acq-bulk-clear"
-                        onClick={() => clearPhase(phase)}
-                        disabled={phaseDoneCount === 0}
-                        aria-label={`Clear: ${phase.title}`}
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </header>
-                  <ul className="acq-list">
-                    {phaseVisible.map((task) => (
-                      <TaskRow
-                        key={task.id}
-                        task={task}
-                        checked={doneSet.has(task.id)}
-                        isNext={nextUp?.id === task.id}
-                        onToggle={toggleTask}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-
-            {unknownVisible.length > 0 ? (
-              <section
-                className="acq-phase acq-unknown-group"
-                aria-labelledby="acq-unknown-heading"
-                data-acq-unknown-group=""
-              >
-                <header className="acq-unknown-head">
-                  <span className="acq-unknown-title-row">
-                    <h3 id="acq-unknown-heading">Unknown sources</h3>
-                    <span className="acq-phase-count">
-                      {unknownVisible.length} item{unknownVisible.length === 1 ? '' : 's'}
-                    </span>
-                  </span>
-                  <p className="acq-unknown-sub">No sources recorded — track manually</p>
-                </header>
-                <ul className="acq-list">
-                  {unknownVisible.map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
-                      checked={doneSet.has(task.id)}
-                      isNext={nextUp?.id === task.id}
-                      onToggle={toggleTask}
-                    />
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-          </>
-        )}
-      </div>
-
-      <p className="acq-footnote">
-        Per-build checklist · ticks save with this build, cloud sync, share codes, backups and shared builds.
-        {' '}Snapshot {data.meta.snapshot}.
-      </p>
+      <CopyFallbackModal
+        text={fallback?.text ?? null}
+        label={fallback?.label ?? ''}
+        onClose={() => setFallback(null)}
+      />
     </div>
   );
 }

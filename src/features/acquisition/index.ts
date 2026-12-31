@@ -26,6 +26,7 @@ export {
   acquisitionTaskSource,
   acquisitionTaskSourceLines,
   applyAcquisitionCopyChoice,
+  applyAcquisitionIdsBulk,
   applyAcquisitionPhaseBulk,
   buildAcquisitionTasks,
   clearAcquisitionDone,
@@ -42,6 +43,7 @@ export {
   sanitizeBuildAcquisitionDone,
   setAcquisitionDone,
   setAcquisitionPhaseDone,
+  setAcquisitionTaskIdsDone,
   summarizeAcquisitionClaims,
   summarizeAcquisitionScopes,
   summarizeAcquisitionSourceCounts,
@@ -68,19 +70,45 @@ export type {
   AcquisitionTaskType,
 } from '../../lib/acquisition';
 export {
+  ACQUISITION_ROUTE_GLYPHS,
+  ACQUISITION_ROUTE_IDS,
+  ACQUISITION_SORT_OPTIONS,
+  acquisitionCodexUrl,
+  acquisitionRouteIdForTask,
+  acquisitionTaskVisual,
+  buildAcquisitionRoutes,
+  formatAcquisitionByRouteText,
+  formatAcquisitionShoppingText,
+  formatAcquisitionUnknownText,
+  isAcquisitionPhaseId,
+  sortAcquisitionTasks,
+} from '../../lib/acquisitionRoutes';
+export type {
+  AcquisitionCopyOptions,
+  AcquisitionRoute,
+  AcquisitionRouteId,
+  AcquisitionSort,
+  AcquisitionTaskVisual,
+} from '../../lib/acquisitionRoutes';
+export {
+  ACQUISITION_SORT_VALUES,
   ACQUISITION_SOURCE_FILTERS,
   ACQUISITION_STATE_FILTERS,
   ACQUISITION_UI_VERSION,
+  ACQUISITION_VIEWS,
   acquisitionUiKey,
   defaultAcquisitionUiState,
   defaultAcquisitionUiStorage,
+  filterAcquisitionTasks,
   normalizeAcquisitionUiState,
   readAcquisitionUiState,
   writeAcquisitionUiState,
 } from './acquisitionUi';
 export type {
+  AcquisitionPhaseCollapsed,
   AcquisitionSourceFilter,
   AcquisitionStateFilter,
   AcquisitionUiState,
   AcquisitionUiStorage,
+  AcquisitionView,
 } from './acquisitionUi';

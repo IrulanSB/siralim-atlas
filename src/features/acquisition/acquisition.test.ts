@@ -24,8 +24,10 @@ import {
 } from './acquisitionStore';
 import {
   ACQUISITION_UI_VERSION, acquisitionUiKey, defaultAcquisitionUiState, filterAcquisitionTasks,
-  normalizeAcquisitionUiState, readAcquisitionUiState, writeAcquisitionUiState, type AcquisitionUiStorage,
+  normalizeAcquisitionUiState, readAcquisitionUiState, writeAcquisitionUiState,
+  type AcquisitionUiState, type AcquisitionUiStorage,
 } from './acquisitionUi';
+import { acquisitionRouteIdForTask, sortAcquisitionTasks } from '../../lib/acquisitionRoutes';
 import {
   buildAcquisitionChecklist, summarizeAcquisitionProgress, summarizeClaimSources, toAcquisitionClaimViews,
 } from './acquisitionModel';
@@ -408,28 +410,48 @@ describe('acquisition UI preferences and integration', () => {
   const renderPanel = (props: Parameters<typeof PanelForUi>[0]) => renderToStaticMarkup(
     createElement(MemoryRouter, null, createElement(PanelForUi, props)),
   );
+  const uiState = (overrides: Partial<AcquisitionUiState> = {}): AcquisitionUiState => ({
+    ...defaultAcquisitionUiState(), ...overrides,
+  });
+  const viewStorage = (buildId: string, view: AcquisitionUiState['view'] = 'route', overrides: Partial<AcquisitionUiState> = {}) => {
+    const storage = uiStorage();
+    writeAcquisitionUiState(buildId, uiState({ view, ...overrides }), storage);
+    return storage;
+  };
 
-  it('persists per-build state/category/source prefs, normalizes legacy blobs and filters the checklist', () => {
+  it('persists per-build state/category/source/view/stage/route/sort/collapse prefs, normalizes legacy blobs and filters the checklist', () => {
     const storage = uiStorage();
     expect(acquisitionUiKey('acq_ui_build')).toBe('atlas.acquisition.ui.acq_ui_build.v1');
     expect(acquisitionUiKey('build with/slash')).toBe('atlas.acquisition.ui.build%20with%2Fslash.v1');
-    expect(defaultAcquisitionUiState()).toEqual({ state: 'all', category: 'all', source: 'all' });
-    expect(readAcquisitionUiState('acq_ui_build', storage)).toEqual(defaultAcquisitionUiState());
-    writeAcquisitionUiState('acq_ui_build', { state: 'missing', category: 'spell', source: 'game' }, storage);
-    expect(JSON.parse(storage.getItem(acquisitionUiKey('acq_ui_build'))!)).toMatchObject({
-      version: ACQUISITION_UI_VERSION, state: 'missing', category: 'spell', source: 'game',
+    expect(defaultAcquisitionUiState()).toEqual({
+      state: 'all', category: 'all', source: 'all', view: 'farm', stage: 'all', route: 'all', sort: 'route', phaseCollapsed: {},
     });
-    expect(readAcquisitionUiState('acq_ui_build', storage)).toEqual({ state: 'missing', category: 'spell', source: 'game' });
+    expect(readAcquisitionUiState('acq_ui_build', storage)).toEqual(defaultAcquisitionUiState());
+    writeAcquisitionUiState('acq_ui_build', uiState({ state: 'missing', category: 'spell', source: 'game' }), storage);
+    expect(JSON.parse(storage.getItem(acquisitionUiKey('acq_ui_build'))!)).toMatchObject({
+      version: ACQUISITION_UI_VERSION, state: 'missing', category: 'spell', source: 'game', view: 'farm', sort: 'route',
+    });
+    expect(readAcquisitionUiState('acq_ui_build', storage)).toEqual(uiState({ state: 'missing', category: 'spell', source: 'game' }));
+    // New per-build prefs (view / stage / route / sort / collapsed phases) persist under the same key.
+    writeAcquisitionUiState('acq_ui_build', uiState({
+      view: 'route', stage: 'gate', route: 'nether', sort: 'source', phaseCollapsed: { unlock: true, story: false },
+    }), storage);
+    expect(readAcquisitionUiState('acq_ui_build', storage)).toMatchObject({
+      view: 'route', stage: 'gate', route: 'nether', sort: 'source', phaseCollapsed: { unlock: true, story: false },
+    });
     expect(readAcquisitionUiState('other_build', storage)).toEqual(defaultAcquisitionUiState());
     expect([...storage.dump().keys()]).toEqual([acquisitionUiKey('acq_ui_build')]);
 
     storage.setItem(acquisitionUiKey('bad'), '{not json');
     expect(readAcquisitionUiState('bad', storage)).toEqual(defaultAcquisitionUiState());
-    storage.setItem(acquisitionUiKey('weird'), JSON.stringify({ hideDone: 'yes', state: 'nope', category: 'nope', source: 'nope' }));
+    storage.setItem(acquisitionUiKey('weird'), JSON.stringify({
+      hideDone: 'yes', state: 'nope', category: 'nope', source: 'nope', view: 'table', stage: 'nope', route: 'nope', sort: 'nope',
+      phaseCollapsed: { unlock: 'yes', bogus: true },
+    }));
     expect(readAcquisitionUiState('weird', storage)).toEqual(defaultAcquisitionUiState());
-    // Legacy hideDone migrates to the Missing state filter.
+    // Legacy hideDone + old pre-v2 blobs migrate field-by-field to the Farm board default.
     storage.setItem(acquisitionUiKey('legacy'), JSON.stringify({ hideDone: true, category: 'relic' }));
-    expect(readAcquisitionUiState('legacy', storage)).toEqual({ state: 'missing', category: 'relic', source: 'all' });
+    expect(readAcquisitionUiState('legacy', storage)).toEqual(uiState({ state: 'missing', category: 'relic' }));
     expect(normalizeAcquisitionUiState(null)).toEqual(defaultAcquisitionUiState());
     expect(normalizeAcquisitionUiState([])).toEqual(defaultAcquisitionUiState());
     expect(() => writeAcquisitionUiState('x', defaultAcquisitionUiState(), null)).not.toThrow();
@@ -440,14 +462,14 @@ describe('acquisition UI preferences and integration', () => {
     const creature = tasks.find((t) => t.category === 'creature')!;
     const build = setAcquisitionDone(base, [creature.id]);
     const prefStorage = uiStorage();
-    writeAcquisitionUiState(build.id, { state: 'missing', category: 'all', source: 'all' }, prefStorage);
+    writeAcquisitionUiState(build.id, uiState({ state: 'missing' }), prefStorage);
     const hidden = renderPanel({ build, data: testData, index: testIndex, storage: prefStorage });
     expect(hidden).not.toContain(`data-acq-id="${creature.id}"`);
     expect(hidden).not.toContain(`<strong>${creature.title}</strong>`);
     expect(hidden).toMatch(/aria-pressed="true" data-acq-state-filter="missing"/);
     expect(hidden).not.toContain('Hide done');
     expect(hidden).toContain('Creatures');
-    writeAcquisitionUiState(build.id, { state: 'all', category: 'relic', source: 'all' }, prefStorage);
+    writeAcquisitionUiState(build.id, uiState({ category: 'relic' }), prefStorage);
     const filtered = renderPanel({ build, data: testData, index: testIndex, storage: prefStorage });
     expect(filtered).toContain('Relics');
     expect(filtered).toMatch(/reliquary/i);
@@ -455,28 +477,53 @@ describe('acquisition UI preferences and integration', () => {
     expect(filtered).not.toContain('data-acq-category="spell"');
     expect(filtered).toMatch(/aria-pressed="true" data-acq-state-filter="all"/);
 
-    // Pure filter helper: state, category, source and search tokens.
+    // Pure filter helper: state, category, source, stage, farm route and search tokens.
     const demo = demoHkBuild();
     const demoTasks = buildAcquisitionTasks(demo, testData, testIndex);
     const sword = demoTasks.find((t) => t.id === 'artifact-type:sword')!;
-    expect(filterAcquisitionTasks(demoTasks, [], { state: 'all', category: 'all', source: 'all' }, '').length).toBe(demoTasks.length);
-    expect(filterAcquisitionTasks(demoTasks, [], { state: 'unknown', category: 'all', source: 'all' }, '').map((t) => t.id))
+    const all = (overrides: Partial<AcquisitionUiState> = {}) => uiState(overrides);
+    expect(filterAcquisitionTasks(demoTasks, [], all(), '').length).toBe(demoTasks.length);
+    expect(filterAcquisitionTasks(demoTasks, [], all({ state: 'unknown' }), '').map((t) => t.id))
       .toEqual([sword.id]);
-    expect(filterAcquisitionTasks(demoTasks, [sword.id], { state: 'missing', category: 'all', source: 'all' }, '')
+    expect(filterAcquisitionTasks(demoTasks, [sword.id], all({ state: 'missing' }), '')
       .some((t) => t.id === sword.id)).toBe(false);
-    expect(filterAcquisitionTasks(demoTasks, [sword.id], { state: 'done', category: 'all', source: 'all' }, '')
+    expect(filterAcquisitionTasks(demoTasks, [sword.id], all({ state: 'done' }), '')
       .map((t) => t.id)).toEqual([sword.id]);
-    const searchHits = filterAcquisitionTasks(demoTasks, [], { state: 'all', category: 'all', source: 'all' }, 'blacksmith');
+    const searchHits = filterAcquisitionTasks(demoTasks, [], all(), 'blacksmith');
     expect(searchHits.map((t) => t.id)).toContain(sword.id);
     const bothTask = demoTasks.find((t) => claimsSourceLabel(t.claims) === 'Game + Wiki');
     if (bothTask) {
-      const bothHits = filterAcquisitionTasks(demoTasks, [], { state: 'all', category: 'all', source: 'both' }, '');
+      const bothHits = filterAcquisitionTasks(demoTasks, [], all({ source: 'both' }), '');
       expect(bothHits.map((t) => t.id)).toContain(bothTask.id);
       expect(bothHits.every((t) => claimsSourceLabel(t.claims) === 'Game + Wiki')).toBe(true);
     }
     const sourceCounts = summarizeAcquisitionSourceCounts(demoTasks);
-    const unknownHits = filterAcquisitionTasks(demoTasks, [], { state: 'all', category: 'all', source: 'unknown' }, '');
+    const unknownHits = filterAcquisitionTasks(demoTasks, [], all({ source: 'unknown' }), '');
     expect(unknownHits.length).toBe(sourceCounts.unknown);
+
+    // Stage + farm-route buckets filter the same task list without changing ids.
+    const stageHits = filterAcquisitionTasks(demoTasks, [], all({ stage: 'story' }), '');
+    expect(stageHits.length).toBeGreaterThan(0);
+    expect(stageHits.every((t) => t.phase === 'story')).toBe(true);
+    const netherHits = filterAcquisitionTasks(demoTasks, [], all({ route: 'nether' }), '');
+    expect(netherHits.length).toBeGreaterThan(0);
+    expect(netherHits.every((t) => acquisitionRouteIdForTask(t) === 'nether')).toBe(true);
+    expect(netherHits.some((t) => t.id === sword.id)).toBe(false);
+
+    // Within-phase display sort: route order preserves input; gate/source sort deterministically.
+    expect(sortAcquisitionTasks(demoTasks, 'route')).toEqual(demoTasks);
+    const byGate = sortAcquisitionTasks(demoTasks, 'gate');
+    const bySource = sortAcquisitionTasks(demoTasks, 'source');
+    expect(byGate.length).toBe(demoTasks.length);
+    expect(bySource.length).toBe(demoTasks.length);
+    expect(new Set(byGate.map((t) => t.id))).toEqual(new Set(demoTasks.map((t) => t.id)));
+    const gated = byGate.filter((t) => t.gate.trim() !== '');
+    const ungated = byGate.filter((t) => t.gate.trim() === '');
+    expect(byGate.slice(0, gated.length).every((t) => t.gate.trim() !== '')).toBe(true);
+    expect(byGate.slice(gated.length).every((t) => t.gate.trim() === '')).toBe(true);
+    expect(ungated.length + gated.length).toBe(demoTasks.length);
+    expect(bySource[0]!.claims.length).toBeGreaterThan(0);
+    expect(bySource[bySource.length - 1]!.claims.length).toBe(0);
   });
 
   it('renders the dialog trigger, panel modes and saved ticks from Build.acquisitionDone', () => {
@@ -493,22 +540,42 @@ describe('acquisition UI preferences and integration', () => {
     expect(trigger).toContain(`<span class="acq-btn-count" aria-hidden="true">0/${tasks.length}</span>`);
     expect(trigger).not.toContain('role="dialog"');
 
+    // Default view is the source-first Farm board.
     const filled = renderPanel({ build, data: testData, index: testIndex, fill: true });
     expect(filled).toContain('acq-panel-fill');
     expect(filled).toContain('role="progressbar"');
-    expect(filled).toContain('acq-progress-fill');
+    expect(filled).toContain('data-acq-view="farm" aria-pressed="true"');
+    expect(filled).toContain('Farm run board');
+    expect(filled).toContain('Source routes');
+    expect(filled).toContain('Shopping list');
     expect(filled).toContain('Per-build checklist');
     expect(filled).toContain('Saved with this build');
     expect(filled).toContain('Snapshot');
-    expect(filled).toContain('data-acq-nextup=');
-    expect(filled).toContain('Next up');
-    expect(filled).toContain('Route phases');
+    expect(filled).not.toContain('data-acq-nextup=');
     expect(filled).toContain('Copy remaining');
     expect(filled).toContain(`href="/build/${build.id}/playbook"`);
     expect(filled).toContain('Unknown sources');
     expect(filled).toContain('No sources recorded — track manually');
+    expect(filled).toContain('data-acq-route-card="unknown"');
+    expect(filled).toContain('data-acq-route-card="relic"');
+    expect(filled).toContain('Mark route done');
+    expect(filled).toContain('data-acq-route-bulk=');
+    expect(filled).toContain('data-acq-codex-link=');
+    expect(filled).toContain('href="#/codex?entry=');
+    expect(filled).toContain('data-acq-tile=');
     expect(filled).not.toMatch(/\stitle="/);
     expect(filled).not.toMatch(/Verified|Official/);
+    const routeHtml = renderPanel({
+      build, data: testData, index: testIndex, fill: true, storage: viewStorage(build.id, 'route'),
+    });
+    expect(routeHtml).toContain('acq-progress-fill');
+    expect(routeHtml).toContain('data-acq-view="route" aria-pressed="true"');
+    expect(routeHtml).toContain('data-acq-nextup=');
+    expect(routeHtml).toContain('Next up');
+    expect(routeHtml).toContain('Route map');
+    expect(routeHtml).toContain('Where to find');
+    expect(routeHtml).toContain('Shopping &amp; budget');
+    expect(routeHtml).toContain('Then in route order');
     const inline = renderPanel({ build, data: testData, index: testIndex });
     expect(inline).toContain('class="acq-panel"');
     expect(inline).not.toContain('acq-panel-fill');
@@ -527,7 +594,12 @@ describe('acquisition UI preferences and integration', () => {
     expect(tickedHtml).toContain(`<strong>1</strong>/${tasks.length} done`);
     expect(tickedHtml).toContain('aria-checked="true"');
     expect(tickedHtml).toContain('1/');
-    expect(tickedHtml).toContain(`data-acq-nextup="${tasks[1]!.id}"`);
+    expect(tickedHtml).toMatch(/Show done \(1\)/);
+    expect(tickedHtml).not.toContain('data-acq-nextup=');
+    const tickedRouteHtml = renderPanel({
+      build: ticked, data: testData, index: testIndex, storage: viewStorage(build.id, 'route'),
+    });
+    expect(tickedRouteHtml).toContain(`data-acq-nextup="${tasks[1]!.id}"`);
 
     // All-done state: All caught up card, no Next up, unknown tasks still listed + counted.
     const allDone = setAcquisitionDone(build, tasks.map((t) => t.id));
@@ -537,12 +609,27 @@ describe('acquisition UI preferences and integration', () => {
     expect(allDoneHtml).not.toContain('data-acq-nextup=');
     expect(allDoneHtml).toContain('acq-caught-up');
     expect((allDoneHtml.match(/aria-checked="true"/g) ?? []).length).toBe(tasks.length);
+    const allDoneRouteHtml = renderPanel({
+      build: allDone, data: testData, index: testIndex, storage: viewStorage(build.id, 'route'),
+    });
+    expect(allDoneRouteHtml).toContain('All caught up');
+    expect(allDoneRouteHtml).not.toContain('data-acq-nextup=');
+    expect(allDoneRouteHtml).toContain('acq-caught-up');
   });
 
   it('groups claim-less tasks in Unknown sources with honest labels and totals', () => {
     const build = demoHkBuild();
     const tasks = buildAcquisitionTasks(build, testData, testIndex);
-    const html = renderPanel({ build, data: testData, index: testIndex });
+    // Farm board Unknown route card (default view).
+    const farmHtml = renderPanel({ build, data: testData, index: testIndex });
+    expect(farmHtml).toContain('data-acq-route-card="unknown"');
+    expect(farmHtml).toMatch(/class="acq-route-card is-unknown"[^>]*data-acq-route-card="unknown"/);
+    expect(farmHtml).toContain('data-acq-id="artifact-type:sword"');
+    expect(farmHtml).toMatch(/data-acq-id="artifact-type:sword"[^>]*data-acq-source="Unknown"/);
+    expect(farmHtml).toContain('0 claims');
+    expect(farmHtml).toContain('Copy unknown list');
+    // Phase-first Route command keeps the dashed Unknown sources group below phases.
+    const html = renderPanel({ build, data: testData, index: testIndex, storage: viewStorage(build.id, 'route') });
     expect(html).toContain('data-acq-unknown-group');
     expect(html).toContain('Unknown sources');
     expect(html).toContain('No sources recorded — track manually');
@@ -562,37 +649,46 @@ describe('acquisition UI preferences and integration', () => {
     expect(html).toMatch(/\d+ claims?<\/span>/);
     // Ticking the claim-less item updates counts and keeps it in the group.
     const tickedUnknown = setAcquisitionDone(build, ['artifact-type:sword']);
-    const tickedHtml = renderPanel({ build: tickedUnknown, data: testData, index: testIndex });
+    const tickedHtml = renderPanel({ build: tickedUnknown, data: testData, index: testIndex, storage: viewStorage(build.id, 'route') });
     expect(tickedHtml).toContain(`<strong>1</strong>/${tasks.length} done`);
     expect(tickedHtml).toMatch(/<li class="[^"]*is-done"[^>]*data-acq-id="artifact-type:sword"/);
+    const tickedFarmHtml = renderPanel({ build: tickedUnknown, data: testData, index: testIndex });
+    expect(tickedFarmHtml).toContain(`<strong>1</strong>/${tasks.length} done`);
+    expect(tickedFarmHtml).toMatch(/data-acq-route-card="unknown"/);
   });
 
   it('renders phases in route order with visible progress and per-phase bulk controls', () => {
     const build = demoHkBuild();
     const tasks = buildAcquisitionTasks(build, testData, testIndex);
     const phaseOrder = tasks.map((t) => t.phase).filter((p, i, a) => a.indexOf(p) === i);
-    const html = renderPanel({ build, data: testData, index: testIndex });
+    const storage = viewStorage(build.id, 'route');
+    const html = renderPanel({ build, data: testData, index: testIndex, storage });
     const sectionOrder = [...html.matchAll(/data-acq-phase-section="([a-z]+)"/g)].map((m) => m[1]);
     expect(sectionOrder).toEqual(phaseOrder);
     expect(html).toContain('Unlock &amp; perks');
     expect(html).toContain('Story opening');
     expect(html).toContain('Campaign');
     expect(html).not.toContain('<details class="acq-route-summary"');
-    expect(html).toContain('data-acq-phase-chip="unlock"');
-    expect((html.match(/class="acq-phase-chip/g) ?? []).length).toBe(phaseOrder.length);
+    expect(html).not.toContain('data-acq-phase-chip=');
+    const nodes = [...html.matchAll(/data-acq-route-node="([a-z]+)"/g)].map((m) => m[1]);
+    expect(nodes).toEqual(phaseOrder);
+    expect((html.match(/class="acq-phase(?:\s|")/g) ?? []).length).toBeGreaterThanOrEqual(phaseOrder.length);
+    expect((html.match(/class="acq-phase-head/g) ?? []).length).toBe(phaseOrder.length);
     expect((html.match(/acq-bulk-done/g) ?? []).length).toBe(phaseOrder.length);
     expect((html.match(/acq-bulk-clear/g) ?? []).length).toBe(phaseOrder.length);
     expect(html).toMatch(/acq-bulk-clear[^>]*disabled/);
+    // Rows stay in the DOM hidden when a phase is collapsed (only active phase expanded by default).
+    expect(html).toMatch(/aria-controls="acq-phase-body-story"[^>]*|id="acq-phase-body-story"[^>]*hidden/);
     // Next up points at the first task in route order and shows source label + claim count.
     expect(html).toContain(`data-acq-nextup="${tasks[0]!.id}"`);
     expect(html).toContain('Start · Unlock &amp; perks');
     // Ticking the whole first phase marks its rows done and moves Next up to the next phase.
     const firstPhaseIds = tasks.filter((t) => t.phase === phaseOrder[0]).map((t) => t.id);
     const phaseDone = setAcquisitionDone(build, firstPhaseIds);
-    const htmlAfter = renderPanel({ build: phaseDone, data: testData, index: testIndex });
+    const htmlAfter = renderPanel({ build: phaseDone, data: testData, index: testIndex, storage });
     const nextTask = tasks.find((t) => t.phase !== phaseOrder[0])!;
     expect(htmlAfter).toContain(`data-acq-nextup="${nextTask.id}"`);
-    expect(htmlAfter).toMatch(/acq-phase-chip is-done[^>]*data-acq-phase-chip="unlock"/);
+    expect(htmlAfter).toMatch(/acq-rnode is-done[^>]*data-acq-route-node="unlock"/);
     expect((htmlAfter.match(/acq-bulk-clear[^>]*disabled/g) ?? []).length).toBe(phaseOrder.length - 1);
   });
 
@@ -640,9 +736,10 @@ describe('acquisition UI preferences and integration', () => {
     expect(workspace).toContain('data-acq-state-filter="unknown"');
     expect(workspace).not.toContain('Hide done');
     expect(workspace).toContain('Reset progress');
-    expect(workspace).toContain('Next up');
+    expect(workspace).toContain('Farm run board');
+    expect(workspace).toContain('Route command');
     expect(workspace).toContain('Unknown sources');
-    expect(workspace).toContain('Mark done');
+    expect(workspace).toContain('Mark route done');
     expect(workspace).toContain('Clear');
     expect(workspace).toContain('Copy remaining');
     expect(workspace).toContain(`href="/build/${build.id}/playbook"`);
@@ -650,10 +747,31 @@ describe('acquisition UI preferences and integration', () => {
     expect(workspace).toContain('Creatures');
     expect(workspace).toContain('Spec, perks &amp; anointments');
     expect(workspace).not.toContain('Acquisition checklist views');
-    expect(workspace).not.toContain('Shopping list');
+    expect(workspace).toContain('Shopping list');
+    expect(workspace).toContain('Source routes');
+    expect(workspace).toContain('Build budget');
+    expect(workspace).toContain('Copy unknown list');
     expect(workspace).toContain('0/');
     expect(workspace).toContain(' done');
     expect(workspace).not.toMatch(/\stitle="/);
+
+    const routeWorkspace = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [`/build/${build.id}/acquisition`] },
+      createElement(AcquisitionWorkspace, {
+        build, data: testData, index: testIndex,
+      })));
+    expect(routeWorkspace).toContain('Farm run board');
+    const routeStorage = viewStorage(build.id, 'route');
+    const routePanel = renderPanel({ build, data: testData, index: testIndex, storage: routeStorage });
+    expect(routePanel).toContain('Next up');
+    expect(routePanel).toContain('Route map');
+    expect(routePanel).toContain('Then in route order');
+    expect(routePanel).toContain('data-acq-route-node="unlock"');
+    expect(routePanel).toContain('data-acq-phase-collapse="unlock"');
+    expect(routePanel).toContain('Shopping &amp; budget');
+    expect(routePanel).toContain('Where to find');
+    expect(routePanel).toContain('data-acq-route-filter=');
+    expect(routePanel).toContain('Sort acquisition items within phase');
+    expect(routePanel).not.toMatch(/\stitle="/);
 
     const team = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(TeamWorkspace, teamProps(build))));
     expect(team).not.toContain('data-team-tab="acquisition"');

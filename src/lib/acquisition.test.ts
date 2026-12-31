@@ -3,12 +3,17 @@ import type { CloudBuildItem } from './accountApi';
 import {
   ACQUISITION_CATEGORIES, ACQUISITION_DONE_ID_MAX, ACQUISITION_DONE_MAX, acquisitionBoxProgress,
   acquisitionDoneShapeErrors, acquisitionProgressCount, acquisitionScopeKey, acquisitionTaskId,
-  acquisitionTaskSource, acquisitionTaskSourceLines, applyAcquisitionCopyChoice, applyAcquisitionPhaseBulk,
-  buildAcquisitionTasks, clearAcquisitionDone, formatAcquisitionRemainingText, isAcquisitionUnknownSourceTask,
-  needsAcquisitionCopyPrompt, nextAcquisitionTask, normalizeAcquisitionKey, pruneAcquisitionDone,
-  sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone, setAcquisitionDone, summarizeAcquisitionScopes,
-  summarizeAcquisitionSourceCounts, summarizeAcquisitionTasks, toggleAcquisitionDone, undoAcquisitionTicks,
+  acquisitionTaskSource, acquisitionTaskSourceLines, applyAcquisitionCopyChoice, applyAcquisitionIdsBulk,
+  applyAcquisitionPhaseBulk, buildAcquisitionTasks, clearAcquisitionDone, formatAcquisitionRemainingText,
+  isAcquisitionUnknownSourceTask, needsAcquisitionCopyPrompt, nextAcquisitionTask, normalizeAcquisitionKey,
+  pruneAcquisitionDone, sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone, setAcquisitionDone,
+  setAcquisitionTaskIdsDone, summarizeAcquisitionScopes, summarizeAcquisitionSourceCounts,
+  summarizeAcquisitionTasks, toggleAcquisitionDone, undoAcquisitionTicks,
 } from './acquisition';
+import {
+  acquisitionCodexUrl, acquisitionRouteIdForTask, acquisitionTaskVisual, buildAcquisitionRoutes,
+  formatAcquisitionByRouteText, formatAcquisitionShoppingText, formatAcquisitionUnknownText,
+} from './acquisitionRoutes';
 import type { AcquisitionCategory, AcquisitionTask } from './acquisition';
 import { claimsSourceLabel } from './sourceLabels';
 import { BuildStore } from './store';
@@ -559,6 +564,180 @@ describe('acquisition farm route helpers', () => {
     const keptCopy = store.duplicateBuild(ticked.id)!;
     expect(keptCopy.acquisitionDone).toEqual(['relic:vitreous', 'spell:flame-lash']);
     expect(store.getBuild(ticked.id)?.acquisitionDone).toEqual(['relic:vitreous', 'spell:flame-lash']);
+  });
+});
+
+describe('acquisition v2 pure selectors and formatters', () => {
+  it('buckets tasks into source-first farm routes (claims, unknown, complete last)', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    // Every task lands in exactly one bucket and claim-less tasks stay Unknown.
+    for (const task of tasks) {
+      const route = acquisitionRouteIdForTask(task);
+      expect(route).toBeTruthy();
+      if (task.claims.length === 0) expect(route).toBe('unknown');
+    }
+    expect(acquisitionRouteIdForTask({ claims: [] })).toBe('unknown');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'relic', label: 'Reliquary', evidence: 'wiki', confidence: 'community' }] })).toBe('relic');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'nether', label: 'Nether', evidence: 'wiki', confidence: 'community' }] })).toBe('nether');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'anointment', label: 'Anointment', evidence: 'wiki', confidence: 'community' }] })).toBe('falseGod');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'gemMaterial', label: 'Jewel', evidence: 'wiki', confidence: 'community' }] })).toBe('godShop');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'material', label: 'Material', evidence: 'wiki', confidence: 'community' }] })).toBe('material');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'mission', label: 'Mission', evidence: 'wiki', confidence: 'community' }] })).toBe('traitSlot');
+    expect(acquisitionRouteIdForTask({ claims: [{ kind: 'someFutureKind', label: 'Future', evidence: 'wiki', confidence: 'community' }] })).toBe('other');
+
+    const routes = buildAcquisitionRoutes(tasks, [], data);
+    expect(routes.length).toBeGreaterThan(2);
+    expect(routes.reduce((sum, route) => sum + route.allTotal, 0)).toBe(tasks.length);
+    expect(routes.reduce((sum, route) => sum + route.missingCount, 0)).toBe(tasks.length);
+    expect(new Set(routes.flatMap((route) => route.tasks.map((t) => t.id))).size).toBe(tasks.length);
+    // Missing routes sort by missing count desc; all routes with 0 missing go last.
+    const firstComplete = routes.findIndex((route) => route.complete);
+    if (firstComplete >= 0) {
+      expect(routes.slice(firstComplete).every((route) => route.complete)).toBe(true);
+    }
+    for (let i = 1; i < routes.length; i += 1) {
+      if (!routes[i - 1]!.complete && !routes[i]!.complete) {
+        expect(routes[i - 1]!.missingCount).toBeGreaterThanOrEqual(routes[i]!.missingCount);
+      }
+    }
+    const relic = routes.find((route) => route.id === 'relic')!;
+    expect(relic.sub).toContain('Reliquary');
+    expect(relic.label).toBe('Reliquary — Relics');
+    const unknown = routes.find((route) => route.id === 'unknown')!;
+    expect(unknown.isUnknown).toBe(true);
+    expect(unknown.label).toBe('Unknown sources');
+    expect(unknown.missingCount).toBe(1);
+    const nether = routes.find((route) => route.id === 'nether')!;
+    expect(nether.sub).toBe('Tier-50 Artifact + extra upgrade');
+    const realm = routes.find((route) => route.id === 'realm');
+    if (realm) expect(realm.sub.length).toBeGreaterThan(0);
+
+    // Ticking a whole route moves it to complete and flips it to the end.
+    const relicIds = relic.tasks.map((t) => t.id);
+    const doneRoutes = buildAcquisitionRoutes(tasks, relicIds, data);
+    const moved = doneRoutes.find((route) => route.id === 'relic')!;
+    expect(moved.complete).toBe(true);
+    expect(moved.doneCount).toBe(relicIds.length);
+    expect(moved.missingCount).toBe(0);
+    const firstCompleteDone = doneRoutes.findIndex((route) => route.complete);
+    expect(doneRoutes.slice(firstCompleteDone).every((route) => route.complete)).toBe(true);
+  });
+
+  it('derives additive entityIds, Codex deep links and honest tiles from real lookups', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    const found = (id: string) => taskById(tasks, id);
+    expect(found('artifact-type:sword').entityId).toBeUndefined();
+    expect(found('creature:asura-bonebreaker').entityId).toBe('creature:asura-bonebreaker');
+    expect(found('trait:sword-dance').entityId).toBe('trait:sword-dance');
+    expect(found('spell:flame-lash').entityId).toBe('spell:flame-lash');
+    expect(found('gem-prop:caststwice').entityId).toBe('gemprop:caststwice');
+    expect(found('relic:vitreous').entityId).toBe('relic:vitreous');
+    expect(found('card:asura').entityId).toBe('cardset:asura');
+    expect(found('guild:chaos').entityId).toBe('guild:chaos');
+    expect(found('spec:hell-knight').entityId).toBe('spec:hell-knight');
+    const mod = tasks.find((t) => t.type === 'mod')!;
+    expect(mod.entityId).toMatch(/^artmod:/);
+    // Stable task ids are unchanged by the additive entityId.
+    for (const task of tasks) expect(task.id).not.toContain('undefined');
+
+    expect(acquisitionCodexUrl('creature:asura-bonebreaker')).toBe('#/codex?entry=creature%3Aasura-bonebreaker');
+    expect(acquisitionCodexUrl('perk:hell-knight:frenzy')).toBe('#/codex?entry=perk%3Ahell-knight%3Afrenzy');
+    expect(acquisitionCodexUrl(undefined)).toBeNull();
+    expect(acquisitionCodexUrl('  ')).toBeNull();
+
+    const creatureVisual = acquisitionTaskVisual(found('creature:asura-bonebreaker'), data, index);
+    expect(creatureVisual.iconKind).toBe('sprite');
+    expect(creatureVisual.image).toMatch(/^sprites\//);
+    expect(creatureVisual.classSlug).toBeTruthy();
+    expect(creatureVisual.codexUrl).toBe(acquisitionCodexUrl('creature:asura-bonebreaker'));
+    const spellVisual = acquisitionTaskVisual(found('spell:flame-lash'), data, index);
+    expect(spellVisual.image).toBeNull();
+    expect(spellVisual.glyph).toBe('SP');
+    expect(spellVisual.classSlug).toBeTruthy();
+    const relicVisual = acquisitionTaskVisual(found('relic:vitreous'), data, index);
+    expect(relicVisual.image).toMatch(/^sprites\/icons\/relics\//);
+    const unknownVisual = acquisitionTaskVisual(found('artifact-type:sword'), data, index);
+    expect(unknownVisual.image).toBeNull();
+    expect(unknownVisual.codexUrl).toBeNull();
+    expect(unknownVisual.glyph).toBe('AT');
+    const specVisual = acquisitionTaskVisual(found('spec:hell-knight'), data, index);
+    expect(specVisual.image).toMatch(/^sprites\/icons\/specs\//);
+  });
+
+  it('bulk marks/clears arbitrary id sets (farm routes) with exact previous ticks for Undo', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    const routes = buildAcquisitionRoutes(tasks, [], data);
+    const route = routes.find((r) => r.id === 'relic')!;
+    const routeIds = route.tasks.map((t) => t.id);
+    const unrelated = tasks.find((t) => acquisitionRouteIdForTask(t) !== 'relic')!.id;
+    const initial = sanitizeAcquisitionDone([unrelated])!;
+
+    const marked = applyAcquisitionIdsBulk(tasks, initial, routeIds, true, route.label)!;
+    expect(marked.done).toEqual(sanitizeAcquisitionDone([...initial, ...routeIds]));
+    expect(marked.undo.previous).toEqual(initial);
+    expect(marked.undo.label).toBe(`Marked ${route.label} done`);
+    expect(undoAcquisitionTicks(marked.undo)).toEqual(initial);
+    expect(applyAcquisitionIdsBulk(tasks, marked.done, routeIds, true, route.label)).toBeNull();
+    const cleared = applyAcquisitionIdsBulk(tasks, marked.done, routeIds, false, route.label)!;
+    expect(cleared.done).toEqual(initial);
+    expect(cleared.undo.previous).toEqual(marked.done);
+    expect(cleared.undo.label).toBe(`Cleared ${route.label}`);
+    expect(undoAcquisitionTicks(cleared.undo)).toEqual(marked.done);
+    // Unknown ids are ignored; route bulk includes claim-less tasks.
+    const unknownRoute = routes.find((r) => r.id === 'unknown')!;
+    const unknownIds = unknownRoute.tasks.map((t) => t.id);
+    const unknownMarked = applyAcquisitionIdsBulk(tasks, [], [...unknownIds, 'bogus:id'], true, unknownRoute.label)!;
+    expect(unknownMarked.done).toEqual(sanitizeAcquisitionDone(unknownIds));
+    expect(setAcquisitionTaskIdsDone(tasks, [], ['bogus:id'], true)).toEqual([]);
+  });
+
+  it('formats full-build shopping, by-route and unknown copy texts with the locked remaining format', () => {
+    const { data, index } = testEnv();
+    const build = demoHkBuild();
+    const tasks = buildAcquisitionTasks(build, data, index);
+    const guide = buildAcquisitionGuide(build, data, index);
+    const done = [tasks[0]!.id];
+    const shopping = formatAcquisitionShoppingText(guide, 'Demo HK');
+    const shopLines = guide.shopping.reduce((sum, group) => sum + group.items.length, 0);
+    expect(shopping.split('\n')[0]).toBe(`Demo HK — Shopping list (${shopLines} lines · full build)`);
+    expect(shopping).toContain('Budget:');
+    expect(shopping).toContain(`${guide.totals.brimstone.toLocaleString('en-US')} Brimstone`);
+    expect(shopping).toContain(`${guide.totals.piety.toLocaleString('en-US')} Piety`);
+    expect(shopping).toContain('[Unlock]');
+    for (const group of guide.shopping) {
+      for (const item of group.items) {
+        expect(shopping).toContain(`- ${item.name} ${item.qty} — ${item.where}`.trimEnd());
+      }
+    }
+    // Shopping is the full-build budget: ticking tasks never changes it.
+    expect(formatAcquisitionShoppingText(guide, 'Demo HK')).toBe(formatAcquisitionShoppingText(guide, 'Demo HK'));
+    expect(formatAcquisitionShoppingText({ shopping: [], totals: guide.totals }, 'Demo HK')).toContain('No shopping items for this build.');
+
+    const byRoute = formatAcquisitionByRouteText(tasks, done, { buildName: 'Demo HK', data });
+    expect(byRoute.split('\n')[0]).toBe(`Demo HK — Acquisition by farm route (${tasks.length - 1} left)`);
+    expect(byRoute).toContain(`Reliquary — Relics (${tasks.filter((t) => acquisitionRouteIdForTask(t) === 'relic').length})`);
+    const firstLine = `- ${tasks[1]!.title}${tasks[1]!.qty ? ` ${tasks[1]!.qty}` : ''} · `;
+    expect(byRoute).toContain(firstLine);
+    expect(byRoute).not.toContain(`- ${tasks[0]!.title}${tasks[0]!.qty ? ` ${tasks[0]!.qty}` : ''} · `);
+    expect(formatAcquisitionByRouteText(tasks, tasks.map((t) => t.id), { buildName: 'Demo HK', data })).toContain('All caught up');
+
+    const unknown = formatAcquisitionUnknownText(tasks, [], { buildName: 'Demo HK', snapshot: '2026-12-19' });
+    expect(unknown.split('\n')[0]).toBe('Demo HK — Unknown sources (1 missing, 1 total · snapshot 2026-12-19)');
+    expect(unknown).toContain('No sources recorded — track manually; candidate for source enrichment:');
+    expect(unknown).toContain('- Sword ×2 · RD 1–25 · Story opening · 0 claims');
+    const unknownTicked = formatAcquisitionUnknownText(tasks, ['artifact-type:sword'], { buildName: 'Demo HK', snapshot: '2026-12-19' });
+    expect(unknownTicked).toContain('(0 missing, 1 total');
+    expect(unknownTicked).toContain('Tracked manually (ticked, 0 claims):');
+    expect(unknownTicked).toContain('- Sword ×2 · RD 1–25');
+
+    // Locked default Copy remaining format is unchanged.
+    const remaining = formatAcquisitionRemainingText(tasks, done, { buildName: 'Demo HK' });
+    expect(remaining.split('\n')[0]).toBe(`Demo HK — Acquisition remaining (${tasks.length - 1}/${tasks.length} left)`);
+    expect(remaining).toContain('\n\nStart · Unlock & perks\n');
+    expect(remaining).toContain(`- ${tasks[1]!.title}${tasks[1]!.qty ? ` ${tasks[1]!.qty}` : ''} · ${claimsSourceLabel(tasks[1]!.claims)}`);
   });
 });
 

@@ -200,6 +200,12 @@ export interface AcquisitionSourceSummary {
 export interface AcquisitionTask {
   /** Stable id: `type:normalized-key` (e.g. `creature:asura-bonebreaker`, `spell:flame-lash`). */
   id: string;
+  /**
+   * Additive Codex entity id derived from existing catalog lookups (e.g. `creature:smoke-devil`,
+   * `perk:hell-knight:...`). Omitted when the task has no single Codex entity (Artifact types,
+   * Nether slots). Display-only; ticks stay keyed by `id`.
+   */
+  entityId?: string;
   type: AcquisitionTaskType;
   category: AcquisitionCategory;
   title: string;
@@ -456,6 +462,7 @@ interface TaskSeed {
 
 interface TaskDraft {
   id: string;
+  entityId?: string;
   type: AcquisitionTaskType;
   category: AcquisitionCategory;
   title: string;
@@ -570,6 +577,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `${trait.class || '?'} trait${trait.doesNotStack ? ' · does not stack' : ''} · ${shortText(trait.text, 170)}`,
       phase: opts.phase,
     });
+    if (!d.entityId) d.entityId = trait.id;
     d.count += 1;
     addUse(d, opts.label);
     if (d.type === 'trait') {
@@ -633,6 +641,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `${spell.klass || '?'} spell · ${spell.charges ?? '?'} charges`,
       phase: opts.phase,
     });
+    if (!d.entityId) d.entityId = spell.id;
     d.count += 1;
     addUse(d, opts.role);
     addWhere(d, spellWhere(spell.acquisition ?? []));
@@ -657,6 +666,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `${primary.klass || '?'} · ${primary.race || '?'} race / family · innate ${primary.traitName || '?'}`,
       phase: primaryPhase,
     });
+    if (!pd.entityId) pd.entityId = primary.id;
     pd.count += 1;
     addUse(pd, `Party · Slot ${i + 1}`);
     addWhere(pd, creatureWhere(primary.acquisition ?? []));
@@ -676,6 +686,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
           subtitle: `${partner.klass || '?'} · ${partner.race || '?'} race / family · innate ${partner.traitName || '?'}`,
           phase: partnerPhase,
         });
+        if (!fd.entityId) fd.entityId = partner.id;
         fd.count += 1;
         addUse(fd, `Fusion partner for ${primary.name} · Slot ${i + 1}`);
         addWhere(fd, creatureWhere(partner.acquisition ?? []));
@@ -794,6 +805,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `${isStat ? 'Stat material' : mod.category === 'trick' ? 'Trick material' : 'Artifact material'} · ${mod.materialName}`,
       phase: opts.phase,
     });
+    if (!d.entityId) d.entityId = mod.id;
     d.count += 1;
     if (isStat) d.qtyKind = 'amber';
     addUse(d, opts.use);
@@ -864,6 +876,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `Spell Gem property · ${prop.materialName} jewel · ${prop.god} God Shop`,
       phase: opts.phase,
     });
+    if (!d.entityId) d.entityId = prop.id;
     d.count += 1;
     addUse(d, opts.use);
     addWhere(d, `${prop.god} God Shop — ${gemPropFavorLabel(prop)}`);
@@ -973,6 +986,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `Relic · ${relic.statBonus} · ${relic.title}`,
       phase: rank <= 30 ? 'poststory' : 'gate',
     });
+    if (!d.entityId) d.entityId = relic.id;
     const existingRank = d.count > 0 ? Number(d.qtyOverride?.replace(/[^0-9]/g, '') || 0) : 0;
     if (rank >= existingRank) {
       d.qtyOverride = `rank ${rank}`;
@@ -1014,6 +1028,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `Card set · Tier ${roman(targetTier)} · ${req} cards required`,
       phase,
     });
+    if (!d.entityId) d.entityId = card.id;
     d.count = Math.max(d.count, 1);
     d.qtyOverride = `×${req} cards`;
     addWhere(d, dropClaim ? shortClaimLabel(dropClaim) : `${card.family} card drops`);
@@ -1042,6 +1057,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `Guild target · rank ${rank} / 50${guild ? ` · ${guild.currency}` : ''}`,
       phase: 'guilds',
     });
+    if (!d.entityId && guild) d.entityId = `guild:${guild.id}`;
     d.count = Math.max(d.count, 1);
     d.qtyOverride = `rank ${rank}`;
     addWhere(d, 'Guilds (unlocked at RD 415+)');
@@ -1069,6 +1085,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `Specialization · ${spec.abbreviation}`,
       phase: 'unlock',
     });
+    if (!d.entityId) d.entityId = spec.id;
     d.count = Math.max(d.count, 1);
     addWhere(d, specWhere(spec));
     addClaims(d, spec.unlock ?? []);
@@ -1090,6 +1107,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `${spec?.name ?? perk.specName} perk · rank ${rank}`,
       phase: perk.ascension ? 'ascension' : 'unlock',
     });
+    if (!d.entityId) d.entityId = perk.id;
     d.count = Math.max(d.count, 1);
     d.qtyOverride = `${rank} rank${rank === 1 ? '' : 's'} · ${nf(cost)} pts`;
     addWhere(d, perk.ascension ? 'Specialization perk tree (after Ascension)' : 'Specialization perk tree');
@@ -1111,6 +1129,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: 'Specialization ascension gate',
       phase: 'ascension',
     });
+    if (!d.entityId && spec) d.entityId = spec.id;
     d.count = Math.max(d.count, 1);
     addWhere(d, 'Gate of the Gods (RD 240+)');
     addGate(d, 'Gate of the Gods · RD 240+');
@@ -1134,6 +1153,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       subtitle: `Anointment · from ${perk.specName}`,
       phase: 'guilds',
     });
+    if (!d.entityId) d.entityId = perk.id;
     d.count = Math.max(d.count, 1);
     addUse(d, 'Equipped Anointment');
     addWhere(d, where);
@@ -1176,6 +1196,7 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
     ].join(' ').toLowerCase();
     finalized.push({
       id: d.id,
+      ...(d.entityId ? { entityId: d.entityId } : {}),
       type: d.type,
       category,
       title,
@@ -1290,6 +1311,23 @@ export function acquisitionTaskSourceLines(task: AcquisitionTask, max = 2): stri
   return lines.slice(0, max);
 }
 
+/** Check or clear an arbitrary set of task ids; returns sanitized canonical ticks. */
+export function setAcquisitionTaskIdsDone(
+  tasks: readonly AcquisitionTask[],
+  done: readonly string[] | null | undefined,
+  taskIds: Iterable<string>,
+  checked: boolean,
+): string[] {
+  const valid = new Set(tasks.map((task) => task.id));
+  const target = new Set<string>();
+  for (const id of taskIds) if (valid.has(id)) target.add(id);
+  const current = sanitizeAcquisitionDone(done) ?? [];
+  const next = checked
+    ? [...current, ...target]
+    : current.filter((id) => !target.has(id));
+  return sanitizeAcquisitionDone(next) ?? [];
+}
+
 /** Check or clear every task in one route phase; returns sanitized canonical ticks. */
 export function setAcquisitionPhaseDone(
   tasks: readonly AcquisitionTask[],
@@ -1297,17 +1335,40 @@ export function setAcquisitionPhaseDone(
   phase: GuidePhaseId,
   checked: boolean,
 ): string[] {
-  const phaseIds = new Set(tasks.filter((task) => task.phase === phase).map((task) => task.id));
-  const current = sanitizeAcquisitionDone(done) ?? [];
-  const next = checked
-    ? [...current, ...phaseIds]
-    : current.filter((id) => !phaseIds.has(id));
-  return sanitizeAcquisitionDone(next) ?? [];
+  return setAcquisitionTaskIdsDone(
+    tasks,
+    done,
+    tasks.filter((task) => task.phase === phase).map((task) => task.id),
+    checked,
+  );
 }
 
 export interface AcquisitionBulkResult {
   done: string[];
   undo: { label: string; previous: string[] };
+}
+
+/**
+ * Mark done / Clear any task-id set (phase, farm route, selection) and capture the
+ * exact previous ticks for the single-step Undo. Returns null when nothing changes.
+ */
+export function applyAcquisitionIdsBulk(
+  tasks: readonly AcquisitionTask[],
+  done: readonly string[] | null | undefined,
+  taskIds: Iterable<string>,
+  checked: boolean,
+  label: string,
+): AcquisitionBulkResult | null {
+  const previous = sanitizeAcquisitionDone(done) ?? [];
+  const next = setAcquisitionTaskIdsDone(tasks, previous, taskIds, checked);
+  if (sameAcquisitionDone(previous, next)) return null;
+  return {
+    done: next,
+    undo: {
+      label: checked ? `Marked ${label} done` : `Cleared ${label}`,
+      previous,
+    },
+  };
 }
 
 /**
@@ -1320,18 +1381,15 @@ export function applyAcquisitionPhaseBulk(
   phase: GuidePhaseId,
   checked: boolean,
 ): AcquisitionBulkResult | null {
-  const previous = sanitizeAcquisitionDone(done) ?? [];
-  const next = setAcquisitionPhaseDone(tasks, previous, phase, checked);
-  if (sameAcquisitionDone(previous, next)) return null;
   const meta = GUIDE_PHASES.find((item) => item.id === phase);
   const title = meta?.title ?? phase;
-  return {
-    done: next,
-    undo: {
-      label: checked ? `Marked ${title} done` : `Cleared ${title}`,
-      previous,
-    },
-  };
+  return applyAcquisitionIdsBulk(
+    tasks,
+    done,
+    tasks.filter((task) => task.phase === phase).map((task) => task.id),
+    checked,
+    title,
+  );
 }
 
 /** Restore the exact previous tick list captured by a bulk (or single) action. */
