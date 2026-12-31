@@ -1,4 +1,4 @@
-import { Download, Smartphone, ShieldCheck } from 'lucide-react';
+import { Download, Smartphone } from 'lucide-react';
 import type { BuildsSnapshot } from '../../lib/buildsIdb';
 import { estimateBuildsSnapshotBytes, snapshotReasonLabel } from '../../lib/buildsIdb';
 import type { InstallHintContent, InstallPromptState } from '../../lib/storageHints';
@@ -57,27 +57,34 @@ export function SnapshotsList({ snapshots, loaded, busyId, onRestore }: Snapshot
 export interface BrowserStorageCardProps {
   estimate: BrowserStorageEstimate | null;
   persistStatus: BrowserPersistState | null;
-  canProtect: boolean;
-  busy: boolean;
-  note: string | null;
-  onProtect: () => void;
 }
 
-/** Browser-reported storage estimate + persistent-storage protection controls. */
-export function BrowserStorageCard({
-  estimate, persistStatus, canProtect, busy, note, onProtect,
-}: BrowserStorageCardProps) {
+/** Plain-language explanation of the automatic persistent-storage status. */
+export function persistStatusExplanation(status: BrowserPersistState | null): string {
+  if (status === 'protected') {
+    return 'The browser keeps this site\'s local data and will not evict it when device space is low. Requested automatically — no action needed.';
+  }
+  if (status === 'unprotected') {
+    return 'The browser has not granted persistent storage yet. The app asks automatically at launch, after your first interaction and after your first saved build; the browser makes the final decision, so local data may still be evicted if device space is very low.';
+  }
+  if (status === 'unsupported') {
+    return 'This browser does not support persistent storage. Local builds remain in this browser until you clear site data — export a backup to keep them safe.';
+  }
+  return 'Checking whether the browser keeps local data protected… The app asks automatically at launch.';
+}
+
+/** Browser-reported storage estimate + honest automatic persistent-storage status (no toggle). */
+export function BrowserStorageCard({ estimate, persistStatus }: BrowserStorageCardProps) {
   const supported = estimate?.supported === true;
   const percent = estimate?.percent ?? 0;
   const statusLabel = browserPersistStatusLabel(persistStatus);
-  const protectDisabled = busy || !canProtect || persistStatus === 'protected';
   return (
     <div className="settings-usage settings-browser-storage" role="group" aria-label="Browser storage" data-browser-storage>
       <div className="settings-usage-head">
         <span className="settings-usage-title">Browser storage</span>
         <InfoTip label="Browser storage">
           Browser-reported estimate from the Storage API (IndexedDB, Cache Storage and service worker data).
-          Coverage varies by browser and may exclude localStorage, which has its own estimate beside this one.
+          Coverage varies by browser and may exclude localStorage, which has its own estimate under Advanced storage details.
         </InfoTip>
         <span className="settings-usage-value">
           {!estimate
@@ -108,24 +115,24 @@ export function BrowserStorageCard({
           : 'Browser-reported estimate (IndexedDB, caches; may exclude localStorage).'}
       </p>
       <div className="settings-persist-row">
-        <span className="settings-persist-status">
-          {statusLabel}
-          <InfoTip label="Storage protection">
-            Asks the browser to keep this site&apos;s local data (saved builds, snapshots and caches) from being evicted
-            when device space is low. Chromium decides automatically or by heuristic, Firefox shows a permission prompt,
-            and Safari usually grants only to installed apps. Protection does not increase the storage quota.
-          </InfoTip>
-        </span>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost settings-protect-btn"
-          onClick={onProtect}
-          disabled={protectDisabled}
+        <span className="settings-persist-label">Storage protection</span>
+        <span
+          className={`settings-persist-status is-${persistStatus ?? 'unknown'}`}
+          data-persist-status={persistStatus ?? 'unknown'}
         >
-          <ShieldCheck size={13} aria-hidden="true" /> {busy ? 'Requesting…' : 'Protect storage'}
-        </button>
+          {statusLabel}
+        </span>
+        <InfoTip label="Storage protection">
+          Persistent storage asks the browser to keep this site&apos;s local data (saved builds, snapshots and caches)
+          from being evicted when device space is low. The app requests it automatically at launch, after your first
+          interaction and after your first saved build. Chromium decides automatically or by heuristic, Firefox may
+          show a permission prompt, and Safari usually grants only to installed apps. Protection does not increase the
+          storage quota.
+        </InfoTip>
       </div>
-      {note ? <p className="settings-hint settings-persist-note" role="status">{note}</p> : null}
+      <p className="settings-hint settings-persist-explain" data-persist-explain>
+        {persistStatusExplanation(persistStatus)}
+      </p>
     </div>
   );
 }
@@ -161,7 +168,7 @@ export function InstallAppCard({
         </span>
         <InfoTip label="Install app">
           Installing adds Siralim Atlas to your home screen or dock with its own window. If the browser offers an install
-          prompt, Install app opens it. On Safari / iOS the steps are shown instead. Always export a backup or turn on
+          prompt, Install app opens it. On Safari / iOS the steps are shown instead. Always export a backup or use
           cloud backup first — a newly installed Safari app starts with separate, empty storage.
         </InfoTip>
         <span className="settings-usage-value settings-install-status">

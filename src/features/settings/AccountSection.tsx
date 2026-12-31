@@ -3,7 +3,7 @@ import { User } from 'lucide-react';
 import { formatDateTime } from '../../lib/format';
 import { useAccountSyncSummary, useCloudSync } from '../account/CloudSyncProvider';
 import { SettingsSectionHeader } from './SettingsControls';
-import { settingsSectionDomId } from './settingsSections';
+import { settingsSectionDomId, settingsSectionPath } from './settingsSections';
 
 /** Settings → Account & sync: compact status + link to the full /profile page. */
 export function AccountSection() {
@@ -22,8 +22,8 @@ export function AccountSection() {
         icon={<User size={14} />}
         title="Account & sync"
         titleId="settings-account-heading"
-        helper="Optional profile and cloud build sync."
-        tip="Accounts are optional; signing in syncs builds across devices."
+        helper="Optional cloud backup account, profile and sync."
+        tip="Accounts are optional; signing in enables cloud backup and syncing builds across devices."
       />
 
       <dl className="settings-facts">
@@ -59,6 +59,9 @@ export function AccountSection() {
       <div className="settings-actions">
         <Link className="btn btn-sm btn-gold" to="/profile">
           <User size={13} aria-hidden="true" /> {signedIn ? 'Open profile & sync' : 'Sign in or create account'}
+        </Link>
+        <Link className="btn btn-sm btn-ghost" to={settingsSectionPath('storage')}>
+          Storage &amp; backup
         </Link>
       </div>
     </section>

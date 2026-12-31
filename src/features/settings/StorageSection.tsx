@@ -1,14 +1,15 @@
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Cloud, Database, Download, FileJson, HardDrive, Sparkles, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Cloud, Database, Download, FileJson, Sparkles, Trash2, Upload } from 'lucide-react';
 import { Modal } from '../../components/ui';
 import { useBuilds, useBuildsPersistenceMode } from '../../lib/store';
 import type { Build } from '../../lib/types';
 import { readSaveIndicatorFromStorage } from '../../lib/saveStatus';
 import {
-  dismissInstallHint, ensureInstallPromptCapture, getInstallHintContent, getInstallPromptSnapshot,
-  initInstallPromptCapture, isInstallHintDismissed, promptInstallApp, subscribeInstallPrompt,
+  dismissInstallHint, ensureAutoPersistenceBoot, ensureInstallPromptCapture, getAutoPersistSnapshot,
+  getInstallHintContent, getInstallPromptSnapshot, initInstallPromptCapture, isInstallHintDismissed,
+  promptInstallApp, subscribeAutoPersist, subscribeInstallPrompt,
 } from '../../lib/storageHints';
 import { useCloudSync } from '../account/CloudSyncProvider';
 import { describeCloudStatus, formatResetsAt } from '../account/accountHelpers';
@@ -36,8 +37,8 @@ import {
   readIdbStorageStats, readLocalStorageUsage, readSessionStorageStats, readSpriteCacheNames,
   readStorageBreakdown, mergeStorageBreakdownWithIdb, resetSettingsKeepBuilds,
   restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotLocalKeys, snapshotSessionKeys, writeLastExport,
-  EXPORT_REMINDER_DAYS, canRequestPersistentStorage, getBrowserStorageManager,
-  readBrowserPersistStatus, readBrowserStorageEstimate, readExportReminder, requestPersistentStorage,
+  EXPORT_REMINDER_DAYS, getBrowserStorageManager,
+  readBrowserPersistStatus, readBrowserStorageEstimate, readExportReminder,
   type BrowserPersistState, type BrowserStorageEstimate, type IdbStorageStats, type StorageGroupStats,
   type StorageTableGroupId,
 } from './settingsDataTools';
@@ -89,6 +90,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const saveStatusesRef = useRef(saveStatuses);
   saveStatusesRef.current = saveStatuses;
   const installState = useSyncExternalStore(subscribeInstallPrompt, getInstallPromptSnapshot, getInstallPromptSnapshot);
+  const autoPersist = useSyncExternalStore(subscribeAutoPersist, getAutoPersistSnapshot, getAutoPersistSnapshot);
   const [hintDismissed, setHintDismissed] = useState(() => isInstallHintDismissed());
   const [showDismissedHint, setShowDismissedHint] = useState(false);
   const [installBusy, setInstallBusy] = useState(false);
@@ -113,10 +115,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const [deleteAllNote, setDeleteAllNote] = useState<string | null>(null);
   const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
   const [browserEstimate, setBrowserEstimate] = useState<BrowserStorageEstimate | null>(null);
-  const [persistStatus, setPersistStatus] = useState<BrowserPersistState | null>(null);
-  const [canProtect, setCanProtect] = useState(false);
-  const [persistBusy, setPersistBusy] = useState(false);
-  const [persistNote, setPersistNote] = useState<string | null>(null);
+  const [checkedPersistStatus, setCheckedPersistStatus] = useState<BrowserPersistState | null>(null);
   const [snapshots, setSnapshots] = useState<BuildsSnapshot[]>([]);
   const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<BuildsSnapshot | null>(null);
@@ -151,17 +150,15 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const refreshBrowserStorage = useCallback(async () => {
     try {
       const manager = getBrowserStorageManager();
-      setCanProtect(canRequestPersistentStorage(manager));
       const [estimate, status] = await Promise.all([
         readBrowserStorageEstimate(manager),
         readBrowserPersistStatus(manager),
       ]);
       setBrowserEstimate(estimate);
-      setPersistStatus(status);
+      setCheckedPersistStatus(status);
     } catch {
       setBrowserEstimate({ supported: false, usageBytes: null, quotaBytes: null, percent: null });
-      setPersistStatus('unsupported');
-      setCanProtect(false);
+      setCheckedPersistStatus('unsupported');
     }
   }, []);
 
@@ -183,7 +180,11 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   }), []);
 
-  useEffect(() => ensureInstallPromptCapture(), []);
+  useEffect(() => {
+    ensureInstallPromptCapture();
+    // Boot idempotently shares the app-wide auto-persist attempt (once per app load).
+    void ensureAutoPersistenceBoot();
+  }, []);
 
   // Light tick so journal/save indicator + relative cloud status stay current while Settings is open.
   useEffect(() => {
@@ -259,6 +260,9 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     daily: cloud.daily,
     now: nowMs,
   });
+  const persistStatus: BrowserPersistState | null = autoPersist.status !== 'unknown'
+    ? autoPersist.status
+    : checkedPersistStatus;
   const healthTiles = buildStorageHealthTiles({
     saveIndicator,
     persistStatus,
@@ -688,30 +692,6 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     }
   };
 
-  const handleProtect = async () => {
-    if (persistBusy) return;
-    setPersistBusy(true);
-    setPersistNote(null);
-    try {
-      const result = await requestPersistentStorage();
-      if (result === 'granted') {
-        setPersistNote('Storage protected — the browser keeps local data when space is low.');
-        onNotify({ message: 'Storage protected.' });
-      } else if (result === 'denied') {
-        setPersistNote('Browser declined persistent storage; data may be evicted if the device runs low on space.');
-        onNotify({ message: 'Browser declined persistent storage.' });
-      } else {
-        setPersistNote('Persistent storage is not supported in this browser.');
-        onNotify({ message: 'Persistent storage is not supported in this browser.' });
-      }
-      await refreshBrowserStorage();
-    } catch {
-      setPersistNote('Could not request persistent storage.');
-    } finally {
-      setPersistBusy(false);
-    }
-  };
-
   const openRestoreSnapshot = (snapshot: BuildsSnapshot) => {
     setRestoreError(null);
     setRestoreTarget(snapshot);
@@ -760,7 +740,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         icon={<Database size={14} />}
         title="Storage & backup"
         titleId="settings-storage-heading"
-        helper="Storage Health: local saves, copies, off-device backup, browser storage and cleanup."
+        helper="Local saves, snapshots, backup files, cloud backup and browser storage."
         tip="Backups include saved builds and essential preferences only; importing replaces local builds and preferences and ignores excluded legacy entries."
       />
 
@@ -769,7 +749,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           <div className="settings-health-title">
             <span className="settings-health-eyebrow">Storage Health</span>
             <span className="settings-health-sub">
-              Your builds are saved locally first, then optionally backed up off-device.
+              Builds save on this device first. Export a backup file or use cloud backup for an off-device copy.
             </span>
           </div>
           <span className={`settings-health-chip is-${saveIndicator.tone}`} data-save-indicator={saveIndicator.kind} role="status">
@@ -795,48 +775,22 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
         </div>
       </div>
 
-      <div className="settings-storage-summary" role="group" aria-label="Local data summary">
-        <div className="settings-summary-cell">
-          <span className="settings-summary-label">Saved builds</span>
-          <span className="settings-summary-value">{builds.length}</span>
-        </div>
-        <div className="settings-summary-cell">
-          <span className="settings-summary-label">Preferences</span>
-          <span className="settings-summary-value">{breakdown.prefCount}</span>
-        </div>
-        <div className="settings-summary-cell">
-          <span className="settings-summary-label">Total size</span>
-          <span className="settings-summary-value">{formatBytes(breakdown.totalBytes)}</span>
-        </div>
-        <div className="settings-summary-cell" data-last-export>
-          <span className="settings-summary-label settings-summary-label-tip">
-            Last export
-            <InfoTip label="Last export reminder">
-              Backups are marked overdue when never exported or older than {EXPORT_REMINDER_DAYS} days.
-              Export backup downloads a JSON file with your saved builds and essential preferences;
-              importing it replaces local builds and preferences.
-            </InfoTip>
-          </span>
-          <span className="settings-summary-value">{formatDateTime(lastExport)}</span>
-          {exportReminder.warning ? (
-            <span className="settings-summary-warn">
-              <AlertTriangle size={11} aria-hidden="true" />
-              {exportReminder.warning}
-            </span>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="settings-subblock settings-local-copies" data-local-copies>
-        <div className="settings-sub-label">
-          Local copies
+      <section
+        className="settings-block settings-local-copies"
+        id="settings-storage-local"
+        data-local-copies
+        aria-labelledby="settings-storage-local-title"
+      >
+        <div className="settings-block-head">
+          <span className="settings-block-step" aria-hidden="true">1</span>
+          <h3 id="settings-storage-local-title">On this device</h3>
           <span className="settings-local-copies-meta">
             {pluralize(builds.length, 'build')} · {snapshotsLoaded ? `${snapshots.length} of ${BUILDS_SNAPSHOT_LIMIT} snapshots` : 'loading snapshots…'}
           </span>
         </div>
-        <p className="settings-hint">
-          Stored on this device ({persistenceModeLabel(persistenceMode)}). Snapshots are rolling local
-          copies that restore the whole library after an accidental change, delete or import.
+        <p className="settings-block-desc">
+          Saved builds and rolling snapshots live in this browser ({persistenceModeLabel(persistenceMode)}).
+          Restore a snapshot to roll back an accidental change, delete or import.
         </p>
         <div className="settings-snapshots" data-settings-snapshots>
           <div className="settings-sub-label">
@@ -858,20 +812,34 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
             onRestore={openRestoreSnapshot}
           />
         </div>
-      </div>
+      </section>
 
-      <div className="settings-subblock settings-offdevice" data-offdevice-backup>
-        <div className="settings-sub-label">
-          Off-device backup
+      <section
+        className="settings-block settings-offdevice"
+        id="settings-storage-backup"
+        data-offdevice-backup
+        aria-labelledby="settings-storage-backup-title"
+      >
+        <div className="settings-block-head">
+          <span className="settings-block-step" aria-hidden="true">2</span>
+          <h3 id="settings-storage-backup-title">Backup &amp; restore</h3>
           <InfoTip label="Off-device backup">
             A backup file stays safe if this device is lost. Cloud backup (optional account) keeps a copy in your
             account with limited free-tier storage. Both are separate from local snapshots.
           </InfoTip>
         </div>
+        <p className="settings-block-desc">
+          Keep a copy off this device: download a backup file or use optional cloud backup. Local snapshots above remain on this device.
+        </p>
         <div className="settings-offdevice-grid">
-          <div className="settings-usage settings-export-card">
+          <div className="settings-usage settings-export-card" data-last-export>
             <div className="settings-usage-head">
               <span className="settings-usage-title">Backup file</span>
+              <InfoTip label="Last export reminder">
+                Backups are marked overdue when never exported or older than {EXPORT_REMINDER_DAYS} days.
+                Export now downloads a JSON file with your saved builds and essential preferences;
+                importing it replaces local builds and preferences.
+              </InfoTip>
               <span className="settings-usage-value">
                 {lastExport ? `Last export ${formatDateTime(lastExport)}` : 'Never exported'}
               </span>
@@ -884,11 +852,23 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
               <p className="settings-hint">Backup export is current (within {EXPORT_REMINDER_DAYS} days).</p>
             )}
             <div className="settings-actions">
-              <button type="button" className="btn btn-sm btn-gold" onClick={handleExport} aria-label="Export backup now">
+              <button type="button" className="btn btn-gold" onClick={handleExport} aria-label="Export backup now">
                 <Download size={13} aria-hidden="true" /> Export now
               </button>
-              <span className="settings-hint">JSON file with saved builds + essential preferences.</span>
+              <button type="button" className="btn btn-ghost" onClick={openFilePicker} disabled={applying}>
+                <Upload size={13} aria-hidden="true" /> Import backup
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="sr-only"
+                tabIndex={-1}
+                aria-label="Choose backup file"
+                onChange={(e) => { void onImportFile(e); }}
+              />
             </div>
+            <p className="settings-hint">JSON file with saved builds + essential preferences. Excludes caches, optimizer results, receipts, drafts and session data.</p>
           </div>
 
           <div className="settings-usage settings-cloud-health" data-cloud-health>
@@ -998,50 +978,203 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
             )}
           </div>
         </div>
-      </div>
 
-      <div className="settings-subblock">
-        <div className="settings-sub-label">Browser storage</div>
-        <div className="settings-usage-grid">
-        <div className="settings-usage" role="group" aria-label="Estimated localStorage usage">
-          <div className="settings-usage-head">
-            <span className="settings-usage-title">Estimated localStorage usage</span>
-            <InfoTip label="Estimated localStorage usage">
-              Browsers enforce different localStorage quotas (about 5 million characters, estimated
-              here as ~10.0 MB at 2 bytes per character). Usage is estimated at 2 bytes per character
-              across every local key on this site. Saved builds, snapshots and caches live in
-              IndexedDB and don&apos;t use this quota.
-            </InfoTip>
-            <span className="settings-usage-value">
-              {formatBytes(usage.usedBytes)} of ~{formatBytes(usage.quotaBytes)} ({usage.percent}%)
-            </span>
-          </div>
-          <div
-            className="settings-usage-bar"
-            role="progressbar"
-            aria-label="Estimated localStorage usage"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={usage.percent}
-          >
-            <span
-              className={`settings-usage-fill${usage.percent >= 90 ? ' is-high' : usage.percent >= 75 ? ' is-warn' : ''}`}
-              style={{ width: `${Math.max(0, Math.min(100, usage.percent))}%` }}
-            />
-          </div>
-          <p className="settings-hint">
-            Estimated quota ~{usage.quotaChars.toLocaleString('en-US')} chars (~{formatBytes(usage.quotaBytes)} at 2 bytes per character; binary units, browser-dependent). Saved builds and snapshots live in IndexedDB and don&apos;t use this quota.
+        {notice ? <p className="settings-status" role="status">{notice}</p> : null}
+        {error ? (
+          <p className="settings-error" role="alert">
+            <AlertTriangle size={13} aria-hidden="true" /> <span>{error}</span>
           </p>
+        ) : null}
+
+        {importPreview ? (
+          <div className="settings-preview" role="group" aria-label="Import preview">
+            <div className="settings-preview-head">
+              <FileJson size={15} aria-hidden="true" />
+              <strong>{importPreview.fileName}</strong>
+            </div>
+            <p className="settings-preview-meta">
+              {backupSummaryLine(importPreview.summary)} · exported {importDate}
+              {importPreview.summary.appVersion ? ` · app ${importPreview.summary.appVersion}` : ''}
+            </p>
+            {importNames ? <p className="settings-preview-names">{importNames}</p> : null}
+            {importPreview.ignoredPrefCount > 0 ? (
+              <p className="settings-hint">
+                {pluralize(importPreview.ignoredPrefCount, 'excluded entry', 'excluded entries')} from an older backup will be ignored.
+              </p>
+            ) : null}
+            <p className="settings-warn">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>Importing replaces all local builds and preferences on this device.</span>
+            </p>
+            <div className="settings-actions">
+              <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmImport(); }} disabled={applying}>
+                {applying ? 'Replacing…' : 'Replace local data'}
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={cancelImport} disabled={applying}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section
+        className="settings-block"
+        id="settings-storage-browser"
+        aria-labelledby="settings-storage-browser-title"
+      >
+        <div className="settings-block-head">
+          <span className="settings-block-step" aria-hidden="true">3</span>
+          <h3 id="settings-storage-browser-title">Browser storage &amp; cleanup</h3>
         </div>
-        <BrowserStorageCard
-          estimate={browserEstimate}
-          persistStatus={persistStatus}
-          canProtect={canProtect}
-          busy={persistBusy}
-          note={persistNote}
-          onProtect={() => { void handleProtect(); }}
-        />
+        <p className="settings-block-desc">
+          Space used in this browser, automatic storage protection, and safe cleanup.
+          Cleanup keeps saved builds, snapshots, receipts and account data.
+        </p>
+        <BrowserStorageCard estimate={browserEstimate} persistStatus={persistStatus} />
+        <div className="settings-cleanup-list" role="group" aria-label="Storage cleanup">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Free space safely</div>
+              <div className="settings-row-sub">Clears regenerable caches, picker memory and stale entries; saved builds, snapshots, receipts and account data stay.</div>
+            </div>
+            <div className="settings-row-actions">
+              <button type="button" className="btn btn-sm" onClick={() => { void handleFreeSpace(); }} disabled={freeBusy || applying}>
+                <Sparkles size={13} aria-hidden="true" /> {freeBusy ? 'Freeing…' : 'Free space safely'}
+              </button>
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Clear optimizer data</div>
+              <div className="settings-row-sub">Clears optimizer jobs, results and saved configs; other data stays.</div>
+            </div>
+            <div className="settings-row-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => { void handleClearOptimizerData(); }}
+                disabled={optimizerBusy || applying}
+              >
+                <Trash2 size={13} aria-hidden="true" /> {optimizerBusy ? 'Clearing…' : 'Clear optimizer data'}
+              </button>
+            </div>
+          </div>
         </div>
+        <details className="settings-advanced-storage" data-advanced-storage>
+          <summary>Advanced storage details</summary>
+          <div className="settings-advanced-body">
+            <p className="settings-hint">
+              Estimated localStorage usage and per-group local data. Saved builds and snapshots live in IndexedDB and do not use the localStorage quota.
+            </p>
+            <div className="settings-usage" role="group" aria-label="Estimated localStorage usage">
+              <div className="settings-usage-head">
+                <span className="settings-usage-title">Estimated localStorage usage</span>
+                <InfoTip label="Estimated localStorage usage">
+                  Browsers enforce different localStorage quotas (about 5 million characters, estimated
+                  here as ~10.0 MB at 2 bytes per character). Usage is estimated at 2 bytes per character
+                  across every local key on this site. Saved builds, snapshots and caches live in
+                  IndexedDB and don&apos;t use this quota.
+                </InfoTip>
+                <span className="settings-usage-value">
+                  {formatBytes(usage.usedBytes)} of ~{formatBytes(usage.quotaBytes)} ({usage.percent}%)
+                </span>
+              </div>
+              <div
+                className="settings-usage-bar"
+                role="progressbar"
+                aria-label="Estimated localStorage usage"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={usage.percent}
+              >
+                <span
+                  className={`settings-usage-fill${usage.percent >= 90 ? ' is-high' : usage.percent >= 75 ? ' is-warn' : ''}`}
+                  style={{ width: `${Math.max(0, Math.min(100, usage.percent))}%` }}
+                />
+              </div>
+              <p className="settings-hint">
+                Estimated quota ~{usage.quotaChars.toLocaleString('en-US')} chars (~{formatBytes(usage.quotaBytes)} at 2 bytes per character; binary units, browser-dependent). Saved builds and snapshots live in IndexedDB and don&apos;t use this quota.
+              </p>
+            </div>
+            <div className="settings-sub-label">Local data by group</div>
+            <div className="settings-table-wrap">
+              <table className="settings-data-table" aria-label="Local data by group">
+                <thead>
+                  <tr>
+                    <th scope="col">Group</th>
+                    <th scope="col">Items</th>
+                    <th scope="col">Size</th>
+                    <th scope="col" className="settings-col-action">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tableRows.map((row) => (
+                    <Fragment key={row.id}>
+                      <tr data-storage-group={row.id}>
+                        <td>
+                          <div className="settings-group-name">{row.label}</div>
+                          <div className="settings-group-desc">{row.description}</div>
+                        </td>
+                        <td className="settings-mono">{row.countLabel}</td>
+                        <td className="settings-mono">{row.sizeLabel}</td>
+                        <td className="settings-col-action">
+                          {row.clearable ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => setConfirming(row.id)}
+                              disabled={!row.canClear || applying || cacheBusy}
+                              aria-label={`Clear ${row.label}`}
+                            >
+                              Clear
+                            </button>
+                          ) : (
+                            <span className="settings-table-muted">{row.id === 'account' ? 'Kept' : 'Browser'}</span>
+                          )}
+                        </td>
+                      </tr>
+                      {confirming === row.id && row.clearable ? (
+                        <tr className="settings-confirm-row">
+                          <td colSpan={4}>
+                            <InlineConfirm
+                              open
+                              onOpenChange={(open) => { if (!open) setConfirming(null); }}
+                              label="Clear"
+                              question={row.id === 'sprites' ? 'Clear cached sprite images?' : `Clear ${row.label}?`}
+                              confirmLabel={row.id === 'sprites' ? 'Clear cache' : 'Clear'}
+                              tone="danger"
+                              busy={row.id === 'sprites' ? cacheBusy : false}
+                              onConfirm={async () => {
+                                if (row.id === 'sprites') await handleClearSprites();
+                                else handleClearRow(row);
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {cacheNote ? <p className="settings-hint" role="status">{cacheNote}</p> : null}
+          </div>
+        </details>
+      </section>
+
+      <section
+        className="settings-block"
+        id="settings-storage-install"
+        aria-labelledby="settings-storage-install-title"
+      >
+        <div className="settings-block-head">
+          <span className="settings-block-step" aria-hidden="true">4</span>
+          <h3 id="settings-storage-install-title">Install as an app</h3>
+        </div>
+        <p className="settings-block-desc">
+          Use Siralim Atlas in its own window on this device. Back up or sync your builds first so the installed app can restore them.
+        </p>
         <InstallAppCard
           install={installState}
           hint={installHint}
@@ -1053,140 +1186,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
           onDismissHint={handleDismissInstallHint}
           onShowHint={() => setShowDismissedHint(true)}
         />
-      </div>
-
-      <div className="settings-actions settings-backup-actions">
-        <button type="button" className="btn btn-gold" onClick={handleExport}>
-          <Download size={14} aria-hidden="true" /> Export backup
-        </button>
-        <button type="button" className="btn btn-ghost" onClick={openFilePicker} disabled={applying}>
-          <Upload size={14} aria-hidden="true" /> Import backup
-        </button>
-        <button type="button" className="btn btn-gold" onClick={() => { void handleFreeSpace(); }} disabled={freeBusy || applying}>
-          <Sparkles size={14} aria-hidden="true" /> {freeBusy ? 'Freeing…' : 'Free space safely'}
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => { void handleClearOptimizerData(); }}
-          disabled={optimizerBusy || applying}
-        >
-          <Trash2 size={14} aria-hidden="true" /> {optimizerBusy ? 'Clearing…' : 'Clear optimizer data'}
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          className="sr-only"
-          tabIndex={-1}
-          aria-label="Choose backup file"
-          onChange={(e) => { void onImportFile(e); }}
-        />
-        <span className="settings-hint">Excludes caches, optimizer results, receipts, drafts and session data.</span>
-      </div>
-
-      {notice ? <p className="settings-status" role="status">{notice}</p> : null}
-      {error ? (
-        <p className="settings-error" role="alert">
-          <AlertTriangle size={13} aria-hidden="true" /> <span>{error}</span>
-        </p>
-      ) : null}
-
-      {importPreview ? (
-        <div className="settings-preview" role="group" aria-label="Import preview">
-          <div className="settings-preview-head">
-            <FileJson size={15} aria-hidden="true" />
-            <strong>{importPreview.fileName}</strong>
-          </div>
-          <p className="settings-preview-meta">
-            {backupSummaryLine(importPreview.summary)} · exported {importDate}
-            {importPreview.summary.appVersion ? ` · app ${importPreview.summary.appVersion}` : ''}
-          </p>
-          {importNames ? <p className="settings-preview-names">{importNames}</p> : null}
-          {importPreview.ignoredPrefCount > 0 ? (
-            <p className="settings-hint">
-              {pluralize(importPreview.ignoredPrefCount, 'excluded entry', 'excluded entries')} from an older backup will be ignored.
-            </p>
-          ) : null}
-          <p className="settings-warn">
-            <AlertTriangle size={13} aria-hidden="true" />
-            <span>Importing replaces all local builds and preferences on this device.</span>
-          </p>
-          <div className="settings-actions">
-            <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmImport(); }} disabled={applying}>
-              {applying ? 'Replacing…' : 'Replace local data'}
-            </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={cancelImport} disabled={applying}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="settings-subblock">
-        <div className="settings-sub-label">Local data by group</div>
-        <div className="settings-table-wrap">
-          <table className="settings-data-table" aria-label="Local data by group">
-            <thead>
-              <tr>
-                <th scope="col">Group</th>
-                <th scope="col">Items</th>
-                <th scope="col">Size</th>
-                <th scope="col" className="settings-col-action">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tableRows.map((row) => (
-                <Fragment key={row.id}>
-                  <tr data-storage-group={row.id}>
-                    <td>
-                      <div className="settings-group-name">{row.label}</div>
-                      <div className="settings-group-desc">{row.description}</div>
-                    </td>
-                    <td className="settings-mono">{row.countLabel}</td>
-                    <td className="settings-mono">{row.sizeLabel}</td>
-                    <td className="settings-col-action">
-                      {row.clearable ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => setConfirming(row.id)}
-                          disabled={!row.canClear || applying || cacheBusy}
-                          aria-label={`Clear ${row.label}`}
-                        >
-                          Clear
-                        </button>
-                      ) : (
-                        <span className="settings-table-muted">{row.id === 'account' ? 'Kept' : 'Browser'}</span>
-                      )}
-                    </td>
-                  </tr>
-                  {confirming === row.id && row.clearable ? (
-                    <tr className="settings-confirm-row">
-                      <td colSpan={4}>
-                        <InlineConfirm
-                          open
-                          onOpenChange={(open) => { if (!open) setConfirming(null); }}
-                          label="Clear"
-                          question={row.id === 'sprites' ? 'Clear cached sprite images?' : `Clear ${row.label}?`}
-                          confirmLabel={row.id === 'sprites' ? 'Clear cache' : 'Clear'}
-                          tone="danger"
-                          busy={row.id === 'sprites' ? cacheBusy : false}
-                          onConfirm={async () => {
-                            if (row.id === 'sprites') await handleClearSprites();
-                            else handleClearRow(row);
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {cacheNote ? <p className="settings-hint" role="status">{cacheNote}</p> : null}
-      </div>
+      </section>
 
       <details className="settings-danger-zone">
         <summary>

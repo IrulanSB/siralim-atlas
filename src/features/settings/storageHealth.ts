@@ -56,7 +56,11 @@ export function buildStorageHealthTiles(input: StorageHealthTileInput): StorageH
       value: browserPersistStatusLabel(input.persistStatus),
       detail: input.persistStatus === 'protected'
         ? 'Browser granted persistent storage; local data is kept when space is low.'
-        : 'Use Protect storage below to ask the browser to keep local data.',
+        : input.persistStatus === 'unsupported'
+          ? 'This browser does not support persistent storage; export a backup to keep builds safe.'
+          : input.persistStatus === 'unprotected'
+            ? 'Not granted yet; the app asks automatically at launch and after your first interaction or save.'
+            : 'Requested automatically at launch; checking browser support.',
       tone: input.persistStatus === 'protected' ? 'ok' : input.persistStatus === 'unsupported' ? 'idle' : 'warn',
     },
     {

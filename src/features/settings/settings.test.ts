@@ -48,13 +48,15 @@ import {
   createBuildsSnapshot, createMemoryBuildsBackend, listBuildsSnapshots, replaceAllBuildsInDb,
   resetBuildsIdbForTests, setBuildsIdbBackendForTests, type BuildsSnapshot,
 } from '../../lib/buildsIdb';
-import { BrowserStorageCard, InstallAppCard, SnapshotsList } from './storageCards';
+import { BrowserStorageCard, InstallAppCard, SnapshotsList, persistStatusExplanation } from './storageCards';
 import {
-  STORAGE_PERSIST_ASKED_KEY, INSTALL_HINT_DISMISSED_KEY, detectInstallPlatform, dismissInstallHint,
+  AUTO_PERSIST_MAX_ATTEMPTS_PER_LOAD, STORAGE_PERSIST_ASKED_KEY, INSTALL_HINT_DISMISSED_KEY,
+  detectInstallPlatform, dismissInstallHint, ensureAutoPersistenceBoot, getAutoPersistSnapshot,
   getInstallHintContent, getInstallPromptSnapshot, getInstallPromptState, initInstallPromptCapture,
   isInstallHintDismissed, maybeAutoRequestPersistence, promptInstallApp, readPersistAsked,
-  resetInstallPromptCaptureForTests, resetInstallPromptForTests, shouldAutoRequestPersistence,
-  shouldShowInstallHintBanner, type BeforeInstallPromptEventLike,
+  resetAutoPersistenceForTests, resetInstallPromptCaptureForTests, resetInstallPromptForTests,
+  retryAutoPersistence, shouldShowInstallHintBanner, subscribeAutoPersist,
+  type BeforeInstallPromptEventLike,
 } from '../../lib/storageHints';
 import {
   deriveSaveIndicator, latestSaveTimestamp, readJournalSummary, readSaveIndicatorFromStorage, summarizeJournal,
@@ -502,7 +504,7 @@ describe('settings sections, search, shortcuts and helpers', () => {
     expect(SETTINGS_SECTIONS.map((s) => [s.id, s.label, s.group])).toEqual([
       ['sim', 'Sim & replay', 'play'], ['optimize', 'Optimize', 'play'], ['playbook', 'Playbook', 'play'],
       ['advisor', 'Advisor', 'play'], ['compare', 'Compare', 'play'], ['storage', 'Storage & backup', 'data'],
-      ['account', 'Account & sync', 'app'], ['shortcuts', 'Shortcuts', 'app'], ['about', 'About & updates', 'app'],
+      ['account', 'Account & sync', 'data'], ['shortcuts', 'Shortcuts', 'app'], ['about', 'About & updates', 'app'],
     ]);
     expect(SETTINGS_SECTION_IDS).toEqual(['sim', 'optimize', 'playbook', 'advisor', 'compare', 'storage', 'account', 'shortcuts', 'about']);
     expect(settingsSectionLabel('storage')).toBe('Storage & backup');
@@ -591,6 +593,9 @@ describe('settings sections, search, shortcuts and helpers', () => {
     const storageMatch = backup.matches.find((m) => m.section.id === 'storage')!;
     expect(storageMatch.fields.map((f) => f.label)).toEqual(expect.arrayContaining(['Export backup', 'Import backup']));
     expect(storageMatch.fields.map((f) => f.label)).not.toContain('Saved builds');
+    expect(storageMatch.fields.map((f) => f.label)).not.toContain('Protect storage');
+    expect(searchSettings('persistent storage').matches.find((m) => m.section.id === 'storage')?.fields.map((f) => f.label))
+      .toContain('Storage protection');
     expect(searchSettings('replay speed')).toMatchObject({ sectionIds: ['sim'] });
     expect(searchSettings('replay speed').matches[0].fields.map((f) => f.label)).toContain('Replay speed');
     expect(searchSettings('api cache')).toMatchObject({ sectionIds: ['storage'] });
@@ -1262,31 +1267,38 @@ describe('v4.7 storage: snapshots, export reminder and browser storage', () => {
     const cardHtml = renderToStaticMarkup(createElement(BrowserStorageCard, {
       estimate: { supported: true, usageBytes: 5 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 5 },
       persistStatus: 'unprotected',
-      canProtect: true,
-      busy: false,
-      note: null,
-      onProtect: () => {},
     }));
     expect(cardHtml).toContain('Browser storage');
     expect(cardHtml).toContain('5.0 MB of 100.0 MB (5%)');
     expect(cardHtml).toContain('Protected: No');
-    expect(cardHtml).toContain('Protect storage');
-    expect(cardHtml).toMatch(/settings-protect-btn"[^>]*>/);
-    expect(cardHtml).not.toMatch(/settings-protect-btn"[^>]*disabled/);
+    expect(cardHtml).toContain('Storage protection');
+    expect(cardHtml).toContain('data-persist-status="unprotected"');
+    expect(cardHtml).not.toContain('settings-protect-btn');
+    expect(cardHtml).not.toContain('Protect storage');
     expect(cardHtml).toContain('Browser-reported estimate');
+    expect(cardHtml).toMatch(/asks automatically at launch/i);
+    expect(persistStatusExplanation('protected')).toMatch(/Requested automatically/i);
+    expect(persistStatusExplanation('unprotected')).toMatch(/asks automatically at launch/i);
+    expect(persistStatusExplanation('unsupported')).toMatch(/does not support persistent storage/i);
+    expect(persistStatusExplanation(null)).toMatch(/Checking/i);
+
+    const protectedHtml = renderToStaticMarkup(createElement(BrowserStorageCard, {
+      estimate: { supported: true, usageBytes: 5 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 5 },
+      persistStatus: 'protected',
+    }));
+    expect(protectedHtml).toContain('Protected: Yes');
+    expect(protectedHtml).not.toContain('Protect storage');
+    expect(protectedHtml).not.toContain('settings-protect-btn');
 
     const unsupportedHtml = renderToStaticMarkup(createElement(BrowserStorageCard, {
       estimate: { supported: false, usageBytes: null, quotaBytes: null, percent: null },
       persistStatus: 'unsupported',
-      canProtect: false,
-      busy: false,
-      note: 'Persistent storage is not supported in this browser.',
-      onProtect: () => {},
     }));
     expect(unsupportedHtml).toContain('Unavailable');
     expect(unsupportedHtml).toContain('Protected: Unsupported');
-    expect(unsupportedHtml).toMatch(/settings-protect-btn"[^>]*disabled/);
-    expect(unsupportedHtml).toContain('Persistent storage is not supported in this browser.');
+    expect(unsupportedHtml).not.toContain('settings-protect-btn');
+    expect(unsupportedHtml).not.toContain('Protect storage');
+    expect(unsupportedHtml).toMatch(/does not support persistent storage/i);
   });
 });
 
@@ -1385,6 +1397,8 @@ describe('v4.8 Storage Health edge states and install card fallbacks', () => {
     });
     expect(tiles.find((t) => t.id === 'save')).toMatchObject({ value: 'Not saved', tone: 'danger' });
     expect(tiles.find((t) => t.id === 'protected')).toMatchObject({ value: 'Protected: Unsupported', tone: 'idle' });
+    expect(tiles.find((t) => t.id === 'protected')?.detail).toMatch(/does not support persistent storage/i);
+    expect(tiles.find((t) => t.id === 'protected')?.detail).not.toMatch(/Protect storage/);
     expect(tiles.find((t) => t.id === 'persistence')).toMatchObject({ value: 'localStorage fallback', tone: 'warn' });
     expect(tiles.find((t) => t.id === 'export')).toMatchObject({ tone: 'ok' });
     expect(tiles.find((t) => t.id === 'cloud')).toMatchObject({ value: 'Signed out', tone: 'idle' });
@@ -1426,41 +1440,79 @@ describe('v4.8 save indicator, storage hints, Storage Health and account helpers
     expect(deriveSaveIndicator({ saveStatuses: {}, markerUpdatedAt: 444 }).lastSavedAt).toBe(444);
   });
 
-  it('requests persistent storage once after the first saved build and remembers the attempt (grant/deny/unsupported)', async () => {
+  it('auto-requests persistent storage on boot, retries after interaction/save with limits, and handles grant/deny/unsupported', async () => {
+    resetAutoPersistenceForTests();
     const storage = new MemoryStorage();
-    expect(shouldAutoRequestPersistence(storage, 0)).toBe(false);
-    expect(shouldAutoRequestPersistence(storage, 1)).toBe(true);
+    // A legacy marker from the old "once after first save" rule must not block boot requests.
+    storage.setItem(STORAGE_PERSIST_ASKED_KEY, '{"askedAt":1}');
+    expect(readPersistAsked(storage)).toBe(true);
+    let notified = 0;
+    const unsubscribe = subscribeAutoPersist(() => { notified += 1; });
     const calls = { persisted: 0, persist: 0 };
-    const granted = { persisted: async () => { calls.persisted += 1; return false; }, persist: async () => { calls.persist += 1; return true; } };
-    expect(await maybeAutoRequestPersistence({ storage, manager: granted, now: 111 })).toBe('granted');
+    const granted = {
+      persisted: async () => { calls.persisted += 1; return false; },
+      persist: async () => { calls.persist += 1; return true; },
+    };
+    const boot = ensureAutoPersistenceBoot({ storage, manager: granted, now: () => 111 });
+    expect(boot).toBe(ensureAutoPersistenceBoot({ storage, manager: granted, now: () => 222 }));
+    expect(await boot).toBe('granted');
     expect(calls).toEqual({ persisted: 1, persist: 1 });
+    expect(getAutoPersistSnapshot()).toMatchObject({
+      status: 'protected', inFlight: false, attempts: 1, persistCalls: 1, lastResult: 'granted',
+    });
+    expect(notified).toBeGreaterThan(0);
     expect(readPersistAsked(storage)).toBe(true);
     expect(storage.getItem(STORAGE_PERSIST_ASKED_KEY)).toContain('111');
-    expect(shouldAutoRequestPersistence(storage, 3)).toBe(false);
-    // Remembered: never prompts again.
-    expect(await maybeAutoRequestPersistence({ storage, manager: granted, now: 222 })).toBe('skipped');
+    // Already protected: no further persist() attempts from triggers.
+    expect(await retryAutoPersistence('interaction')).toBe('skipped');
+    expect(await retryAutoPersistence('save')).toBe('skipped');
     expect(calls.persist).toBe(1);
+    unsubscribe();
+    resetAutoPersistenceForTests();
 
-    // Already persisted → skips persist() but remembers the check.
+    // Already persisted → skips persist() but reports honest protected status.
     const storage2 = new MemoryStorage();
     const already = { persisted: async () => true, persist: async () => { throw new Error('should not call'); } };
-    expect(await maybeAutoRequestPersistence({ storage: storage2, manager: already, now: 10 })).toBe('skipped');
+    expect(await ensureAutoPersistenceBoot({ storage: storage2, manager: already, now: () => 10 })).toBe('skipped');
+    expect(getAutoPersistSnapshot()).toMatchObject({ status: 'protected', persistCalls: 0 });
     expect(readPersistAsked(storage2)).toBe(true);
+    resetAutoPersistenceForTests();
 
-    // Denied prompt is remembered so Firefox is not asked every launch.
+    // Denied: boot attempt, then one retry after first interaction and one after first save (capped).
     const storage3 = new MemoryStorage();
     let denyCalls = 0;
     const denied = { persisted: async () => false, persist: async () => { denyCalls += 1; return false; } };
-    expect(await maybeAutoRequestPersistence({ storage: storage3, manager: denied, now: 20 })).toBe('denied');
-    expect(await maybeAutoRequestPersistence({ storage: storage3, manager: denied, now: 30 })).toBe('skipped');
-    expect(denyCalls).toBe(1);
+    expect(await ensureAutoPersistenceBoot({ storage: storage3, manager: denied, now: () => 20 })).toBe('denied');
+    expect(getAutoPersistSnapshot()).toMatchObject({ status: 'unprotected', attempts: 1, persistCalls: 1 });
+    expect(await retryAutoPersistence('interaction')).toBe('denied');
+    expect(getAutoPersistSnapshot()).toMatchObject({ status: 'unprotected', attempts: 2, persistCalls: 2 });
+    expect(await retryAutoPersistence('interaction')).toBe('skipped');
+    expect(await retryAutoPersistence('save')).toBe('denied');
+    expect(getAutoPersistSnapshot()).toMatchObject({
+      status: 'unprotected', attempts: AUTO_PERSIST_MAX_ATTEMPTS_PER_LOAD, persistCalls: 3,
+    });
+    expect(await retryAutoPersistence('save')).toBe('skipped');
+    expect(denyCalls).toBe(3);
+    resetAutoPersistenceForTests();
 
-    // Unsupported browsers mark the attempt and never throw.
+    // Unsupported browsers report unsupported honestly and never throw or retry.
     const storage4 = new MemoryStorage();
-    expect(await maybeAutoRequestPersistence({ storage: storage4, manager: null, now: 40 })).toBe('unsupported');
+    expect(await ensureAutoPersistenceBoot({ storage: storage4, manager: null, now: () => 40 })).toBe('unsupported');
+    expect(getAutoPersistSnapshot()).toMatchObject({ status: 'unsupported', lastResult: 'unsupported' });
+    expect(await retryAutoPersistence('save')).toBe('skipped');
     expect(readPersistAsked(storage4)).toBe(true);
+    resetAutoPersistenceForTests();
+
+    // Direct single-attempt helper is never blocked by the legacy marker and never throws.
+    const legacy = new MemoryStorage({ [STORAGE_PERSIST_ASKED_KEY]: '{"askedAt":1}' });
+    let directCalls = 0;
+    const direct = { persisted: async () => false, persist: async () => { directCalls += 1; return true; } };
+    expect(await maybeAutoRequestPersistence({ storage: legacy, manager: direct, now: 77 })).toBe('granted');
+    expect(directCalls).toBe(1);
+    expect(legacy.getItem(STORAGE_PERSIST_ASKED_KEY)).toContain('77');
     const throwing = { persisted: async () => { throw new Error('nope'); }, persist: async () => { throw new Error('denied'); } };
     expect(await maybeAutoRequestPersistence({ storage: new MemoryStorage(), manager: throwing, now: 50 })).toBe('denied');
+    resetAutoPersistenceForTests();
   });
 
   it('detects install platforms, builds Safari/iOS hints with backup-first warning, and captures beforeinstallprompt', async () => {

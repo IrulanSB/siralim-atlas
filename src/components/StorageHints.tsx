@@ -3,8 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { Share, Smartphone, X } from 'lucide-react';
 import { useBuildsList, useSaveStatuses } from '../lib/store';
 import {
-  dismissInstallHint, ensureInstallPromptCapture, getInstallHintContent, getInstallPromptSnapshot,
-  maybeAutoRequestPersistence, shouldShowInstallHintBanner,
+  dismissInstallHint, ensureAutoPersistenceBoot, ensureInstallPromptCapture, getInstallHintContent,
+  getInstallPromptSnapshot, retryAutoPersistence, shouldShowInstallHintBanner,
 } from '../lib/storageHints';
 
 function safeStorage(): Storage | null {
@@ -16,9 +16,10 @@ function safeStorage(): Storage | null {
 }
 
 /**
- * Global v4.8 storage hints:
- * - Requests persistent storage automatically ONCE after the first saved build/edit (never on
- *   page load; remembered in localStorage; failures never block saving).
+ * Global storage hints:
+ * - Persistent storage is requested automatically on app boot (once per app load; failures
+ *   never block saving) with limited automatic retries after the first user interaction and
+ *   the first saved build while the browser has not granted protection yet.
  * - Shows a one-time, dismissible Safari/iOS/macOS install hint after the first saved build
  *   with the explicit "back up or sync FIRST" warning.
  * - Captures `beforeinstallprompt` early so Settings → Storage Health can offer Install app.
@@ -29,12 +30,12 @@ export function StorageHintsEffects() {
   const saveStatuses = useSaveStatuses();
   const prevStatusesRef = useRef(saveStatuses);
   const prevLengthRef = useRef(builds.length);
-  const autoPersistTriedRef = useRef(false);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [platform, setPlatform] = useState<'ios-safari' | 'macos-safari' | null>(null);
 
   useEffect(() => {
     ensureInstallPromptCapture();
+    void ensureAutoPersistenceBoot();
   }, []);
 
   useEffect(() => {
@@ -51,10 +52,8 @@ export function StorageHintsEffects() {
     const countGrew = builds.length > prevLength;
     if (!hadSaving && !countGrew) return;
 
-    if (!autoPersistTriedRef.current) {
-      autoPersistTriedRef.current = true;
-      void maybeAutoRequestPersistence({ storage: safeStorage(), now: Date.now() }).catch(() => { /* non-fatal */ });
-    }
+    // Automatic, limited retry after the first saved build while still not protected.
+    void retryAutoPersistence('save').catch(() => { /* non-fatal */ });
 
     const snapshot = getInstallPromptSnapshot();
     if (shouldShowInstallHintBanner(snapshot.platform, safeStorage(), builds.length, snapshot.installed)) {

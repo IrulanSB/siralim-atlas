@@ -1,9 +1,17 @@
 /**
- * v4.8 storage hints: automatic one-time persistence request + install-app UX.
+ * Storage hints: automatic persistent-storage requests + install-app UX.
  *
- * - `maybeAutoRequestPersistence`: called once after the first saved user build (never on
- *   page load); skips when already persisted/unsupported/already asked and remembers the
- *   attempt in `siralim.atlas.storage.persistAsked`.
+ * Auto-persist (always on, no user toggle):
+ * - `ensureAutoPersistenceBoot()` runs once per app load (app boot and Settings storage init
+ *   share one module-level promise). It checks `navigator.storage.persisted()` and asks
+ *   `navigator.storage.persist()` automatically when protection is not granted yet.
+ * - `retryAutoPersistence('interaction' | 'save')` automatically retries after the first user
+ *   interaction and after the first saved build while still not protected, capped per app load
+ *   (one attempt per trigger, at most `AUTO_PERSIST_MAX_ATTEMPTS_PER_LOAD` total) so retries
+ *   stay limited and non-spam. Browsers that deny, silently return false, require engagement,
+ *   or do not support persistence are handled honestly; failures are never fatal.
+ * - `siralim.atlas.storage.persistAsked` is still written (and remains readable) for
+ *   backwards compatibility/diagnostics, but it no longer blocks automatic boot attempts.
  * - `beforeinstallprompt` capture + `promptInstallApp()` for Chromium browsers.
  * - Safari/iOS/macOS detection + contextual install steps with the explicit "back up or
  *   sync FIRST" warning (a newly installed Safari app starts with separate empty storage).
@@ -11,6 +19,9 @@
 
 export const STORAGE_PERSIST_ASKED_KEY = 'siralim.atlas.storage.persistAsked';
 export const INSTALL_HINT_DISMISSED_KEY = 'siralim.atlas.storage.installHintDismissed';
+
+/** Maximum automatic persistence attempts per app load (boot + first interaction + first save). */
+export const AUTO_PERSIST_MAX_ATTEMPTS_PER_LOAD = 3;
 
 export interface HintStorage {
   getItem(key: string): string | null;
@@ -38,7 +49,7 @@ function safeSet(storage: HintStorage | null, key: string, value: string): void 
 }
 
 // ---------------------------------------------------------------------------
-// Auto-protect (persist) once after first saved build
+// Automatic persistent storage (boot + limited retries, no user toggle)
 // ---------------------------------------------------------------------------
 
 export interface PersistManagerLike {
@@ -47,72 +58,279 @@ export interface PersistManagerLike {
 }
 
 export type AutoPersistResult = 'skipped' | 'granted' | 'denied' | 'unsupported';
+export type PersistAutoStatus = 'protected' | 'unprotected' | 'unsupported';
+
+export interface AutoPersistSnapshot {
+  /** Latest honest browser status; `unknown` only before the first check resolves. */
+  status: 'unknown' | PersistAutoStatus;
+  inFlight: boolean;
+  /** Coordinated automatic attempts started this app load. */
+  attempts: number;
+  /** Actual `navigator.storage.persist()` calls made this app load. */
+  persistCalls: number;
+  lastResult: AutoPersistResult | null;
+}
+
+export interface AutoPersistenceOptions {
+  storage?: HintStorage | null;
+  manager?: PersistManagerLike | null;
+  now?: () => number;
+}
 
 export function wasPersistAsked(storage: HintStorage | null = defaultHintStorage()): boolean {
   return readPersistAsked(storage);
 }
 
-export function markPersistAsked(storage: HintStorage | null = defaultHintStorage(), now: number = Date.now()): void {
-  safeSet(storage, STORAGE_PERSIST_ASKED_KEY, JSON.stringify({ askedAt: now }));
+/** Writes the compatibility marker (always includes `askedAt`) before/after an attempt. */
+export function markPersistAsked(
+  storage: HintStorage | null = defaultHintStorage(),
+  now: number = Date.now(),
+  result?: string,
+): void {
+  const payload: { askedAt: number; result?: string } = { askedAt: now };
+  if (result) payload.result = result;
+  safeSet(storage, STORAGE_PERSIST_ASKED_KEY, JSON.stringify(payload));
 }
 
-/** Normalizes the stored pref (`'1'` or JSON marker) without ever throwing. */
+/** Reads the persisted marker (`'1'` or JSON) without ever throwing. */
 export function readPersistAsked(storage: HintStorage | null = defaultHintStorage()): boolean {
   const raw = safeGet(storage, STORAGE_PERSIST_ASKED_KEY);
   if (!raw) return false;
   return true;
 }
 
-export function shouldAutoRequestPersistence(
-  storage: HintStorage | null,
-  savedBuildCount: number,
-): boolean {
-  if (!Number.isFinite(savedBuildCount) || savedBuildCount <= 0) return false;
-  return !readPersistAsked(storage);
+function resolvePersistManager(manager: PersistManagerLike | null | undefined): PersistManagerLike | null {
+  if (manager !== undefined) return manager;
+  try {
+    const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { storage?: PersistManagerLike }) : null;
+    return nav?.storage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+interface PersistAttemptOutcome {
+  result: AutoPersistResult;
+  status: PersistAutoStatus;
+  calledPersist: boolean;
+}
+
+async function runPersistenceAttempt(options: {
+  storage: HintStorage | null;
+  manager: PersistManagerLike | null;
+  now: number;
+  skipPersistedCheck?: boolean;
+}): Promise<PersistAttemptOutcome> {
+  const { storage, manager, now } = options;
+  const hasPersisted = !!manager && typeof manager.persisted === 'function';
+  const hasPersist = !!manager && typeof manager.persist === 'function';
+  if (!manager || (!hasPersisted && !hasPersist)) {
+    markPersistAsked(storage, now, 'unsupported');
+    return { result: 'unsupported', status: 'unsupported', calledPersist: false };
+  }
+  if (!options.skipPersistedCheck && hasPersisted) {
+    try {
+      if (await manager.persisted!()) {
+        markPersistAsked(storage, now, 'protected');
+        return { result: 'skipped', status: 'protected', calledPersist: false };
+      }
+    } catch {
+      // Fall through to persist(): the browser is the source of truth for the final status.
+    }
+  }
+  if (!hasPersist) {
+    markPersistAsked(storage, now, 'unsupported');
+    return {
+      result: 'unsupported',
+      status: hasPersisted ? 'unprotected' : 'unsupported',
+      calledPersist: false,
+    };
+  }
+  // Mark BEFORE calling persist() so a dismissed Firefox prompt is still recorded.
+  markPersistAsked(storage, now, 'requested');
+  try {
+    const granted = await manager.persist!();
+    const result: AutoPersistResult = granted ? 'granted' : 'denied';
+    markPersistAsked(storage, now, result);
+    return { result, status: granted ? 'protected' : 'unprotected', calledPersist: true };
+  } catch {
+    markPersistAsked(storage, now, 'denied');
+    return { result: 'denied', status: 'unprotected', calledPersist: true };
+  }
 }
 
 /**
- * Requests `navigator.storage.persist()` at most once per device. Marks the attempt BEFORE
- * calling persist so a dismissed Firefox prompt is not re-shown on every launch. Never throws.
+ * Performs one automatic check-and-request (no legacy marker gate, no cross-load state).
+ * Never throws. Returns `'skipped'` when the browser already reports persistent storage.
  */
 export async function maybeAutoRequestPersistence(options: {
   storage?: HintStorage | null;
   manager?: PersistManagerLike | null;
   now?: number;
+  /** Skip the initial `persisted()` re-check (used for gesture retries when known unprotected). */
+  skipPersistedCheck?: boolean;
 } = {}): Promise<AutoPersistResult> {
   const storage = options.storage === undefined ? defaultHintStorage() : options.storage;
-  if (readPersistAsked(storage)) return 'skipped';
-  let manager = options.manager;
-  if (manager === undefined) {
+  const manager = resolvePersistManager(options.manager);
+  const now = options.now ?? Date.now();
+  const outcome = await runPersistenceAttempt({
+    storage,
+    manager,
+    now,
+    skipPersistedCheck: options.skipPersistedCheck,
+  });
+  return outcome.result;
+}
+
+let autoSnapshot: AutoPersistSnapshot = {
+  status: 'unknown',
+  inFlight: false,
+  attempts: 0,
+  persistCalls: 0,
+  lastResult: null,
+};
+let bootPromise: Promise<AutoPersistResult> | null = null;
+let bootOptions: AutoPersistenceOptions = {};
+let activeAttempt: Promise<AutoPersistResult> | null = null;
+let triggersUsed: { interaction: boolean; save: boolean } = { interaction: false, save: false };
+let interactionArmed = false;
+let interactionCleanup: (() => void) | null = null;
+const autoPersistListeners = new Set<() => void>();
+
+function updateAutoSnapshot(patch: Partial<AutoPersistSnapshot>): void {
+  const next = { ...autoSnapshot, ...patch };
+  if (next.status === autoSnapshot.status
+    && next.inFlight === autoSnapshot.inFlight
+    && next.attempts === autoSnapshot.attempts
+    && next.persistCalls === autoSnapshot.persistCalls
+    && next.lastResult === autoSnapshot.lastResult) {
+    return;
+  }
+  autoSnapshot = next;
+  for (const listener of [...autoPersistListeners]) {
+    try { listener(); } catch { /* independent listeners */ }
+  }
+}
+
+export function getAutoPersistSnapshot(): AutoPersistSnapshot {
+  return autoSnapshot;
+}
+
+export function subscribeAutoPersist(listener: () => void): () => void {
+  autoPersistListeners.add(listener);
+  return () => { autoPersistListeners.delete(listener); };
+}
+
+function startCoordinatedAttempt(
+  options: AutoPersistenceOptions,
+  skipPersistedCheck: boolean,
+): Promise<AutoPersistResult> {
+  const storage = options.storage === undefined ? defaultHintStorage() : options.storage;
+  const manager = resolvePersistManager(options.manager);
+  const now = options.now ? options.now() : Date.now();
+  updateAutoSnapshot({ inFlight: true, attempts: autoSnapshot.attempts + 1 });
+  const attempt = (async (): Promise<AutoPersistResult> => {
     try {
-      const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { storage?: PersistManagerLike }) : null;
-      manager = nav?.storage ?? null;
+      const outcome = await runPersistenceAttempt({ storage, manager, now, skipPersistedCheck });
+      updateAutoSnapshot({
+        status: outcome.status,
+        lastResult: outcome.result,
+        persistCalls: autoSnapshot.persistCalls + (outcome.calledPersist ? 1 : 0),
+        inFlight: false,
+      });
+      return outcome.result;
     } catch {
-      manager = null;
+      // runPersistenceAttempt never throws; keep the coordinator non-fatal regardless.
+      updateAutoSnapshot({ inFlight: false, lastResult: 'denied' });
+      return 'denied';
     }
+  })();
+  activeAttempt = attempt;
+  void attempt.finally(() => {
+    if (activeAttempt === attempt) activeAttempt = null;
+  });
+  return attempt;
+}
+
+function cleanupInteractionRetry(): void {
+  if (interactionCleanup) {
+    try { interactionCleanup(); } catch { /* ignore */ }
+    interactionCleanup = null;
   }
-  if (!manager || typeof manager.persist !== 'function') {
-    markPersistAsked(storage, options.now ?? Date.now());
-    return 'unsupported';
-  }
+}
+
+function armInteractionRetry(): void {
+  if (interactionArmed) return;
   try {
-    if (typeof manager.persisted === 'function') {
-      const already = await manager.persisted().catch(() => false);
-      if (already) {
-        markPersistAsked(storage, options.now ?? Date.now());
-        return 'skipped';
-      }
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  } catch {
+    return;
+  }
+  interactionArmed = true;
+  const host = window;
+  const events: Array<'pointerdown' | 'keydown' | 'touchstart'> = ['pointerdown', 'keydown', 'touchstart'];
+  const onFirstInteraction = () => {
+    cleanupInteractionRetry();
+    void retryAutoPersistence('interaction');
+  };
+  const addOptions: AddEventListenerOptions = { capture: true, passive: true, once: true };
+  const removeOptions: EventListenerOptions = { capture: true };
+  for (const type of events) host.addEventListener(type, onFirstInteraction, addOptions);
+  interactionCleanup = () => {
+    for (const type of events) host.removeEventListener(type, onFirstInteraction, removeOptions);
+  };
+}
+
+/**
+ * Requests persistent storage automatically on app boot — once per app load. Safe to call
+ * from multiple mounts (always returns the same promise); never throws.
+ */
+export function ensureAutoPersistenceBoot(options: AutoPersistenceOptions = {}): Promise<AutoPersistResult> {
+  if (!bootPromise) {
+    bootOptions = { ...options };
+    if (autoSnapshot.status === 'unknown' && !activeAttempt) {
+      bootPromise = startCoordinatedAttempt(bootOptions, false);
+    } else {
+      bootPromise = Promise.resolve(autoSnapshot.lastResult ?? 'skipped');
     }
-  } catch {
-    // fall through to persist attempt
+    armInteractionRetry();
   }
-  markPersistAsked(storage, options.now ?? Date.now());
-  try {
-    const granted = await manager.persist();
-    return granted ? 'granted' : 'denied';
-  } catch {
-    return 'denied';
-  }
+  return bootPromise;
+}
+
+/**
+ * Automatic retry after the first user interaction or first saved build while the browser
+ * still has not granted persistence. Limited to one attempt per trigger and
+ * `AUTO_PERSIST_MAX_ATTEMPTS_PER_LOAD` total per app load. Never throws.
+ */
+export async function retryAutoPersistence(
+  reason: 'interaction' | 'save',
+  options: AutoPersistenceOptions = {},
+): Promise<AutoPersistResult> {
+  if (!bootPromise) ensureAutoPersistenceBoot(options);
+  try { await bootPromise; } catch { /* non-fatal */ }
+  const opts = bootOptions;
+  if (autoSnapshot.status !== 'unprotected') return 'skipped';
+  if (triggersUsed[reason]) return 'skipped';
+  if (autoSnapshot.attempts >= AUTO_PERSIST_MAX_ATTEMPTS_PER_LOAD) return 'skipped';
+  if (activeAttempt) return 'skipped';
+  triggersUsed = { ...triggersUsed, [reason]: true };
+  // Gesture retries call persist() synchronously (before any await) when already known
+  // unprotected so browsers that require user engagement get the best chance to grant it.
+  const skipPersistedCheck = reason === 'interaction';
+  return startCoordinatedAttempt(opts, skipPersistedCheck);
+}
+
+/** Test hook: resets the per-app-load boot/retry coordinator and listeners. */
+export function resetAutoPersistenceForTests(): void {
+  cleanupInteractionRetry();
+  interactionArmed = false;
+  triggersUsed = { interaction: false, save: false };
+  bootPromise = null;
+  bootOptions = {};
+  activeAttempt = null;
+  autoSnapshot = { status: 'unknown', inFlight: false, attempts: 0, persistCalls: 0, lastResult: null };
+  autoPersistListeners.clear();
 }
 
 // ---------------------------------------------------------------------------

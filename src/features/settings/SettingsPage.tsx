@@ -183,7 +183,10 @@ export function SettingsPage() {
       <header className="settings-page-head">
         <div className="settings-page-title">
           <span className="settings-page-title-icon" aria-hidden="true"><Settings size={18} /></span>
-          <h1>Settings</h1>
+          <div className="settings-page-title-text">
+            <h1>Settings</h1>
+            <p className="settings-page-sub">Simulation defaults, storage and backup, account, shortcuts and app info.</p>
+          </div>
         </div>
         <div className="settings-search" role="search">
           <Search size={15} aria-hidden="true" className="settings-search-ico" />
@@ -321,7 +324,7 @@ export function SettingsPage() {
             <>
               {isMobile && !showSection ? (
                 <div className="settings-mobile-list">
-                  <p className="settings-mobile-hint">Choose a category.</p>
+                  <p className="settings-mobile-hint">Choose a settings category.</p>
                   {SETTINGS_GROUPS.map((group) => (
                     <section
                       className="settings-mobile-group"

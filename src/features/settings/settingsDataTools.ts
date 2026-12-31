@@ -615,13 +615,13 @@ export async function readBrowserPersistStatus(
   }
 }
 
-/** True when the browser exposes navigator.storage.persist() for the Protect storage button. */
+/** True when the browser exposes navigator.storage.persist() for automatic persistence. */
 export function canRequestPersistentStorage(managerInput?: StorageManagerLike | null): boolean {
   const manager = resolveStorageManager(managerInput);
   return !!manager && typeof manager.persist === 'function';
 }
 
-/** Request persistent storage on explicit user action; never throws. */
+/** Single persistent-storage request helper (auto-persist calls persist automatically); never throws. */
 export async function requestPersistentStorage(
   managerInput?: StorageManagerLike | null,
 ): Promise<BrowserPersistRequestResult> {
