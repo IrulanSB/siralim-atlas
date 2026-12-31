@@ -184,8 +184,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
-  v4.11.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
-  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0/v4.11.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  v4.12.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
+  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0/v4.11.0/v4.12.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -294,7 +294,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Optimize scroll margins). Reduced motion removes transitions/animations; 390px keeps 8 jump links
   at 40px touch height with active-link auto-scroll and no overflow; never add a second rail/tablist.
   Workspace nav stays **four** tabs **Sheet · Numbers · Playbook · Acquisition**.
-- **Acquisition checklist (phase-first, unreleased main `7009488`):** `/build/:id/acquisition` is
+- **Acquisition checklist (phase-first, shipped v4.12.0 `7009488`):** `/build/:id/acquisition` is
   phase-first (phase → category → title) with a **Next up** card for the first missing task;
   claim-less tasks sit in a dashed **Unknown sources** group (Unknown / 0 claims, counted in
   totals). Filters are search + state chips (All/Missing/Done/Unknown) + category/source selects;
@@ -308,7 +308,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `duplicateBuild(buildId, { resetAcquisitionProgress })`). Ticks remain `Build.acquisitionDone`
   (travel through share/backup/submission/cloud sync); legacy `hideDone` preference migrates to
   Missing; no Hide done toggle.
-- **Simulator accuracy & documented limits (unreleased main `5811c57` + `506be02`):** fixed gem
+- **Simulator accuracy & documented limits (shipped v4.12.0 `5811c57` + `506be02`):** fixed gem
   tier/trigger/socket scope, trigger counting/battle-start triggers, status duration/potency/
   lasts-forever, enemy Burning healing leak, zero/negative card tiers, replay status-tick healing
   and trace-less plans, optimizer/upgrade benchmark survival (no dummy 100%), swapped Enemy/Team
@@ -342,16 +342,15 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   + remembered category; Acquisition phase-first checklist (Next up/Unknown/bulk Undo/copy
   prompt); Welcome homepage routing + reduced-motion carousel + `/showcase/:slug` copy; Codex all
   5 class chips + collapsible rail; Builds/Shared master-detail rail + collapse memory; Compare
-  inline setup + Details rail; no GitHub Releases links. The unreleased main batch on top of
-  v4.11.0 is **not live** until explicitly released; live stays v4.11.0 (2026-12-30, frontend-only)
-  using Worker `a802b02` +
+  inline setup + Details rail; no GitHub Releases links. Live is **v4.12.0** (released 2026-12-31,
+  frontend-only) using Worker `a802b02` +
   `48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with
   `BACKUP_DB` D1 `iru-api-backups` and `migrations_backup/0001_cloud_backup.sql` applied
   remotely); v4.10.0, v4.9.0 and v4.8.0 ran on the same Worker; earlier frontend-only
   v4.5.0/v4.6.0/v4.7.0 ran on
   Worker `6a08371` (version `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28).
   The v4.8+ frontend requires Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend
-  changes deploy/migrate the Worker before the frontend. Version stays 4.11.0 until an explicit
+  changes deploy/migrate the Worker before the frontend. Version stays 4.12.0 until an explicit
   bump is requested.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
@@ -415,7 +414,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~8min (476 s on fresh production preview of unreleased main) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~8min (SMOKE_LOCAL_TIME s on fresh production preview of v4.12.0; SMOKE_LIVE_TIME s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -425,7 +424,7 @@ The Vitest suite is consolidated into behavior-focused domain suites (52 files /
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5–v4.11 + unreleased main: Welcome homepage at `/` (hero curated/saved real slides,
+optional `SMOKE_ONLY`) covers v4.5–v4.12: Welcome homepage at `/` (hero curated/saved real slides,
 Simulated metrics, dots/arrows, 6s auto-advance paused on hover then resumes, Your Atlas zero-saved + saved states,
 `/showcase/:slug` copy, brand→`/`, Builds active only `/builds`, reduced-motion static) + fresh Builds landing
 (pure Search icon, right order Saved chip → Shortcuts → Account → Settings, no Jobs, standardized TopbarIcon, no Home
@@ -455,7 +454,7 @@ save/replay + trim, separate snapshot DB + boot recovery for deleted/corrupt bui
 snapshot, import preserves auth/cloudSync/ballots/corrupt-backup, Storage Health tiles/statuses, Save chip states +
 390px, auto-persist granted boot with no reload call, deny retry cap 3, Safari install hint banner, auto-backup opt-in/
 batched outbox/429+503 paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/
-guards with external API mocked. The updated full smoke suite passed **30/30 sections** locally against a fresh production preview of unreleased main (`476 s`, zero console errors). Worker repo tests live locally at
+guards with external API mocked. The v4.12.0 smoke suite passed **30/30 sections** locally against a fresh production preview (SMOKE_LOCAL_TIME s, zero console errors) and **30/30** live (SMOKE_LIVE_TIME s, zero console errors). Worker repo tests live locally at
 `C:\Windows\Temp\opencode\iru-api` (**236 tests across 8 files** + typecheck; read-only unless explicitly scoped).
 Never run `npm run data` for verification.
 
@@ -487,10 +486,9 @@ Never run `npm run data` for verification.
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (v4.11.0 frontend-only as of 2026-12-30 + Worker
-  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0/v4.10.0/v4.11.0) and never claim an
-  unreleased build is live; the unreleased main batch on top of v4.11.0 is documented explicitly as
-  unreleased (no version bump yet); future releases require a matching Worker deploy/migration first
+  Docs must reflect the live release accurately (**v4.12.0** frontend-only as of 2026-12-31 + Worker
+  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0–v4.12.0) and never claim an
+  unreleased change is live; future releases require a matching Worker deploy/migration first
   when the backend changes; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.

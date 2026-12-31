@@ -573,7 +573,7 @@ export interface AtlasTotals {
 /**
  * Real Atlas totals from committed meta counts (falls back to loaded shard lengths).
  * Records = the 10 catalog shards: creatures, traits, materials, spells, specs, perks, relics,
- * cards, artifact mods and gem properties (6,609 at v4.11.0).
+ * cards, artifact mods and gem properties (6,609 at v4.12.0).
  */
 export function atlasTotals(data: AppData): AtlasTotals {
   const counts = (data.meta?.counts ?? {}) as unknown as Record<string, unknown>;
