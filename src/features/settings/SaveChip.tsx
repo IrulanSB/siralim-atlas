@@ -16,9 +16,9 @@ function storage(): Storage | null {
 }
 
 /**
- * Compact topbar save-status chip (v4.8 approved exception to the icon-only topbar):
- * Saved / Saving… / Journal N / Not saved. InfoTip only; label hidden on phones while the
- * icon + aria-label stay accessible. Click opens Settings → Storage Health.
+ * Compact topbar save-status button (approved exception: not `.topbar-tool`, single save
+ * status in the topbar): icon-only + status dot matching the other topbar tools. The
+ * status label stays in aria-label/InfoTip. Click opens Settings → Storage Health.
  */
 export function SaveChip() {
   const saveStatuses = useSaveStatuses();
@@ -58,7 +58,7 @@ export function SaveChip() {
         onClick={() => navigate(settingsSectionPath('storage'))}
       >
         <TopbarIcon icon={Icon} className={indicator.kind === 'saving' ? 'is-spinning' : undefined} />
-        <span className="topbar-save-chip-label">{indicator.label}</span>
+        <span className="topbar-save-chip-dot" aria-hidden="true" />
       </button>
     </InfoTip>
   );

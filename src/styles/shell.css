@@ -141,9 +141,9 @@
     width 160ms var(--obs-ease-out),
     opacity 100ms ease;
 }
-/* Topbar tools: left = Search + Riddle; right = Save chip (approved exception),
-   Shortcuts, Account, Settings. All tools are icon-only with InfoTip + aria-label,
-   sharing one lucide icon family, 16px size and 1.75 stroke. */
+/* Topbar tools: left = Search + Riddle; right = Save chip (icon-only status button,
+   approved exception), Shortcuts, Account, Settings. All tools are icon-only with
+   InfoTip + aria-label, sharing one lucide icon family, 16px size and 1.75 stroke. */
 .topbar-tools { display: flex; align-items: center; gap: 3px; flex: none; }
 .topbar-tools-left { margin-left: 4px; }
 .topbar-tools-right { margin-left: auto; }
@@ -417,37 +417,45 @@
 }
 
 /* ==========================================================================
-   v4.8 topbar Save chip (approved exception to icon-only topbar) + install hint banner
+   v4.8 topbar Save chip — icon-only + status dot (approved exception to
+   .topbar-tool; single topbar save status, click opens Storage Health)
    ========================================================================== */
 .topbar-tools .topbar-save-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  width: 28px;
   height: 28px;
   min-width: 28px;
-  padding: 0 8px;
+  padding: 0;
   flex: none;
-  border: 1px solid var(--obs-line, #3a3d2c);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm, 3px);
-  background: #141813;
+  background: transparent;
   color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 650;
   line-height: 1;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
   transition: background var(--obs-d1) ease, color var(--obs-d1) ease, border-color var(--obs-d1) ease;
 }
 .topbar-tools .topbar-save-chip svg { width: 16px; height: 16px; flex: none; }
 .topbar-tools .topbar-save-chip:hover { background: #1b211c; border-color: var(--obs-gold-line, #5a5639); color: var(--gold-bright, #e2c47a); }
+.topbar-tools .topbar-save-chip:active { background: #202720; }
 .topbar-tools .topbar-save-chip:focus-visible { outline: 2px solid var(--gold-bright, #e2c47a); outline-offset: 1px; }
-.topbar-tools .topbar-save-chip.is-saved { color: #9ec28d; border-color: rgba(143, 179, 127, 0.4); }
+.topbar-tools .topbar-save-chip.is-saved { color: #9ec28d; }
 .topbar-tools .topbar-save-chip.is-saving { color: var(--gold-bright, #e2c47a); }
-.topbar-tools .topbar-save-chip.is-journal { color: var(--warning, #d9a95c); border-color: rgba(217, 169, 92, 0.5); }
-.topbar-tools .topbar-save-chip.is-error { color: var(--danger, #d7766a); border-color: rgba(215, 118, 106, 0.55); background: rgba(215, 118, 106, 0.12); }
-.topbar-save-chip-label { display: inline-block; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+.topbar-tools .topbar-save-chip.is-journal { color: var(--warning, #d9a95c); }
+.topbar-tools .topbar-save-chip.is-error { color: var(--danger, #d7766a); }
+.topbar-tools .topbar-save-chip-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #101310;
+  pointer-events: none;
+}
 
 .install-hint-banner {
   display: flex;
@@ -519,10 +527,10 @@
   }
 }
 @media (max-width: 720px) {
-  /* Keep the topbar within 390px: icon-only chip, status stays in aria-label/InfoTip. */
+  /* Keep the topbar within 390px: icon-only chip + status dot, status stays in aria-label/InfoTip. */
   .topbar-tools .topbar-save-chip { width: 40px; height: 40px; min-width: 40px; padding: 0; }
   .topbar-tools .topbar-save-chip svg { width: 18px; height: 18px; }
-  .topbar-save-chip-label { display: none; }
+  .topbar-tools .topbar-save-chip-dot { top: 6px; right: 6px; }
   .install-hint-banner {
     padding: 8px max(10px, var(--shell-safe-right)) 8px max(10px, var(--shell-safe-left));
   }
