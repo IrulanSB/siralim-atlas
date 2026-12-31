@@ -643,6 +643,18 @@ describe('relic rank passives, artifact mods and gem properties', () => {
       expect(byId(id).ir!.clauses[0]!.tier, id).toBe('approx');
       expect(byId(id).ir!.clauses[0]!.assumptionIds.length, id).toBeGreaterThan(0);
     }
+    // Gem property magnitudes scale with the socketed gem's tier (default tier 1 stays the printed base).
+    const at15 = (id: string) => analyzeGemProp(data.gemProps.find((p) => p.id === id)!, 15);
+    const action0 = (model: ReturnType<typeof analyzeGemProp>) => model.ir!.clauses[0]!.actions[0] as { value?: number; chance?: number };
+    expect(action0(byId('gemprop:increaseddamage')).value).toBeCloseTo(0.01, 8);
+    expect(action0(at15('gemprop:increaseddamage')).value).toBeCloseTo(0.15, 8);
+    expect(action0(byId('gemprop:castonattack')).chance).toBeCloseTo(0.01, 8);
+    expect(action0(at15('gemprop:castonattack')).chance).toBeCloseTo(0.15, 8);
+    expect(action0(at15('gemprop:caststwice')).chance).toBeCloseTo(0.15, 8);
+    expect(action0(at15('gemprop:increasedhealing')).value).toBeCloseTo(0.15, 8);
+    expect(action0(at15('gemprop:duration')).value).toBe(15);
+    expect(action0(at15('gemprop:statpotency')).value).toBeCloseTo(0.15, 8);
+    expect(action0(at15('gemprop:potencyattack')).value).toBeCloseTo(0.15, 8);
   });
 });
 

@@ -4,6 +4,9 @@ import { createEmptyBuild } from '../../../lib/build';
 import { buildIndexes } from '../../../lib/sim/dataCore';
 import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../../lib/sim/types';
 import { ENEMY_BENCHMARK_LABEL } from '../../../lib/sim/optimizerBenchmarks';
+import { evaluateBuild } from '../../../lib/sim/evaluate';
+import { clearCompareEvaluationCache, evaluateCompareBuild } from '../../../lib/sim/compareEvaluate';
+import { numbersHandoffForPick } from '../compare/arenaModel';
 import { testData, testIndex } from '../../playbook/playbookTestFixtures';
 import {
   clearStoredNumbersScenario, extractScenarioPatch, numbersScenarioStorageKey, readNumbersRouteSelection,
@@ -200,6 +203,47 @@ describe('Numbers scenario auto-pick and route selection', () => {
     });
     expect(badRoute).toMatchObject({ source: 'auto' });
     expect(badRoute.options.scenario).toBe('library');
+  });
+
+  it('restores full Compare scenario options from the Numbers handoff and matches Compare evaluation', () => {
+    const build = makeBuild('build-handoff');
+    const wanted: SimOptions = {
+      ...DEFAULT_SIM_OPTIONS,
+      scenario: 'library',
+      scenarioId: 'realm:family:luckmantria',
+      horizon: 7,
+      level: 120,
+      gearMode: 'max',
+      baseline: { guildBonuses: true, mastery: false, knowledge: true, personality: false },
+      objective: 'no-loss',
+      difficulty: 3,
+      instability: 2,
+    };
+    const handoff = numbersHandoffForPick(
+      { key: 'library:realm:family:luckmantria', spec: { kind: 'library', id: 'realm:family:luckmantria' } },
+      wanted,
+    );
+    const resolved = resolveInitialNumbersScenario({
+      baseOptions: baseOptions(), build, buildId: build.id, data, index,
+      routeState: handoff.state, search: handoff.search,
+    });
+    expect(resolved.source).toBe('link');
+    expect(resolved.options).toMatchObject({
+      scenario: 'library', scenarioId: 'realm:family:luckmantria', horizon: 7, level: 120, gearMode: 'max',
+      baseline: wanted.baseline, objective: 'no-loss', difficulty: 3, instability: 2,
+    });
+    clearCompareEvaluationCache(index);
+    const numbers = evaluateBuild(build, data, index, resolved.options, 'numbers');
+    const compare = evaluateCompareBuild(build, data, index, resolved.options, 'compare');
+    expect(compare.result).not.toBeNull();
+    expect(compare.result!.expected.totalDamage).toBe(numbers.expected.totalDamage);
+    expect(compare.result!.expected.teamHpRemainingPct).toBe(numbers.expected.teamHpRemainingPct);
+    expect(compare.result!.expected.ttkTurns).toBe(numbers.expected.ttkTurns);
+    expect(compare.result!.worst.totalDamage).toBe(numbers.worst.totalDamage);
+    const urlOnly = resolveInitialNumbersScenario({
+      baseOptions: baseOptions(), build, buildId: build.id, data, index, search: handoff.search,
+    });
+    expect(urlOnly.options).toMatchObject({ scenario: 'library', scenarioId: 'realm:family:luckmantria', horizon: 7, gearMode: 'max', objective: 'no-loss' });
   });
 
   it('remembers manual picks per build in sessionStorage and ignores corrupt payloads or missing window', () => {

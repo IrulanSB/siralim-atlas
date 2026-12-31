@@ -3236,7 +3236,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
               const specId = entry.build.specializationId ?? specName;
               const embed = entry.source === 'mine' && embeddedIds.has(entry.build.id);
               const rec = entry.record;
-              const handoff = activePick ? numbersHandoffForPick(activePick) : null;
+              const handoff = activePick ? numbersHandoffForPick(activePick, activePick.options) : null;
               const numbersTo = `/build/${entry.build.id}/numbers${handoff?.search ?? ''}`;
               const result = primaryCoverageResult(bi);
               const cell = activePanel?.outcome.cells[bi];

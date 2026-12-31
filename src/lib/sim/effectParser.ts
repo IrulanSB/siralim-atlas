@@ -1247,7 +1247,30 @@ export function parseArtifactModIR(mod: ArtifactMod): EffectIR {
 
 const GEM_PROP_CLASSES = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'] as const;
 
-function buildGemPropIR(prop: GemProp): EffectIR {
+/** Scale the printed per-tier gem property values by the socketed gem's tier. */
+function scaleGemPropActionsForTier(actions: EffectAction[], tier: number): EffectAction[] {
+  if (!(tier > 1)) return actions;
+  return actions.map((action) => {
+    switch (action.type) {
+      case 'modifyRule':
+        if (action.value == null || action.mode === 'set' || action.mode === 'flag') return action;
+        return { ...action, value: action.value * tier };
+      case 'attack':
+      case 'castSpell':
+      case 'extraCast':
+      case 'defend':
+      case 'provoke':
+        if (action.chance == null || action.chance >= 1) return action;
+        return { ...action, chance: Math.min(1, action.chance * tier) };
+      case 'modifyCharges':
+        return action.amount != null ? { ...action, amount: action.amount * tier } : action;
+      default:
+        return action;
+    }
+  });
+}
+
+function buildGemPropIR(prop: GemProp, tier = 1): EffectIR {
   const source: EffectSourceInfo = {
     sourceKind: 'gem-prop',
     sourceId: prop.id,
@@ -1479,6 +1502,9 @@ function buildGemPropIR(prop: GemProp): EffectIR {
     }
   }
   if (GEM_PROP_CLASSES.some((c) => name.includes(c))) addDraftTag(draft, 'class');
+  if (typeof draft.scaling?.amount === 'number' && /gem tier/i.test(draft.scaling.formula ?? '')) {
+    draft.actions = scaleGemPropActionsForTier(draft.actions, Math.max(1, Math.min(15, Math.round(tier || 1))));
+  }
   const clause = finalizeClause(source, draft, 0);
   enforceAssumptionContract(clause);
   enrichClause(draft, clause);
@@ -1496,11 +1522,12 @@ function buildGemPropIR(prop: GemProp): EffectIR {
 
 const gemPropCache = new Map<string, EffectIR>();
 
-export function parseGemPropIR(prop: GemProp): EffectIR {
-  const key = prop.id || prop.name;
+export function parseGemPropIR(prop: GemProp, tier = 1): EffectIR {
+  const normalizedTier = Math.max(1, Math.min(15, Math.round(Number.isFinite(tier) ? tier : 1)));
+  const key = `${prop.id || prop.name}|${normalizedTier}`;
   let ir = gemPropCache.get(key);
   if (!ir) {
-    ir = buildGemPropIR(prop);
+    ir = buildGemPropIR(prop, normalizedTier);
     gemPropCache.set(key, ir);
   }
   return ir;

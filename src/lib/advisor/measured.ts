@@ -12,6 +12,8 @@ import type { CoverageEntry, CoverageSummary, SimMetrics, SimOptions, SimResult 
 import type { OptimizerBenchmarkResult, OptimizerCandidateResultV2, OptimizerResultV2 } from '../sim/optimizerTypes';
 import type { AdviceAction, AdviceBenchmark, AdviceItem, AdvisorPriority, TeamProfile } from './types';
 import { hashText, makeAdviceItem, sortAdviceItems, stableStringify } from './util';
+import { consistencyOf } from '../sim/metrics';
+import { prepareOptionsForObjective } from '../sim/objectives';
 
 export const MEASURED_LOW_SURVIVABILITY_PCT = 50;
 export const MEASURED_LOW_CONSISTENCY_PCT = 60;
@@ -140,7 +142,7 @@ function consistencyPctOf(result: SimResult): number | null {
   const expected = result.expected?.totalDamage ?? 0;
   if (!(expected > 0)) return null;
   const worst = result.worst?.totalDamage ?? expected;
-  return Math.round((worst / Math.max(1, expected)) * 1000) / 10;
+  return consistencyOf(expected, worst).pct;
 }
 
 /**
@@ -157,9 +159,10 @@ export function measuredAdvice(
   const e = simResult.expected;
   if (!e) return [];
   const resultOptions = simResult.options ?? options ?? null;
-  const effectiveOptions = options ?? resultOptions;
+  const rawEffective = options ?? resultOptions;
+  const effectiveOptions = rawEffective ? prepareOptionsForObjective(rawEffective) : null;
   const simKey = simOptionsKey(resultOptions);
-  const stale = !!options && simOptionsKey(options) !== simKey;
+  const stale = !!options && simOptionsKey(prepareOptionsForObjective(options)) !== simKey;
   const benchmarkName = extra.benchmarkName ?? benchmarkNameForSimOptions(effectiveOptions);
   const settings = extra.settingsLabel ?? formatSimSettings(effectiveOptions);
   const fingerprint = extra.buildFingerprint ?? profile?.fingerprint;

@@ -251,8 +251,8 @@ describe('maximize helpers', () => {
     cards.cardTargets = { [c1.id]: 1, [c2.id]: 0, [c3.id]: c3.tiers.length, 'cardset:nope': 99 };
     const cardRes = maxCardTargets(cards, data);
     expect(cardRes.changed).toBe(true);
-    expect(cardRes.build.cardTargets).toEqual({ [c1.id]: 3, [c2.id]: 3, [c3.id]: c3.tiers.length, 'cardset:nope': 99 });
-    expect(cardRes.details).toMatchObject({ changedCount: 2, totalCount: 3 });
+    expect(cardRes.build.cardTargets).toEqual({ [c1.id]: 3, [c2.id]: 0, [c3.id]: c3.tiers.length, 'cardset:nope': 99 });
+    expect(cardRes.details).toMatchObject({ changedCount: 1, totalCount: 2 });
     expect(maxCardTargets(cardRes.build, data).changed).toBe(false);
     const cardTargetCases: Record<string, number>[] = [{}, { 'cardset:nope': 3 }];
     for (const cardTargets of cardTargetCases) {

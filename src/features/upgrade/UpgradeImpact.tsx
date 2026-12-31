@@ -165,8 +165,8 @@ export function UpgradeImpact({
   const scoreAfter = evidenceMetricValue(previewEvidence, 'score');
   const scoreTarget = targetDiffers ? evidenceMetricValue(targetEvidence, 'score') : null;
   const scoreBars = impactBarWidths('score', scoreBefore, scoreAfter, scoreTarget);
-  const ttkBefore = evidenceMetricValue(currentEvidence, 'ttk');
-  const ttkAfter = evidenceMetricValue(previewEvidence, 'ttk');
+  const ttkBefore = evidenceMetricValue(currentEvidence, 'enemyTtk');
+  const ttkAfter = evidenceMetricValue(previewEvidence, 'enemyTtk');
   const enemyHpAfter = previewEvidence?.enemy?.enemyHpRemainingPct ?? null;
   const enemyHpBefore = currentEvidence?.enemy?.enemyHpRemainingPct ?? null;
   const enemyCleared = enemyHpAfter != null ? enemyHpAfter <= 0.001 : ttkAfter != null;
@@ -315,9 +315,9 @@ export function UpgradeImpact({
             <div className="up-impact-tiles">
               <div>
                 <span>Turns to clear</span>
-                <strong>{enemyCleared ? formatMetricValue('ttk', ttkAfter) : 'Not cleared'}</strong>
+                <strong>{enemyCleared ? formatMetricValue('enemyTtk', ttkAfter) : 'Not cleared'}</strong>
                 {enemyCleared && enemyClearedBefore
-                  ? <DeltaBadge before={ttkBefore} after={ttkAfter} metricKey="ttk" />
+                  ? <DeltaBadge before={ttkBefore} after={ttkAfter} metricKey="enemyTtk" />
                   : <span className="up-impact-delta is-flat">{enemyCleared ? 'Cleared' : enemyHpAfter != null ? `${enemyHpAfter}% left` : '—'}</span>}
               </div>
               <div>

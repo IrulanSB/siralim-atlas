@@ -490,7 +490,7 @@ function AlternativesPanel({
                 className="opt-alt-select"
                 onClick={() => onSelect(r)}
                 aria-pressed={selected}
-                aria-label={`View candidate ${idx + 1}: score ${fmtScore(r.score)}, dummy ${formatDamage(rD.expectedDamage)}, enemy ${fmtPct(rE.survivabilityPct)}% HP`}
+                aria-label={`View candidate ${idx + 1}: score ${fmtScore(r.score)}, dummy ${formatDamage(rD.expectedDamage)}, team ${fmtPct(rE.survivabilityPct)}% HP`}
               >
                 <span className="opt-alt-rank">#{idx + 1}</span>
                 <span className="opt-alt-main">
@@ -506,7 +506,7 @@ function AlternativesPanel({
                   <span className="opt-alt-metrics">
                     <span className="opt-alt-metric"><em>Score</em><strong>{fmtScore(r.score)}</strong></span>
                     <span className="opt-alt-metric"><em>Dummy dmg</em><strong>{formatDamage(rD.expectedDamage)}</strong></span>
-                    <span className="opt-alt-metric"><em>Enemy HP</em><strong>{fmtPct(rE.survivabilityPct)}%</strong></span>
+                    <span className="opt-alt-metric"><em>Team HP</em><strong>{fmtPct(rE.survivabilityPct)}%</strong></span>
                     <span className="opt-alt-metric"><em>Enemy control</em><strong>{rE.controlQuality.toFixed(2)}</strong></span>
                     {selected && (
                       <span className="opt-alt-metric"><em>Coverage E/A/U</em><strong>{r.coverageTiers.exact}/{r.coverageTiers.approx}/{r.coverageTiers.unmodeled}</strong></span>

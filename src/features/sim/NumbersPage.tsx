@@ -16,6 +16,7 @@ import { ADVISOR_LOW_COVERAGE_PCT } from '../../lib/advisor/rules';
 import { gateEnemyLevel } from '../../lib/sim/assumptions';
 import { loadSimOptions } from '../../lib/sim/settings';
 import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
+import { prepareOptionsForObjective } from '../../lib/sim/objectives';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { buildComparePath } from '../../lib/compareShare';
 import { formulaCodexHref } from '../../lib/formulaCodex';
@@ -1220,7 +1221,7 @@ function NumbersCockpit({ id }: { id?: string }) {
       objective: defaults.objective ?? 'clear',
       survivalTurns: defaults.survivalTurns ?? defaults.horizon,
     };
-    handleSettingsChange(next);
+    handleSettingsChange(prepareOptionsForObjective(next));
   }, [options, defaults, build, data, handleSettingsChange]);
 
   const handleResetAuto = useCallback(() => {

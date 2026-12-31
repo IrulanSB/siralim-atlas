@@ -1068,10 +1068,11 @@ export function buildAcquisitionGuide(
   const cardRows: ShoppingItem[] = [];
   let cardsTotal = 0;
   for (const [cardId, tier] of Object.entries(build.cardTargets)) {
-    if (!tier) continue;
+    const rawTier = Number(tier);
+    if (!Number.isFinite(rawTier) || rawTier <= 0) continue;
     const card: CardSet | undefined = index.cardById.get(cardId);
     if (!card) continue;
-    const targetTier = Math.max(1, Math.min(3, tier));
+    const targetTier = Math.max(1, Math.min(3, Math.round(rawTier)));
     const req = card.tiers.find((t) => t.tier === targetTier)?.required ?? 0;
     cardsTotal += req;
     const phase: GuidePhaseId = targetTier === 1 ? 'poststory' : targetTier === 2 ? 'gate' : 'guilds';

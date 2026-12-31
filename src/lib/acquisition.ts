@@ -999,10 +999,11 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
   /* --- 7. Cards --- */
   const roman = (n: number): string => ['', 'I', 'II', 'III'][n] ?? String(n);
   for (const [cardId, tierRaw] of Object.entries(build.cardTargets)) {
-    if (!tierRaw) continue;
+    const rawTier = Number(tierRaw);
+    if (!Number.isFinite(rawTier) || rawTier <= 0) continue;
     const card: CardSet | undefined = index.cardById.get(cardId);
     if (!card) continue;
-    const targetTier = Math.max(1, Math.min(3, Math.round(tierRaw)));
+    const targetTier = Math.max(1, Math.min(3, Math.round(rawTier)));
     const req = card.tiers.find((t) => t.tier === targetTier)?.required ?? 0;
     const phase: GuidePhaseId = targetTier === 1 ? 'poststory' : targetTier === 2 ? 'gate' : 'guilds';
     const dropClaim = (card.acquisition ?? []).find((c) => c.kind === 'card');

@@ -870,7 +870,7 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
             warnings.push(`${slotLabel} (${name}): unknown gem property id ${pid}; ignored.`);
             continue;
           }
-          const pm = analyzeGemProp(prop);
+          const pm = analyzeGemProp(prop, tier);
           props.push(pm);
           propNames.push(prop.name);
           const pcomp = cachedCompile(pm, {
@@ -879,7 +879,7 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
             slotLabel,
             extraIRs: getModelIRs(prop),
           });
-          addCompiledToAggregate(agg, pcomp);
+          if (!isLegacyTierScaledGemProp(pm)) addCompiledToAggregate(agg, compiledForGem(pcomp, gemModels.length));
           accumulateDerivationStats(estats, pcomp, true);
           covModel(entries, 'gem-prop', `${name}: Gem ${gi + 1} property: ${prop.name}`, pm, pcomp, {
             modeled: pm.modeled, rules: pm.rules, ignored: pm.ignored,
@@ -1090,6 +1090,18 @@ function deriveEnemyForcesCached(resolved: ResolvedScenario, data: AppData, inde
   return derived;
 }
 
+/** Clone compiled bindings with the socketed gem index so gem-property triggers cast the right gem. */
+function compiledForGem(compiled: ModelCompileResult, gemIndex: number): ModelCompileResult {
+  if (compiled.bindings.length === 0 && compiled.runtimeBindings.length === 0) return compiled;
+  const tag = (b: IrBindingRuntime): IrBindingRuntime => ({ ...b, gemIndex });
+  return { ...compiled, bindings: compiled.bindings.map(tag), runtimeBindings: compiled.runtimeBindings.map(tag) };
+}
+
+/** Damage/penetration gem properties are applied per-tier on the gem's spell by the engine legacy path. */
+function isLegacyTierScaledGemProp(pm: GemPropModel): boolean {
+  return pm.damagePctPerTier != null || pm.defensePenPerTier != null;
+}
+
 export function deriveParty(build: Build, data: AppData, index: DataIndexes, options: SimOptions): DerivedParty {
   const entries: CoverageEntry[] = [];
   const warnings: string[] = [];
@@ -1184,7 +1196,8 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
 
   // ---- Cards (generic parsed tier effects) ----
   for (const [cardId, tierRaw] of Object.entries(build.cardTargets ?? {})) {
-    const tier = Math.min(3, Math.max(1, tierRaw || 0));
+    const rawTier = Number(tierRaw);
+    const tier = Number.isFinite(rawTier) ? Math.min(3, Math.max(0, Math.round(rawTier))) : 0;
     if (!tier) continue;
     const card: CardSet | undefined = index.cardById.get(cardId);
     if (!card) continue;
@@ -1594,15 +1607,16 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     (slot.gems ?? []).forEach((gem, gi) => {
       const propNames = (gem.propertyIds ?? []).filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? '').filter(Boolean);
       const props: GemPropModel[] = [];
+      const gemTier = Math.max(1, Math.min(15, Math.round(Number(gem.tier) || 1)));
       for (const pid of (gem.propertyIds ?? []).filter(Boolean) as string[]) {
         const prop: GemProp | undefined = index.gemPropById.get(pid);
         if (!prop) continue;
-        const pm = analyzeGemProp(prop);
+        const pm = analyzeGemProp(prop, gemTier);
         props.push(pm);
         const pcomp = cachedCompile(pm, {
           sourceName: `Gem Property: ${prop.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(prop),
         });
-        addCompiledToAggregate(agg, pcomp);
+        if (!isLegacyTierScaledGemProp(pm)) addCompiledToAggregate(agg, compiledForGem(pcomp, gi));
         accumulateDerivationStats(estats, pcomp);
         covModel(entries, 'gem-prop', `Gem ${gi + 1} property: ${prop.name} (${slotLabel})`, pm, pcomp, {
           modeled: pm.modeled, rules: pm.rules, ignored: pm.ignored,

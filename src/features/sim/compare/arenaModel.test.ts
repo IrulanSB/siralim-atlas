@@ -243,6 +243,11 @@ describe('arena insights and replay/Numbers handoff', () => {
     expect(numbersHandoffForPick({ key: 'current', spec: { kind: 'current' } })).toEqual({
       search: '?pick=current', state: { scenarioPick: { kind: 'current' } },
     });
+    const resolvedOptions: SimOptions = { ...DEFAULT_SIM_OPTIONS, horizon: 7, gearMode: 'max', objective: 'no-loss' };
+    const full = numbersHandoffForPick({ key: 'dummy', spec: { kind: 'dummy' } }, resolvedOptions);
+    expect(full.search).toMatch(/^\?run=/);
+    expect(full.state).toEqual({ simOptions: resolvedOptions });
+    expect(full.state.scenarioPick).toBeUndefined();
 
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D', libraryDef: { statsPolicy: 'data-backed' } as ResolvedCompareScenarioPick['libraryDef'] }))).toBe('Game data-backed');
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D', libraryDef: { statsPolicy: 'proxy' } as ResolvedCompareScenarioPick['libraryDef'] }))).toBe('Proxy stats');

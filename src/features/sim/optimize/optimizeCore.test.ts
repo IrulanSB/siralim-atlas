@@ -684,7 +684,7 @@ describe('optimize jobs strip, result model and UI formatting', () => {
     const rows = buildOutcomeChart(result, view);
     expect(rows.map((r) => r.id)).toEqual(['dummy-damage', 'enemy-survival', 'dummy-speed', 'enemy-control']);
     expect(rows[0]).toMatchObject({ beforeText: '1.00k', afterText: '2.00k', beforePct: 50, afterPct: 100 });
-    expect(rows[1]).toMatchObject({ beforePct: 0, afterPct: 80 });
+    expect(rows[1]).toMatchObject({ label: 'Team HP left', beforePct: 0, afterPct: 80 });
     expect(rows[2]).toMatchObject({ beforePct: 50, afterPct: 100 });
     expect(rows[3]).toMatchObject({ beforePct: 33.33333333333333, afterPct: 100 });
     const { result: worstResult, view: worstView } = fixture();

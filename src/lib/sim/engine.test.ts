@@ -25,7 +25,7 @@ import {
   applyObjectiveOverride, evaluateObjective, objectiveLabel, objectiveOptimizeCompatibility, objectiveOptions,
   prepareOptionsForObjective,
 } from './objectives';
-import { computeCrit, computeDodge, createRuleMods, critBonusFromSpeed, critChanceFromSpeed } from './rules';
+import { applyIRRuleMod, computeCrit, computeDodge, createRuleMods, critBonusFromSpeed, critChanceFromSpeed } from './rules';
 import { getBossCoverage } from './scenarioCoverage';
 import { STATUS_IDS, STATUS_REGISTRY } from './statusRegistry';
 import { TRIGGER_REGISTRY } from './triggerRegistry';
@@ -1818,5 +1818,124 @@ describe('objective helpers and shared metrics', () => {
     expect(summary.events).toMatchObject({ triggers: 57, source: 'replay-plan' });
     const fallback = eventCountsOf(m, null);
     expect(fallback).toMatchObject({ source: 'metrics', triggers: 33 });
+    expect(eventCountsOf(m, { hasTrace: false, approxCount: 5, stats: plan.stats, beats: plan.beats })).toMatchObject({
+      source: 'metrics', triggers: 33,
+    });
+  });
+});
+
+describe('gem property tier scaling, card tier validity and duration rules', () => {
+  it('weights gem-property trigger casts by their tier-scaled chance', () => {
+    const bolt = spellSpec('FE Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 100, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ]);
+    const world = makeWorld([], [bolt]);
+    const make = (tier: number, propertyId: string | null) => {
+      const b = makeBuild(world, [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g,
+        spellId: i === 0 ? world.ids['FE Bolt'] : null,
+        tier,
+        propertyIds: i === 0 ? [propertyId, null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const opts = dummyOpts({ horizon: 4, dummy: { hp: 1_000_000, defense: 0 } });
+    const base = evaluateBuild(make(15, null), world.data, world.index, opts, 'gem-tier').expected.totalDamage;
+    const t1 = evaluateBuild(make(1, 'gemprop:caststwice'), world.data, world.index, opts, 'gem-tier').expected.totalDamage;
+    const t15 = evaluateBuild(make(15, 'gemprop:caststwice'), world.data, world.index, opts, 'gem-tier').expected.totalDamage;
+    expect(base).toBeGreaterThan(0);
+    expect(t1).toBeGreaterThan(base);
+    expect(t15).toBeGreaterThan(t1);
+    expect(t1).toBeLessThan(base * 1.08);
+    expect(t15).toBeGreaterThan(base * 1.05);
+    expect(t15).toBeLessThan(base * 1.45);
+  });
+
+  it('binds gem-property casts to the socketed gem rather than the first gem slot', () => {
+    const big = spellSpec('FE Big Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 100_000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ]);
+    const tiny = spellSpec('FE Tiny Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 1_000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ]);
+    const world = makeWorld([], [big, tiny]);
+    const make = (propOnGem1: boolean) => {
+      const b = makeBuild(world, [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g,
+        spellId: i === 0 ? world.ids['FE Big Bolt'] : i === 1 ? world.ids['FE Tiny Bolt'] : null,
+        tier: 15,
+        propertyIds: i === 1 && propOnGem1 ? ['gemprop:caststwice', null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const opts = dummyOpts({ horizon: 4, dummy: { hp: 1_000_000_000, defense: 0 } });
+    const base = evaluateBuild(make(false), world.data, world.index, opts, 'gem-bind').expected.totalDamage;
+    const withProp = evaluateBuild(make(true), world.data, world.index, opts, 'gem-bind').expected.totalDamage;
+    expect(base).toBeGreaterThan(0);
+    expect(withProp).toBeGreaterThan(base);
+    expect(withProp).toBeLessThan(base * 1.02);
+  });
+
+  it('ignores zero/negative card target tiers in derivation', () => {
+    const world = makeWorld();
+    const build = makeBuild(world, [], ['creature:fe-ally']);
+    const card = data.cards[0]!;
+    const opts = dummyOpts({ horizon: 1 });
+    const cardsOf = (b: Build) => deriveParty(b, world.data, world.index, opts).coverage.entries.filter((e) => e.kind === 'card');
+    expect(cardsOf(build)).toHaveLength(0);
+    expect(cardsOf({ ...build, cardTargets: { [card.id]: 0 } })).toHaveLength(0);
+    expect(cardsOf({ ...build, cardTargets: { [card.id]: -2 } })).toHaveLength(0);
+    expect(cardsOf({ ...build, cardTargets: { [card.id]: 1 } }).length).toBeGreaterThan(0);
+  });
+
+  it('keeps status-duration/potency modifiers scoped and additive without double-multiplying', () => {
+    const bag = createRuleMods();
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusDuration', mode: 'flat', value: 2, status: 'burning', scope: 'self' });
+    expect(bag.statusDurationFlatByStatus.burning).toBe(2);
+    expect(bag.statusDurationByStatus.burning).toBeUndefined();
+    expect(bag.statusDurationFlat).toBe(0);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusDuration', mode: 'percent', value: 0.5, status: 'burning', scope: 'self' });
+    expect(bag.statusDurationByStatus.burning).toBeCloseTo(1.5, 8);
+    expect(bag.statusDurationMult).toBe(1);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusDuration', mode: 'percent', value: 0.5, scope: 'self' });
+    expect(bag.statusDurationMult).toBeCloseTo(1.5, 8);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusPotency', mode: 'percent', value: 0.5, status: 'burning', scope: 'self' });
+    expect(bag.statusPotencyByStatus.burning).toBeCloseTo(0.5, 8);
+    expect(bag.statusPotencyMult).toBe(1);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusPotency', mode: 'percent', value: 0.5, scope: 'self' });
+    expect(bag.statusPotencyMult).toBeCloseTo(1.5, 8);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusDuration', mode: 'flag', value: 1, flag: true, duration: 'permanent', scope: 'enemies', limitCategory: 'debuff' });
+    expect(bag.debuffsLastForever).toBe(true);
+    expect(bag.buffsLastForever).toBe(false);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusDuration', mode: 'set', value: 999, scope: 'allies', limitCategory: 'buff' });
+    expect(bag.buffsLastForever).toBe(true);
+    applyIRRuleMod(bag, { type: 'modifyRule', rule: 'statusDuration', mode: 'flag', value: 999, flag: true, status: 'bleeding', scope: 'enemies' });
+    expect(bag.statusDurationByStatus.bleeding).toBe(999);
+  });
+
+  it('honors lasts-forever rules for buffs and debuffs in the engine', () => {
+    const base = traitSpec('Short Debuff', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'vulnerable', turns: 1 }]),
+    ]);
+    const forever = traitSpec('Lasting Debuff', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'vulnerable', turns: 1 }]),
+      makeClause('passive', selfTarget, [
+        { type: 'modifyRule', rule: 'statusDuration', mode: 'flag', value: 1, flag: true, duration: 'permanent', scope: 'enemies', limitCategory: 'debuff' },
+      ]),
+    ]);
+    const opts = encounterOpts([{ label: 'Target', creatureId: 'creature:fe-target-a' }], { horizon: 2 });
+    const short = runSynthetic(base, opts);
+    const lasting = runSynthetic(forever, opts);
+    expect(lasting.derived.allies[0]?.rules?.debuffsLastForever).toBe(true);
+    expect(short.result.expected.totalDamage).toBeGreaterThan(0);
+    expect(lasting.result.expected.totalDamage).toBeGreaterThan(short.result.expected.totalDamage);
   });
 });

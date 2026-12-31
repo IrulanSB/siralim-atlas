@@ -248,6 +248,22 @@ describe('optimizer core: benchmarks, constraints and quality', () => {
     expect(res.best.coverage.entries.length).toBeGreaterThan(0);
     expect(res.assumptions.join(' ')).toMatch(/coverage is never scored/i);
     expect(res.best.metrics).toHaveProperty('enemySurvivalPct');
+    // Legacy summary metrics mirror the enemy benchmark (never the dummy's trivial 100% survival).
+    expect(res.best.metrics.survivabilityPct).toBe(res.best.benchmarks.enemy.metrics.survivabilityPct);
+    expect(res.best.metrics.consistencyPct).toBe(res.best.benchmarks.enemy.metrics.consistencyPct);
+    expect(res.baseline.survivabilityPct).toBe(res.baseline.benchmarks.enemy.metrics.survivabilityPct);
+  }, 30000);
+
+  it('keeps legacy candidate/baseline survival summaries equal to the enemy benchmark for weak builds', () => {
+    const weak = createEmptyBuild(data.meta.snapshot, 'Weak summary fixture');
+    const weakCreature = statted.slice().sort((a, b) => (a.baseStats!.health + a.baseStats!.defense) - (b.baseStats!.health + b.baseStats!.defense))[0]!;
+    weak.party[0]!.creatureId = weakCreature.id;
+    const res = runOptimization(baseRequest(weak, { moves: movesWith(), candidateMode: 'build' }), data, index);
+    expect(res.infeasible).toBe(false);
+    expect(res.best.metrics.survivabilityPct).toBe(res.best.benchmarks.enemy.metrics.survivabilityPct);
+    expect(res.best.metrics.consistencyPct).toBe(res.best.benchmarks.enemy.metrics.consistencyPct);
+    expect(res.baseline.survivabilityPct).toBe(res.baseline.benchmarks.enemy.metrics.survivabilityPct);
+    expect(res.best.metrics.survivabilityPct).toBeLessThan(100);
   }, 30000);
 
   it('avoids unmodeled free picks, flags forced unmodeled traits and inert kept guild targets', () => {

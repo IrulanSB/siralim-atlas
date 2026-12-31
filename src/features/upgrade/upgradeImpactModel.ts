@@ -30,7 +30,8 @@ export type ImpactMetricKey =
   | 'survivability'
   | 'reliability'
   | 'control'
-  | 'ttk';
+  | 'ttk'
+  | 'enemyTtk';
 
 export interface ImpactMetricDef {
   key: ImpactMetricKey;
@@ -46,6 +47,7 @@ export const IMPACT_METRICS: readonly ImpactMetricDef[] = [
   { key: 'score', label: 'Benchmark score', short: 'Score', unit: 'score', higherIsBetter: true, boundedPct: true },
   { key: 'damage', label: 'Dummy damage', short: 'Damage', unit: 'number', higherIsBetter: true },
   { key: 'ttk', label: 'Dummy TTK', short: 'TTK', unit: 'turns', higherIsBetter: false },
+  { key: 'enemyTtk', label: 'Enemy clear turns', short: 'Clear', unit: 'turns', higherIsBetter: false },
   { key: 'speed', label: 'Speed', short: 'Speed', unit: 'number', higherIsBetter: true },
   { key: 'consistency', label: 'Consistency', short: 'Consistency', unit: '%', higherIsBetter: true, boundedPct: true },
   { key: 'survivability', label: 'Survivability', short: 'Survival', unit: '%', higherIsBetter: true, boundedPct: true },
@@ -125,7 +127,11 @@ export function evidenceMetricValue(evidence: SharedBuildEvidence | null | undef
       return typeof v === 'number' && Number.isFinite(v) ? v : null;
     }
     case 'ttk': {
-      const v = evidence.enemy?.ttkTurns ?? evidence.dummy?.ttkTurns;
+      const v = evidence.dummy?.ttkTurns;
+      return typeof v === 'number' && Number.isFinite(v) ? v : null;
+    }
+    case 'enemyTtk': {
+      const v = evidence.enemy?.ttkTurns;
       return typeof v === 'number' && Number.isFinite(v) ? v : null;
     }
     default:
@@ -163,6 +169,7 @@ export function formatMetricValue(key: ImpactMetricKey, value: number | null | u
     case 'reliability':
       return `${value.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
     case 'ttk':
+    case 'enemyTtk':
       return `${value.toLocaleString('en-US', { maximumFractionDigits: 1 })}t`;
     case 'control':
       return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -196,6 +203,7 @@ export function formatMetricDelta(key: ImpactMetricKey, before: number | null, a
     case 'reliability':
       return `${sign}${trimNum(abs)}pt`;
     case 'ttk':
+    case 'enemyTtk':
       return `${sign}${trimNum(abs)}t`;
     case 'control':
       return `${sign}${trimNum(abs)}`;

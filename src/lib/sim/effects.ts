@@ -1070,7 +1070,7 @@ export interface GemPropModel {
   assumptionIds?: string[];
 }
 
-function buildGemPropModel(prop: GemProp): GemPropModel {
+function buildGemPropModel(prop: GemProp, tier = 1): GemPropModel {
   const out: GemPropModel = { modeled: false, rules: [] };
   const name = prop.name;
   if (name === 'Increased Damage') {
@@ -1083,7 +1083,7 @@ function buildGemPropModel(prop: GemProp): GemPropModel {
     out.classSwap = name.slice('Class Swap: '.length); out.modeled = true; out.rules.push(`allows ${out.classSwap} spells (legality only)`);
   }
   if (!out.modeled) out.ignored = `gem property: ${prop.text || name}`;
-  attachIr(out, parseGemPropIR(prop));
+  attachIr(out, parseGemPropIR(prop, tier));
   return out;
 }
 
@@ -1199,10 +1199,11 @@ export function analyzeArtifactMod(mod: ArtifactMod): ArtifactModModel {
   return v;
 }
 
-export function analyzeGemProp(prop: GemProp): GemPropModel {
-  const key = prop.id || prop.name;
+export function analyzeGemProp(prop: GemProp, tier = 1): GemPropModel {
+  const normalizedTier = Math.max(1, Math.min(15, Math.round(Number.isFinite(tier) ? tier : 1)));
+  const key = `${prop.id || prop.name}|${normalizedTier}`;
   let v = gemPropCache.get(key);
-  if (!v) { v = buildGemPropModel(prop); gemPropCache.set(key, v); }
+  if (!v) { v = buildGemPropModel(prop, normalizedTier); gemPropCache.set(key, v); }
   return v;
 }
 

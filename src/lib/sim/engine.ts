@@ -881,8 +881,8 @@ class Battle {
         for (const binding of candidates) {
           if (!this.shouldDeliverBinding(owner, binding, ev)) continue;
           const dedupe = binding.teamWide
-            ? `T|${owner.side}|${binding.sourceId}|${binding.clause.id}|${ev.sequence}`
-            : `N|${owner.uid}|${binding.sourceId}|${binding.clause.id}|${ev.sequence}`;
+            ? `T|${owner.side}|${binding.sourceId}|${binding.clause.id}|${ev.sequence}|${binding.gemIndex ?? ''}`
+            : `N|${owner.uid}|${binding.sourceId}|${binding.clause.id}|${ev.sequence}|${binding.gemIndex ?? ''}`;
           if (seenKeys.has(dedupe)) continue;
           seenKeys.add(dedupe);
           if (!this.canFireTrigger(owner, ev.trigger)) continue;
@@ -922,9 +922,6 @@ class Battle {
         processed += 1;
         this.eventDepth += 1;
         try {
-          this.counters.triggersFired += 1;
-          this.triggerUsageCounts[task.event.trigger] = (this.triggerUsageCounts[task.event.trigger] ?? 0) + 1;
-          this.consumeTriggerCap(task.owner, task.event.trigger);
           this.executeIRBinding(task.owner, task.binding, task.event);
         } finally {
           this.eventDepth -= 1;
@@ -944,8 +941,8 @@ class Battle {
       const bt = cachedTriggerId(binding.clause.trigger) ?? binding.clause.trigger;
       if (bt !== trigger && !(trigger === 'battle_start' && bt === 'passive')) continue;
       const key = binding.teamWide
-        ? `${trigger}|${f.side}|${binding.sourceId}|${binding.clause.id}`
-        : `${trigger}|${f.uid}|${binding.sourceId}|${binding.clause.id}`;
+        ? `${trigger}|${f.side}|${binding.sourceId}|${binding.clause.id}|${binding.gemIndex ?? ''}`
+        : `${trigger}|${f.uid}|${binding.sourceId}|${binding.clause.id}|${binding.gemIndex ?? ''}`;
       if (localSeen.has(key)) continue;
       localSeen.add(key);
       if (!this.canFireTrigger(f, bt === 'passive' ? 'battle_start' : bt)) continue;
@@ -2717,9 +2714,19 @@ class Battle {
       sourceUid: inflictor?.uid ?? null,
       sourceClass: inflictor?.klass ?? 'Sorcery',
     });
-    const potencyBonus = Math.max(0, 1 + (inflictor?.rules.statusPotencyByStatus[status] ?? 0));
+    const potencyBonus = Math.max(0, 1 + (inflictor?.rules.statusPotencyByStatus[status] ?? 0))
+      * Math.max(0, inflictor?.rules.statusPotencyMult ?? 1);
     const durationFactor = inflictor?.rules.statusDurationByStatus[status] ?? target.rules.statusDurationByStatus[status];
-    const permanentReq = !!opts.permanent || opts.turns === 'permanent' || String(opts.keyword) === 'permanent';
+    let flatDuration = (inflictor?.rules.statusDurationFlat ?? 0)
+      + (inflictor?.rules.statusDurationFlatByStatus[status] ?? 0);
+    if (!inflictor || inflictor !== target) {
+      flatDuration += (target.rules.statusDurationFlat ?? 0)
+        + (target.rules.statusDurationFlatByStatus[status] ?? 0);
+    }
+    const lastsForeverRule = def.beneficial
+      ? (!!inflictor?.rules.buffsLastForever || target.rules.buffsLastForever)
+      : (def.harmful && !!inflictor?.rules.debuffsLastForever);
+    const permanentReq = !!opts.permanent || opts.turns === 'permanent' || String(opts.keyword) === 'permanent' || lastsForeverRule;
     let turns: number;
     if (opts.turns != null && opts.turns !== 'default') {
       if (opts.turns === 'permanent') turns = Infinity;
@@ -2729,13 +2736,17 @@ class Battle {
     else if (typeof def.defaultDuration === 'number') turns = def.defaultDuration;
     else turns = Infinity;
     if (Number.isFinite(turns)) {
-      const durMult = (opts.inflictor?.rules.statusDurationMult ?? 1) * target.rules.statusDurationMult;
+      const inflictorMult = inflictor && inflictor !== target ? inflictor.rules.statusDurationMult : 1;
+      const durMult = inflictorMult * target.rules.statusDurationMult;
       turns = Math.max(1, Math.round(turns * durMult));
     }
     if (durationFactor != null) {
       if (!Number.isFinite(durationFactor) || durationFactor >= 100) turns = Infinity;
       else if (Number.isFinite(turns)) turns = Math.max(1, Math.round(turns * Math.max(0, durationFactor)));
       else if (durationFactor === 0) turns = 0;
+    }
+    if (Number.isFinite(turns) && Number.isFinite(flatDuration) && flatDuration !== 0) {
+      turns = Math.max(1, Math.round(turns + flatDuration));
     }
     const keyword = opts.keyword ?? (typeof def.defaultDuration === 'string' ? def.defaultDuration : undefined);
     if (keyword && String(keyword) !== 'permanent' && (opts.turns == null || opts.turns === 'default')) turns = Infinity;
@@ -2826,7 +2837,7 @@ class Battle {
         const oldBase = existing.basePotency > 0 ? existing.basePotency : oldPotency;
         existing.basePotency = Math.max(oldBase, next.basePotency);
         existing.potency = this.capBurningPotency(existing, Math.max(oldPotency, p));
-        existing.turns = Math.max(existing.turns, turns);
+        existing.turns = permanentReq ? Infinity : Math.max(existing.turns, turns);
         if (keepNewSource) {
           existing.sourceName = next.sourceName; existing.sourceSlot = next.sourceSlot; existing.sourceSide = next.sourceSide;
           existing.sourceUid = next.sourceUid; existing.sourceClass = next.sourceClass;
@@ -3151,7 +3162,7 @@ class Battle {
       if (healMode || healByRules) {
         const healed = Math.min(raw, f.maxHp - f.hp);
         f.hp += healed;
-        this.healingTotal += healed;
+        if (f.side === 'ally') this.healingTotal += healed;
         this.totalHealedAllCreatures += healed;
         if (healed > 0) f.lastActionHealed = true;
         this.counters.statusTicks += 1;
@@ -3761,10 +3772,11 @@ class Battle {
       primaryTarget: event.target ?? event.subject ?? null,
       weight: 1,
       sourceIR: binding.ir,
+      gem: binding.gemIndex != null ? (owner.gemModels.find((g) => g.gemIndex === binding.gemIndex) ?? null) : null,
       approx,
     };
     if (!this.evalConditions(clause.conditions, ctx)) return;
-    if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${binding.sourceId}:${clause.id}:${event.trigger}`)) return;
+    if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${binding.sourceId}:${clause.id}:${event.trigger}:${binding.gemIndex ?? ''}`)) return;
     let baseWeight = this.conditionChanceWeight(clause.conditions, ctx);
     if ((clause.chance ?? 1) < 1) {
       const chance = clause.chance ?? 1;
@@ -3778,6 +3790,9 @@ class Battle {
     baseWeight *= event.weight != null ? clamp01(event.weight) : 1;
     if (this.rngMode !== 'expected') baseWeight = event.weight != null && event.weight < 1 ? baseWeight : 1;
     if (baseWeight <= 0) return;
+    this.counters.triggersFired += 1;
+    this.triggerUsageCounts[event.trigger] = (this.triggerUsageCounts[event.trigger] ?? 0) + 1;
+    this.consumeTriggerCap(owner, event.trigger);
     if (this.traceEvents) {
       this.traceEvent('proc', owner, {
         target: event.target ?? event.subject ?? owner,
@@ -4465,6 +4480,9 @@ class Battle {
             } else if (mode === 'multiplier' || mode === 'percent') {
               const f = mode === 'percent' ? 1 + (action.value ?? 0) : (action.value ?? 1);
               if (Number.isFinite(st.turns)) st.turns = Math.max(1, Math.round(st.turns * f));
+            } else if (mode === 'flat') {
+              const v = action.value ?? 0;
+              if (Number.isFinite(v) && Number.isFinite(st.turns)) st.turns = Math.max(1, Math.round(st.turns + v));
             }
           }
           return;
@@ -4766,6 +4784,7 @@ class Battle {
     const manual = action.manual != null ? action.manual : !autoFlag;
     const random = 'random' in action ? action.random : undefined;
     const spellClass = 'spellClass' in action ? action.spellClass : undefined;
+    const expectedChance = this.rngMode === 'expected' ? clamp01(ctx.weight ?? 1) : 1;
     for (let i = 0; i < count; i += 1) {
       let ref: { spell: import('../types').Spell; model: SpellModel; gem: GemRuntime | null; ir?: EffectIR[] } | null = null;
       let gem: GemRuntime | null = null;
@@ -4791,6 +4810,10 @@ class Battle {
           gem = caster.gemModels.find((g) => g.spell.klass?.toLowerCase() === spellClass.toLowerCase()) ?? null;
           if (gem) ref = { spell: gem.spell, model: gem.model, gem, ...(gem.ir?.length ? { ir: gem.ir } : {}) };
         }
+        if (!ref && ctx.gem) {
+          gem = ctx.gem;
+          ref = { spell: gem.spell, model: gem.model, gem, ...(gem.ir?.length ? { ir: gem.ir } : {}) };
+        }
         if (!ref && caster.gemModels.length > 0) {
           gem = caster.gemModels[0]!;
           ref = { spell: gem.spell, model: gem.model, gem, ...(gem.ir?.length ? { ir: gem.ir } : {}) };
@@ -4808,7 +4831,7 @@ class Battle {
       this.castSpell(caster, ref.model, {
         gem: gem ?? undefined,
         automatic: !manual,
-        chance: 1,
+        chance: expectedChance,
         ir: ref.ir,
         approx: ctx.approx,
       });

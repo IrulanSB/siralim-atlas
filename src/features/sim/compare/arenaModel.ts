@@ -19,6 +19,7 @@ import {
   type MetricFormat,
   type MetricRow,
 } from '../../../lib/compareReport';
+import { encodeRunOptionsParam } from '../replay/numbersScenario';
 
 /* ==========================================================================
    Pure arena presentation model for Compare.
@@ -635,16 +636,31 @@ export function replayCacheKey(
 }
 
 export interface NumbersHandoff {
-  /** Query suffix for `/build/:id/numbers` (`?pick=...`), honoring Numbers' route selection. */
+  /** Query suffix for `/build/:id/numbers` (`?pick=...` or full `?run=...`), honoring Numbers' route selection. */
   search: string;
-  /** Router state with the accepted `scenarioPick` payload. */
-  state: { scenarioPick: CompareScenarioPickSpec };
+  /** Router state with the accepted `scenarioPick` payload (or full resolved options when supplied). */
+  state: { scenarioPick?: CompareScenarioPickSpec; simOptions?: SimOptions };
 }
 
-/** Handoff accepted by Numbers (`scenarioPick` state + `?pick=` query fallback). */
+/**
+ * Handoff accepted by Numbers (`scenarioPick` state + `?pick=` query fallback, or a full
+ * `run=` context + `simOptions` state when the resolved Compare scenario options are supplied).
+ * Passing the resolved options keeps Numbers' level/horizon/baseline/difficulty/objective identical
+ * to Compare's current scenario evaluation instead of re-resolving them on defaults.
+ */
 export function numbersHandoffForPick(
   pick: Pick<ResolvedCompareScenarioPick, 'key' | 'spec'>,
+  options?: SimOptions | null,
 ): NumbersHandoff {
+  if (options) {
+    const token = encodeRunOptionsParam(options);
+    if (token) {
+      return {
+        search: `?run=${encodeURIComponent(token)}`,
+        state: { simOptions: JSON.parse(JSON.stringify(options)) as SimOptions },
+      };
+    }
+  }
   return {
     search: `?pick=${encodeURIComponent(pick.key)}`,
     state: { scenarioPick: pick.spec },

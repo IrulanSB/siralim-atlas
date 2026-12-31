@@ -871,7 +871,7 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
       else if (actor?.side === 'enemy') stats.damageTaken += amount;
       if (targetKey && lanesByKey.has(targetKey)) lanesByKey.get(targetKey)!.damaged += amount;
     }
-    if (ev.kind === 'heal') {
+    if (ev.kind === 'heal' || (ev.kind === 'statusTick' && isHeal)) {
       if (amount != null) {
         stats.healing += amount;
         if (targetKey && lanesByKey.has(targetKey)) lanesByKey.get(targetKey)!.healed += amount;

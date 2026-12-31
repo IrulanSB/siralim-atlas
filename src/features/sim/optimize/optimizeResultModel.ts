@@ -170,7 +170,7 @@ export function buildOutcomeChart(result: OptimizerResultV2, view: OptimizerCand
     },
     {
       id: 'enemy-survival',
-      label: 'Enemy HP left',
+      label: 'Team HP left',
       beforeText: `${fmtPct(be.survivabilityPct)}%`,
       afterText: `${fmtPct(e.survivabilityPct)}%`,
       beforePct: Math.max(0, Math.min(100, be.survivabilityPct)),

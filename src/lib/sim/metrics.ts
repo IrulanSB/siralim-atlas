@@ -210,7 +210,7 @@ export function eventCountsOf(
   metrics: Pick<SimMetrics, 'statusApplications' | 'statusTicks' | 'triggersFired' | 'crits' | 'dodges' | 'minionsSummoned' | 'trace'> | null | undefined,
   replayPlan?: ReplayPlanLike | null,
 ): TriggerApproxMetric {
-  if (replayPlan) {
+  if (replayPlan && replayPlan.hasTrace !== false) {
     const stats = replayPlan.stats ?? null;
     const beats = Array.isArray(replayPlan.beats) ? replayPlan.beats : null;
     const triggers = stats && typeof stats.triggers === 'number' && Number.isFinite(stats.triggers)

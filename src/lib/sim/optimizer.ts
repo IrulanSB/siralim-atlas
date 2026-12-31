@@ -986,9 +986,12 @@ function estimateAcquisitionCost(build: Build, data: AppData): number {
   for (const rp of build.relics || []) {
     if (rp.relicId) piety += relicCostTotal(rp.rank || 1, data).total;
   }
-  for (const [cid, tier] of Object.entries(build.cardTargets || {})) {
+  for (const [cid, tierRaw] of Object.entries(build.cardTargets || {})) {
+    const rawTier = Number(tierRaw);
+    const tier = Number.isFinite(rawTier) ? Math.min(3, Math.max(0, Math.round(rawTier))) : 0;
+    if (!tier) continue;
     const card = data.cards.find((c) => c.id === cid);
-    const t = card?.tiers.find((x) => x.tier === Math.min(3, Math.max(1, tier || 0)));
+    const t = card?.tiers.find((x) => x.tier === tier);
     if (t) cardsCount += t.required;
   }
   return Math.round(brimstone + piety / 5 + cardsCount * 100);
@@ -2155,13 +2158,14 @@ function makeBenchFromFast(
 
 function summarizeMetrics(rec: EvalRecord, ctx: Ctx): OptimizerCandidateResult['metrics'] {
   const d = rec.dummy.metrics;
+  const e = rec.enemy.metrics;
   return {
     expectedDamage: d.expectedDamage,
     bestDamage: d.bestDamage,
     worstDamage: d.worstDamage,
     ttkTurns: d.ttkTurns,
-    survivabilityPct: d.survivabilityPct,
-    consistencyPct: d.consistencyPct,
+    survivabilityPct: e.survivabilityPct,
+    consistencyPct: e.consistencyPct,
     coveragePct: d.coveragePct,
     speedScore: d.speedScore,
     acquisitionCost: rec.cost,
@@ -6016,9 +6020,10 @@ function toCandidateResult(ctx: Ctx, rec: EvalRecord, rank: number, includeDetai
 
 function toBaselineResult(ctx: Ctx, rec: EvalRecord): OptimizerResultV2['baseline'] {
   const d = rec.dummy.metrics;
+  const e = rec.enemy.metrics;
   return {
     expectedDamage: d.expectedDamage,
-    survivabilityPct: d.survivabilityPct,
+    survivabilityPct: e.survivabilityPct,
     coveragePct: d.coveragePct,
     ttkTurns: d.ttkTurns,
     speedScore: d.speedScore,

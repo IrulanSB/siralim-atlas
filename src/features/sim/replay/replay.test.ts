@@ -173,6 +173,8 @@ describe('replay plan, insights and truth annotations', () => {
       events: [ev(0, 1, { kind: 'statusTick', actor: 'Ally One', actorSide: 'ally', actorUid: 'ally:0', target: 'Ally One', targetSide: 'ally', targetUid: 'ally:0', action: 'Mending heals', amount: 30, statusId: 'mending' })],
     });
     expect(healTick.beats[0]).toMatchObject({ tone: 'heal', isHeal: true });
+    expect(healTick.stats.healing).toBe(30);
+    expect(healTick.lanes.find((l) => l.key === 'ally:0')).toMatchObject({ healed: 30 });
 
     expect(plan.beats.find((b) => b.seq === 17)).toMatchObject({ actorKey: 'ally:0', targetKey: null, targetSide: 'enemy', targetKeys: [] });
     expect(plan.beats.find((b) => b.seq === 18)).toMatchObject({ actorKey: 'enemy:w0:s0', targetKey: 'ally:0' });

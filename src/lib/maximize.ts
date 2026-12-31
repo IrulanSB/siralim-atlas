@@ -194,10 +194,11 @@ export function maxCardTargets(build: Build, data: AppData): MaximizeResult<MaxC
   for (const [cardId, from] of entries) {
     const card = cardsById.get(cardId);
     if (!card) continue; // unknown ids are left untouched
+    if (!Number.isFinite(from) || from <= 0) continue; // zero/negative tiers are not active targets
     totalCount += 1;
     const maxTier = card.tiers.length;
     if (maxTier <= 0) continue;
-    if (!Number.isFinite(from) || from >= maxTier) continue;
+    if (from >= maxTier) continue;
     changes.push({ cardId, family: card.family, from, to: maxTier });
   }
   if (changes.length === 0) {

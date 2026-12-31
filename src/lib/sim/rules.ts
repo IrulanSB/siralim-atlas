@@ -123,8 +123,15 @@ export interface RuleMods {
   spellPotencyMult: number;
   spellIgnoreDefense: number;
   statusDurationMult: number;
+  /** Flat turns added to every finite-duration status (e.g. gem property "Duration Increased By 1"). */
+  statusDurationFlat: number;
+  /** Flat turns added per status id. */
+  statusDurationFlatByStatus: Partial<Record<StatusId, number>>;
   statusChanceMult: number;
   statusPotencyMult: number;
+  /** "Your creatures' buffs last forever" / "Enemies' debuffs last forever" flags. */
+  buffsLastForever: boolean;
+  debuffsLastForever: boolean;
   statusImmunity: StatusId[];
   statusResistant: StatusId[];
   /** Per-status numeric modifiers from parser IR (potency/duration/damage-taken multipliers). */
@@ -174,8 +181,12 @@ export function createRuleMods(): RuleMods {
     spellPotencyMult: 1,
     spellIgnoreDefense: 0,
     statusDurationMult: 1,
+    statusDurationFlat: 0,
+    statusDurationFlatByStatus: {},
     statusChanceMult: 1,
     statusPotencyMult: 1,
+    buffsLastForever: false,
+    debuffsLastForever: false,
     statusImmunity: [],
     statusResistant: [],
     statusPotencyByStatus: {},
@@ -207,6 +218,7 @@ export function cloneRuleMods(r: RuleMods): RuleMods {
     statusResistant: [...r.statusResistant],
     statusPotencyByStatus: { ...r.statusPotencyByStatus },
     statusDurationByStatus: { ...r.statusDurationByStatus },
+    statusDurationFlatByStatus: { ...r.statusDurationFlatByStatus },
     statusDamageTakenByStatus: { ...r.statusDamageTakenByStatus },
     avoidDamage: r.avoidDamage.map((a) => ({ ...a })),
     custom: { ...r.custom },
@@ -240,8 +252,14 @@ export function mergeRuleModsInto(target: RuleMods, source: Partial<RuleMods>): 
   target.spellPotencyMult *= source.spellPotencyMult ?? 1;
   target.spellIgnoreDefense += source.spellIgnoreDefense ?? 0;
   target.statusDurationMult *= source.statusDurationMult ?? 1;
+  target.statusDurationFlat += source.statusDurationFlat ?? 0;
+  for (const [id, v] of Object.entries(source.statusDurationFlatByStatus ?? {}) as [StatusId, number][]) {
+    target.statusDurationFlatByStatus[id] = (target.statusDurationFlatByStatus[id] ?? 0) + v;
+  }
   target.statusChanceMult *= source.statusChanceMult ?? 1;
   target.statusPotencyMult *= source.statusPotencyMult ?? 1;
+  if (source.buffsLastForever) target.buffsLastForever = true;
+  if (source.debuffsLastForever) target.debuffsLastForever = true;
   for (const s of source.statusImmunity ?? []) if (!target.statusImmunity.includes(s)) target.statusImmunity.push(s);
   for (const s of source.statusResistant ?? []) if (!target.statusResistant.includes(s)) target.statusResistant.push(s);
   for (const [id, v] of Object.entries(source.statusPotencyByStatus ?? {}) as [StatusId, number][]) {
@@ -432,18 +450,34 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
       bag.healingReceivedMult *= mode === 'percent' || mode === 'multiplier' ? Math.max(0, mode === 'percent' ? 1 + value : value || 1) : 1;
       if (mode === 'flat') bag.custom.healingReceivedFlat = (bag.custom.healingReceivedFlat ?? 0) + value;
       break;
-    case 'statusDuration':
+    case 'statusDuration': {
+      const forever = mode === 'flag' || (mode === 'set' && value >= 100);
       if (action.status) {
-        if (mode === 'set') bag.statusDurationByStatus[action.status] = value;
-        else bag.statusDurationByStatus[action.status] = (bag.statusDurationByStatus[action.status] ?? 1) * (mode === 'percent' ? Math.max(0, 1 + value) : Math.max(0, value || 1));
+        if (forever || mode === 'set') bag.statusDurationByStatus[action.status] = forever ? 999 : value;
+        else if (mode === 'flat') bag.statusDurationFlatByStatus[action.status] = (bag.statusDurationFlatByStatus[action.status] ?? 0) + value;
+        else if (mode === 'percent' || mode === 'multiplier') {
+          bag.statusDurationByStatus[action.status] = (bag.statusDurationByStatus[action.status] ?? 1)
+            * Math.max(0, mode === 'percent' ? 1 + value : value || 1);
+        }
+      } else if (forever) {
+        const category = action.limitCategory === 'buff' || action.limitCategory === 'debuff' ? action.limitCategory : null;
+        if (category !== 'debuff') bag.buffsLastForever = true;
+        if (category !== 'buff') bag.debuffsLastForever = true;
+      } else if (mode === 'flat') {
+        bag.statusDurationFlat += value;
+      } else if (mode === 'percent' || mode === 'multiplier') {
+        bag.statusDurationMult *= Math.max(0, mode === 'percent' ? 1 + value : value || 1);
       }
-      bag.statusDurationMult *= mode === 'percent' || mode === 'multiplier' ? Math.max(0, mode === 'percent' ? 1 + value : value || 1) : 1;
       break;
+    }
     case 'statusPotency':
       if (action.status) {
-        bag.statusPotencyByStatus[action.status] = (bag.statusPotencyByStatus[action.status] ?? 0) + (mode === 'percent' || mode === 'multiplier' ? value : 0);
+        if (mode === 'percent') bag.statusPotencyByStatus[action.status] = (bag.statusPotencyByStatus[action.status] ?? 0) + value;
+        else if (mode === 'multiplier') bag.statusPotencyByStatus[action.status] = (bag.statusPotencyByStatus[action.status] ?? 0) + Math.max(0, (value || 1) - 1);
+        else if (mode === 'flat') bag.statusPotencyByStatus[action.status] = (bag.statusPotencyByStatus[action.status] ?? 0) + value;
+      } else if (mode === 'percent' || mode === 'multiplier') {
+        bag.statusPotencyMult *= Math.max(0, mode === 'percent' ? 1 + value : value || 1);
       }
-      bag.statusPotencyMult *= mode === 'percent' || mode === 'multiplier' ? Math.max(0, mode === 'percent' ? 1 + value : value || 1) : 1;
       break;
     case 'statusChance':
       bag.statusChanceMult *= mode === 'percent' || mode === 'multiplier' ? Math.max(0, mode === 'percent' ? 1 + value : value || 1) : 1;

@@ -683,7 +683,14 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
       enemy: { survivabilityPct: 60, control: 1.25, reliabilityPct: 65, ttkTurns: 2, enemyHpRemainingPct: 0 }, score: 70,
     });
     expect(evidenceMetricValue(before, 'damage')).toBe(1200);
+    expect(evidenceMetricValue(before, 'ttk')).toBe(3);
+    expect(evidenceMetricValue(before, 'enemyTtk')).toBe(4);
     expect(evidenceMetricValue(after, 'ttk')).toBe(2);
+    expect(evidenceMetricValue(after, 'enemyTtk')).toBe(2);
+    expect(evidenceMetricValue(evidence({
+      dummy: { expectedDamage: 1200, ttkTurns: 3, speed: 80, consistencyPct: 70 },
+      enemy: { survivabilityPct: 40, control: 1.25, reliabilityPct: 65, ttkTurns: 7 },
+    }), 'ttk')).toBe(3);
     expect(formatMetricDelta('damage', 1200, 1800)).toBe('+50%');
     expect(formatMetricDelta('survivability', 40, 60)).toBe('+20pt');
     expect(formatMetricDelta('ttk', 4, 2)).toBe('−2t');

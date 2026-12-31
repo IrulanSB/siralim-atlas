@@ -48,6 +48,8 @@ export interface IrBindingRuntime {
   doesNotStack?: boolean;
   /** For relic ranks / cards: extra label context. */
   slotLabel?: string;
+  /** Gem index when this binding came from a socketed Spell Gem property. */
+  gemIndex?: number;
 }
 
 export interface AlwaysStatusSpec {

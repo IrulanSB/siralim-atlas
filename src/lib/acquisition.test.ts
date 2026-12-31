@@ -11,6 +11,7 @@ import { acquisitionProgressForBox, acquisitionScopesForBuild, buildAcquisitionT
 import { FIXTURE, demoHkBuild, gem, memoryStorage, newBuild, testEnv } from './advisor/testFixtures';
 import { applyBackup, exportBackup, validateBackup } from './backup';
 import { createEmptyBuild, createEmptySlot, makeEmptyNether } from './build';
+import { buildAcquisitionGuide } from './guide';
 import { migrateLegacyBuild, migrateStoredBuilds } from './buildMigration';
 import { cloudItemToBuild, hashBuild } from './cloudSync';
 import { decodeBuild, encodeBuild } from './codec';
@@ -116,6 +117,23 @@ describe('unified acquisition task derivation', () => {
     const perks = tasks.filter((t) => t.type === 'perk');
     expect(perks).toHaveLength(2);
     expect(perks.every((p) => p.category === 'perk' && /pts/.test(p.qty))).toBe(true);
+  });
+
+  it('ignores zero/negative card target tiers in tasks, guide and acquisition cost', () => {
+    const { data, index } = testEnv();
+    const cardId = data.cards[0]!.id;
+    const build = createEmptyBuild(data.meta.snapshot, 'Card tier zero');
+    build.party[0]!.creatureId = 'creature:asura-bonebreaker';
+    for (const tier of [0, -1]) {
+      build.cardTargets = { [cardId]: tier };
+      expect(buildAcquisitionTasks(build, data, index).filter((t) => t.category === 'card')).toHaveLength(0);
+      const guide = buildAcquisitionGuide(build, data, index);
+      expect(guide.totals.cards).toBe(0);
+      expect(guide.shopping.flatMap((g) => g.items).filter((i) => i.id.startsWith('card-'))).toHaveLength(0);
+    }
+    build.cardTargets = { [cardId]: 1 };
+    expect(buildAcquisitionTasks(build, data, index).filter((t) => t.category === 'card')).toHaveLength(1);
+    expect(buildAcquisitionGuide(build, data, index).totals.cards).toBe(data.cards[0]!.tiers.find((t) => t.tier === 1)?.required ?? 0);
   });
 
   it('merges repeated items across slots and handles empty builds and unknown sources honestly', () => {
