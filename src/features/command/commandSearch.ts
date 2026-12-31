@@ -960,7 +960,7 @@ function buildCodexCommandEntries(data: AppData, index: DataIndexes): Omit<Codex
     const category = SCENARIO_CATEGORY_LABELS[scenario.category] ?? capitalize(scenario.category || 'scenario');
     const meta = [
       scenario.realmDepth != null ? `RD ${scenario.realmDepth}` : '',
-      scenario.proxy ? 'Proxy' : scenario.statsPolicy === 'profile-only' ? 'Profile' : scenario.confidence,
+      scenario.proxy || scenario.statsPolicy === 'proxy' ? 'Proxy' : scenario.statsPolicy === 'profile-only' ? 'Profile' : scenario.confidence,
     ].filter(Boolean).join(' · ');
     const shortHint = scenario.category === 'gate' ? 'Gate'
       : scenario.category === 'nether' ? 'Nether'
@@ -985,7 +985,7 @@ function buildCodexCommandEntries(data: AppData, index: DataIndexes): Omit<Codex
       secondary: [scenario.description, scenario.strategy ?? '', tagText],
       keywords: [
         'scenario', 'encounter', category, scenario.category, scenario.confidence, scenario.statsPolicy,
-        scenario.proxy ? 'proxy template' : '', scenario.id,
+        scenario.proxy || scenario.statsPolicy === 'proxy' ? 'proxy template' : '', scenario.id,
       ],
       detail: scenario.description,
     });

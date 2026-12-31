@@ -1531,6 +1531,18 @@ describe('effect IR summaries and constants', () => {
     expect(effectCoverage.tier).toBe('unmodeled');
   });
 
+  it('does not misclassify suppression, gem-property and attack-cap traits as extra chance rules', () => {
+    const ruleActions = (name: string): EffectAction[] => {
+      const model = analyzeTrait(traitByName(name));
+      return (model.ir?.clauses ?? []).flatMap((c) => c.actions);
+    };
+    for (const name of ['Star Prayer', 'Languid Limbs', 'Life And Other Illusions', 'Peace And Other Myths', 'True Divinity', 'Death Threats', 'Surprise Treat']) {
+      const actions = ruleActions(name);
+      expect(actions.some((a) => a.type === 'modifyRule' && /^(extra(Attack|Cast|Action)Chance|actionChance)$/.test(a.rule)), name).toBe(false);
+    }
+    expect(ruleActions('Master of Hunters').some((a) => a.type === 'modifyRule' && a.rule === 'extraActionChance')).toBe(true);
+  });
+
   it('keeps legacy and new mechanics constants at documented values', () => {
     const expected: [keyof typeof SIM_CONSTANTS, unknown][] = [
       ['attackBasePct', 0.01], ['indirectDefensePct', 0.2], ['dotPotencyPct', 0.3], ['defaultStatusTurns', 3], ['weakPct', 0.5], ['burningPotencyMultiplierCap', 1000],

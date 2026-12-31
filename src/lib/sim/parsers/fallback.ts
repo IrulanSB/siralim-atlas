@@ -545,13 +545,29 @@ export function runTagFallback(draft: ClauseDraft, source: EffectSourceInfo): bo
       }
       case 'activation_modifier': {
         if (draft.actions.some((a) => a.type === 'modifyRule' && /Chance|extra/.test(a.rule))) break;
+        const scope: ModifyRuleAction['scope'] = /\byour creatures|allies/i.test(lower) ? 'allies' : /\benem/i.test(lower) ? 'enemies' : 'self';
+        // Only "activate/repeat N additional times / repeat twice" without chance/spell/gem wording maps to
+        // extra-attack/cast/action chance; suppression, gem-property and triggered clauses stay non-numeric.
+        const repeatText = (/\brepeats?\s+twice\b|\b(?:additional|extra)\s+times?\b/i.test(text) && !/\bchance\b/i.test(text))
+          && !/\bspell\b|\bdamage\b|\bignored\b|\bpropert(?:y|ies)\b|\bspell\s+gems?\b/i.test(text)
+          && (!draft.trigger || draft.trigger === 'passive');
+        if (!repeatText) {
+          const action: ModifyRuleAction = {
+            type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope, limitCategory: 'activation-modifier', note: text.trim(),
+          };
+          addAction(draft, source, action, false);
+          addAssumption(draft, 'parser.partial_text');
+          addDraftTag(draft, 'trigger');
+          mark();
+          break;
+        }
         const n = firstNumber(text) ?? 1;
         const action: ModifyRuleAction = {
           type: 'modifyRule',
           rule: /\bcast/i.test(text) ? 'extraCastChance' : /\battack/i.test(text) ? 'extraAttackChance' : 'extraActionChance',
           mode: 'flat',
           value: n,
-          scope: /\byour creatures|allies/i.test(lower) ? 'allies' : /\benem/i.test(lower) ? 'enemies' : 'self',
+          scope,
         };
         addAction(draft, source, action, false);
         addDraftTag(draft, 'trigger');
@@ -638,8 +654,17 @@ export function runTagFallback(draft: ClauseDraft, source: EffectSourceInfo): bo
       case 'limit_modifier': {
         if (draft.actions.some((a) => a.type === 'modifyRule' && /Limit/.test(a.rule))) break;
         const n = firstNumber(text) ?? 1;
-        const rule: RuleModifierKey = /\bresurrect/i.test(text) ? 'resurrectionLimit' : /\btrait/i.test(text) ? 'extraTraitLimit' : /attack/i.test(text) ? 'extraAttackChance' : /\bcast/i.test(text) ? 'extraCastChance' : 'actionLimit';
-        addAction(draft, source, { type: 'modifyRule', rule, mode: 'flat', value: n, scope: /\byour creatures|allies/i.test(lower) ? 'allies' : /\benem/i.test(lower) ? 'enemies' : 'self', chance }, false);
+        const scope: ModifyRuleAction['scope'] = /\byour creatures|allies/i.test(lower) ? 'allies' : /\benem/i.test(lower) ? 'enemies' : 'self';
+        const extraRepeat = /\b(?:additional|extra|more)\s+times?\b/i.test(text);
+        const rule: RuleModifierKey = /\bresurrect/i.test(text) ? 'resurrectionLimit' : /\btrait/i.test(text) ? 'extraTraitLimit'
+          : /attack/i.test(text) && extraRepeat ? 'extraAttackChance'
+            : /\bcast/i.test(text) && extraRepeat ? 'extraCastChance' : 'actionLimit';
+        if (rule === 'actionLimit' && /\bonly\s+attack\s+once\b/i.test(text)) {
+          addAction(draft, source, { type: 'modifyRule', rule: 'other', mode: 'flag', flag: true, scope, limitCategory: 'single-attack-cap', note: text.trim() }, false);
+          addAssumption(draft, 'parser.partial_text');
+        } else {
+          addAction(draft, source, { type: 'modifyRule', rule, mode: 'flat', value: n, scope, chance }, false);
+        }
         addDraftTag(draft, 'limit');
         mark();
         break;

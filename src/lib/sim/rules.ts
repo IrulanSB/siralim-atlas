@@ -128,6 +128,10 @@ export interface RuleMods {
   /** Flat turns added per status id. */
   statusDurationFlatByStatus: Partial<Record<StatusId, number>>;
   statusChanceMult: number;
+  /** Per-status activation-chance multipliers (default 1) and flat/independent additions. */
+  statusChanceByStatus: Partial<Record<StatusId, number>>;
+  statusChanceFlatByStatus: Partial<Record<StatusId, number>>;
+  statusChanceIndependentByStatus: Partial<Record<StatusId, number[]>>;
   statusPotencyMult: number;
   /** "Your creatures' buffs last forever" / "Enemies' debuffs last forever" flags. */
   buffsLastForever: boolean;
@@ -144,7 +148,16 @@ export interface RuleMods {
   spellDodgeRatio: number;
   /** Permanent-ish extra action counters. */
   extraAttacks: number;
+  /** Probability (0..1) of one additional basic attack per attack action. */
   extraAttackChance: number;
+  /** Probability (0..1) of one additional action (attack/cast) after acting. */
+  extraActionChance: number;
+  /** Probability (0..1) of one additional cast per cast. */
+  extraCastChance: number;
+  /** Expected number of additional activations of owned triggered effects ("activate 1 additional time"). */
+  triggerExtraActivations: number;
+  /** Multiplier applied to chance-based activation of owned triggered effects ("chance is doubled"). */
+  actionChanceMult: number;
   avoidDamage: AvoidDamageRule[];
   /** Per-turn category cap bonus, resurrection/trait cap bonuses. */
   actionLimitBonus: number;
@@ -184,6 +197,9 @@ export function createRuleMods(): RuleMods {
     statusDurationFlat: 0,
     statusDurationFlatByStatus: {},
     statusChanceMult: 1,
+    statusChanceByStatus: {},
+    statusChanceFlatByStatus: {},
+    statusChanceIndependentByStatus: {},
     statusPotencyMult: 1,
     buffsLastForever: false,
     debuffsLastForever: false,
@@ -197,6 +213,10 @@ export function createRuleMods(): RuleMods {
     spellDodgeRatio: 0,
     extraAttacks: 0,
     extraAttackChance: 0,
+    extraActionChance: 0,
+    extraCastChance: 0,
+    triggerExtraActivations: 0,
+    actionChanceMult: 1,
     avoidDamage: [],
     actionLimitBonus: 0,
     resurrectionLimitBonus: 0,
@@ -217,6 +237,11 @@ export function cloneRuleMods(r: RuleMods): RuleMods {
     statusImmunity: [...r.statusImmunity],
     statusResistant: [...r.statusResistant],
     statusPotencyByStatus: { ...r.statusPotencyByStatus },
+    statusChanceByStatus: { ...r.statusChanceByStatus },
+    statusChanceFlatByStatus: { ...r.statusChanceFlatByStatus },
+    statusChanceIndependentByStatus: Object.fromEntries(
+      Object.entries(r.statusChanceIndependentByStatus ?? {}).map(([k, v]) => [k, [...(v ?? [])]]),
+    ) as Partial<Record<StatusId, number[]>>,
     statusDurationByStatus: { ...r.statusDurationByStatus },
     statusDurationFlatByStatus: { ...r.statusDurationFlatByStatus },
     statusDamageTakenByStatus: { ...r.statusDamageTakenByStatus },
@@ -257,6 +282,15 @@ export function mergeRuleModsInto(target: RuleMods, source: Partial<RuleMods>): 
     target.statusDurationFlatByStatus[id] = (target.statusDurationFlatByStatus[id] ?? 0) + v;
   }
   target.statusChanceMult *= source.statusChanceMult ?? 1;
+  for (const [id, v] of Object.entries(source.statusChanceByStatus ?? {}) as [StatusId, number][]) {
+    target.statusChanceByStatus[id] = (target.statusChanceByStatus[id] ?? 1) * v;
+  }
+  for (const [id, v] of Object.entries(source.statusChanceFlatByStatus ?? {}) as [StatusId, number][]) {
+    target.statusChanceFlatByStatus[id] = (target.statusChanceFlatByStatus[id] ?? 0) + v;
+  }
+  for (const [id, list] of Object.entries(source.statusChanceIndependentByStatus ?? {}) as [StatusId, number[]][]) {
+    target.statusChanceIndependentByStatus[id] = [...(target.statusChanceIndependentByStatus[id] ?? []), ...(list ?? [])];
+  }
   target.statusPotencyMult *= source.statusPotencyMult ?? 1;
   if (source.buffsLastForever) target.buffsLastForever = true;
   if (source.debuffsLastForever) target.debuffsLastForever = true;
@@ -275,7 +309,11 @@ export function mergeRuleModsInto(target: RuleMods, source: Partial<RuleMods>): 
   target.minionStacksBonus += source.minionStacksBonus ?? 0;
   target.spellDodgeRatio = Math.max(target.spellDodgeRatio, source.spellDodgeRatio ?? 0);
   target.extraAttacks += source.extraAttacks ?? 0;
-  target.extraAttackChance = Math.max(target.extraAttackChance, source.extraAttackChance ?? 0);
+  target.extraAttackChance = clamp01(target.extraAttackChance + (source.extraAttackChance ?? 0));
+  target.extraActionChance = clamp01(target.extraActionChance + (source.extraActionChance ?? 0));
+  target.extraCastChance = clamp01(target.extraCastChance + (source.extraCastChance ?? 0));
+  target.triggerExtraActivations += source.triggerExtraActivations ?? 0;
+  target.actionChanceMult *= source.actionChanceMult ?? 1;
   if (source.avoidDamage) target.avoidDamage.push(...source.avoidDamage.map((a) => ({ ...a })));
   target.actionLimitBonus += source.actionLimitBonus ?? 0;
   target.resurrectionLimitBonus += source.resurrectionLimitBonus ?? 0;
@@ -286,6 +324,62 @@ export function mergeRuleModsInto(target: RuleMods, source: Partial<RuleMods>): 
 
 function applySet(current: number | null, next: number): number {
   return current == null ? next : next;
+}
+
+/**
+ * Side-scoped static rule bags. `allies` applies to creatures on the rule owner's side,
+ * `enemies` to creatures on the opposing side, `allCreatures` to everyone. Bags are
+ * aggregated once per side during derivation so team-wide passives are never double-counted.
+ */
+export interface ScopeRuleSet {
+  allies: RuleMods;
+  enemies: RuleMods;
+  allCreatures: RuleMods;
+}
+
+export function createScopeRuleSet(): ScopeRuleSet {
+  return { allies: createRuleMods(), enemies: createRuleMods(), allCreatures: createRuleMods() };
+}
+
+export function mergeScopeRuleSetInto(target: ScopeRuleSet, source: ScopeRuleSet | null | undefined): void {
+  if (!source) return;
+  mergeRuleModsInto(target.allies, source.allies);
+  mergeRuleModsInto(target.enemies, source.enemies);
+  mergeRuleModsInto(target.allCreatures, source.allCreatures);
+}
+
+export interface StatusActivationMods {
+  mult: number;
+  flat: number;
+  independent: number[];
+}
+
+/** Combine one or more rule bags into effective status activation modifiers for `status`. */
+export function statusActivationModsFromRules(bags: Array<RuleMods | null | undefined>, status: StatusId): StatusActivationMods {
+  let mult = 1;
+  let flat = 0;
+  const independent: number[] = [];
+  for (const bag of bags) {
+    if (!bag) continue;
+    mult *= Math.max(0, bag.statusChanceMult ?? 1) * Math.max(0, bag.statusChanceByStatus?.[status] ?? 1);
+    flat += bag.statusChanceFlatByStatus?.[status] ?? 0;
+    const ind = bag.statusChanceIndependentByStatus?.[status];
+    if (ind) for (const p of ind) independent.push(clamp01(p));
+  }
+  return { mult, flat, independent };
+}
+
+/** Effective activation probability for a base chance, applying multiplier, flat and independent rolls. */
+export function combineStatusActivation(baseChance: number, mods: StatusActivationMods | null | undefined): number {
+  let chance = clamp01(Math.max(0, baseChance) * (mods?.mult ?? 1) + (mods?.flat ?? 0));
+  if (mods?.independent?.length) {
+    for (const p of mods.independent) chance = 1 - (1 - chance) * (1 - clamp01(p));
+  }
+  return clamp01(chance);
+}
+
+export function statusActivationChanceForRules(rules: RuleMods | null | undefined, status: StatusId, baseChance: number): number {
+  return combineStatusActivation(baseChance, statusActivationModsFromRules([rules], status));
 }
 
 /**
@@ -419,7 +513,8 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
         if (mode === 'multiplier' || mode === 'percent') {
           bag.statusDamageTakenByStatus[id] = (bag.statusDamageTakenByStatus[id] ?? 1) * Math.max(0, mode === 'percent' ? 1 + value : value || 1);
         }
-      } else if (mode === 'multiplier' || mode === 'percent') bag.damageTakenMult *= Math.max(0, 1 + value);
+      } else if (mode === 'multiplier') bag.damageTakenMult *= Math.max(0, value || 1);
+      else if (mode === 'percent') bag.damageTakenMult *= Math.max(0, 1 + value);
       else bag.custom.damageTakenFlat = (bag.custom.damageTakenFlat ?? 0) + value;
       break;
     case 'attackDamage':
@@ -479,9 +574,35 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
         bag.statusPotencyMult *= Math.max(0, mode === 'percent' ? 1 + value : value || 1);
       }
       break;
-    case 'statusChance':
-      bag.statusChanceMult *= mode === 'percent' || mode === 'multiplier' ? Math.max(0, mode === 'percent' ? 1 + value : value || 1) : 1;
+    case 'statusChance': {
+      const chanceWeight = action.chance != null && action.chance < 1 ? Math.max(0, action.chance) : 1;
+      if (action.status) {
+        const st = action.status;
+        if (mode === 'flat') {
+          const add = Math.max(0, value) * chanceWeight;
+          if (action.stacking === 'independent') {
+            const list = bag.statusChanceIndependentByStatus[st] ?? [];
+            list.push(clamp01(add));
+            bag.statusChanceIndependentByStatus[st] = list;
+          } else {
+            bag.statusChanceFlatByStatus[st] = (bag.statusChanceFlatByStatus[st] ?? 0) + add;
+          }
+        } else if (mode === 'percent') {
+          bag.statusChanceByStatus[st] = (bag.statusChanceByStatus[st] ?? 1) * Math.max(0, 1 + value * chanceWeight);
+        } else if (mode === 'multiplier') {
+          bag.statusChanceByStatus[st] = (bag.statusChanceByStatus[st] ?? 1) * Math.max(0, value || 1);
+        } else if (mode === 'set') {
+          bag.statusChanceByStatus[st] = Math.max(0, value);
+        }
+      } else if (mode === 'percent') {
+        bag.statusChanceMult *= Math.max(0, 1 + value * chanceWeight);
+      } else if (mode === 'multiplier') {
+        bag.statusChanceMult *= Math.max(0, value || 1);
+      } else if (mode === 'flat') {
+        bag.custom.statusChanceFlatAll = (bag.custom.statusChanceFlatAll ?? 0) + Math.max(0, value) * chanceWeight;
+      }
       break;
+    }
     case 'statusImmunity':
       if (action.status) pushUnique(bag.statusImmunity, action.status);
       if (action.flag && !action.status) {
@@ -496,10 +617,24 @@ export function applyIRRuleMod(bag: RuleMods, action: ModifyRuleAction | ModifyD
       break;
     case 'extraAttackChance':
     case 'extraCastChance':
-    case 'extraActionChance':
-      if (rule === 'extraAttackChance') bag.extraAttackChance = Math.max(bag.extraAttackChance, clamp01(mode === 'percent' ? value : value));
-      bag.custom[rule] = (bag.custom[rule] ?? 0) + value;
+    case 'extraActionChance': {
+      const chanceWeight = action.chance != null && action.chance < 1 ? Math.max(0, action.chance) : 1;
+      let add: number;
+      if (mode === 'multiplier') add = Math.max(0, (value || 1) - 1) * chanceWeight;
+      else add = Math.max(0, value) * chanceWeight;
+      if (rule === 'extraAttackChance') bag.extraAttackChance = clamp01(bag.extraAttackChance + add);
+      else if (rule === 'extraCastChance') bag.extraCastChance = clamp01(bag.extraCastChance + add);
+      else bag.extraActionChance = clamp01(bag.extraActionChance + add);
       break;
+    }
+    case 'actionChance': {
+      const chanceWeight = action.chance != null && action.chance < 1 ? Math.max(0, action.chance) : 1;
+      if (mode === 'multiplier') bag.actionChanceMult *= Math.max(0, value || 1);
+      else if (mode === 'percent') bag.actionChanceMult *= Math.max(0, 1 + value * chanceWeight);
+      else if (mode === 'set') bag.triggerExtraActivations = Math.max(0, value) * chanceWeight;
+      else if (mode === 'flat') bag.triggerExtraActivations += Math.max(0, value) * chanceWeight;
+      break;
+    }
     case 'speed':
       bag.custom.speedMod = (bag.custom.speedMod ?? 0) + (mode === 'percent' ? value : 0);
       break;
@@ -587,6 +722,8 @@ export interface DodgeInputs {
   /** 0..1 effectiveness of statuses (expected-mode chance weighting). */
   statusStrength?: (id: StatusId) => number;
   resistant?: (id: StatusId) => boolean;
+  /** Optional engine-side status activation modifiers (rules + side-scoped bags). */
+  statusChanceMods?: (id: StatusId) => StatusActivationMods | null | undefined;
   mode: RngMode;
   /** Entity that benefits from the roll relative to the player: true when the defender is the player's ally. */
   defenderIsPlayer: boolean;
@@ -667,8 +804,12 @@ export function computeDodge(input: DodgeInputs): DodgeResult {
   // Independent chances (Agile from status plus traits/IR independent modifiers).
   const independentList: number[] = [];
   if (!spell) {
-    const agile = SIM_CONSTANTS.agileDodgeChancePct * statusStrength('agile');
-    if (agile > 0) independentList.push(clamp01(agile));
+    const agileBase = SIM_CONSTANTS.agileDodgeChancePct * statusStrength('agile');
+    if (agileBase > 0) {
+      const agileMods = input.statusChanceMods?.('agile');
+      const agile = agileMods ? combineStatusActivation(agileBase, agileMods) : statusActivationChanceForRules(dRules, 'agile', agileBase);
+      independentList.push(clamp01(agile));
+    }
     for (const p of dRules.dodgeIndependent) independentList.push(clamp01(p));
   }
   let independentChance = 0;
@@ -736,6 +877,8 @@ export interface CritInputs {
   defenderRules?: RuleMods;
   statusStrength?: (id: StatusId) => number;
   resistant?: (id: StatusId) => boolean;
+  /** Optional engine-side status activation modifiers (rules + side-scoped bags). */
+  statusChanceMods?: (id: StatusId) => StatusActivationMods | null | undefined;
   mode: RngMode;
   /** True when the attacker belongs to the player. */
   attackerIsPlayer: boolean;
@@ -815,8 +958,12 @@ export function computeCrit(input: CritInputs): CritResult {
   base *= stoneFactor;
 
   const independentList: number[] = [];
-  const savage = SIM_CONSTANTS.savageCritChancePct * statusStrength('savage');
-  if (savage > 0) independentList.push(clamp01(savage * stoneFactor));
+  const savageBase = SIM_CONSTANTS.savageCritChancePct * statusStrength('savage');
+  if (savageBase > 0) {
+    const savageMods = input.statusChanceMods?.('savage');
+    const savage = savageMods ? combineStatusActivation(savageBase, savageMods) : statusActivationChanceForRules(aRules, 'savage', savageBase);
+    independentList.push(clamp01(savage * stoneFactor));
+  }
   for (const p of aRules.critIndependent) independentList.push(clamp01(p * stoneFactor));
   if (dRules.critIndependent.length) for (const p of dRules.critIndependent) independentList.push(clamp01(p));
   let independentChance = 0;

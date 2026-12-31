@@ -23,10 +23,12 @@ import {
   applyIRRuleMod,
   cloneRuleMods,
   createRuleMods,
+  createScopeRuleSet,
   getModelIRs,
   mergeRuleModsInto,
   modelPrefersIR,
   type RuleMods,
+  type ScopeRuleSet,
 } from './rules';
 import type { SimStatus } from './effects';
 import { statusesFromList } from './effects';
@@ -67,6 +69,8 @@ export interface ModelCompileResult {
   coverage: EffectCoverage | null;
   bindings: IrBindingRuntime[];
   rules: RuleMods;
+  /** Static rules whose IR scope targets allies/enemies/all creatures instead of only the owner. */
+  scopedRules: ScopeRuleSet;
   alwaysStatuses: AlwaysStatusSpec[];
   statusImmunity: StatusId[];
   statusResistant: StatusId[];
@@ -128,6 +132,33 @@ function statTargets(selector: TargetSelector | undefined, defaultSelf: boolean)
 
 function actionIsStaticRule(action: EffectAction): action is ModifyRuleAction | ModifyDodgeAction | ModifyCritAction {
   return action.type === 'modifyRule' || action.type === 'modifyDodge' || action.type === 'modifyCrit';
+}
+
+/** Rule keys routed into side-scoped bags when the IR action carries an allies/enemies/allCreatures scope. */
+const SCOPED_STATIC_RULE_KEYS: ReadonlySet<string> = new Set([
+  'statusDuration', 'statusPotency', 'statusChance',
+  'damageDealt', 'attackDamage', 'spellDamage', 'indirectDamage', 'damageTaken',
+  'spellPotency', 'spellIgnoreDefense', 'healingDone', 'healingReceived',
+  'extraAttackChance', 'extraActionChance', 'extraCastChance', 'actionChance',
+]);
+
+/** Actions whose rule handlers already weight by action.chance internally. */
+const SELF_WEIGHTING_RULES: ReadonlySet<string> = new Set([
+  'statusChance', 'actionChance', 'extraAttackChance', 'extraActionChance', 'extraCastChance',
+]);
+
+/** Convert a probabilistic static rule ("25% chance to double healing") into its expected value. */
+function expectedStaticRuleAction(action: ModifyRuleAction): ModifyRuleAction {
+  const chance = action.chance;
+  if (chance == null || chance >= 1 || !(chance > 0)) return action;
+  if (SELF_WEIGHTING_RULES.has(action.rule)) return action;
+  const mode = action.mode ?? 'flat';
+  const value = action.value;
+  if (value == null || mode === 'set' || mode === 'flag') return action;
+  if (mode === 'percent') return { ...action, value: value * chance };
+  if (mode === 'multiplier') return { ...action, mode: 'percent', value: (value - 1) * chance };
+  if (mode === 'flat') return { ...action, value: value * chance };
+  return action;
 }
 
 function actionIsStaticStat(action: EffectAction): action is Extract<EffectAction, { type: 'modifyStats' }> {
@@ -215,6 +246,7 @@ function processIR(
     doesNotStack?: boolean;
     slotLabel?: string;
     staticRules: RuleMods;
+    scopedRules: ScopeRuleSet;
     legacy: ModelCompileResult['legacyFromIR'];
     alwaysStatuses: AlwaysStatusSpec[];
     initialMinions: { name: string; stacks: number }[];
@@ -274,15 +306,21 @@ function processIR(
         if (conditionalClauseText && action.type === 'modifyRule' && (action.rule === 'spellDamage' || action.rule === 'damageDealt' || action.rule === 'damageTaken' || action.rule === 'attackDamage' || action.rule === 'indirectDamage')) continue;
         if (action.type === 'modifyRule' && (action.klass || action.race) && (action.rule === 'damageDealt' || action.rule === 'spellDamage' || action.rule === 'attackDamage' || action.rule === 'indirectDamage' || action.rule === 'damageTaken')) continue;
         const rule = action.type === 'modifyRule' ? action.rule : null;
+        const actionScope = action.type === 'modifyRule' ? action.scope : undefined;
+        if (action.type === 'modifyRule' && rule && SCOPED_STATIC_RULE_KEYS.has(rule)
+          && (actionScope === 'allies' || actionScope === 'enemies' || actionScope === 'allCreatures')) {
+          applyIRRuleMod(opts.scopedRules[actionScope], expectedStaticRuleAction(action));
+          continue;
+        }
         const overlapMapRule = action.type === 'modifyRule' && (
           rule === 'damageDealt' || rule === 'attackDamage' || rule === 'spellDamage' || rule === 'indirectDamage' || rule === 'spellPotency'
           || (rule === 'damageTaken' && !action.status)
         );
         if (overlapMapRule) {
-          mapRuleToLegacy(action, opts.legacy, opts.staticRules);
+          mapRuleToLegacy(expectedStaticRuleAction(action), opts.legacy, opts.staticRules);
           continue;
         }
-        applyIRRuleMod(opts.staticRules, action);
+        applyIRRuleMod(opts.staticRules, action.type === 'modifyRule' ? expectedStaticRuleAction(action) : action);
         if (action.type === 'modifyRule' && action.rule === 'statusImmunity') {
           if (action.status && action.scope !== 'enemies') {
             if (!opts.statusImmunity.includes(action.status)) opts.statusImmunity.push(action.status);
@@ -348,6 +386,11 @@ function processIR(
       }
       if ((action.type === 'extraCast' || action.type === 'dealDamage' || action.type === 'attack' || action.type === 'heal' || action.type === 'extraTurn' || action.type === 'applyRandomStatus') && isPassiveLike) {
         // Passive clauses do not execute combat actions at battle start; their rule/stat clauses carry the effect.
+        continue;
+      }
+      if (action.type === 'modifyCharges' && isPassiveLike) {
+        // Charge modifiers on passive clauses ("Spell Gems have N more charges") run once at battle start.
+        remainingActions.push(action);
         continue;
       }
       if (action.type === 'applyStatus') {
@@ -627,6 +670,7 @@ export function compileModel(model: unknown, opts: CompileModelOptions): ModelCo
     bindings: [],
     runtimeBindings: [],
     rules: createRuleMods(),
+    scopedRules: createScopeRuleSet(),
     alwaysStatuses: [],
     statusImmunity: [],
     statusResistant: [],
@@ -669,6 +713,7 @@ export function compileModel(model: unknown, opts: CompileModelOptions): ModelCo
         doesNotStack: opts.doesNotStack,
         slotLabel: opts.slotLabel,
         staticRules: result.rules,
+        scopedRules: result.scopedRules,
         legacy: result.legacyFromIR,
         alwaysStatuses: result.alwaysStatuses,
         initialMinions: result.initialMinions,

@@ -25,7 +25,10 @@ import {
   applyObjectiveOverride, evaluateObjective, objectiveLabel, objectiveOptimizeCompatibility, objectiveOptions,
   prepareOptionsForObjective,
 } from './objectives';
-import { applyIRRuleMod, computeCrit, computeDodge, createRuleMods, critBonusFromSpeed, critChanceFromSpeed } from './rules';
+import {
+  applyIRRuleMod, combineStatusActivation, computeCrit, computeDodge, createRuleMods, critBonusFromSpeed,
+  critChanceFromSpeed, statusActivationChanceForRules,
+} from './rules';
 import { getBossCoverage } from './scenarioCoverage';
 import { STATUS_IDS, STATUS_REGISTRY } from './statusRegistry';
 import { TRIGGER_REGISTRY } from './triggerRegistry';
@@ -88,7 +91,7 @@ const TEST_CREATURES: Creature[] = [
 ];
 let irSeq = 0;
 interface TraitSpec { id: string; name: string; clauses: EffectClause[]; tier?: EffectClause['tier'] }
-interface SpellSpec { id: string; name: string; klass: string; clauses: EffectClause[]; charges?: number }
+interface SpellSpec { id: string; name: string; klass: string; clauses: EffectClause[]; charges: number }
 function makeClause(
   trigger: TriggerId,
   target: TargetSelector,
@@ -105,9 +108,9 @@ function traitSpec(name: string, clauses: EffectClause[], id?: string): TraitSpe
   const tid = id ?? `trait:fe-${++irSeq}`;
   return { id: tid, name, clauses: clauses.map((c, i) => ({ ...c, id: `${tid}#c${i}` })) };
 }
-function spellSpec(name: string, klass: string, clauses: EffectClause[]): SpellSpec {
+function spellSpec(name: string, klass: string, clauses: EffectClause[], charges = 15): SpellSpec {
   const id = `spell:fe-${++irSeq}`;
-  return { id, name, klass, clauses: clauses.map((c, i) => ({ ...c, id: `${id}#c${i}` })) };
+  return { id, name, klass, charges, clauses: clauses.map((c, i) => ({ ...c, id: `${id}#c${i}` })) };
 }
 function makeWorld(traits: TraitSpec[] = [], spells: SpellSpec[] = []) {
   const rawTraits = traits.map((t) => {
@@ -1934,8 +1937,491 @@ describe('gem property tier scaling, card tier validity and duration rules', () 
     const opts = encounterOpts([{ label: 'Target', creatureId: 'creature:fe-target-a' }], { horizon: 2 });
     const short = runSynthetic(base, opts);
     const lasting = runSynthetic(forever, opts);
-    expect(lasting.derived.allies[0]?.rules?.debuffsLastForever).toBe(true);
+    expect(lasting.derived.allies[0]?.scopeRules?.enemies.debuffsLastForever).toBe(true);
+    expect(lasting.derived.allies[0]?.rules?.debuffsLastForever).toBe(false);
     expect(short.result.expected.totalDamage).toBeGreaterThan(0);
     expect(lasting.result.expected.totalDamage).toBeGreaterThan(short.result.expected.totalDamage);
+  });
+});
+
+describe('accuracy pass 2: modifier consumption, side-scoped rules, gem scope and charges', () => {
+  it('consumes actionChance as extra trigger activations and as a chance multiplier without double counting', () => {
+    const pulse = () => makeClause('turn_start', selfTarget, [
+      { type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 1000 }, targetOverride: allEnemies },
+    ]);
+    const base = traitSpec('Pulse Base', [pulse()]);
+    const repeat = traitSpec('Pulse Repeat', [pulse(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: 1, scope: 'self' },
+    ])]);
+    const opts = dummyOpts({ horizon: 2, dummy: { hp: 1_000_000, defense: 0 } });
+    const rBase = runSynthetic(base, opts, { creatures: ['creature:fe-caster'] });
+    const rRepeat = runSynthetic(repeat, opts, { creatures: ['creature:fe-caster'] });
+    expect(rBase.result.expected.totalDamage).toBeGreaterThan(0);
+    expect(rRepeat.result.expected.totalDamage).toBeGreaterThan(rBase.result.expected.totalDamage * 1.8);
+
+    const chancePulse = () => makeClause('turn_start', selfTarget, [
+      { type: 'dealDamage', damageKind: 'indirect', amount: { scaling: 'flat', value: 1000 }, targetOverride: allEnemies },
+    ], { chance: 0.5 });
+    const half = traitSpec('Half Pulse', [chancePulse()]);
+    const doubled = traitSpec('Doubled Half Pulse', [chancePulse(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'actionChance', mode: 'multiplier', value: 2, scope: 'self' },
+    ])]);
+    const rHalf = runSynthetic(half, opts, { creatures: ['creature:fe-caster'] });
+    const rDoubled = runSynthetic(doubled, opts, { creatures: ['creature:fe-caster'] });
+    expect(rHalf.result.expected.totalDamage).toBeGreaterThan(0);
+    expect(rDoubled.result.expected.totalDamage).toBeGreaterThan(rHalf.result.expected.totalDamage * 1.8);
+    expect(rHalf.result.worst.totalDamage).toBeLessThan(100);
+    expect(rDoubled.result.worst.totalDamage).toBeGreaterThan(rHalf.result.worst.totalDamage + 1000);
+
+    const detMult = traitSpec('Deterministic Multiplier', [pulse(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'actionChance', mode: 'multiplier', value: 2, scope: 'self' },
+    ])]);
+    const rDet = runSynthetic(detMult, opts, { creatures: ['creature:fe-caster'] });
+    expect(rDet.result.expected.totalDamage).toBe(rBase.result.expected.totalDamage);
+
+    // Scope allies: an ally's actionChance rule repeats another ally's triggered clause.
+    const allyAura = traitSpec('Ally Action Aura', [
+      makeClause('passive', allAllies, [{ type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: 1, scope: 'allies' }]),
+    ]);
+    const pulseOwner = traitSpec('Pulse Owner', [pulse()]);
+    const solo = runSynthetic(pulseOwner, opts, { creatures: ['creature:fe-ally', 'creature:fe-caster'], traitNames: [null, pulseOwner.name] });
+    const withAura = runSynthetic(pulseOwner, opts, {
+      traits: [allyAura], creatures: ['creature:fe-ally', 'creature:fe-caster'], traitNames: [allyAura.name, pulseOwner.name],
+    });
+    expect(withAura.result.expected.totalDamage).toBeGreaterThan(solo.result.expected.totalDamage + 1000);
+  });
+
+  it('consumes statusChance multipliers, flat bonuses and independent rolls for the matching status only', () => {
+    const agileBag = createRuleMods();
+    applyIRRuleMod(agileBag, { type: 'modifyRule', rule: 'statusChance', mode: 'multiplier', value: 2, status: 'agile', scope: 'self' });
+    const dodge = computeDodge({
+      attackerSpeed: 100, defenderSpeed: 100, attackerLevel: 100, defenderLevel: 100,
+      defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected', defenderRules: agileBag,
+      statusStrength: (id) => (id === 'agile' ? 1 : 0),
+    });
+    expect(dodge.independentChance).toBeCloseTo(0.4, 8);
+    const dodgeNoStatus = computeDodge({
+      attackerSpeed: 100, defenderSpeed: 100, attackerLevel: 100, defenderLevel: 100,
+      defenderSide: 'ally', defenderIsPlayer: true, mode: 'expected', defenderRules: agileBag,
+    });
+    expect(dodgeNoStatus.chance).toBeCloseTo(SIM_CONSTANTS.dodgeBasePct, 8);
+
+    const confusedBag = createRuleMods();
+    applyIRRuleMod(confusedBag, {
+      type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 0.5, status: 'confused', scope: 'enemies', stacking: 'independent',
+    });
+    expect(statusActivationChanceForRules(confusedBag, 'confused', 0.5)).toBeCloseTo(0.75, 8);
+    expect(statusActivationChanceForRules(confusedBag, 'agile', 0.5)).toBeCloseTo(0.5, 8);
+    expect(combineStatusActivation(0.2, { mult: 2, flat: 0.1, independent: [0.5] })).toBeCloseTo(0.75, 8);
+
+    const scalarBag = createRuleMods();
+    applyIRRuleMod(scalarBag, { type: 'modifyRule', rule: 'statusChance', mode: 'multiplier', value: 2, scope: 'self' });
+    const crit = computeCrit({
+      attackerSpeed: 100, defenderSpeed: 100, mode: 'expected', attackerIsPlayer: true, attackerRules: scalarBag,
+      statusStrength: (id) => (id === 'savage' ? 1 : 0),
+    });
+    expect(crit.chance).toBeCloseTo(1 - (1 - 0.05) * (1 - 0.4), 8);
+
+    // Engine integration: Savage activates twice only with the matching statusChance rule.
+    const savage = () => traitSpec('Savage Start', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'savage', turns: 4, targetOverride: selfTarget }]),
+    ]);
+    const savageDoubled = traitSpec('Savage Doubled', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'savage', turns: 4, targetOverride: selfTarget }]),
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'statusChance', mode: 'multiplier', value: 2, status: 'savage', scope: 'self' }]),
+    ]);
+    const agileOnly = traitSpec('Agile Chance Only', [
+      makeClause('battle_start', selfTarget, [{ type: 'applyStatus', status: 'savage', turns: 4, targetOverride: selfTarget }]),
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'statusChance', mode: 'multiplier', value: 2, status: 'agile', scope: 'self' }]),
+    ]);
+    const critOpts = encounterOpts([{ label: 'Mirror', creatureId: 'creature:fe-caster' }], { horizon: 3 });
+    const plain = runSynthetic(traitSpec('Plain Strikes', []), critOpts, { creatures: ['creature:fe-ally'] });
+    const withSavage = runSynthetic(savage(), critOpts, { creatures: ['creature:fe-ally'] });
+    const doubled = runSynthetic(savageDoubled, critOpts, { creatures: ['creature:fe-ally'] });
+    const wrongStatus = runSynthetic(agileOnly, critOpts, { creatures: ['creature:fe-ally'] });
+    expect(withSavage.result.expected.totalDamage).toBeGreaterThan(plain.result.expected.totalDamage);
+    expect(doubled.result.expected.totalDamage).toBeGreaterThan(withSavage.result.expected.totalDamage);
+    expect(wrongStatus.result.expected.totalDamage).toBe(withSavage.result.expected.totalDamage);
+
+    // Frozen thaw chance: enemies' Frozen debuffs thaw more often with +50% flat chance.
+    const freezeBase = traitSpec('Freeze Start', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'frozen', turns: 2 }]),
+    ]);
+    const freezeThaw = traitSpec('Freeze Fast Thaw', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'frozen', turns: 2 }]),
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'statusChance', mode: 'flat', value: 0.5, status: 'frozen', scope: 'enemies' }]),
+    ]);
+    const bruteOpts = encounterOpts([{ label: 'Brute', creatureId: 'creature:fe-brute' }], { horizon: 2 });
+    const frozenSlow = runSynthetic(freezeBase, bruteOpts);
+    const frozenFast = runSynthetic(freezeThaw, bruteOpts);
+    expect(frozenSlow.result.expected.damageTaken).toBeGreaterThan(0);
+    expect(frozenFast.result.expected.damageTaken).toBeGreaterThan(frozenSlow.result.expected.damageTaken);
+  });
+
+  it('consumes extraAttackChance, extraCastChance and extraActionChance in expected/bound modes only where relevant', () => {
+    const dummy = dummyOpts({ horizon: 1, dummy: { hp: 1_000_000, defense: 0 } });
+    const plainAttack = runSynthetic(traitSpec('Plain Brutal', []), dummy, { creatures: ['creature:fe-ally'] });
+    const extraAttack = runSynthetic(traitSpec('Extra Strike Chance', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'extraAttackChance', mode: 'flat', value: 0.5, scope: 'self' }]),
+    ]), dummy, { creatures: ['creature:fe-ally'] });
+    expect(extraAttack.result.expected.totalDamage).toBeGreaterThan(plainAttack.result.expected.totalDamage * 1.4);
+    expect(extraAttack.result.expected.totalDamage).toBeLessThan(plainAttack.result.expected.totalDamage * 1.6);
+    expect(extraAttack.result.best.totalDamage).toBeGreaterThan(plainAttack.result.best.totalDamage * 1.8);
+    expect(extraAttack.result.worst.totalDamage).toBe(plainAttack.result.worst.totalDamage);
+
+    const bolt = spellSpec('FE Chance Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 10_000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ]);
+    const spellOpts = dummyOpts({ horizon: 3, dummy: { hp: 1_000_000_000, defense: 0 } });
+    const plainBolt = runSynthetic(traitSpec('Plain Caster', []), spellOpts, {
+      spells: [bolt], creatures: ['creature:fe-caster'], gemSpellId: bolt.id,
+    });
+    const atkOnCaster = runSynthetic(traitSpec('Attack Chance Caster', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'extraAttackChance', mode: 'flat', value: 1, scope: 'self' }]),
+    ]), spellOpts, { spells: [bolt], creatures: ['creature:fe-caster'], gemSpellId: bolt.id });
+    expect(atkOnCaster.result.expected.totalDamage).toBe(plainBolt.result.expected.totalDamage);
+
+    const extraCast = runSynthetic(traitSpec('Extra Cast Chance', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'extraCastChance', mode: 'flat', value: 0.5, scope: 'self' }]),
+    ]), spellOpts, { spells: [bolt], creatures: ['creature:fe-caster'], gemSpellId: bolt.id });
+    expect(extraCast.result.expected.totalDamage).toBeGreaterThan(plainBolt.result.expected.totalDamage * 1.4);
+    expect(extraCast.result.expected.totalDamage).toBeLessThan(plainBolt.result.expected.totalDamage * 1.6);
+    expect(extraCast.result.best.totalDamage).toBeGreaterThan(plainBolt.result.best.totalDamage * 1.8);
+    expect(extraCast.result.worst.totalDamage).toBe(plainBolt.result.worst.totalDamage);
+
+    const castOnAttacker = runSynthetic(traitSpec('Cast Chance Attacker', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'extraCastChance', mode: 'flat', value: 1, scope: 'self' }]),
+    ]), dummy, { creatures: ['creature:fe-ally'] });
+    expect(castOnAttacker.result.expected.totalDamage).toBe(plainAttack.result.expected.totalDamage);
+
+    const extraAction = runSynthetic(traitSpec('Extra Action Chance', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'extraActionChance', mode: 'flat', value: 0.5, scope: 'self' }]),
+    ]), dummy, { creatures: ['creature:fe-ally'] });
+    expect(extraAction.result.expected.totalDamage).toBeGreaterThan(plainAttack.result.expected.totalDamage * 1.4);
+    expect(extraAction.result.expected.totalDamage).toBeLessThan(plainAttack.result.expected.totalDamage * 1.6);
+    expect(extraAction.result.best.totalDamage).toBeGreaterThan(plainAttack.result.best.totalDamage * 1.8);
+    expect(extraAction.result.worst.totalDamage).toBe(plainAttack.result.worst.totalDamage);
+  });
+
+  it('scopes static gem-property rules to the socketed gem spell (duration, potency, healing)', () => {
+    const burn = spellSpec('FE Gem Burn', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 500, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+        { type: 'applyStatus', status: 'burning', turns: 2, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ], 1);
+    const zing = spellSpec('FE Gem Zing', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 10, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ], 1);
+    const world = makeWorld([], [burn, zing]);
+    const burnBuild = (propOn: 'gem0' | 'gem1' | 'none', propId: string | null = 'gemprop:duration') => {
+      const b = makeBuild(world, [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g,
+        spellId: i === 0 ? world.ids['FE Gem Burn'] : i === 1 ? world.ids['FE Gem Zing'] : null,
+        tier: 15,
+        propertyIds: (propOn === 'gem0' && i === 0) || (propOn === 'gem1' && i === 1) ? [propId, null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const opts = encounterOpts([{ label: 'Target', creatureId: 'creature:fe-target-a' }], { horizon: 5 });
+    const base = evaluateBuild(burnBuild('none'), world.data, world.index, opts, 'gem-scope');
+    const onGem0 = evaluateBuild(burnBuild('gem0'), world.data, world.index, opts, 'gem-scope');
+    const onGem1 = evaluateBuild(burnBuild('gem1'), world.data, world.index, opts, 'gem-scope');
+    const d0 = deriveParty(burnBuild('gem0'), world.data, world.index, opts);
+    const d1 = deriveParty(burnBuild('gem1'), world.data, world.index, opts);
+    expect(d0.allies[0]!.gemModels[0]!.rules?.statusDurationFlat).toBe(15);
+    expect(d0.allies[0]!.gemModels[1]!.rules?.statusDurationFlat).toBe(0);
+    expect(d0.allies[0]!.rules?.statusDurationFlat).toBe(0);
+    expect(d1.allies[0]!.gemModels[0]!.rules?.statusDurationFlat).toBe(0);
+    expect(d1.allies[0]!.gemModels[1]!.rules?.statusDurationFlat).toBe(15);
+    expect(onGem0.expected.totalDamage).toBeGreaterThan(base.expected.totalDamage);
+    expect(onGem1.expected.totalDamage).toBe(base.expected.totalDamage);
+
+    // Spell potency from a gem property also stays on that gem's spell (turn 1 only casts the stronger gem 0).
+    const oneTurnOpts = encounterOpts([{ label: 'Target', creatureId: 'creature:fe-target-a' }], { horizon: 1 });
+    const boostBase = evaluateBuild(burnBuild('none', null), world.data, world.index, oneTurnOpts, 'gem-scope');
+    const boostGem0 = evaluateBuild(burnBuild('gem0', 'gemprop:potencyattack'), world.data, world.index, oneTurnOpts, 'gem-scope');
+    const boostGem1 = evaluateBuild(burnBuild('gem1', 'gemprop:potencyattack'), world.data, world.index, oneTurnOpts, 'gem-scope');
+    expect(boostGem0.expected.totalDamage).toBeGreaterThan(boostBase.expected.totalDamage);
+    expect(boostGem1.expected.totalDamage).toBe(boostBase.expected.totalDamage);
+
+    // Healing gem property boosts only that gem's spell heal, not other healing by the creature.
+    const healSpell = spellSpec('FE Gem Heal', 'Life', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'heal', amount: { scaling: 'flat', value: 100, from: 'actor' }, targetOverride: { kind: 'allAllies' } },
+      ]),
+    ], 15);
+    const healWorld = makeWorld([], [healSpell]);
+    const healBuild = (prop: string | null) => {
+      const b = makeBuild(healWorld, [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g, spellId: i === 0 ? healWorld.ids['FE Gem Heal'] : null, tier: 15,
+        propertyIds: i === 0 ? [prop, null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const healOpts = encounterOpts([{ label: 'Brute', creatureId: 'creature:fe-brute' }], { horizon: 3 });
+    const healBase = evaluateBuild(healBuild(null), healWorld.data, healWorld.index, healOpts, 'gem-heal');
+    const healProp = evaluateBuild(healBuild('gemprop:increasedhealing'), healWorld.data, healWorld.index, healOpts, 'gem-heal');
+    expect(healBase.expected.healingDone).toBeGreaterThan(0);
+    expect(healProp.expected.healingDone).toBeGreaterThan(healBase.expected.healingDone);
+    expect(healProp.expected.healingDone).toBeLessThan(healBase.expected.healingDone * 1.25);
+
+    const traitHeal = traitSpec('Trait Heal Tick', [
+      makeClause('turn_start', selfTarget, [{ type: 'heal', amount: { scaling: 'flat', value: 50 }, targetOverride: selfTarget }]),
+    ]);
+    const leakWorld = makeWorld([traitHeal], [zing]);
+    const leakBuild = (prop: string | null) => {
+      const b = makeBuild(leakWorld, [traitHeal.name], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g, spellId: i === 0 ? leakWorld.ids['FE Gem Zing'] : null, tier: 15,
+        propertyIds: i === 0 ? [prop, null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const leakBase = evaluateBuild(leakBuild(null), leakWorld.data, leakWorld.index, healOpts, 'gem-heal-leak');
+    const leakProp = evaluateBuild(leakBuild('gemprop:increasedhealing'), leakWorld.data, leakWorld.index, healOpts, 'gem-heal-leak');
+    expect(leakProp.expected.healingDone).toBe(leakBase.expected.healingDone);
+    expect(leakBase.expected.healingDone).toBeGreaterThan(0);
+
+    // Casts on Extra Target applies to IR spells too (single-target spell hits one extra enemy).
+    const twin = spellSpec('FE Twin Burn', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 500, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+        { type: 'applyStatus', status: 'burning', turns: 2, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ]);
+    const twinWorld = makeWorld([], [twin]);
+    const twinBuild = (prop: string | null) => {
+      const b = makeBuild(twinWorld, [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g, spellId: i === 0 ? twinWorld.ids['FE Twin Burn'] : null, tier: 15,
+        propertyIds: i === 0 ? [prop, null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const twoOpts = encounterOpts([
+      { label: 'A', creatureId: 'creature:fe-target-a' }, { label: 'B', creatureId: 'creature:fe-target-b' },
+    ], { horizon: 1 });
+    const twinBase = evaluateBuild(twinBuild(null), twinWorld.data, twinWorld.index, twoOpts, 'gem-extra-target');
+    const twinExtra = evaluateBuild(twinBuild('gemprop:castsonextraenemy'), twinWorld.data, twinWorld.index, twoOpts, 'gem-extra-target');
+    expect(twinBase.expected.totalDamage).toBeGreaterThan(0);
+    expect(twinExtra.expected.totalDamage).toBeGreaterThan(twinBase.expected.totalDamage * 1.5);
+
+    // Stat potency gem property boosts only stat changes caused by its own spell.
+    const surge = spellSpec('FE Stat Surge', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 5000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+        { type: 'modifyStats', operation: 'add', stats: ['attack'], amount: 100, mode: 'flat', targetOverride: selfTarget },
+      ]),
+    ], 1);
+    const surgeWorld = makeWorld([], [surge]);
+    const surgeBuild = (prop: string | null) => {
+      const b = makeBuild(surgeWorld, [], ['creature:fe-ally']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g, spellId: i === 0 ? surgeWorld.ids['FE Stat Surge'] : null, tier: 15,
+        propertyIds: i === 0 ? [prop, null, null] : [null, null, null],
+      }));
+      return b;
+    };
+    const surgeOpts = dummyOpts({ horizon: 3, dummy: { hp: 1_000_000_000, defense: 0 } });
+    const surgeBase = evaluateBuild(surgeBuild(null), surgeWorld.data, surgeWorld.index, surgeOpts, 'gem-stat');
+    const surgeProp = evaluateBuild(surgeBuild('gemprop:statpotency'), surgeWorld.data, surgeWorld.index, surgeOpts, 'gem-stat');
+    expect(surgeProp.expected.totalDamage).toBeGreaterThan(surgeBase.expected.totalDamage);
+  });
+
+  it('applies side-scoped status duration, potency and lasts-forever rules only to the matching side', () => {
+    const opts = encounterOpts([{ label: 'Target', creatureId: 'creature:fe-target-a' }], { horizon: 3 });
+    const burningBoth = () => makeClause('battle_start', { kind: 'allCreatures' }, [
+      { type: 'applyStatus', status: 'burning', turns: 1 },
+    ]);
+    const durationBase = runSynthetic(traitSpec('Burn Both', [burningBoth()]), opts);
+    const durationEnemies = runSynthetic(traitSpec('Burn Enemies Longer', [burningBoth(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusDuration', mode: 'flat', value: 2, status: 'burning', scope: 'enemies' },
+    ])]), opts);
+    const durationAllies = runSynthetic(traitSpec('Burn Allies Longer', [burningBoth(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusDuration', mode: 'flat', value: 2, status: 'burning', scope: 'allies' },
+    ])]), opts);
+    expect(durationBase.result.expected.totalDamage).toBeGreaterThan(0);
+    expect(durationBase.result.expected.damageTaken).toBeGreaterThan(0);
+    expect(durationEnemies.result.expected.totalDamage).toBeGreaterThan(durationBase.result.expected.totalDamage);
+    expect(durationEnemies.result.expected.damageTaken).toBe(durationBase.result.expected.damageTaken);
+    expect(durationAllies.result.expected.totalDamage).toBe(durationBase.result.expected.totalDamage);
+    expect(durationAllies.result.expected.damageTaken).toBeGreaterThan(durationBase.result.expected.damageTaken);
+
+    const potencyThree = () => makeClause('battle_start', { kind: 'allCreatures' }, [
+      { type: 'applyStatus', status: 'burning', turns: 3 },
+    ]);
+    const potencyBase = runSynthetic(traitSpec('Burn Potency Base', [potencyThree()]), opts);
+    const potencyEnemies = runSynthetic(traitSpec('Burn Potency Enemies', [potencyThree(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusPotency', mode: 'percent', value: 1, status: 'burning', scope: 'enemies' },
+    ])]), opts);
+    const potencyAllies = runSynthetic(traitSpec('Burn Potency Allies', [potencyThree(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusPotency', mode: 'percent', value: 1, status: 'burning', scope: 'allies' },
+    ])]), opts);
+    expect(potencyEnemies.result.expected.totalDamage).toBeGreaterThan(potencyBase.result.expected.totalDamage);
+    expect(potencyEnemies.result.expected.damageTaken).toBe(potencyBase.result.expected.damageTaken);
+    expect(potencyAllies.result.expected.totalDamage).toBe(potencyBase.result.expected.totalDamage);
+    expect(potencyAllies.result.expected.damageTaken).toBeGreaterThan(potencyBase.result.expected.damageTaken);
+
+    const bruteOpts = encounterOpts([{ label: 'Brute', creatureId: 'creature:fe-brute' }], { horizon: 3 });
+    const weaken = () => makeClause('battle_start', { kind: 'allCreatures' }, [
+      { type: 'applyStatus', status: 'weak', turns: 1 },
+    ]);
+    const weaknessBase = runSynthetic(traitSpec('Weak Both', [weaken()]), bruteOpts);
+    const weaknessEnemies = runSynthetic(traitSpec('Weak Enemies Forever', [weaken(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusDuration', mode: 'flag', flag: true, value: 1, duration: 'permanent', scope: 'enemies', limitCategory: 'debuff' },
+    ])]), bruteOpts);
+    const weaknessAllies = runSynthetic(traitSpec('Weak Allies Forever', [weaken(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusDuration', mode: 'flag', flag: true, value: 1, duration: 'permanent', scope: 'allies', limitCategory: 'debuff' },
+    ])]), bruteOpts);
+    expect(weaknessEnemies.result.expected.damageTaken).toBeLessThan(weaknessBase.result.expected.damageTaken);
+    expect(weaknessAllies.result.expected.damageTaken).toBe(weaknessBase.result.expected.damageTaken);
+
+    const protect = () => makeClause('battle_start', { kind: 'allCreatures' }, [
+      { type: 'applyStatus', status: 'protected', turns: 1 },
+    ]);
+    const buffBase = runSynthetic(traitSpec('Protect Both', [protect()]), bruteOpts);
+    const buffAllies = runSynthetic(traitSpec('Protect Allies Forever', [protect(), makeClause('passive', selfTarget, [
+      { type: 'modifyRule', rule: 'statusDuration', mode: 'flag', flag: true, value: 1, duration: 'permanent', scope: 'allies', limitCategory: 'buff' },
+    ])]), bruteOpts);
+    expect(buffAllies.result.expected.totalDamage).toBe(buffBase.result.expected.totalDamage);
+    expect(buffAllies.result.expected.damageTaken).toBeLessThan(buffBase.result.expected.damageTaken);
+
+    const damageBase = runSynthetic(traitSpec('Damage Base', []), bruteOpts);
+    const damageEnemies = runSynthetic(traitSpec('Enemies Hit Harder', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'damageDealt', mode: 'percent', value: 0.5, scope: 'enemies' }]),
+    ]), bruteOpts);
+    const damageAllies = runSynthetic(traitSpec('Allies Hit Harder', [
+      makeClause('passive', selfTarget, [{ type: 'modifyRule', rule: 'damageDealt', mode: 'percent', value: 0.5, scope: 'allies' }]),
+    ]), bruteOpts);
+    expect(damageEnemies.result.expected.damageTaken).toBeGreaterThan(damageBase.result.expected.damageTaken);
+    expect(damageEnemies.result.expected.totalDamage).toBe(damageBase.result.expected.totalDamage);
+    expect(damageAllies.result.expected.totalDamage).toBeGreaterThan(damageBase.result.expected.totalDamage);
+    expect(damageAllies.result.expected.damageTaken).toBe(damageBase.result.expected.damageTaken);
+  });
+
+  it('models starting charges, gem charge properties and charge-modifying effects', () => {
+    const makeSpell = (charges: number) => spellSpec('FE Charge Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 1000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ], charges);
+    const castCount = (log: string[], name: string) => log.filter((l) => l.includes(`: casts ${name} — gem tier`)).length;
+    const runCharges = (
+      charges: number,
+      horizon: number,
+      traits: TraitSpec[] = [],
+      propertyId: string | null = null,
+      tier = 15,
+      traitName?: string,
+    ) => {
+      const spell = makeSpell(charges);
+      const world = makeWorld(traits, [spell]);
+      const b = makeBuild(world, traitName ? [traitName] : [], ['creature:fe-caster']);
+      b.party[0]!.gems = b.party[0]!.gems.map((g, i) => ({
+        ...g, spellId: i === 0 ? world.ids['FE Charge Bolt'] : null, tier,
+        propertyIds: i === 0 ? [propertyId, null, null] : [null, null, null],
+      }));
+      const opts = dummyOpts({ horizon, dummy: { hp: 1_000_000_000, defense: 0 } });
+      return {
+        world, build: b, opts,
+        result: evaluateBuild(b, world.data, world.index, opts, 'charges'),
+        derived: deriveParty(b, world.data, world.index, opts),
+      };
+    };
+    const three = runCharges(3, 6);
+    expect(castCount(three.result.expected.log, 'FE Charge Bolt')).toBe(3);
+    const ten = runCharges(10, 12);
+    expect(castCount(ten.result.expected.log, 'FE Charge Bolt')).toBe(10);
+    expect(ten.result.expected.totalDamage).toBeGreaterThan(three.result.expected.totalDamage);
+
+    const more = runCharges(10, 12, [], 'gemprop:morecharges', 15);
+    expect(more.derived.allies[0]!.gemModels[0]!.maxCharges).toBe(12);
+    expect(castCount(more.result.expected.log, 'FE Charge Bolt')).toBe(12);
+    expect(more.result.expected.totalDamage).toBeGreaterThan(ten.result.expected.totalDamage);
+
+    const gainTrait = traitSpec('Charge Gain', [
+      makeClause('battle_start', selfTarget, [{ type: 'modifyCharges', mode: 'gain', amount: 2, allSpells: true, targetOverride: selfTarget }]),
+    ]);
+    const gained = runCharges(3, 7, [gainTrait], null, 1, gainTrait.name);
+    expect(castCount(gained.result.expected.log, 'FE Charge Bolt')).toBe(5);
+
+    const passiveGain = traitSpec('Passive Charge Gain', [
+      makeClause('passive', selfTarget, [{ type: 'modifyCharges', mode: 'gain', amount: 1, allSpells: true, targetOverride: selfTarget }]),
+    ]);
+    const passiveResult = runCharges(3, 6, [passiveGain], null, 1, passiveGain.name);
+    expect(castCount(passiveResult.result.expected.log, 'FE Charge Bolt')).toBe(4);
+
+    const setHalf = traitSpec('Set Half Charges', [
+      makeClause('battle_start', selfTarget, [{ type: 'modifyCharges', mode: 'set', amount: 0.5, allSpells: true, targetOverride: selfTarget }]),
+    ]);
+    const halved = runCharges(10, 6, [setHalf], null, 1, setHalf.name);
+    expect(castCount(halved.result.expected.log, 'FE Charge Bolt')).toBe(5);
+
+    const freeSpend = traitSpec('Free Casting', [
+      makeClause('battle_start', selfTarget, [{ type: 'modifyCharges', mode: 'prevent_spend', allSpells: true, targetOverride: selfTarget }]),
+    ]);
+    const free = runCharges(1, 4, [freeSpend], null, 1, freeSpend.name);
+    expect(castCount(free.result.expected.log, 'FE Charge Bolt')).toBe(4);
+
+    const spendOne = traitSpec('Spend One', [
+      makeClause('battle_start', selfTarget, [{ type: 'modifyCharges', mode: 'spend', amount: 1, allSpells: true, targetOverride: selfTarget }]),
+    ]);
+    const spent = runCharges(3, 5, [spendOne], null, 1, spendOne.name);
+    expect(castCount(spent.result.expected.log, 'FE Charge Bolt')).toBe(2);
+  });
+
+  it('keeps Numbers, Compare and quick evaluation totals identical and finite for new mechanics', () => {
+    const bolt = spellSpec('FE Parity Bolt', 'Chaos', [
+      makeClause('activated', { kind: 'spellTarget' }, [
+        { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 4000, from: 'actor' }, targetOverride: { kind: 'spellTarget' } },
+        { type: 'applyStatus', status: 'vulnerable', turns: 2, targetOverride: { kind: 'spellTarget' } },
+      ]),
+    ], 5);
+    const aura = traitSpec('Parity Aura', [
+      makeClause('battle_start', allEnemies, [{ type: 'applyStatus', status: 'vulnerable', turns: 1 }]),
+      makeClause('passive', selfTarget, [
+        { type: 'modifyRule', rule: 'statusDuration', mode: 'flat', value: 1, status: 'vulnerable', scope: 'enemies' },
+        { type: 'modifyRule', rule: 'statusChance', mode: 'multiplier', value: 2, status: 'agile', scope: 'self' },
+        { type: 'modifyRule', rule: 'extraCastChance', mode: 'flat', value: 0.25, scope: 'self' },
+        { type: 'modifyRule', rule: 'actionChance', mode: 'flat', value: 1, scope: 'self' },
+      ]),
+    ]);
+    const world = makeWorld([aura], [bolt]);
+    const build = makeBuild(world, [aura.name], ['creature:fe-caster']);
+    build.party[0]!.gems = build.party[0]!.gems.map((g, i) => ({
+      ...g, spellId: i === 0 ? world.ids['FE Parity Bolt'] : null, tier: 15,
+      propertyIds: i === 0 ? ['gemprop:increaseddamage', 'gemprop:duration', null] : [null, null, null],
+    }));
+    const opts = dummyOpts({ horizon: 6, dummy: { hp: 1_000_000_000, defense: 0 } });
+    const full = evaluateBuild(build, world.data, world.index, opts, 'p2-parity');
+    const quick = evaluateQuick(build, world.data, world.index, opts, 'p2-parity');
+    clearCompareEvaluationCache(world.index);
+    const cmp = evaluateCompareBuild(build, world.data, world.index, opts, 'p2-parity');
+    expect(cmp.error).toBeNull();
+    expect(quick.expected.totalDamage).toBe(full.expected.totalDamage);
+    expect(quick.best.totalDamage).toBe(full.best.totalDamage);
+    expect(quick.worst.totalDamage).toBe(full.worst.totalDamage);
+    expect(cmp.result?.expected.totalDamage).toBe(full.expected.totalDamage);
+    expect(cmp.result?.best.totalDamage).toBe(full.best.totalDamage);
+    expect(cmp.result?.worst.totalDamage).toBe(full.worst.totalDamage);
+    const again = evaluateBuild(build, world.data, world.index, opts, 'p2-parity');
+    expect(again.expected.totalDamage).toBe(full.expected.totalDamage);
+    expect(Number.isFinite(full.expected.totalDamage)).toBe(true);
+    expect(full.expected.totalDamage).toBeGreaterThan(0);
+    const breakdownSum = full.expected.breakdown.reduce((s, row) => s + row.amount, 0);
+    expect(breakdownSum).toBe(full.expected.totalDamage);
+    for (const row of full.expected.breakdown) expect(Number.isFinite(row.amount)).toBe(true);
+    for (const v of full.expected.damagePerTurn) expect(Number.isFinite(v)).toBe(true);
+    for (const v of full.expected.perTurn) {
+      expect(Number.isFinite(v.damage)).toBe(true);
+      expect(Number.isFinite(v.damageTaken)).toBe(true);
+    }
   });
 });

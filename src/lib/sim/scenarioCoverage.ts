@@ -158,7 +158,12 @@ function addCategoryCounts(def: ScenarioDef, cov: ScenarioCategoryCoverage, sim:
   else if (def.statsPolicy === 'data-backed') cov.dataBacked += 1;
   else if (def.statsPolicy === 'proxy') cov.proxy += 1;
   else if (def.statsPolicy === 'mixed') cov.mixed += 1;
-  if (def.proxy === true) cov.proxyTemplates += 1;
+  if (isProxyTemplateDef(def)) cov.proxyTemplates += 1;
+}
+
+/** True when a scenario is an explicitly labeled proxy/approximation template (incl. Gate god templates). */
+export function isProxyTemplateDef(def: ScenarioDef): boolean {
+  return def.proxy === true || def.statsPolicy === 'proxy';
 }
 
 export function getScenarioCoverage(data: AppData): ScenarioCoverageSummary {
@@ -177,7 +182,7 @@ export function getScenarioCoverage(data: AppData): ScenarioCoverageSummary {
       profileOnly += 1;
       profileOnlyEntries.push(def);
     }
-    if (def.proxy === true) proxyTemplates += 1;
+    if (isProxyTemplateDef(def)) proxyTemplates += 1;
     const cat = (SCENARIO_CATEGORIES.includes(def.category) ? def.category : 'realm') as ScenarioCategory;
     addCategoryCounts(def, byCategory[cat], sim);
     byConfidence[def.confidence] = (byConfidence[def.confidence] ?? 0) + 1;

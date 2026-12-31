@@ -29,7 +29,7 @@ import {
 } from './instability';
 import { defaultOptimizeConfig } from './optimizer';
 import {
-  getBossCoverage, getScenarioChartData, getScenarioCoverage, getScenarioDepthBands, queryScenarios,
+  getBossCoverage, getScenarioChartData, getScenarioCoverage, getScenarioDepthBands, isSimulatableScenario, queryScenarios,
 } from './scenarioCoverage';
 import { describeScenario, resolveSimScenario, scenarioObjective, scenarioSummary } from './scenarios';
 import {
@@ -1091,6 +1091,54 @@ describe('build context, benchmark ladder and scenario coverage', () => {
     expect(cov.byCategory.gate.proxy).toBe(cov.byCategory.gate.total);
     expect(cov.byCategory.master.dataBacked).toBe(cov.byCategory.master.total);
     expect(cov.byCategory.story.profileOnly).toBe(cov.byCategory.story.total);
+  });
+
+  it('aligns meta readiness with scenario definitions and keeps proxy/profile gaps honest', () => {
+    const defs = data.scenarios.scenarios;
+    const metaScenarios = (data.meta.coverage as unknown as {
+      scenarios: { total: number; readiness: { dataBacked: number; proxy: number; profileOnly: number } };
+    }).scenarios;
+    const countPolicy = (policy: string) => defs.filter((d) => d.statsPolicy === policy).length;
+    expect(metaScenarios.total).toBe(defs.length);
+    expect(metaScenarios.readiness.dataBacked).toBe(countPolicy('data-backed'));
+    expect(metaScenarios.readiness.proxy).toBe(countPolicy('proxy'));
+    expect(metaScenarios.readiness.profileOnly).toBe(countPolicy('profile-only'));
+    const cov = getScenarioCoverage(data);
+    expect(cov.proxy).toBe(metaScenarios.readiness.proxy);
+    expect(cov.profileOnly).toBe(metaScenarios.readiness.profileOnly);
+    expect(cov.proxyTemplates).toBe(cov.proxy);
+    for (const def of defs) {
+      if (def.statsPolicy === 'profile-only') {
+        expect(def.waves, def.id).toEqual([]);
+        expect(isSimulatableScenario(def), def.id).toBe(false);
+      } else {
+        expect(def.waves.length, def.id).toBeGreaterThan(0);
+        expect(isSimulatableScenario(def), def.id).toBe(true);
+      }
+    }
+    const gateDefs = defs.filter((d) => d.category === 'gate');
+    expect(gateDefs.length).toBeGreaterThan(0);
+    expect(gateDefs.every((d) => d.statsPolicy === 'proxy')).toBe(true);
+    expect(cov.byCategory.gate.proxyTemplates).toBe(gateDefs.length);
+    expect(cov.byCategory.gate.proxy).toBe(gateDefs.length);
+    // Gate templates are labeled proxy even without the explicit proxy flag (statsPolicy carries it).
+    expect(gateDefs.every((d) => d.proxy === true || d.statsPolicy === 'proxy')).toBe(true);
+
+    const profileOnly = defs.find((d) => d.statsPolicy === 'profile-only')!;
+    const profileResolved = resolveSimScenario({ ...DEFAULT_SIM_OPTIONS, scenario: 'library', scenarioId: profileOnly.id }, data, index);
+    expect(profileResolved).toMatchObject({ kind: 'fallback-dummy', profileOnly: true, statsPolicy: 'profile-only' });
+    expect(profileResolved.warnings.join(' ')).toMatch(/profile-only/i);
+
+    const gateResolved = resolveSimScenario({ ...DEFAULT_SIM_OPTIONS, scenario: 'library', scenarioId: gateDefs[0]!.id }, data, index);
+    expect(gateResolved).toMatchObject({ kind: 'library', statsPolicy: 'proxy' });
+    expect(gateResolved.profileOnly).toBeFalsy();
+    expect(gateResolved.warnings.join(' ')).toMatch(/approximations/i);
+    expect(gateResolved.unmodeled.length).toBeGreaterThan(0);
+
+    const netherProxy = defs.find((d) => d.category === 'nether' && d.proxy === true)!;
+    const netherResolved = resolveSimScenario({ ...DEFAULT_SIM_OPTIONS, scenario: 'library', scenarioId: netherProxy.id }, data, index);
+    expect(netherResolved.proxy).toBe(true);
+    expect(netherResolved.warnings.join(' ')).toMatch(/proxy Nether Boss template/i);
   });
 
   it('fills mid-game proxy bands and exposes depth bands and boss coverage', () => {

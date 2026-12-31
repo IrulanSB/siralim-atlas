@@ -126,6 +126,14 @@ describe('Numbers scenario auto-pick and route selection', () => {
     }
     expect(checks.some((c) => c.evaluated)).toBe(true);
 
+    // Fallback ladder (no index) still labels gate/proxy scenarios as proxy templates.
+    const fallback = suggestBenchmarkLadder({ data, baseOptions: opts });
+    expect(fallback.map((s) => s.id)).toEqual(['target', 'boss', 'anchor']);
+    const boss = fallback.find((s) => s.id === 'boss')!;
+    expect(boss.def?.category).toBe('gate');
+    expect(boss.readiness).toBe('proxy');
+    expect(boss.isProxy).toBe(true);
+
     const noLibData: AppData = { ...data, scenarios: { ...data.scenarios, scenarios: [] } };
     const auto = suggestNumbersAutoPick({ baseOptions: baseOptions(), build, data: noLibData, index: buildIndexes(noLibData) });
     expect(auto.spec.kind).toBe('enemy-attack');

@@ -301,14 +301,16 @@ export function suggestBenchmarkLadderDetailed(args: {
     id: 'target', label: 'Target pack', detail: 'Nearest realm pack to Target RD',
     spec: targetDef ? { kind: 'library', id: targetDef.id } : null,
     scenarioLabel: targetDef?.name ?? args.currentLabel ?? 'Unavailable',
-    def: targetDef ?? null, options: null, why: [], readiness: targetDef?.statsPolicy ?? null, isProxy: targetDef?.proxy === true,
+    def: targetDef ?? null, options: null, why: [], readiness: targetDef?.statsPolicy ?? null,
+    isProxy: targetDef?.proxy === true || targetDef?.statsPolicy === 'proxy',
   });
   const gateDef = defs.find((d) => d.id === 'gate:4080:d1') ?? defs.find((d) => d.category === 'gate') ?? null;
   out.push({
     id: 'boss', label: 'Boss / Nether check', detail: 'Nearest boss / Nether proxy check',
     spec: gateDef ? { kind: 'library', id: gateDef.id } : null,
     scenarioLabel: gateDef?.name ?? 'Unavailable',
-    def: gateDef ?? null, options: null, why: [], readiness: gateDef?.statsPolicy ?? null, isProxy: gateDef?.proxy === true,
+    def: gateDef ?? null, options: null, why: [], readiness: gateDef?.statsPolicy ?? null,
+    isProxy: gateDef?.proxy === true || gateDef?.statsPolicy === 'proxy',
   });
   const anchor = defs.find((d) => d.category === 'realm' && d.realmDepth === 240)
     ?? defs.find((d) => d.category === 'realm' && d.realmDepth === 415)
@@ -317,7 +319,8 @@ export function suggestBenchmarkLadderDetailed(args: {
     id: 'anchor', label: 'Anchor depth 240/415', detail: 'Milestone realm pack',
     spec: anchor ? { kind: 'library', id: anchor.id } : null,
     scenarioLabel: anchor?.name ?? 'Unavailable',
-    def: anchor ?? null, options: null, why: [], readiness: anchor?.statsPolicy ?? null, isProxy: anchor?.proxy === true,
+    def: anchor ?? null, options: null, why: [], readiness: anchor?.statsPolicy ?? null,
+    isProxy: anchor?.proxy === true || anchor?.statsPolicy === 'proxy',
   });
   return { ladder: null, suggestions: out };
 }

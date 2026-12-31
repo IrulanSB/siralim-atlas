@@ -13,8 +13,8 @@ import {
   type AlwaysStatusSpec, type IrBindingRuntime, type ModelCompileResult,
 } from './compile';
 import {
-  createRuleMods, mergeRuleModsInto, getModelIRs,
-  type RuleMods,
+  cloneRuleMods, createRuleMods, createScopeRuleSet, mergeRuleModsInto, mergeScopeRuleSetInto, getModelIRs,
+  type RuleMods, type ScopeRuleSet,
 } from './rules';
 import { normalizeStatusId, type StatusId } from './statusRegistry';
 import { resolveMinion } from './minions';
@@ -32,6 +32,10 @@ export interface GemRuntime {
   tier: number;
   props: GemPropModel[];
   propNames: string[];
+  /** Starting/maximum charges for this gem (spell charges + More Charges property). */
+  maxCharges?: number;
+  /** Static gem-property modifiers scoped to this gem's spell only. */
+  rules?: RuleMods;
   /** IR from the raw spell data or parser model, when present. */
   ir?: EffectIR[];
 }
@@ -86,6 +90,8 @@ export interface FighterRuntime {
   spellGemNames: string[];
   /** Full-engine compiled data (optional additions; existing fields preserved). */
   rules?: RuleMods;
+  /** Side-scoped static rule bags aggregated once for this fighter's side. */
+  scopeRules?: ScopeRuleSet;
   irBindings?: IrBindingRuntime[];
   runtimeBindings?: IrBindingRuntime[];
   alwaysStatuses?: AlwaysStatusSpec[];
@@ -240,6 +246,7 @@ interface RuntimeAggregate {
   statusResistant: StatusId[];
   initialMinions: { name: string; stacks: number }[];
   namedFlags: Record<string, boolean>;
+  scopedRules: ScopeRuleSet;
   artifactTypePct: Partial<Record<StatKey, number>>;
   artifactSlotBasePct: Partial<Record<StatKey, number>>;
   artifactSlotPct: Partial<Record<StatKey, number>>;
@@ -262,6 +269,7 @@ function newRuntimeAggregate(): RuntimeAggregate {
     statusResistant: [],
     initialMinions: [],
     namedFlags: {},
+    scopedRules: createScopeRuleSet(),
     artifactTypePct: {},
     artifactSlotBasePct: {},
     artifactSlotPct: {},
@@ -280,10 +288,10 @@ function addAlwaysUnique(target: AlwaysStatusSpec[], spec: AlwaysStatusSpec): vo
   target.push(spec);
 }
 
-function addCompiledToAggregate(agg: RuntimeAggregate, compiled: ModelCompileResult, includeStaticLegacy = true): void {
-  mergeRuleModsInto(agg.rules, compiled.rules);
-  for (const b of compiled.bindings) agg.bindings.push(b);
-  for (const b of compiled.runtimeBindings) agg.runtimeBindings.push(b);
+function addCompiledRuntimeToAggregate(agg: RuntimeAggregate, compiled: ModelCompileResult, gemIndex?: number): void {
+  const tag = (b: IrBindingRuntime): IrBindingRuntime => (gemIndex != null ? { ...b, gemIndex } : b);
+  for (const b of compiled.bindings) agg.bindings.push(tag(b));
+  for (const b of compiled.runtimeBindings) agg.runtimeBindings.push(tag(b));
   for (const s of compiled.alwaysStatuses) addAlwaysUnique(agg.alwaysStatuses, s);
   for (const s of compiled.statusImmunity) if (!agg.statusImmunity.includes(s)) agg.statusImmunity.push(s);
   for (const s of compiled.statusResistant) if (!agg.statusResistant.includes(s)) agg.statusResistant.push(s);
@@ -293,6 +301,12 @@ function addCompiledToAggregate(agg: RuntimeAggregate, compiled: ModelCompileRes
     else agg.initialMinions.push({ ...m });
   }
   for (const [k, v] of Object.entries(compiled.namedFlags)) if (v) agg.namedFlags[k] = true;
+}
+
+function addCompiledToAggregate(agg: RuntimeAggregate, compiled: ModelCompileResult, includeStaticLegacy = true, includeScoped = true): void {
+  mergeRuleModsInto(agg.rules, compiled.rules);
+  if (includeScoped) mergeScopeRuleSetInto(agg.scopedRules, compiled.scopedRules);
+  addCompiledRuntimeToAggregate(agg, compiled);
   if (includeStaticLegacy && compiled.preferIR) {
     for (const [k, v] of Object.entries(compiled.legacyFromIR.statPct) as [StatKey, number][]) {
       agg.statPctFromIR[k] = (agg.statPctFromIR[k] ?? 0) + (v ?? 0);
@@ -862,6 +876,9 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
         }
         const props: GemPropModel[] = [];
         const propNames: string[] = [];
+        const gemModelIndex = gemModels.length;
+        const gemRules = createRuleMods();
+        let moreChargesProps = 0;
         for (const pid of (gem.propertyIds ?? []).filter(Boolean) as string[]) {
           const prop: GemProp | undefined = index.gemPropById.get(pid);
           if (!prop) {
@@ -873,13 +890,18 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
           const pm = analyzeGemProp(prop, tier);
           props.push(pm);
           propNames.push(prop.name);
+          if (prop.key === 'MORECHARGES') moreChargesProps += 1;
           const pcomp = cachedCompile(pm, {
             sourceName: `Gem Property: ${prop.name}`,
             teamWide: false,
             slotLabel,
             extraIRs: getModelIRs(prop),
           });
-          if (!isLegacyTierScaledGemProp(pm)) addCompiledToAggregate(agg, compiledForGem(pcomp, gemModels.length));
+          if (!isLegacyTierScaledGemProp(pm)) {
+            mergeRuleModsInto(gemRules, gemScopedRulesFromCompile(pm, pcomp));
+            // Static gem-property rules stay on the gem; bindings/triggers are tagged with its index.
+            if (prop.key !== 'MORECHARGES') addCompiledRuntimeToAggregate(agg, pcomp, gemModelIndex);
+          }
           accumulateDerivationStats(estats, pcomp, true);
           covModel(entries, 'gem-prop', `${name}: Gem ${gi + 1} property: ${prop.name}`, pm, pcomp, {
             modeled: pm.modeled, rules: pm.rules, ignored: pm.ignored,
@@ -901,7 +923,8 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
         const gemIndex = gemModels.length;
         const rawSpellIRs = getModelIRs(spell);
         const spellIRs = rawSpellIRs.length > 0 ? rawSpellIRs : getModelIRs(sm);
-        gemModels.push({ gemIndex, spell, model: sm, tier, props, propNames, ...(spellIRs.length ? { ir: spellIRs } : {}) });
+        const maxCharges = gemMaxCharges(spell, tier, moreChargesProps);
+        gemModels.push({ gemIndex, spell, model: sm, tier, props, propNames, maxCharges, rules: gemRules, ...(spellIRs.length ? { ir: spellIRs } : {}) });
         spellGemNames.push(spell.name);
         covModel(entries, 'spell', `${name}: Gem ${gi + 1}: ${spell.name} (tier ${tier})`, sm, spellCompiled, {
           modeled: sm.modeled, rules, ignored: sm.ignored,
@@ -937,8 +960,12 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
     }
     // Team-wide compiled effects apply to every enemy in the wave.
     for (const w of working) {
-      for (const tp of teamPassives) addCompiledToAggregate(w.agg, tp.compiled);
+      for (const tp of teamPassives) addCompiledToAggregate(w.agg, tp.compiled, true, false);
     }
+    // Side-scoped static rules are aggregated once per wave (non-team-wide sources + team passives once).
+    const waveScope = createScopeRuleSet();
+    for (const w of working) mergeScopeRuleSetInto(waveScope, w.agg.scopedRules);
+    for (const tp of teamPassives) mergeScopeRuleSetInto(waveScope, tp.compiled.scopedRules);
     const classGemCounts: Record<string, number> = {};
     for (const w of working) for (const g of w.gemModels) classGemCounts[g.spell.klass] = (classGemCounts[g.spell.klass] ?? 0) + 1;
     const allWaveFamily = (race: string) => working.length > 0 && working.every((w) => w.family.toLowerCase() === race.trim().toLowerCase());
@@ -1050,6 +1077,7 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
         wave: waveIndex, waveLabel: effectiveWaveLabel, enemyIndex: w.enemyIndex, isBoss: w.isBoss, isProxy: w.isProxy,
         level: w.level, label: w.name, spec: w.spec,
         rules: w.agg.rules,
+        scopeRules: waveScope,
         irBindings: w.agg.bindings,
         runtimeBindings: w.agg.runtimeBindings,
         alwaysStatuses: w.agg.alwaysStatuses,
@@ -1090,11 +1118,31 @@ function deriveEnemyForcesCached(resolved: ResolvedScenario, data: AppData, inde
   return derived;
 }
 
-/** Clone compiled bindings with the socketed gem index so gem-property triggers cast the right gem. */
-function compiledForGem(compiled: ModelCompileResult, gemIndex: number): ModelCompileResult {
-  if (compiled.bindings.length === 0 && compiled.runtimeBindings.length === 0) return compiled;
-  const tag = (b: IrBindingRuntime): IrBindingRuntime => ({ ...b, gemIndex });
-  return { ...compiled, bindings: compiled.bindings.map(tag), runtimeBindings: compiled.runtimeBindings.map(tag) };
+/**
+ * Static rules from a gem property apply only while its socketed gem's spell resolves.
+ * Damage/penetration properties are applied by the per-gem tier-scaled damage path instead.
+ */
+function gemScopedRulesFromCompile(pm: GemPropModel, compiled: ModelCompileResult): RuleMods {
+  const rules = cloneRuleMods(compiled.rules);
+  if (pm.damagePctPerTier != null) {
+    rules.damageDealtMult = 1;
+    rules.damageDealtKindMult = { attack: 1, spell: 1, indirect: 1 };
+  }
+  if (pm.defensePenPerTier != null) rules.spellIgnoreDefense = 0;
+  // Static spell potency was mapped to legacy fields during compilation; move it onto the gem rule bag.
+  const legacyPotency = compiled.legacyFromIR?.spellPotencyPct ?? 0;
+  if (legacyPotency !== 0) rules.spellPotencyMult *= Math.max(0, 1 + legacyPotency);
+  // Generic "targeting" flag from the parser is not a cannot-be-targeted flag for gem properties.
+  if (rules.flags.cannotBeTargeted) delete rules.flags.cannotBeTargeted;
+  return rules;
+}
+
+/** Starting/maximum charges for a socketed gem: spell charges scaled by "More Charges" properties (+1% per tier each). */
+function gemMaxCharges(spell: Spell, tier: number, moreChargesProps: number): number {
+  const base = Math.max(1, Math.round(Number(spell.charges) || 15));
+  if (!(moreChargesProps > 0)) return base;
+  const pct = moreChargesProps * 0.01 * Math.max(1, Math.min(15, Math.round(tier) || 1));
+  return Math.max(1, Math.round(base * (1 + pct)));
 }
 
 /** Damage/penetration gem properties are applied per-tier on the gem's spell by the engine legacy path. */
@@ -1296,6 +1344,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
   // ---- Slots ----
   const artifactStatBoostFactor = 1 + Math.max(0, ...perkModels.map((p) => p.model.artifactStatBoostPct));
   const personalityBenefitPct = partyPersonalityBenefitPct(build, index);
+  const allyScope = createScopeRuleSet();
   const working: WorkingFighter[] = [];
   /** Trait ids whose party-wide non-stacking passive has already been applied once for the party. */
   const partyNoStackTraitIds = new Set<string>();
@@ -1533,6 +1582,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       });
       accumulateDerivationStats(estats, rcomp);
       if (!relicTeamWide) addCompiledToAggregate(agg, rcomp);
+      else mergeScopeRuleSetInto(allyScope, rcomp.scopedRules);
       // Relic rank passives (unlocked by rank) are compiled too.
       const rankRules: string[] = [...rm.rules];
       const rankClauses: CoverageEntry['clauses'] = [];
@@ -1608,15 +1658,22 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       const propNames = (gem.propertyIds ?? []).filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? '').filter(Boolean);
       const props: GemPropModel[] = [];
       const gemTier = Math.max(1, Math.min(15, Math.round(Number(gem.tier) || 1)));
+      const gemModelIndex = gemModels.length;
+      const gemRules = createRuleMods();
+      let moreChargesProps = 0;
       for (const pid of (gem.propertyIds ?? []).filter(Boolean) as string[]) {
         const prop: GemProp | undefined = index.gemPropById.get(pid);
         if (!prop) continue;
         const pm = analyzeGemProp(prop, gemTier);
         props.push(pm);
+        if (prop.key === 'MORECHARGES') moreChargesProps += 1;
         const pcomp = cachedCompile(pm, {
           sourceName: `Gem Property: ${prop.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(prop),
         });
-        if (!isLegacyTierScaledGemProp(pm)) addCompiledToAggregate(agg, compiledForGem(pcomp, gi));
+        if (!isLegacyTierScaledGemProp(pm)) {
+          mergeRuleModsInto(gemRules, gemScopedRulesFromCompile(pm, pcomp));
+          if (prop.key !== 'MORECHARGES') addCompiledRuntimeToAggregate(agg, pcomp, gemModelIndex);
+        }
         accumulateDerivationStats(estats, pcomp);
         covModel(entries, 'gem-prop', `Gem ${gi + 1} property: ${prop.name} (${slotLabel})`, pm, pcomp, {
           modeled: pm.modeled, rules: pm.rules, ignored: pm.ignored,
@@ -1633,7 +1690,9 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       const rawSpellIRs = getModelIRs(spell);
       const spellIRs = rawSpellIRs.length > 0 ? rawSpellIRs : getModelIRs(sm);
       gemModels.push({
-        gemIndex: gi, spell, model: sm, tier: gem.tier || 1, props, propNames,
+        gemIndex: gemModels.length, spell, model: sm, tier: gemTier, props, propNames,
+        maxCharges: gemMaxCharges(spell, gemTier, moreChargesProps),
+        rules: gemRules,
         ...(spellIRs.length ? { ir: spellIRs } : {}),
       });
       spellGemNames.push(spell.name);
@@ -1665,6 +1724,8 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
   const efreetCount = working.filter((w) => w.runtime.family.toLowerCase() === 'efreet').length;
 
   // ---- Aggregate party-wide passives into each fighter ----
+  for (const w of working) mergeScopeRuleSetInto(allyScope, w.agg.scopedRules);
+  for (const pp of partyPassives) if (pp.compiled) mergeScopeRuleSetInto(allyScope, pp.compiled.scopedRules);
   const classGemCounts: Record<string, number> = {};
   for (const w of working) for (const g of w.runtime.gemModels) classGemCounts[g.spell.klass] = (classGemCounts[g.spell.klass] ?? 0) + 1;
   const allPartyFamily = (race: string) => working.length > 0 && working.every((w) => w.runtime.family.toLowerCase() === race.trim().toLowerCase());
@@ -1672,7 +1733,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
   for (const w of working) {
     const statPct: Partial<Record<StatKey, number>> = { ...w.baseStatPct };
     const agg = w.agg;
-    for (const pp of partyPassives) if (pp.compiled) addCompiledToAggregate(agg, pp.compiled);
+    for (const pp of partyPassives) if (pp.compiled) addCompiledToAggregate(agg, pp.compiled, true, false);
     // Merge IR static legacy contributions.
     addStatPct(statPct, agg.statPctFromIR);
     const statFlat: Partial<Record<StatKey, number>> = { ...agg.statFlat };
@@ -1826,6 +1887,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       offClassSpellPct,
       canaChance,
       rules: w.agg.rules,
+      scopeRules: allyScope,
       irBindings: w.agg.bindings,
       runtimeBindings: w.agg.runtimeBindings,
       alwaysStatuses: w.agg.alwaysStatuses,
