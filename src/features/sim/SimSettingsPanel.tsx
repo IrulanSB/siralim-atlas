@@ -195,7 +195,7 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
         />
       </label>
 
-      <label className="sim-field sim-field-gear">
+      <div className="sim-field sim-field-gear">
         <span>
           Gear assumed
           <InfoTip
@@ -206,16 +206,30 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
             placement="bottom"
           />
         </span>
-        <select
-          className="select select-sm"
-          value={options.gearMode}
-          onChange={(e) => set({ gearMode: e.target.value as SimOptions['gearMode'] })}
-          aria-label="Gear assumed"
-        >
-          <option value="benchmark">Benchmark (T50 artifacts + max gems; no relics/cards/guilds/Nether)</option>
-          <option value="max">Max (+ relics, Nether slot, cards/guilds)</option>
-        </select>
-      </label>
+        <div className="sim-gear-ticks" role="group" aria-label="Gear assumed">
+          <label className={`sim-gear-tick${options.gearMode === 'benchmark' ? ' is-on' : ''}`}>
+            <input
+              type="checkbox"
+              checked={options.gearMode === 'benchmark'}
+              onChange={() => set({ gearMode: 'benchmark' })}
+            />
+            <span>Benchmark gear</span>
+          </label>
+          <label className={`sim-gear-tick${options.gearMode === 'max' ? ' is-on' : ''}`}>
+            <input
+              type="checkbox"
+              checked={options.gearMode === 'max'}
+              onChange={() => set({ gearMode: 'max' })}
+            />
+            <span>Max gear</span>
+          </label>
+        </div>
+        <em className="sim-field-note">
+          {options.gearMode === 'max'
+            ? 'Benchmark + extra upgrade, rank-100 Relics, cards & Guilds.'
+            : 'T50 Artifact + max Spell Gems; no Relics, cards, Guilds or Nether.'}
+        </em>
+      </div>
 
       {!compact && isDummyLike && (
         <>

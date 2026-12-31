@@ -1038,10 +1038,10 @@
 }
 
 /* ==========================================================================
-   Sticky compact toolbar (Numbers header)
-   Full hero at scroll top → tab strip pins under the 34/40px workspace bar and
-   folds into a compact toolbar (build name + key stats + the same 7 tabs).
-   One SegmentedTabs instance keeps tab ids/ARIA/focus targets unique.
+   Numbers Observatory Rail (round 3 A) — app-native, flat, 11px floor.
+   Main column (battle replay → Breakdown → Advisor → Coverage → Log) + sticky
+   right Observatory rail on desktop; the rail stacks first on narrow screens.
+   No section navigation: headings + anchors only (legacy ?tab= scrolls once).
    ========================================================================== */
 .numbers-page { --numbers-sticky-h: 0px; }
 
@@ -1049,8 +1049,7 @@
   display: flex; align-items: center; gap: 5px; min-width: 0;
   margin: 0 0 5px; padding: 0 2px; white-space: nowrap;
 }
-.numbers-hero-spec,
-.numbers-sticky-spec {
+.numbers-hero-spec {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
 }
 .numbers-hero-title {
@@ -1066,79 +1065,8 @@
 }
 .numbers-hero-id .numbers-class-chip { margin-left: auto; flex: none; }
 
-.numbers-sticky-bar.numbers-tabsbar {
-  position: sticky;
-  top: var(--workspace-h, 34px);
-  z-index: 46;
-  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
-  flex-wrap: nowrap; gap: 0;
-  min-width: 0;
-  margin: 0 0 6px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  box-shadow: none;
-  transition:
-    background-color var(--motion-state) var(--obs-ease-out),
-    border-color var(--motion-state) var(--obs-ease-out),
-    box-shadow var(--motion-state) var(--obs-ease-out);
-}
-.numbers-sticky-bar.numbers-tabsbar > .obs-tabs { align-self: flex-start; }
-.numbers-sticky-bar.numbers-tabsbar.is-compact {
-  /* Chrome math: -8px side margins + 2px/6px left and 1px/7px right padding+border
-     expand the frame into the shell gutter with zero horizontal shift or reflow. */
-  margin-left: -8px;
-  margin-right: -8px;
-  padding: 3px 7px 2px 6px;
-  border: 1px solid var(--obs-gold-line);
-  border-left: 2px solid var(--gold);
-  background: #141913;
-  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.55);
-}
-
-.numbers-sticky-id {
-  display: flex; align-items: center; gap: 5px; min-width: 0;
-  height: 0; opacity: 0; overflow: hidden;
-  transform: translateY(-3px);
-  transition:
-    height var(--motion-state) var(--obs-ease-out),
-    opacity 160ms ease,
-    transform var(--motion-state) var(--obs-ease-out);
-}
-.numbers-sticky-bar.is-compact .numbers-sticky-id { height: 22px; opacity: 1; transform: none; }
-.numbers-sticky-name {
-  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: var(--font-display); font-size: 12px; font-weight: 700; letter-spacing: -0.005em;
-  line-height: 1.2; color: var(--ink);
-}
-.numbers-sticky-stats {
-  margin-left: auto; flex: none; display: inline-flex; align-items: baseline;
-  font-family: var(--font-mono); font-size: 11px; font-weight: 650; line-height: 1;
-  color: var(--gold-bright); white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-.numbers-sticky-stats > i { font-style: normal; color: #5d6457; margin: 0 3px; }
-.numbers-sticky-stats .is-succ { color: #adc9a1; }
-
-/* Sits just above the pinned bar's top edge; IntersectionObserver flips compact when it leaves. */
-.numbers-sticky-sentinel {
-  position: absolute; left: 0; top: -4px; width: 1px; height: 1px;
-  pointer-events: none;
-}
-
-/* Compact mode hides the full hero (kept in flow so pinning never jumps; already scrolled above). */
-.numbers-page.is-stuck .numbers-hero-id,
-.numbers-page.is-stuck .numbers-context,
-.numbers-page.is-stuck .numbers-checks,
-.numbers-page.is-stuck .numbers-hero,
-.numbers-page.is-stuck .numbers-meta-line,
-.numbers-page.is-stuck .numbers-tl-strip,
-.numbers-page.is-stuck .numbers-timeline-disclosure { visibility: hidden; }
-
-/* Keep in-panel sticky bars clear of the compact Numbers toolbar. */
+/* Keep in-panel sticky bars clear of the workspace nav. */
 .numbers-page .up-sticky { top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px)); }
-/* Desktop-only: at <=680px the Optimize layout stacks (.opt-config is static and
-   unconstrained), so keep the sticky rail height rule out of the phone layout. */
 @media (min-width: 681px) {
   .numbers-page .opt-config {
     top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 6px);
@@ -1152,141 +1080,168 @@
   .numbers-page .opt-results { scroll-margin-top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 58px); }
 }
 @media (max-width: 640px) {
-  .numbers-hero-spec,
-  .numbers-sticky-spec { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .numbers-sticky-bar.numbers-tabsbar,
-  .numbers-sticky-bar,
-  .numbers-sticky-id,
-  .numbers-sticky-id > * { transition: none !important; animation: none !important; }
+  .numbers-hero-spec { display: none; }
 }
 
-/* ==========================================================================
-   Numbers v4.12 — one-page dashboard + sticky scrollspy jump rail
-   One scrolling page: Overview → Timeline (stage + replay + events) →
-   Breakdown → Advisor → Coverage → Log → Optimize → Upgrade. No tab strip.
-   ========================================================================== */
-.numbers-onepage { --numbers-sticky-h: 0px; }
-
-.numbers-onepage .numbers-section {
-  min-width: 0; outline: none; margin: 0 0 10px;
-  scroll-margin-top: calc(var(--workspace-h, 34px) + var(--numbers-sticky-h, 0px) + 10px);
+/* ===== Observatory layout: main column + sticky right rail ===== */
+.numbers-obs-shell { min-width: 0; }
+.numbers-obs-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-areas: "main rail"; gap: 10px; align-items: start; min-width: 0;
 }
-.numbers-onepage .numbers-section:focus { outline: none; }
-.numbers-onepage .numbers-overview { display: flex; flex-direction: column; min-width: 0; margin-bottom: 2px; }
-
-.numbers-onepage .numbers-section-head {
+.numbers-obs-main {
+  grid-area: main; min-width: 0; display: flex; flex-direction: column; gap: 8px;
+}
+.numbers-obs-rail {
+  grid-area: rail; position: sticky; top: calc(var(--workspace-h, 34px) + 6px);
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  max-height: calc(100vh - var(--workspace-h, 34px) - 12px); overflow: auto;
+  scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent;
+}
+.numbers-obs-panel {
+  padding: 7px 8px; border-radius: var(--radius-sm); background: var(--panel); box-shadow: none;
+  display: flex; flex-direction: column; min-width: 0;
+}
+.numbers-obs-benches { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; min-width: 0; }
+.numbers-overview-slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.numbers-obs-page .numbers-section {
+  min-width: 0; outline: none; margin: 0;
+  scroll-margin-top: calc(var(--workspace-h, 34px) + 10px);
+}
+.numbers-obs-page .numbers-section:focus { outline: none; }
+.numbers-obs-page .numbers-section-head {
   display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px;
   margin: 0 0 5px; padding: 0 2px; min-width: 0;
 }
-.numbers-onepage .numbers-section-head h2 {
+.numbers-obs-page .numbers-section-head h2 {
   margin: 0; display: inline-flex; align-items: center; gap: 4px;
   font-family: var(--font-display); font-size: 13px; font-weight: 700; line-height: 1.2;
   letter-spacing: -0.005em; color: var(--ink);
 }
-.numbers-onepage .numbers-section-head h2 svg { color: var(--gold); flex: none; }
-.numbers-onepage .numbers-section-meta {
+.numbers-obs-page .numbers-section-head h2 svg { color: var(--gold); flex: none; }
+.numbers-obs-page .numbers-section-meta {
   margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 100%;
   font-family: var(--font-mono); font-size: 11px; color: var(--faint);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.numbers-onepage .numbers-empty-section {
+.numbers-obs-page .numbers-empty-section {
   padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel);
 }
-.numbers-onepage .numbers-empty-section .sim-muted { margin: 0; font-size: 11px; }
+.numbers-obs-page .numbers-empty-section .sim-muted { margin: 0; font-size: 11px; }
 .numbers-sim-unavailable { margin: 4px 2px; font-size: 11px; }
-.numbers-advisor-section .numbers-advisor-strip { margin-bottom: 0; }
-.numbers-breakdown-section .numbers-breakdown-v4 { gap: 6px; }
-.numbers-breakdown-section .sim-panel { margin-top: 0; margin-bottom: 0; }
-.numbers-coverage-tab .numbers-cov-panel { margin: 0; }
-.numbers-coverage-tab .numbers-scenario-notes { margin: 0; }
-.numbers-log-section .numbers-log-panel { margin: 0; }
+.numbers-obs-main .numbers-advisor-strip { margin-bottom: 0; }
+.numbers-obs-main .numbers-breakdown-section .numbers-breakdown-v4 { gap: 6px; }
+.numbers-obs-main .numbers-breakdown-section .sim-panel { margin-top: 0; margin-bottom: 0; }
+.numbers-obs-main .numbers-coverage-tab .numbers-cov-panel { margin: 0; }
+.numbers-obs-main .numbers-coverage-tab .numbers-scenario-notes { margin: 0; }
+.numbers-obs-main .numbers-log-section .numbers-log-panel { margin: 0; }
 
-/* Sticky jump toolbar: rail in flow below the hero → pins under the workspace bar
-   and folds in the compact identity row (build name + real Damage/Turns/Survivability). */
-.numbers-onepage .numbers-sticky-bar {
-  position: sticky; top: var(--workspace-h, 34px); z-index: 46;
-  display: flex; flex-direction: column; align-items: stretch; gap: 0;
-  min-width: 0; margin: 0 0 6px; padding: 0;
-  border: 0; border-radius: var(--radius-sm); background: transparent; box-shadow: none;
-  transition:
-    background-color var(--motion-state) var(--obs-ease-out),
-    border-color var(--motion-state) var(--obs-ease-out),
-    box-shadow var(--motion-state) var(--obs-ease-out);
+/* ===== Observatory rail internals ===== */
+.numbers-obs-id { display: flex; align-items: center; gap: 4px; min-width: 0; margin-bottom: 2px; }
+.numbers-obs-id .numbers-hero-title { font-size: 12px; flex: 1 1 auto; }
+.numbers-obs-id .numbers-class-chip { flex: none; }
+.numbers-obs-subline { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 3px; margin-bottom: 4px; }
+.numbers-obs-panel .sim-badge { font-size: 11px; line-height: 1.45; padding: 0 4px; }
+.numbers-obs-subline .sim-badge { margin-left: auto; }
+.numbers-obs-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  padding-top: 4px; border-top: 1px solid var(--border); margin-bottom: 2px;
 }
-.numbers-onepage .numbers-sticky-bar.is-compact {
-  margin-left: -8px; margin-right: -8px;
-  padding: 3px 7px 2px 6px;
-  border: 1px solid var(--obs-gold-line);
-  border-left: 2px solid var(--gold);
-  background: #141913;
-  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.55);
+.numbers-obs-head .obs-kicker { font-size: 11px; }
+.numbers-obs-dial { position: relative; margin: 2px auto 3px; display: grid; place-items: center; }
+.numbers-obs-dial-svg { display: block; }
+.numbers-obs-dial-core { fill: #0d110d; stroke: var(--border); stroke-width: 1; }
+.numbers-obs-dial-track { fill: none; stroke: #262c25; stroke-width: 5; }
+.numbers-obs-dial-arc { fill: none; stroke-width: 5; }
+.numbers-obs-dial-arc.is-enemy { stroke: var(--gold-bright); }
+.numbers-obs-dial-arc.is-team { stroke: #8fb37f; }
+.numbers-obs-dial-arc.is-coverage { stroke: #9f92cf; }
+.numbers-obs-dial-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; text-align: center; pointer-events: none;
 }
-.numbers-sticky-bar .numbers-sticky-id { flex: none; }
-.numbers-sticky-bar.is-compact .numbers-sticky-id { height: 22px; }
+.numbers-obs-dial-center .sprite { width: 36px; height: 36px; }
+.numbers-obs-dial-turns { font-family: var(--font-mono); font-size: 12px; color: var(--gold-bright); line-height: 1.1; }
+.numbers-obs-dial-center em { font-style: normal; font-size: 11px; color: var(--muted); line-height: 1.2; max-width: 80px; }
+.numbers-obs-dial-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 7px; margin-bottom: 3px; }
+.numbers-obs-leg { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.numbers-obs-leg i { width: 6px; height: 6px; border-radius: 1px; flex: none; }
+.numbers-obs-leg i.is-enemy { background: var(--gold-bright); }
+.numbers-obs-leg i.is-team { background: #8fb37f; }
+.numbers-obs-leg i.is-coverage { background: #9f92cf; }
+.numbers-obs-gauges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 4px 0 3px; }
+.numbers-obs-gauge.obs-tile { padding: 3px 5px; gap: 0; min-width: 0; align-items: stretch; }
+.numbers-obs-gauge .obs-tile-label {
+  display: flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.numbers-obs-gauge .obs-tile-value { font-size: 13px !important; font-family: var(--font-mono) !important; font-weight: 700; line-height: 1.2; }
+.numbers-obs-gauge.obs-tone-gold .obs-tile-value { color: var(--gold-bright); }
+.numbers-obs-gauge.obs-tone-success .obs-tile-value { color: #adc9a1; }
+.numbers-obs-gauge.obs-tone-danger .obs-tile-value { color: #e3a199; }
+.numbers-obs-gauge .obs-tile-delta {
+  font-size: 11px; white-space: normal; overflow-wrap: anywhere; display: block;
+  color: var(--muted); line-height: 1.25; text-align: left;
+}
+.numbers-obs-scen { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 4px; min-width: 0; }
+.numbers-obs-scen-label { font-size: 11px; color: var(--ink-soft); line-height: 1.3; margin-bottom: 2px; overflow-wrap: anywhere; }
+.numbers-obs-scen-tags { display: flex; flex-wrap: wrap; gap: 2px 3px; margin-bottom: 3px; }
+.numbers-obs-scen-obj { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; margin-bottom: 2px; }
+.numbers-obs-scen-detail { font-size: 11px; color: var(--muted); line-height: 1.3; flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.numbers-obs-warn { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 0; font-size: 11px; color: var(--gold-bright); line-height: 1.3; }
+.numbers-obs-remblock {
+  border-top: 1px solid var(--border); margin-top: 5px; padding-top: 4px;
+  display: flex; flex-direction: column; gap: 2px; align-items: flex-start;
+}
+.numbers-remember-wrap { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px 5px; }
+.numbers-remember {
+  display: inline-flex; align-items: center; gap: 3px;
+  white-space: normal; height: auto; line-height: 1.3; padding: 2px 5px;
+  border: 1px solid rgba(143, 179, 127, 0.4); border-radius: 2px; background: rgba(143, 179, 127, 0.08);
+  color: #b9d8aa; font-size: 11px; font-weight: 600;
+}
+.numbers-remember.is-stored { border-color: var(--obs-gold-line-strong); background: rgba(192, 162, 92, 0.1); color: var(--gold-bright); }
+.numbers-reset-ticks { font-size: 11px; display: inline-flex; align-items: center; gap: 2px; }
+.numbers-obs-remnote { font-size: 11px; color: var(--faint); line-height: 1.3; }
+.numbers-obs-facts { margin: 4px 0 0; padding-top: 4px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.numbers-obs-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.numbers-obs-facts dt {
+  font-family: var(--font-mono); font-size: 11px; color: var(--faint); text-transform: uppercase;
+  letter-spacing: 0.03em; white-space: nowrap;
+}
+.numbers-obs-facts dd { margin: 0; font-size: 11px; color: var(--ink-soft); text-align: right; overflow-wrap: anywhere; }
+.numbers-obs-empty { margin: 4px 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
 
-.numbers-jump-rail { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; }
-.numbers-jump-cap {
-  flex: none; display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 4px 0 3px;
-  border: 1px solid var(--obs-gold-line); border-left: 2px solid var(--gold); border-radius: 2px;
-  background: #0e120e; color: var(--gold-bright);
-  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
-  text-transform: uppercase; white-space: nowrap;
+/* ===== Battle replay panel (main column top) ===== */
+.numbers-obs-replay {
+  margin: 0; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px;
+  border-color: var(--obs-gold-line); min-width: 0;
 }
-.numbers-jump-links {
-  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 3px;
-  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-x;
-  scrollbar-width: none; padding: 0 1px;
+.numbers-replay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 5px 10px; flex-wrap: wrap; }
+.numbers-replay-title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; min-width: 0; }
+.numbers-replay-title {
+  margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 800;
+  letter-spacing: -0.01em; color: var(--ink); line-height: 1.15;
 }
-.numbers-jump-links::-webkit-scrollbar { display: none; }
-.numbers-jump-link {
-  flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 7px;
-  border: 1px solid transparent; border-radius: var(--radius-sm);
-  color: var(--muted); font-size: 11px; font-weight: 650; line-height: 1; text-decoration: none; white-space: nowrap;
-  transition: color 100ms ease, background-color 100ms ease, border-color 100ms ease;
+.numbers-replay-actions { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; justify-content: flex-end; }
+.numbers-replay-meta {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 2px 8px; flex-wrap: wrap; min-width: 0;
 }
-.numbers-jump-link:hover { color: var(--gold-bright); background: rgba(192, 162, 92, 0.08); }
-.numbers-jump-link.is-active {
-  color: var(--gold-bright); border-color: var(--obs-gold-line-strong);
-  background: rgba(192, 162, 92, 0.12); font-weight: 700;
-}
-.numbers-jump-link:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
-.numbers-sticky-bar:not(.is-compact) .numbers-jump-rail {
-  padding: 2px 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #0e120e;
-}
-.numbers-sticky-bar.is-compact .numbers-jump-cap { display: none; }
-.numbers-jump-static { margin: 0 0 6px; }
-.numbers-jump-static .numbers-jump-rail {
-  padding: 3px 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel);
-}
-.numbers-jump-static .numbers-jump-cap { display: none; }
+.numbers-replay-meta .numbers-tl-strip-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.numbers-replay-meta .sim-muted { font-size: 11px; }
+.numbers-obs-replay .replay-outcome { margin: 0; }
+.numbers-obs-replay .replay-controls { margin: 0; }
+.numbers-obs-replay .replay-stage { margin: 0; }
+.numbers-obs-replay .replay-trunc { margin: 0; }
+.numbers-replay-lanes { min-width: 0; }
+.numbers-replay-lanes .numbers-tl { margin: 0; }
+.numbers-obs-replay .numbers-turn-chips { margin-top: 1px; }
 
-/* Keep Timeline section header/disclosure visible when the Overview above compact-hides. */
-.numbers-page.numbers-onepage.is-stuck .numbers-tl-strip,
-.numbers-page.numbers-onepage.is-stuck .numbers-timeline-disclosure { visibility: visible; }
-
-/* Unified visual stage: turn chart + replay transport/scrubber + turn chips + event strip */
-.numbers-stage {
-  display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 6px 8px;
-  border: 1px solid var(--obs-gold-line); border-left: 2px solid var(--gold);
-  border-radius: var(--radius-sm); background: linear-gradient(180deg, #121610, #0e120e);
+/* Unified visual stage: turn chips + transport/scrubber + arena + event strip */
+.numbers-stage-turn-detail {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0;
+  font-family: var(--font-mono); font-size: 11px; color: var(--muted); line-height: 1.3;
 }
-.numbers-stage-head { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-width: 0; }
-.numbers-stage-title {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-family: var(--font-display); font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap;
-}
-.numbers-stage-title svg { color: var(--gold); }
-.numbers-stage-meta {
-  flex: 1 1 auto; min-width: 0; font-family: var(--font-mono); font-size: 11px; color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.numbers-stage-sim { flex: none; }
-.numbers-stage .numbers-chart.is-compact .numbers-chart-plot { height: 84px; }
-.numbers-chart-col.is-active { background: rgba(192, 162, 92, 0.12); box-shadow: inset 0 -2px 0 var(--gold-bright); }
-.numbers-chart-xaxis span.is-active { color: var(--gold-bright); font-weight: 700; }
-.numbers-stage-transport { min-width: 0; }
+.numbers-stage-turn-detail b { color: var(--gold-bright); font-weight: 700; }
 .numbers-turn-chips {
   display: flex; align-items: center; gap: 3px; min-width: 0;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 0 1px;
@@ -1302,11 +1257,6 @@
 .numbers-turn-chip.is-active { border-color: var(--obs-gold-line-strong); background: rgba(192, 162, 92, 0.14); color: var(--gold-bright); }
 .numbers-turn-chip.is-active em { color: var(--gold-bright); }
 .numbers-turn-chip:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
-.numbers-stage-turn-detail {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0;
-  font-family: var(--font-mono); font-size: 11px; color: var(--muted); line-height: 1.3;
-}
-.numbers-stage-turn-detail b { color: var(--gold-bright); font-weight: 700; }
 .numbers-event-strip {
   display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; min-height: 24px;
   padding: 3px 5px; border: 1px solid var(--border); border-radius: 2px; background: #101410;
@@ -1316,32 +1266,56 @@
 .numbers-event-text { min-width: 0; color: var(--ink-soft); font-weight: 600; overflow-wrap: anywhere; }
 .numbers-event-strip .replay-source { color: var(--faint); font-size: 11px; }
 .numbers-event-approx { flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--gold-bright); }
-
-/* Tone variables for stage/event chips (mirrors replay.css scopes). */
-:is(.numbers-stage, .numbers-events-panel) .is-damage { --tone: #d7766a; --tone-rgb: 215, 118, 106; }
-:is(.numbers-stage, .numbers-events-panel) .is-heal,
-:is(.numbers-stage, .numbers-events-panel) .is-revive { --tone: #8fb37f; --tone-rgb: 143, 179, 127; }
-:is(.numbers-stage, .numbers-events-panel) .is-barrier { --tone: #7fa891; --tone-rgb: 127, 168, 145; }
-:is(.numbers-stage, .numbers-events-panel) .is-status,
-:is(.numbers-stage, .numbers-events-panel) .is-summon { --tone: #9f92cf; --tone-rgb: 159, 146, 207; }
-:is(.numbers-stage, .numbers-events-panel) .is-crit,
-:is(.numbers-stage, .numbers-events-panel) .is-turn { --tone: #e2c47a; --tone-rgb: 226, 196, 122; }
-:is(.numbers-stage, .numbers-events-panel) .is-dodge { --tone: #8fb8a4; --tone-rgb: 143, 184, 164; }
-:is(.numbers-stage, .numbers-events-panel) .is-death { --tone: #c96a60; --tone-rgb: 201, 106, 96; }
-:is(.numbers-stage, .numbers-events-panel) .is-neutral,
-:is(.numbers-stage, .numbers-events-panel) .is-action { --tone: #c4c9bc; --tone-rgb: 196, 201, 188; }
-
-/* Replay detail + events list */
-.numbers-replay-detail { min-width: 0; }
-.numbers-replay-topbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 4px 8px;
-  margin: 0 0 3px; min-width: 0;
+.numbers-key-badge {
+  flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 4px;
+  border: 1px solid var(--obs-gold-line-strong); border-radius: 2px; background: rgba(192, 162, 92, 0.14);
+  color: var(--gold-bright); font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  white-space: nowrap;
 }
-.numbers-replay-detail-title {
+
+/* Tone variables for event chips/list rows (mirrors replay.css scopes). */
+:is(.numbers-obs-replay, .numbers-events-panel) .is-damage { --tone: #d7766a; --tone-rgb: 215, 118, 106; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-heal,
+:is(.numbers-obs-replay, .numbers-events-panel) .is-revive { --tone: #8fb37f; --tone-rgb: 143, 179, 127; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-barrier { --tone: #7fa891; --tone-rgb: 127, 168, 145; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-status,
+:is(.numbers-obs-replay, .numbers-events-panel) .is-summon { --tone: #9f92cf; --tone-rgb: 159, 146, 207; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-crit,
+:is(.numbers-obs-replay, .numbers-events-panel) .is-turn { --tone: #e2c47a; --tone-rgb: 226, 196, 122; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-dodge { --tone: #8fb8a4; --tone-rgb: 143, 184, 164; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-death { --tone: #c96a60; --tone-rgb: 201, 106, 96; }
+:is(.numbers-obs-replay, .numbers-events-panel) .is-neutral,
+:is(.numbers-obs-replay, .numbers-events-panel) .is-action { --tone: #c4c9bc; --tone-rgb: 196, 201, 188; }
+
+/* ===== Replay filters, key highlight, jump-to-event, events list ===== */
+.numbers-replay-filters { border-top: 1px solid var(--border); padding-top: 5px; min-width: 0; }
+.numbers-filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; min-width: 0; }
+.numbers-filter-label {
   font-family: var(--font-mono); font-size: 11px; font-weight: 650; letter-spacing: 0.04em;
   text-transform: uppercase; color: var(--muted);
 }
+.numbers-filter-check {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 1.25;
+  color: var(--ink-soft); cursor: pointer; padding: 1px 2px; border-radius: 2px;
+}
+.numbers-filter-check input { width: 12px; height: 12px; margin: 0; accent-color: var(--gold); flex: none; }
+.numbers-filter-check:has(input:focus-visible) { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+.numbers-filter-check.is-key span { color: var(--gold-bright); font-weight: 600; }
+.numbers-filter-sep { width: 1px; height: 14px; background: var(--border); margin: 0 2px; }
+.numbers-event-jump-input {
+  width: 72px; height: 24px; min-height: 24px; padding: 0 4px; text-align: right;
+  font-family: var(--font-mono); font-size: 11px;
+}
+.numbers-replay-filters .btn-sm { height: 24px; min-height: 24px; padding: 0 6px; font-size: 11px; }
+.numbers-obs-page .replay-dot.is-filtered { opacity: 0.14; }
+.numbers-obs-page .replay-dot.is-key { box-shadow: 0 0 0 1px var(--gold-bright); }
+.numbers-obs-page .replay-dot.is-key-legend { background: transparent; box-shadow: 0 0 0 1px var(--gold-bright); }
+.numbers-obs-page .numbers-tl-dot.is-filtered { opacity: 0.12; }
+.numbers-obs-page .numbers-tl-dot.is-key { box-shadow: 0 0 0 1px var(--gold-bright), 0 0 0 2px #0d110d; }
+
 .numbers-events-panel { margin: 0; min-width: 0; }
+.numbers-events-panel .numbers-panel-head { margin-bottom: 2px; }
+.numbers-events-title { margin: 0; font-family: var(--font-display); font-size: 12px; font-weight: 700; color: var(--ink); }
 .numbers-events-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .numbers-events-row {
   display: flex; align-items: flex-start; gap: 5px; width: 100%; padding: 2px 4px;
@@ -1350,6 +1324,7 @@
 }
 .numbers-events-row:hover { background: rgba(192, 162, 92, 0.06); }
 .numbers-events-row.is-active { border-color: var(--obs-gold-line-strong); background: rgba(192, 162, 92, 0.1); }
+.numbers-events-row.is-key { border-left: 2px solid var(--gold); }
 .numbers-events-row:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 .numbers-events-turn { flex: none; min-width: 24px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--gold-bright); }
 .numbers-events-kind {
@@ -1359,6 +1334,8 @@
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap;
 }
 .numbers-events-label { min-width: 0; overflow-wrap: anywhere; }
+.numbers-events-empty { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
+.numbers-events-empty .sim-muted { margin: 0; font-size: 11px; }
 .numbers-show-more { margin-top: 5px; height: 26px; min-height: 26px; font-size: 11px; gap: 3px; }
 .numbers-show-more svg.is-open { transform: rotate(180deg); }
 
@@ -1367,32 +1344,40 @@
 .numbers-turn-table tr.is-active td { background: rgba(192, 162, 92, 0.1); }
 .numbers-turn-table tr.is-active td:first-child { box-shadow: inset 2px 0 0 var(--gold); color: var(--gold-bright); font-weight: 700; }
 
-/* Compact jump toolbar offsets for embedded Optimize/Upgrade sticky bars already use
-   --numbers-sticky-h (published from the sticky bar's live height). */
-@media (max-width: 900px) {
-  .numbers-onepage .numbers-sticky-bar:not(.is-compact) .numbers-jump-rail { padding: 2px 3px; }
-  .numbers-jump-cap { display: none; }
-  .numbers-onepage .numbers-section-meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* ===== Run-overrides tick choices (no <select>) ===== */
+.numbers-tick-choice { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.numbers-tick-opt {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 1px 5px;
+  border: 1px solid var(--border); border-radius: 2px; background: #121612; color: var(--ink-soft);
+  font-size: 11px; line-height: 1.25; cursor: pointer;
 }
+.numbers-tick-opt input { width: 12px; height: 12px; margin: 0; accent-color: var(--gold); flex: none; }
+.numbers-tick-opt.is-on { border-color: var(--obs-gold-line-strong); background: rgba(192, 162, 92, 0.1); color: var(--ink); }
+.numbers-tick-opt:has(input:focus-visible) { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+.numbers-tick-opt:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
 
+@media (max-width: 1080px) {
+  .numbers-obs-layout {
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "main"; gap: 8px;
+  }
+  .numbers-obs-rail { position: static; max-height: none; overflow: visible; }
+  .numbers-obs-benches { margin-top: 8px; }
+  .numbers-obs-page .numbers-section-meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+}
 @media (max-width: 720px), (pointer: coarse) {
-  .numbers-jump-link { height: 40px; padding: 0 10px; font-size: 11.5px; }
   .numbers-turn-chip { height: 40px; padding: 0 9px; }
   .numbers-events-row { min-height: 36px; padding: 4px 5px; }
   .numbers-show-more { height: auto; min-height: 40px; }
-  .numbers-onepage .numbers-sticky-bar.is-compact .numbers-sticky-id { height: 22px; }
 }
 @media (max-width: 720px) {
-  .numbers-onepage .numbers-sticky-bar.is-compact { margin-left: -8px; margin-right: -8px; }
-  .numbers-stage { padding: 6px 7px; }
-  .numbers-stage-meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .numbers-replay-topbar { flex-wrap: wrap; }
+  .numbers-obs-replay { padding: 6px 7px; }
+  .numbers-replay-meta .sim-muted { white-space: normal; }
+  .numbers-filter-sep { display: none; }
+  .numbers-filter-check { min-height: 28px; }
+  .numbers-event-jump-input { height: 32px; min-height: 32px; }
+  .numbers-replay-filters .btn-sm { height: 32px; min-height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .numbers-onepage .numbers-sticky-bar,
-  .numbers-sticky-id,
-  .numbers-sticky-id > *,
-  .numbers-jump-link,
   .numbers-turn-chip,
   .numbers-events-row { transition: none !important; animation: none !important; }
 }

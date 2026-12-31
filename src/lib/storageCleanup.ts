@@ -101,7 +101,8 @@ export function perBuildKeyOwner(key: string): string | null {
     ?? stripSuffix('atlas.optimize.result.build.', '.v1')
     ?? stripSuffix('atlas.playbook.build.', '.v1')
     ?? stripSuffix('atlas.playbook.config.build.', '.v2')
-    ?? stripSuffix('atlas.playbook.progress.', '.v1');
+    ?? stripSuffix('atlas.playbook.progress.', '.v1')
+    ?? stripSuffix('atlas.numbers.ticks.', '.v1');
   if (simple) return simple;
   if (key.startsWith('atlas.advisor.dismissed.v1.')) {
     const id = key.slice('atlas.advisor.dismissed.v1.'.length);

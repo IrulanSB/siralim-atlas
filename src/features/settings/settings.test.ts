@@ -1156,6 +1156,8 @@ describe('settings storage data tools', () => {
       'siralim-atlas.iru.cloudSync.v1': '{"enabled":true}',
       'atlas.optimize.config.build.b1.v1': '{"keep":true}',
       'atlas.optimize.config.build.orphan.v1': '{"drop":true}',
+      'atlas.numbers.ticks.b1.v1': '{"v":1,"goals":{"damage":5}}',
+      'atlas.numbers.ticks.orphan.v1': '{"v":1,"goals":{"damage":5}}',
       'atlas.playbook.progress.orphan.v1': '{"steps":[]}',
       'atlas.advisor.dismissed.v1.orphan': '[]',
       'atlas.acquisition.ui.orphan.v1': '{}',
@@ -1184,13 +1186,15 @@ describe('settings storage data tools', () => {
     expect(storage.getItem(API_PENDING_KEY)).toBeNull();
     expect(storage.getItem(API_VOTE_KEY)).toBeNull();
     expect(storage.getItem('atlas.optimize.config.build.orphan.v1')).toBeNull();
+    expect(storage.getItem('atlas.numbers.ticks.orphan.v1')).toBeNull();
     expect(storage.getItem('atlas.playbook.progress.orphan.v1')).toBeNull();
     expect(storage.getItem('atlas.advisor.dismissed.v1.orphan')).toBeNull();
     expect(storage.getItem('atlas.acquisition.ui.orphan.v1')).toBeNull();
     expect(storage.getItem('siralim.atlas.picker.memory.v1.b1.creature')).toBeNull();
     for (const key of [
       BUILD_KEY, SIM_OPTIONS_KEY, 'siralim-atlas.iru.ballots.v1:sub_1', 'siralim-atlas.iru.auth.v1',
-      'siralim-atlas.iru.cloudSync.v1', 'atlas.optimize.config.build.b1.v1', 'siralim.atlas.picker.recents.creature',
+      'siralim-atlas.iru.cloudSync.v1', 'atlas.optimize.config.build.b1.v1', 'atlas.numbers.ticks.b1.v1',
+      'siralim.atlas.picker.recents.creature',
       CORRUPT_BUILDS_BACKUP_KEY, 'siralim-atlas.submissions.v1', 'siralim-atlas.owner.token.v1',
     ]) {
       expect(storage.getItem(key), key).not.toBeNull();

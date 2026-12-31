@@ -588,3 +588,16 @@ button.scn-card-trigger:hover { background: #1f242e; border-color: var(--border-
   .scn-modal { border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
   .scn-foot { border-radius: 0; }
 }
+
+
+/* ===== round 3: gear-assumed tick choices (no <select>) ===== */
+.sim-gear-ticks { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.sim-gear-tick {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 1px 6px;
+  border: 1px solid var(--border); border-radius: 2px; background: #121612; color: var(--ink-soft);
+  font-size: 11px; line-height: 1.25; cursor: pointer;
+}
+.sim-gear-tick input { width: 12px; height: 12px; margin: 0; accent-color: var(--gold); flex: none; }
+.sim-gear-tick.is-on { border-color: var(--obs-gold-line-strong); background: rgba(192, 162, 92, 0.1); color: var(--gold-bright); }
+.sim-gear-tick:has(input:focus-visible) { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+@media (max-width: 720px), (pointer: coarse) { .sim-gear-tick { min-height: 32px; } }

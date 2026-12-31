@@ -1,17 +1,19 @@
-import type { RefObject } from 'react';
-import { Pin } from 'lucide-react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { CheckCircle2, Info, RotateCcw } from 'lucide-react';
 import { formatDamage } from '../../lib/sim/evaluate';
 import { BUILD_GOALS } from '../../lib/sim/buildContext';
 import { effectiveCreatureClass } from '../../lib/build';
 import type { Build, DataIndexes } from '../../lib/types';
-import { formatNumber } from '../../lib/format';
+import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
 import { GameIcon } from '../../components/GameIcon';
+import { CreatureSprite } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import {
-  NUMBERS_JUMP_SECTIONS, type NumbersJumpTarget, type NumbersSection,
-} from './numbersOnePage';
+  countRememberedTicks, hasNumbersTicks, loadNumbersTicks, subscribeNumbersTicks,
+} from './numbersTicks';
 
 /* --------------------------------------------------------------------------
- * Numbers sticky compact jump toolbar — key stats + jump rail (pure, SSR-testable)
+ * Numbers Observatory rail + remembered-tick chip (pure, SSR-testable)
  * -------------------------------------------------------------------------- */
 
 export interface NumbersStickyStats {
@@ -26,7 +28,7 @@ const fmtInt = (n: number) => formatNumber(Math.max(0, Math.round(n)));
 const fmtPct = (n: number) => `${formatNumber(Math.round(n * 10) / 10)}%`;
 const fmtDmg = (n: number) => formatDamage(Math.max(0, Math.round(n)));
 
-/** Real readouts for the compact toolbar, formatted exactly like the hero tiles' final values. */
+/** Real readouts for compact stats + the Observatory rail, formatted like the hero tiles' final values. */
 export function numbersStickyStats(args: {
   totalDamage: number;
   isClear: boolean;
@@ -73,114 +75,328 @@ export function buildIdentityGoal(build: Pick<Build, 'context'>): string | null 
   return BUILD_GOALS.find((g) => g.id === goal)?.label ?? null;
 }
 
-export interface NumbersJumpRailProps {
-  sections?: readonly NumbersJumpTarget[];
-  active: NumbersSection;
-  onJump?: (section: NumbersSection) => void;
-  navRef?: RefObject<HTMLElement | null>;
+/** Connection status between the build's recorded run context and the numbers shown. */
+export function numbersModeLabel(mode: 'expected' | 'best' | 'worst' | string): string {
+  return mode === 'best' ? 'best case' : mode === 'worst' ? 'worst case' : 'expected run';
+}
+
+export function numbersRememberedLabel(stored: boolean): string {
+  return stored ? 'Remembered for this build · saved locally' : 'Local-only ticks · not saved yet';
+}
+
+export interface NumbersTickMemoryProps {
+  buildId: string;
+  onReset?: () => void;
+  showReset?: boolean;
   className?: string;
 }
 
 /**
- * Scrollspy jump rail: real anchor links (`#numbers-…`) with `aria-current="location"`
- * on the active section. One rail instance per surface (no tablist / duplicated tabs).
+ * Subtle "Remembered for this build · saved locally" chip + Reset ticks helper.
+ * Reads the local-only per-build ticks store and re-renders on save/reset events.
  */
-export function NumbersJumpRail({
-  sections = NUMBERS_JUMP_SECTIONS,
-  active,
-  onJump,
-  navRef,
-  className = '',
-}: NumbersJumpRailProps) {
+export function NumbersTickMemory({ buildId, onReset, showReset = true, className = '' }: NumbersTickMemoryProps) {
+  const [state, setState] = useState<{ stored: boolean; count: number }>(() => {
+    const s = loadNumbersTicks(buildId);
+    return { stored: s != null, count: countRememberedTicks(s) };
+  });
+  useEffect(() => {
+    const refresh = () => {
+      const s = loadNumbersTicks(buildId);
+      setState({ stored: s != null, count: countRememberedTicks(s) });
+    };
+    refresh();
+    return subscribeNumbersTicks(buildId, refresh);
+  }, [buildId]);
   return (
-    <nav
-      ref={navRef}
-      className={`numbers-jump-rail${className ? ` ${className}` : ''}`}
-      aria-label="Numbers sections"
-    >
-      <span className="numbers-jump-cap" aria-hidden="true">
-        <Pin size={11} aria-hidden="true" /> Jump
+    <span className={`numbers-remember-wrap${className ? ` ${className}` : ''}`} data-numbers-remember>
+      <span
+        className={`sim-pill is-good numbers-remember${state.stored ? ' is-stored' : ''}`}
+        data-save-state={state.stored ? 'saved' : 'empty'}
+      >
+        <CheckCircle2 size={11} aria-hidden="true" /> {numbersRememberedLabel(state.stored)}
+        {state.stored && state.count > 0 ? <span className="numbers-remember-count"> · {state.count}</span> : null}
       </span>
-      <div className="numbers-jump-links">
-        {sections.map((section) => {
-          const isActive = section.id === active;
-          return (
-            <a
-              key={section.id}
-              href={`#${section.anchor}`}
-              data-numbers-jump={section.id}
-              className={`numbers-jump-link${isActive ? ' is-active' : ''}`}
-              aria-current={isActive ? 'location' : undefined}
-              onClick={(e) => {
-                if (!onJump) return;
-                e.preventDefault();
-                onJump(section.id);
-              }}
-            >
-              {section.label}
-            </a>
-          );
-        })}
-      </div>
-    </nav>
+      {showReset && onReset && (
+        <button
+          type="button"
+          className="link-btn numbers-reset-ticks"
+          data-reset-ticks
+          onClick={onReset}
+          disabled={!hasNumbersTicks(buildId)}
+        >
+          <RotateCcw size={11} aria-hidden="true" /> Reset ticks
+        </button>
+      )}
+    </span>
   );
 }
 
-export interface NumbersStickyBarProps {
-  sections?: readonly NumbersJumpTarget[];
-  activeSection: NumbersSection;
-  onJump: (section: NumbersSection) => void;
+/* --------------------------------------------------------------------------
+ * Observatory dial + rail
+ * -------------------------------------------------------------------------- */
+
+export interface ObservatoryDialProps {
+  /** Turns to clear label, e.g. "1 turn". */
+  turnsLabel: string;
+  /** Enemy HP remaining at the end (0 = removed). */
+  enemyHpRemainingPct: number;
+  teamHpRemainingPct: number;
+  coveragePct: number;
+  size?: number;
+  children?: ReactNode;
+}
+
+function dialArc(cx: number, cy: number, r: number, pct: number): { dash: string; circumference: number } {
+  const circumference = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
+  return { dash: `${(circumference * clamped) / 100} ${circumference}`, circumference };
+}
+
+/** Radial Observatory dial: gold enemy-removed ring, green team-HP ring, violet coverage ring. */
+export function ObservatoryDial({ enemyHpRemainingPct, teamHpRemainingPct, coveragePct, size = 156, children }: ObservatoryDialProps) {
+  const c = 78;
+  const rings: { r: number; pct: number; className: string; key: string }[] = [
+    { key: 'enemy', r: 70, pct: 100 - Math.max(0, Math.min(100, enemyHpRemainingPct)), className: 'is-enemy' },
+    { key: 'team', r: 59, pct: teamHpRemainingPct, className: 'is-team' },
+    { key: 'cov', r: 48, pct: coveragePct, className: 'is-coverage' },
+  ];
+  return (
+    <div className="numbers-obs-dial" style={{ width: size, height: size }}>
+      <svg className="numbers-obs-dial-svg" viewBox="0 0 156 156" width={size} height={size} aria-hidden="true">
+        <circle cx={c} cy={c} r={39} className="numbers-obs-dial-core" />
+        {rings.map((ring) => {
+          const arc = dialArc(c, c, ring.r, ring.pct);
+          return (
+            <g key={ring.key} transform={`rotate(-90 ${c} ${c})`}>
+              <circle cx={c} cy={c} r={ring.r} className="numbers-obs-dial-track" />
+              <circle
+                cx={c}
+                cy={c}
+                r={ring.r}
+                className={`numbers-obs-dial-arc ${ring.className}`}
+                strokeDasharray={arc.dash}
+                strokeDashoffset={0}
+                strokeLinecap="butt"
+              />
+            </g>
+          );
+        })}
+      </svg>
+      {children != null && <span className="numbers-obs-dial-center">{children}</span>}
+    </div>
+  );
+}
+
+export interface ObservatoryMetric {
+  key: string;
+  label: string;
+  value: string;
+  delta: string;
+  tone?: 'gold' | 'success' | 'danger' | 'violet' | 'info';
+  tip?: string;
+}
+
+export interface ObservatoryScenarioTag {
+  label: string;
+  tone?: 'good' | 'info' | 'neutral' | 'warn' | 'bad';
+}
+
+export interface NumbersObservatoryRailProps {
+  buildId: string;
   buildName: string;
   specId?: string | null;
-  stats?: NumbersStickyStats | null;
-  compact: boolean;
-  barRef?: RefObject<HTMLDivElement | null>;
-  sentinelRef?: RefObject<HTMLSpanElement | null>;
-  navRef?: RefObject<HTMLElement | null>;
+  goalLabel?: string | null;
+  classLabel?: string | null;
+  levelLabel?: string | null;
+  rdLabel?: string | null;
+  sprite?: { name: string; sprite: string | null; klass?: string | null } | null;
+  /** Empty state: show the identity + a short placeholder instead of a simulated verdict. */
+  empty?: boolean;
+  turnsLabel?: string;
+  enemyHpRemainingPct?: number;
+  teamHpRemainingPct?: number;
+  coveragePct?: number;
+  metrics?: ObservatoryMetric[];
+  scenarioLabel?: string | null;
+  scenarioDetail?: string | null;
+  scenarioTags?: ObservatoryScenarioTag[];
+  objectiveLabel?: string | null;
+  objectiveTone?: 'pass' | 'fail' | 'na';
+  warnings?: string[];
+  facts?: { label: string; value: string }[];
+  modeLabel?: string;
+  onResetTicks?: () => void;
 }
 
 /**
- * Sticky Numbers jump toolbar: the jump rail sits in flow below the hero and
- * pins under the workspace bar, folding in the compact identity row (build name
- * + key stats) while stuck. No tablist — one scrollspy anchor rail.
+ * Sticky right-side Observatory rail (round-3 A): build identity, radial verdict dial,
+ * arc/stat gauge tiles, scenario + realm tags, remembered-ticks chip and quick run facts.
+ * App-native only: obsidian tokens, .obs-panel/.obs-tile/.sim-badge classes, 11px floor.
  */
-export function NumbersStickyBar({
-  sections = NUMBERS_JUMP_SECTIONS,
-  activeSection,
-  onJump,
+export function NumbersObservatoryRail({
+  buildId,
   buildName,
   specId,
-  stats,
-  compact,
-  barRef,
-  sentinelRef,
-  navRef,
-}: NumbersStickyBarProps) {
+  goalLabel,
+  classLabel,
+  levelLabel,
+  rdLabel,
+  sprite,
+  empty = false,
+  turnsLabel = '—',
+  enemyHpRemainingPct = 0,
+  teamHpRemainingPct = 0,
+  coveragePct = 0,
+  metrics = [],
+  scenarioLabel,
+  scenarioDetail,
+  scenarioTags = [],
+  objectiveLabel,
+  objectiveTone,
+  warnings = [],
+  facts = [],
+  modeLabel = 'expected run',
+  onResetTicks,
+}: NumbersObservatoryRailProps) {
+  const classSlug = classLabel ? (CLASS_SLUG[classLabel] ?? 'unknown') : null;
   return (
-    <div
-      ref={barRef}
-      className={`numbers-sticky-bar numbers-jump-bar${compact ? ' is-compact' : ''}`}
-      data-compact={compact ? 'true' : 'false'}
-    >
-      <div className="numbers-sticky-id" aria-hidden={!compact}>
-        {specId && (
-          <span className="numbers-sticky-spec" aria-hidden="true">
-            <GameIcon kind="spec" id={specId} size={16} decorative />
-          </span>
+    <aside className="numbers-obs-rail" aria-label="Observatory right panel" data-numbers-rail>
+      <section className="obs-panel numbers-obs-panel">
+        <div className="numbers-obs-id">
+          {specId && (
+            <span className="numbers-hero-spec" aria-hidden="true">
+              <GameIcon kind="spec" id={specId} size={16} decorative />
+            </span>
+          )}
+          <h1 className="numbers-hero-title">{buildName || 'Untitled build'}</h1>
+          {classLabel && (
+            <span
+              className={`numbers-class-chip class-${classSlug}`}
+              style={{ '--chip-color': classColor(classLabel) } as CSSProperties}
+            >
+              <i aria-hidden="true" />
+              {classLabel}
+            </span>
+          )}
+        </div>
+        <div className="numbers-obs-subline">
+          {goalLabel && <span className="numbers-hero-tag">{goalLabel}</span>}
+          {levelLabel && <span className="numbers-hero-tag">{levelLabel}</span>}
+          {rdLabel && <span className="numbers-hero-tag">{rdLabel}</span>}
+          <span className="sim-badge is-gold">Simulated</span>
+        </div>
+
+        <div className="numbers-obs-head">
+          <span className="obs-kicker">Observatory</span>
+          <span className="numbers-panel-meta">{modeLabel}</span>
+        </div>
+
+        {empty ? (
+          <p className="numbers-obs-empty">
+            No simulation yet — add creatures in Edit to see the verdict, gauges and coverage here.
+          </p>
+        ) : (
+          <>
+            <ObservatoryDial
+              turnsLabel={turnsLabel}
+              enemyHpRemainingPct={enemyHpRemainingPct}
+              teamHpRemainingPct={teamHpRemainingPct}
+              coveragePct={coveragePct}
+            >
+              {sprite && (
+                <CreatureSprite
+                  name={sprite.name}
+                  sprite={sprite.sprite}
+                  klass={sprite.klass ?? undefined}
+                  size="md"
+                  className="numbers-obs-dial-art"
+                />
+              )}
+              <b className="numbers-obs-dial-turns">{turnsLabel}</b>
+              <em>enemy HP {formatNumber(Math.round(enemyHpRemainingPct * 10) / 10)}% · team HP {formatNumber(Math.round(teamHpRemainingPct * 10) / 10)}%</em>
+            </ObservatoryDial>
+            <div className="numbers-obs-dial-legend" aria-label="Dial rings">
+              <span className="numbers-obs-leg"><i className="is-enemy" aria-hidden="true" /> Enemy HP removed {formatNumber(Math.round((100 - enemyHpRemainingPct) * 10) / 10)}%</span>
+              <span className="numbers-obs-leg"><i className="is-team" aria-hidden="true" /> Team HP {formatNumber(Math.round(teamHpRemainingPct * 10) / 10)}%</span>
+              <span className="numbers-obs-leg"><i className="is-coverage" aria-hidden="true" /> Coverage {formatNumber(Math.round(coveragePct))}%</span>
+            </div>
+
+            {metrics.length > 0 && (
+              <div className="numbers-obs-gauges" aria-label="Headline metrics">
+                {metrics.map((m) => (
+                  <div
+                    key={m.key}
+                    className={`obs-tile numbers-obs-gauge${m.tone ? ` obs-tone-${m.tone}` : ''}`}
+                    data-observatory-metric={m.key}
+                  >
+                    <span className="obs-tile-label">
+                      {m.label}
+                      {m.tip && (
+                        <InfoTip plain content={m.tip} label={`${m.label} details`} placement="top">
+                          <Info size={11} aria-hidden="true" />
+                        </InfoTip>
+                      )}
+                    </span>
+                    <span className="obs-tile-value">{m.value}</span>
+                    <span className="obs-tile-delta">{m.delta}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(scenarioLabel || scenarioTags.length > 0) && (
+              <div className="numbers-obs-scen">
+                {scenarioLabel && <div className="numbers-obs-scen-label">{scenarioLabel}</div>}
+                {scenarioTags.length > 0 && (
+                  <div className="numbers-obs-scen-tags">
+                    {scenarioTags.map((tag, i) => (
+                      <span key={`${tag.label}-${i}`} className={`sim-badge is-${tag.tone ?? 'neutral'}`}>{tag.label}</span>
+                    ))}
+                  </div>
+                )}
+                {(objectiveLabel || scenarioDetail) && (
+                  <div className="numbers-obs-scen-obj">
+                    {objectiveLabel && (
+                      <span className={`sim-badge is-${objectiveTone === 'pass' ? 'good' : objectiveTone === 'fail' ? 'bad' : 'neutral'}`}>
+                        {objectiveLabel}
+                      </span>
+                    )}
+                    {scenarioDetail && <span className="numbers-obs-scen-detail">{scenarioDetail}</span>}
+                  </div>
+                )}
+                {warnings.length > 0 && (
+                  <p className="numbers-obs-warn" role="note">
+                    {warnings.slice(0, 2).map((w, i) => <span key={i}>{w}</span>)}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="numbers-obs-remblock">
+              <NumbersTickMemory buildId={buildId} onReset={onResetTicks} />
+              <span className="numbers-obs-remnote">Local only — this browser, this build. Excluded from backups and cloud.</span>
+            </div>
+
+            {facts.length > 0 && (
+              <dl className="numbers-obs-facts" aria-label="Quick facts">
+                {facts.map((f) => (
+                  <div key={f.label}>
+                    <dt>{f.label}</dt>
+                    <dd>{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </>
         )}
-        <span className="numbers-sticky-name">{buildName || 'Untitled build'}</span>
-        {stats && (
-          <span className="numbers-sticky-stats">
-            <span><span className="sr-only">Damage to clear: </span>{stats.damage}</span>
-            <i aria-hidden="true">·</i>
-            <span className={stats.turnsStrong ? 'is-succ' : undefined}><span className="sr-only">Turns to clear: </span>{stats.turns}</span>
-            <i aria-hidden="true">·</i>
-            <span><span className="sr-only">Survivability: </span>{stats.survivability}</span>
-          </span>
+
+        {empty && (
+          <div className="numbers-obs-remblock">
+            <NumbersTickMemory buildId={buildId} onReset={onResetTicks} />
+          </div>
         )}
-      </div>
-      {sentinelRef && <span ref={sentinelRef} className="numbers-sticky-sentinel" aria-hidden="true" />}
-      <NumbersJumpRail sections={sections} active={activeSection} onJump={onJump} navRef={navRef} />
-    </div>
+      </section>
+    </aside>
   );
 }

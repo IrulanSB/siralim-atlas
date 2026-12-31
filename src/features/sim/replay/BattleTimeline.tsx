@@ -14,6 +14,10 @@ export interface BattleTimelineProps {
   showLegend?: boolean;
   compact?: boolean;
   className?: string;
+  /** Optional event-kind filter: hidden beats fade in the event row and hide their lane markers. */
+  isBeatVisible?: (beat: ReplayBeat, index: number) => boolean;
+  /** Optional key-event seqs highlighted in the event row. */
+  keyBeatSeqs?: ReadonlySet<number>;
 }
 
 const STATUS_ICON_LIMIT = 220;
@@ -89,6 +93,7 @@ function laneTitle(lane: ReplayLane): string {
  */
 export function BattleTimeline({
   plan, currentBeatIndex = null, onSelectBeat, onSelectTurn, showLegend = true, compact = false, className = '',
+  isBeatVisible, keyBeatSeqs,
 }: BattleTimelineProps) {
   const n = plan.beats.length;
   const beatCount = Math.max(1, n);
@@ -143,6 +148,7 @@ export function BattleTimeline({
             <polyline className="numbers-tl-hp-line" points={path.line} />
           </svg>
           {lane.markers.map((m, mi) => {
+            if (isBeatVisible && m.beatIndex >= 0 && plan.beats[m.beatIndex] && !isBeatVisible(plan.beats[m.beatIndex]!, m.beatIndex)) return null;
             const left = `${((m.beatIndex + 0.5) / beatCount) * 100}%`;
             const slug = markerSlug(m);
             if (m.kind === 'status' && m.statusId && iconStatuses) {
@@ -229,7 +235,7 @@ export function BattleTimeline({
               {plan.beats.map((beat, i) => (
                 <span
                   key={`dot-${beat.seq}`}
-                  className={`numbers-tl-dot is-${toneSlug(beat.tone)}${i === currentBeatIndex ? ' is-current' : ''}${beat.approx ? ' is-approx' : ''}${onSelectBeat ? ' is-clickable' : ''}`}
+                  className={`numbers-tl-dot is-${toneSlug(beat.tone)}${i === currentBeatIndex ? ' is-current' : ''}${beat.approx ? ' is-approx' : ''}${onSelectBeat ? ' is-clickable' : ''}${isBeatVisible && !isBeatVisible(beat, i) ? ' is-filtered' : ''}${keyBeatSeqs?.has(beat.seq) ? ' is-key' : ''}`}
                   style={{ left: `${((i + 0.5) / beatCount) * 100}%` }}
                   aria-hidden="true"
                   onClick={onSelectBeat ? () => onSelectBeat(i, beat) : undefined}

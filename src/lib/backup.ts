@@ -79,6 +79,7 @@ export const APP_STORAGE_PREFIXES = [
   'atlas.playbook.build.',
   'atlas.playbook.config.build.',
   'atlas.playbook.progress.',
+  'atlas.numbers.ticks.',
   'siralim.atlas.picker.recents.',
 ] as const;
 
@@ -116,11 +117,12 @@ export const APP_BACKUP_EXCLUDED_KEYS: readonly string[] = [
   'atlas.optimize.jobs.v1',
 ];
 
-/** Prefix-based slim-backup exclusions (optimizer results, community API data, picker memory). */
+/** Prefix-based slim-backup exclusions (optimizer results, community API data, picker memory, local-only Numbers ticks). */
 export const APP_BACKUP_EXCLUDED_PREFIXES: readonly string[] = [
   LEGACY_OPTIMIZE_RESULT_PREFIX,
   IRU_NAMESPACE_PREFIX,
   'siralim.atlas.picker.memory.',
+  'atlas.numbers.ticks.',
 ];
 
 /** True when a key is excluded from slim backups (and filtered out when importing old backups). */

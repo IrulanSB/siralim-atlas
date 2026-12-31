@@ -20,7 +20,6 @@ import { pickerNavTarget } from '../../lib/pickerKeys';
 import { GameIcon } from '../../components/GameIcon';
 import {
   CURRENT_BUILD_TARGET_LABEL,
-  UPGRADE_PRESETS,
   UPGRADE_SLOT_FILTERS,
   UPGRADE_WIZARD_STEPS,
   actionWarningLabels,
@@ -53,10 +52,7 @@ import {
   uniqueUpgradeName,
   upgradeCopyName,
   upgradeCostChips,
-  upgradePresetForSelection,
-  upgradePresetSelection,
   type UpgradeCostChip as UpgradeCostChipModel,
-  type UpgradePresetId,
   type UpgradeSlotFilterId,
   type UpgradeTarget,
   type UpgradeTargetReachedMode,
@@ -64,6 +60,8 @@ import {
   type UpgradeTargetTab,
   type UpgradeWizardStep,
 } from './upgradeModel';
+import { loadNumbersTicks, resetNumbersTicks, saveNumbersTicks, subscribeNumbersTicks } from '../sim/numbersTicks';
+import { NumbersTickMemory } from '../sim/numbersSticky';
 import {
   buildUpgradeDiff,
   collectUpgradeDiffChanges,
@@ -228,7 +226,7 @@ export function UpgradeWorkspace({
 
   const [targetState, setTargetState] = useState<UpgradeTargetState | null>(() => targetStateFromTargetKey(urlTargetKey));
   const [wizardStep, setWizardStep] = useState<UpgradeWizardStep>(() => (
-    initialStep ?? (urlTargetKey ? 'review' : 'target')
+    initialStep ?? (urlTargetKey ? 'plan' : 'target')
   ));
   const [targetPickerOpen, setTargetPickerOpen] = useState(false);
   const [targetTab, setTargetTab] = useState<UpgradeTargetTab>('saved');
@@ -276,11 +274,25 @@ export function UpgradeWorkspace({
   );
   const planKey = plan && target ? `${targetKey(target)}|${plan.fromFingerprint}|${plan.targetFingerprint}` : 'none';
 
+  // Restore the remembered Upgrade action selection for this build + target (local-only store).
+  const lastPlanKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setRawSelected(undefined);
+    if (lastPlanKeyRef.current === planKey) return;
+    lastPlanKeyRef.current = planKey;
+    const curKey = target ? targetKey(target) : null;
+    const ticks = loadNumbersTicks(build.id);
+    let restored: Set<string> | null | undefined;
+    if (ticks && 'upgradeSelected' in ticks && (ticks.upgradeTargetKey ?? null) === curKey) {
+      if (ticks.upgradeSelected === null) restored = null;
+      else if (Array.isArray(ticks.upgradeSelected)) {
+        const valid = new Set((plan?.actions ?? []).map((a) => a.id));
+        restored = new Set(ticks.upgradeSelected.filter((id) => valid.has(id)));
+      }
+    }
+    setRawSelected(restored);
     setApplyErrors([]);
     setPendingApply(false);
-  }, [planKey]);
+  }, [planKey, build.id, target, plan]);
 
   useEffect(() => {
     setSlotFilter('all');
@@ -302,7 +314,7 @@ export function UpgradeWorkspace({
     if (urlKey === targetUrlKey(target)) return;
     const next = targetStateFromTargetKey(urlKey);
     setTargetState(next);
-    setWizardStep(next ? 'review' : 'target');
+    setWizardStep(next ? 'plan' : 'target');
     setTargetPickerOpen(false);
     setPasteError(null);
     setApplyErrors([]);
@@ -392,10 +404,6 @@ export function UpgradeWorkspace({
     () => (plan ? resolveUpgradeSelection(plan, effectiveRawSelection) : null),
     [plan, effectiveRawSelection],
   );
-  const activePreset = useMemo(
-    () => (plan ? upgradePresetForSelection(plan, effectiveRawSelection, selectionContext) : null),
-    [plan, effectiveRawSelection, selectionContext],
-  );
   const preview = useMemo(() => {
     if (!plan || !target || !selection) return null;
     return applyUpgradeActions(build, target.build, plan, selection.effectiveIds, data, index);
@@ -404,7 +412,7 @@ export function UpgradeWorkspace({
   const isOnTarget = !!target && !!plan && plan.summary.empty;
   const showPlan = !!target && !!plan && !!selection && !isOnTarget;
   const effectiveStep = resolveUpgradeWizardStep(wizardStep, { hasTarget: !!target, onTarget: isOnTarget });
-  const needImpact = showPlan && (effectiveStep === 'review' || effectiveStep === 'apply');
+  const needImpact = showPlan && effectiveStep === 'plan';
 
   const currentEvidence = useMemo(
     () => (needImpact ? computeUpgradeEvidence(data, build, index) : null),
@@ -590,17 +598,43 @@ export function UpgradeWorkspace({
     setReachedDiffOpen(false);
   };
 
-  const toggleAction = (actionId: string) => {
-    if (!plan) return;
-    setRawSelected((cur) => toggleUpgradeAction(plan, cur === undefined ? defaultSelectionRaw : cur, actionId));
+  const applyRawSelection = (next: Set<string> | null) => {
+    setRawSelected(next);
     setApplyErrors([]);
+    if (target) {
+      saveNumbersTicks(build.id, {
+        upgradeSelected: next === null ? null : [...next],
+        upgradeTargetKey: targetKey(target),
+      });
+    }
   };
 
-  const applyPreset = (preset: UpgradePresetId) => {
+  const toggleAction = (actionId: string) => {
     if (!plan) return;
-    setRawSelected(upgradePresetSelection(plan, preset, selectionContext));
-    setApplyErrors([]);
+    const next = toggleUpgradeAction(plan, rawSelected === undefined ? defaultSelectionRaw : rawSelected, actionId);
+    applyRawSelection(next);
   };
+
+  /** Per-group All/None helper (every action remains its own tick; no plan presets). */
+  const setGroupSelection = (category: string, on: boolean) => {
+    if (!plan || !selection) return;
+    const nextSet = new Set(selection.effectiveIds);
+    for (const action of plan.actions) {
+      if (action.category !== category) continue;
+      if (on) nextSet.add(action.id);
+      else nextSet.delete(action.id);
+    }
+    const allSelected = plan.actions.every((a) => nextSet.has(a.id));
+    applyRawSelection(allSelected ? null : nextSet);
+  };
+
+  // Reset ticks from the Observatory rail (or anywhere) restores the default Upgrade selection.
+  useEffect(() => subscribeNumbersTicks(build.id, (change) => {
+    if (!change.reset) return;
+    setRawSelected(undefined);
+    setApplyErrors([]);
+    setPendingApply(false);
+  }), [build.id]);
 
   const defaultExpandedGroups = useMemo(
     () => new Set(visibleGroups.length > 0 ? [visibleGroups[0].category] : []),
@@ -640,7 +674,7 @@ export function UpgradeWorkspace({
     updateBuild(build.id, () => next, { coalesceKey: targetCoalesceKey(target) });
     setPendingApply(false);
     setApplyErrors([]);
-    setWizardStep('apply');
+    setWizardStep('plan');
     const count = result.appliedActionIds.length;
     setApplyNotice({
       text: `Applied ${count} action${count === 1 ? '' : 's'}${result.exact ? ' — now on target.' : ' — partially upgraded.'}`,
@@ -1458,28 +1492,10 @@ export function UpgradeWorkspace({
     );
   };
 
-  const renderPresets = () => (
-    <div className="up-presets" role="group" aria-label="Selection presets">
-      {UPGRADE_PRESETS.map((preset) => (
-        <button
-          key={preset.id}
-          type="button"
-          className={`up-preset${preset.id === 'none' ? ' is-clear' : ''}${activePreset === preset.id ? ' is-active' : ''}`}
-          data-preset={preset.id}
-          aria-pressed={activePreset === preset.id}
-          aria-label={`${preset.label} — ${preset.title}`}
-          onClick={() => applyPreset(preset.id)}
-        >
-          {preset.label}
-        </button>
-      ))}
-    </div>
-  );
-
   const renderSelectionMeta = () => (
     <div className="up-sticky-selection">
       <span className="up-selected-count" data-testid="selected-count">
-        <strong>{selectedCount}</strong><span className="up-selected-sep"> / </span><span>{totalCount}</span><span className="up-selected-word"> selected</span>
+        <strong>{selectedCount}</strong> of <strong>{totalCount}</strong> actions selected
       </span>
       {selection && selection.autoIds.length > 0 && (
         <span className="up-auto-count">
@@ -1569,38 +1585,19 @@ export function UpgradeWorkspace({
         <>
           {renderTargetSummary()}
           {showPlan && plan && selection && (
-            <section className="upgrade-panel up-wiz-preset-panel obs-panel" aria-label="Selection presets" data-testid="upgrade-preset-panel">
-              <div className="up-wiz-panel-head">
-                <span className="up-wiz-kicker">Plan preset</span>
-                {renderSelectionMeta()}
-                {previewScoreGain != null && renderSimulatedGain()}
-              </div>
-              <div className="up-wiz-preset-row">
-                {renderPresets()}
-                <span className="up-wiz-preset-costs">
-                  {costChips.length === 0 ? (
-                    <span className="up-no-cost">No modeled cost</span>
-                  ) : costChips.map((chip) => (
-                    <span className="up-cost-chip" key={chip.key}>
-                      {costIcon(chip.key, 11)}
-                      <strong>{chip.text}</strong>
-                      <span>{costShortLabel(chip.key)}</span>
-                    </span>
-                  ))}
-                </span>
-              </div>
-              <div className="up-wiz-nav-row">
-                <span className="up-wiz-preset-active">{activePreset ? UPGRADE_PRESETS.find((p) => p.id === activePreset)?.label ?? activePreset : 'Custom selection'}</span>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary up-wiz-next"
-                  onClick={() => setWizardStep('review')}
-                  data-testid="upgrade-next-review"
-                >
-                  Next: Review plan <ArrowRight size={12} aria-hidden="true" />
-                </button>
-              </div>
-            </section>
+            <div className="up-wiz-target-next">
+              <span className="sim-muted">
+                {totalCount} action{totalCount === 1 ? '' : 's'} to plan · {diff?.changed ?? 0} changed field{diff?.changed === 1 ? '' : 's'} · next: tick actions, review impact, apply
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary up-wiz-next"
+                onClick={() => setWizardStep('plan')}
+                data-testid="upgrade-next-plan"
+              >
+                Next: Plan &amp; Apply <ArrowRight size={12} aria-hidden="true" />
+              </button>
+            </div>
           )}
         </>
       )}
@@ -1620,7 +1617,15 @@ export function UpgradeWorkspace({
             if (!action) return null;
             const meta = actionDisplayMeta(action, index);
             return (
-              <li className={`up-nb-row${idx === 0 ? ' is-top' : ''}`} key={item.actionId} data-action-id={item.actionId}>
+              <li className={`up-nb-row${idx === 0 ? ' is-top' : ''}${selection?.effectiveSet.has(item.actionId) ? ' is-checked' : ''}`} key={item.actionId} data-action-id={item.actionId}>
+                <input
+                  type="checkbox"
+                  className="up-nb-check"
+                  checked={!!selection && selection.effectiveSet.has(item.actionId)}
+                  onChange={() => toggleAction(item.actionId)}
+                  aria-label={`${selection?.effectiveSet.has(item.actionId) ? 'Uncheck' : 'Check'} next best: ${meta.title}`}
+                  data-proxy-action={item.actionId}
+                />
                 <span className="up-nb-rank">{idx + 1}</span>
                 <span className="up-nb-main">
                   <span className="up-nb-name">{meta.title}</span>
@@ -1696,16 +1701,20 @@ export function UpgradeWorkspace({
               {unpricedPlanCount} unpriced
             </span>
           )}
-          <select
-            className="select select-sm up-section-filter"
-            aria-label="Filter actions by section"
-            value={slotFilter}
-            onChange={(e) => setSlotFilter(e.target.value as UpgradeSlotFilterId)}
-          >
+          <div className="up-slot-chips up-section-filter" role="group" aria-label="Filter actions by section">
             {UPGRADE_SLOT_FILTERS.map((filter) => (
-              <option key={filter.id} value={filter.id}>{filter.label}</option>
+              <button
+                key={filter.id}
+                type="button"
+                className={`up-slot-chip${slotFilter === filter.id ? ' is-active' : ''}`}
+                aria-pressed={slotFilter === filter.id}
+                data-action-slot-filter={filter.id}
+                onClick={() => setSlotFilter(filter.id)}
+              >
+                {filter.label}
+              </button>
             ))}
-          </select>
+          </div>
         </div>
 
         <div className="upgrade-alerts">
@@ -1762,33 +1771,54 @@ export function UpgradeWorkspace({
                 data-category={group.category}
                 data-open={!collapsed}
               >
-                <button
-                  type="button"
-                  className={`up-group-head${isPerkOrder ? ' upgrade-order-head' : ''}`}
-                  aria-expanded={!collapsed}
-                  onClick={() => toggleGroup(group.category)}
-                >
-                  <span className={`up-group-rune${group.category === 'perk-order' ? ' is-violet' : ''}`} aria-hidden="true">
-                    {groupIcon(group.category)}
-                  </span>
-                  <span className="up-group-title">{group.label}</span>
-                  <span className="up-group-meta">
-                    <span className="up-group-count" data-testid={`group-count-${group.category}`}>
-                      {selectedInGroup}/{group.actions.length}
+                <div className="up-group-head-row">
+                  <button
+                    type="button"
+                    className={`up-group-head${isPerkOrder ? ' upgrade-order-head' : ''}`}
+                    aria-expanded={!collapsed}
+                    onClick={() => toggleGroup(group.category)}
+                  >
+                    <span className={`up-group-rune${group.category === 'perk-order' ? ' is-violet' : ''}`} aria-hidden="true">
+                      {groupIcon(group.category)}
                     </span>
-                    {groupCostChips.length > 0 && (
-                      <span className="up-group-cost" data-testid={`group-cost-${group.category}`}>
-                        {groupCostChips.map((chip) => (
-                          <span className="up-group-cost-chip" key={chip.key}>
-                            {costIcon(chip.key, 11)}
-                            <strong>{chip.text}</strong> {costShortLabel(chip.key)}
-                          </span>
-                        ))}
+                    <span className="up-group-title">{group.label}</span>
+                    <span className="up-group-meta">
+                      <span className="up-group-count" data-testid={`group-count-${group.category}`}>
+                        {selectedInGroup}/{group.actions.length}
                       </span>
-                    )}
-                    <span className="up-group-chev" aria-hidden="true"><ChevronDown size={11} /></span>
+                      {groupCostChips.length > 0 && (
+                        <span className="up-group-cost" data-testid={`group-cost-${group.category}`}>
+                          {groupCostChips.map((chip) => (
+                            <span className="up-group-cost-chip" key={chip.key}>
+                              {costIcon(chip.key, 11)}
+                              <strong>{chip.text}</strong> {costShortLabel(chip.key)}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                      <span className="up-group-chev" aria-hidden="true"><ChevronDown size={11} /></span>
+                    </span>
+                  </button>
+                  <span className="up-group-acts" role="group" aria-label={`${group.label} ticks`}>
+                    <button
+                      type="button"
+                      className="link-btn up-group-act"
+                      data-testid={`group-all-${group.category}`}
+                      onClick={() => setGroupSelection(group.category, true)}
+                    >
+                      All
+                    </button>
+                    <span className="opt-mini-sep" aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className="link-btn up-group-act"
+                      data-testid={`group-none-${group.category}`}
+                      onClick={() => setGroupSelection(group.category, false)}
+                    >
+                      None
+                    </button>
                   </span>
-                </button>
+                </div>
                 {!collapsed && (
                   <div className="up-group-body">
                     {isPerkOrder && orderNames.length > 0 && (
@@ -1967,7 +1997,7 @@ export function UpgradeWorkspace({
     );
   };
 
-  const renderReviewBar = () => {
+  const renderPlanBar = () => {
     if (!plan || !selection) return null;
     return (
       <div className="up-sticky up-wiz-bar" data-testid="upgrade-apply-bar" role="region" aria-label="Apply upgrades">
@@ -1993,25 +2023,16 @@ export function UpgradeWorkspace({
               </button>
               <button
                 type="button"
-                className="btn btn-sm btn-ghost up-wiz-next"
-                onClick={() => setWizardStep('apply')}
-                data-testid="upgrade-next-apply"
-              >
-                Next: Apply <ArrowRight size={12} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
                 className="btn btn-sm btn-primary upgrade-apply-selected"
                 onClick={requestApply}
                 disabled={selectedCount === 0}
                 data-testid="upgrade-apply-primary"
               >
-                Apply {selectedCount} change{selectedCount === 1 ? '' : 's'}
+                Apply {selectedCount} of {totalCount} actions
               </button>
             </div>
           </div>
           <div className="up-sticky-row up-sticky-row-options">
-            {renderPresets()}
             {renderCostPop()}
           </div>
         </div>
@@ -2019,151 +2040,71 @@ export function UpgradeWorkspace({
     );
   };
 
-  const renderReviewStep = () => {
-    if (!showPlan || !plan || !selection || !target) return renderTargetStep();
-    return (
-      <div className="up-wiz-step-panel up-wiz-review-step" data-testid="upgrade-step-review">
-        {renderLockedTarget()}
-        {renderNotices()}
-        <div className="up-wiz-review-head">
-          <span className="up-wiz-kicker">Review plan</span>
-          <span className="up-selected-count">
-            <strong>{selectedCount}</strong><span className="up-selected-sep"> / </span><span>{totalCount}</span><span className="up-selected-word"> selected</span>
-          </span>
-          {renderSimulatedGain()}
-        </div>
-        {renderNextBest()}
-        {renderChanges()}
-        {diff && (
-          <UpgradeImpact
-            build={build}
-            previewBuild={preview?.ok ? preview.build : build}
-            targetBuild={target.build}
-            data={data}
-            index={index}
-            diff={diff}
-            selectedCount={selectedCount}
-            totalCount={totalCount}
-            slotFilter={slotFilter}
-            onSelectSlot={setSlotFilter}
-            evidenceCurrent={currentEvidence}
-            evidencePreview={previewEvidence}
-          />
-        )}
-        {renderDiff()}
-        {renderReviewBar()}
-      </div>
-    );
-  };
-
-  const renderApplyStep = () => {
+  const renderPlanStep = () => {
     if (!target) return renderTargetStep();
     return (
-      <div className="up-wiz-step-panel up-wiz-apply-step" data-testid="upgrade-step-apply">
+      <div className="up-wiz-step-panel up-wiz-plan-step" data-testid="upgrade-step-plan">
         {renderLockedTarget()}
         {renderNotices()}
         {isOnTarget ? renderReachedPanel() : showPlan && plan && selection ? (
-          <section className="upgrade-panel up-wiz-apply-panel obs-panel" aria-label="Final review and apply" data-testid="upgrade-final-review">
-            <div className="up-wiz-panel-head">
-              <span className="up-wiz-kicker">Apply</span>
-              {renderSelectionMeta()}
+          <>
+            <div className="up-wiz-plan-head">
+              <span className="up-wiz-kicker">Plan &amp; Apply</span>
+              <span className="up-selected-count">
+                <strong>{selectedCount}</strong> of <strong>{totalCount}</strong> actions selected
+              </span>
               {renderSimulatedGain()}
+              {destructiveCount > 0 && (
+                <span className="up-wiz-plan-warn">
+                  <AlertTriangle size={11} aria-hidden="true" /> {destructiveCount} destructive ticked — confirm before apply
+                </span>
+              )}
             </div>
-            {preview && (
-              <div className={`upgrade-preview-line${preview.ok ? '' : ' is-error'}`} role="status">
-                <span className="up-prev-text">
-                  <span className={`up-prev-check${preview.ok ? ' is-ok' : ' is-bad'}`} aria-hidden="true">
-                    {preview.ok ? <Check size={10} /> : <AlertTriangle size={10} />}
-                  </span>
-                  Preview: {preview.exact ? 'matches target' : 'partial upgrade'} · legality{' '}
-                  <strong className={preview.ok ? 'up-prev-ok' : 'up-prev-bad'}>
-                    {preview.ok
-                      ? `OK${preview.warnings.length > 0 ? ` · ${preview.warnings.length} warning${preview.warnings.length === 1 ? '' : 's'}` : ''}`
-                      : `${preview.errors.length} error${preview.errors.length === 1 ? '' : 's'}`}
-                  </strong>
-                </span>
-              </div>
-            )}
-            {preview && !preview.ok && applyErrors.length === 0 && (
-              <div className="upgrade-error-banner is-preview" role="note">
-                <AlertTriangle size={13} aria-hidden="true" />
-                <div>
-                  <strong>Selected actions would make the build illegal</strong>
-                  <ul>
-                    {preview.errors.map((err, i) => <li key={i}>{err}</li>)}
-                  </ul>
-                </div>
-              </div>
-            )}
-            {destructiveCount > 0 && (
-              <div className="upgrade-warning-strip" role="note">
-                <AlertTriangle size={13} aria-hidden="true" />
-                <span>
-                  This selection includes <strong>{destructiveCount}</strong> destructive action{destructiveCount === 1 ? '' : 's'} —
-                  confirmation required before applying. Undo is available after applying.
-                </span>
-              </div>
-            )}
-            {selectedCount === 0 ? (
-              <div className="up-wiz-apply-empty">No actions selected.</div>
-            ) : (
-              <div className="up-wiz-apply-groups" aria-label="Selected changes by category">
+            {renderNextBest()}
+            {renderChanges()}
+            <div className="up-plan-summary" aria-label="Selected summary">
+              <span className="up-plan-summary-head">
+                <strong>{selectedCount}</strong> of <strong>{totalCount}</strong> actions selected
+                {selection.autoIds.length > 0 ? ` · ${selection.autoIds.length} auto prerequisites` : ''}
+              </span>
+              <div className="up-plan-summary-groups">
                 {groups.map((group) => {
                   const selectedInGroup = group.actions.filter((a) => selection.effectiveSet.has(a.id)).length;
                   if (selectedInGroup === 0) return null;
                   const groupCostChips = upgradeCostChips(groupSelectedCosts(group, selection.effectiveSet));
                   return (
-                    <span className="up-wiz-apply-group" key={group.category} data-category={group.category}>
+                    <span className="up-plan-summary-group" key={group.category} data-category={group.category}>
                       <strong>{group.label}</strong>
                       <span className="up-wiz-apply-group-count">{selectedInGroup}/{group.actions.length}</span>
                       {groupCostChips.length > 0 && <span className="up-wiz-apply-group-cost">{renderCostChips(groupCostChips, 'up-nb-cost')}</span>}
                     </span>
                   );
                 })}
+                {selectedCount === 0 && <span className="up-wiz-apply-empty">No actions selected.</span>}
               </div>
-            )}
-            <div className="up-sticky-costs up-wiz-apply-costs" aria-label="Selected cost totals">
-              {costChips.length === 0 ? (
-                <span className="up-no-cost">No modeled cost</span>
-              ) : costChips.map((chip) => (
-                <span className="up-cost-chip" key={chip.key} data-cost-key={chip.key}>
-                  {costIcon(chip.key, 12)}
-                  <strong>{chip.text}</strong>
-                  <span>{costShortLabel(chip.key)}</span>
-                </span>
-              ))}
               {selectedUnmodeledShort.length > 0 && (
                 <span className="up-mobile-unpriced">Unpriced: {selectedUnmodeledShort.join(' · ')}</span>
               )}
             </div>
-            <div className="up-wiz-apply-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost up-wiz-back"
-                onClick={() => setWizardStep('review')}
-                data-testid="upgrade-back-review"
-              >
-                <ArrowLeftIcon /> Back
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm upgrade-save-new"
-                onClick={saveAsNew}
-                aria-label="Save as new build"
-              >
-                <Copy size={12} aria-hidden="true" /> <span className="up-btn-label">Save as new build</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary upgrade-apply-selected"
-                onClick={requestApply}
-                disabled={selectedCount === 0}
-                data-testid="upgrade-apply-primary"
-              >
-                Apply {selectedCount} change{selectedCount === 1 ? '' : 's'}
-              </button>
-            </div>
-          </section>
+            {diff && (
+              <UpgradeImpact
+                build={build}
+                previewBuild={preview?.ok ? preview.build : build}
+                targetBuild={target.build}
+                data={data}
+                index={index}
+                diff={diff}
+                selectedCount={selectedCount}
+                totalCount={totalCount}
+                slotFilter={slotFilter}
+                onSelectSlot={setSlotFilter}
+                evidenceCurrent={currentEvidence}
+                evidencePreview={previewEvidence}
+              />
+            )}
+            {renderDiff()}
+            {renderPlanBar()}
+          </>
         ) : null}
       </div>
     );
@@ -2172,10 +2113,11 @@ export function UpgradeWorkspace({
   return (
     <div className="upgrade-page">
       <div className="upgrade-shell">
-        {renderStepIndicator()}
-        {effectiveStep === 'target' && renderTargetStep()}
-        {effectiveStep === 'review' && renderReviewStep()}
-        {effectiveStep === 'apply' && renderApplyStep()}
+        <div className="up-topline">
+          {renderStepIndicator()}
+          <NumbersTickMemory buildId={build.id} onReset={() => resetNumbersTicks(build.id)} className="up-remember" />
+        </div>
+        {effectiveStep === 'target' ? renderTargetStep() : renderPlanStep()}
       </div>
 
       {copyPrompt.dialog}
@@ -2221,7 +2163,7 @@ export function UpgradeWorkspace({
                   doApply(selection.effectiveIds);
                 }}
               >
-                Apply {pendingSelection.actions.length} change{pendingSelection.actions.length === 1 ? '' : 's'}
+                Apply {pendingSelection.actions.length} of {totalCount} actions
               </button>
             </div>
           </div>

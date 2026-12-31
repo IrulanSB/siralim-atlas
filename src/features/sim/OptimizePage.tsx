@@ -17,10 +17,11 @@ import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
 import { STAGE_META, STAGE_PRESET_IDS, isStagePresetId } from '../../lib/stagePresets';
 import { evaluateBuild } from '../../lib/sim/evaluate';
 import {
-  FUSION_POLICIES, OPTIMIZER_MOVES,
+  DEFAULT_GOALS, FUSION_POLICIES, OPTIMIZER_MOVES,
   type FusionPolicy, type OptimizerMove, type SimOptions, type SimResult,
 } from '../../lib/sim/types';
 import {
+  DEFAULT_CONTROL_WEIGHT, DEFAULT_WORST_SURVIVAL_WEIGHT,
   EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, PARTNER_POOL_SCOPES, normalizeGoals,
   type GearPolicy, type OptimizeConfig, type OptimizerCandidateResultV2, type OptimizerConstraintsExtended,
   type OptimizerGearCaps, type OptimizerGoalWeights, type OptimizerRequestInput, type PartnerPoolScope,
@@ -38,7 +39,7 @@ import { isStageOptimizeRouteState } from '../upgrade/upgradeLinks';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { CandidatePoolModal, buildCreaturePoolIds } from './CandidatePoolModal';
 import { CreatureSprite } from '../../components/ui';
-import { Accordion, EmptyDiorama } from '../../components/obsidian';
+import { EmptyDiorama } from '../../components/obsidian';
 import { ReplayModal } from './replay';
 import { OptimizeLiveStage } from './optimize/OptimizeLiveStage';
 import { OptimizeResultPanel } from './optimize/OptimizeResultPanel';
@@ -46,13 +47,14 @@ import { OPTIMIZE_JOB_TOAST_SLOT_ID, OptimizeJobToast } from './optimize/Optimiz
 import { InfoTip } from '../../components/InfoTip';
 import {
   ALL_MOVES_OFF, ALL_MOVES_ON, GOAL_DEFS, LOCK_KEYS, MAX_RD,
-  advancedSummary, enabledMoveCount, goalWeightEntries,
+  advancedSummary, enabledMoveCount,
   isV2Result, mergeRestoredConfig, normName, normalizeConstraints, normalizeLocks,
   optimizeConfigKey, readGearPolicyRouteState, requestSignature,
 } from './optimize/optimizeConfig';
 import {
-  applyPresetSimOverrides, normalizePresetId, presetDisplayLabel, presetUiDef, presetUiDefs,
-} from './optimize/optimizePresetUi';
+  clearNumbersTicksFields, loadNumbersTicks, resetNumbersTicks, saveNumbersTicks, subscribeNumbersTicks,
+} from './numbersTicks';
+import { NumbersTickMemory } from './numbersSticky';
 import {
   fmtInt, fusionPolicyLabel, gearCapsSummary, gearPolicyNote, replayBenchmarkSpec, replayCacheKey,
   replayOptionsFor, type ReplayBenchmark, type ResultSnapshot,
@@ -147,18 +149,19 @@ export function OptimizeWorkspace({
   const reducedMotion = usePrefersReducedMotion();
 
   const initialConfig = useMemo(() => loadResolvedOptimizeConfig(build, data), [build, data]);
+  const initialTicks = useMemo(() => loadNumbersTicks(build.id), [build.id]);
   const initialPersisted = useMemo(() => loadOptimizeResultState(build.id), [build.id]);
 
-  const initialPreset = useMemo(() => normalizePresetId(initialConfig.preset), [initialConfig.preset]);
-  const presets = presetUiDefs();
   const [sim, setSim] = useState<SimOptions>(() => JSON.parse(JSON.stringify(initialConfig.sim)) as SimOptions);
-  const [goals, setGoals] = useState<OptimizerGoalWeights>(() => ({ ...initialConfig.goals }));
-  const [preset, setPreset] = useState(initialPreset);
-  const activePreset = presetUiDef(preset);
-  const [weightsOpen, setWeightsOpen] = useState(initialPreset === 'custom');
+  const [goals, setGoals] = useState<OptimizerGoalWeights>(() => normalizeGoals({ ...initialConfig.goals, ...(initialTicks?.goals ?? {}) }));
   const [moves, setMoves] = useState<Record<OptimizerMove, boolean>>(() => {
     const out = { ...ALL_MOVES_OFF };
     for (const m of OPTIMIZER_MOVES) out[m.id] = initialConfig.moves[m.id] === true;
+    if (initialTicks?.moves) {
+      for (const m of OPTIMIZER_MOVES) {
+        if (typeof initialTicks.moves[m.id] === 'boolean') out[m.id] = initialTicks.moves[m.id] === true;
+      }
+    }
     return out;
   });
   const [fusionPolicy, setFusionPolicy] = useState<FusionPolicy>(initialConfig.fusionPolicy);
@@ -175,7 +178,11 @@ export function OptimizeWorkspace({
   const [maxCost, setMaxCost] = useState(initialConfig.maxCost);
   const [constraints, setConstraints] = useState<OptimizerConstraintsExtended>(() => normalizeConstraints(initialConfig.constraints));
   const [locks, setLocks] = useState(() => normalizeLocks(initialConfig.locks));
-  const [stageId, setStageId] = useState<StagePresetId | null>(() => (isStagePresetId(initialConfig.stageId) ? initialConfig.stageId : null));
+  const [stageId, setStageId] = useState<StagePresetId | null>(() => (
+    initialTicks && 'stageId' in initialTicks
+      ? (initialTicks.stageId ?? null)
+      : (isStagePresetId(initialConfig.stageId) ? initialConfig.stageId : null)
+  ));
   const [gearCaps, setGearCaps] = useState<OptimizerGearCaps | null>(() => (initialConfig.gearCaps ? { ...initialConfig.gearCaps } : null));
 
   const [poolOpen, setPoolOpen] = useState(false);
@@ -313,10 +320,6 @@ export function OptimizeWorkspace({
   }, [routeState, onRouteStateConsumed]);
 
   useEffect(() => {
-    if (preset === 'custom') setWeightsOpen(true);
-  }, [preset]);
-
-  useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
     const mq = window.matchMedia('(max-width: 680px)');
     const apply = () => setIsStackedViewport(mq.matches);
@@ -423,7 +426,7 @@ export function OptimizeWorkspace({
     version: 1,
     sim: JSON.parse(JSON.stringify(sim)) as SimOptions,
     goals: normalizeGoals(goals),
-    preset,
+    preset: 'custom',
     moves: { ...moves },
     fusionPolicy,
     gearPolicy,
@@ -441,7 +444,7 @@ export function OptimizeWorkspace({
     locks: normalizeLocks(locks),
     stageId,
     gearCaps: gearCaps ? { ...gearCaps } : null,
-  }), [sim, goals, preset, moves, fusionPolicy, gearPolicy, partnerPoolScope, candidateMode, customPoolIds, specMode, allowedSpecIds, softCost, hardRdEnabled, hardRd, maxCostEnabled, maxCost, effectiveConstraints, locks, stageId, gearCaps]);
+  }), [sim, goals, moves, fusionPolicy, gearPolicy, partnerPoolScope, candidateMode, customPoolIds, specMode, allowedSpecIds, softCost, hardRdEnabled, hardRd, maxCostEnabled, maxCost, effectiveConstraints, locks, stageId, gearCaps]);
 
   // Auto-save per-build config override only; global defaults are owned by Settings.
   const currentConfigKey = optimizeConfigKey(currentConfig);
@@ -541,47 +544,35 @@ export function OptimizeWorkspace({
   const currentRequestKey = requestSignature(makeRequest());
   const stale = snapshot != null && snapshot.requestKey !== currentRequestKey;
 
-  const applyPreset = (pid: string) => {
-    const p = presetUiDef(pid);
-    if (!p) return;
-    setPreset(pid);
-    setGoals(normalizeGoals(p.weights));
-    setSoftCost(p.softCost);
-    setHardRdEnabled(p.hardRd);
-    if (p.hardRd) setHardRd(p.hardRdValue ?? 240);
-    // Preset objective is part of the preset contract: no-loss/survival presets set
-    // their objective; everything else resets objective to clear (never leave a stale
-    // No-loss mode from a previous preset selected).
-    const simPatch: Partial<SimOptions> = {
-      ...(p.simPatch ?? {}),
-      objective: p.objective ?? 'clear',
-      ...(p.objective === 'survival' ? { survivalTurns: p.survivalTurns ?? 5 } : {}),
-    };
-    setSim((prev) => applyPresetSimOverrides(prev, { ...p, simPatch }));
-    setWeightsOpen(false);
+  // Tick handlers: goal weights, "what may change" moves and the single-choice planning cap
+  // each persist to the local-only per-build remembered-ticks store immediately.
+  const setGoalWeight = (id: keyof OptimizerGoalWeights, value: number) => {
+    const v = Math.max(0, Math.min(10, Math.round(Number(value) || 0)));
+    const next = normalizeGoals({ ...goals, [id]: v });
+    setGoals(next);
+    saveNumbersTicks(build.id, { goals: next });
   };
-
-  const markPresetCustomIfMismatch = (nextSoft: boolean, nextHard: boolean, nextRd: number) => {
-    const p = activePreset;
-    if (!p) return;
-    const rdMismatch = p.hardRd && Math.round(nextRd) !== (p.hardRdValue ?? 240);
-    if (nextSoft !== p.softCost || nextHard !== p.hardRd || (nextHard && rdMismatch)) setPreset('custom');
+  const setStageCap = (id: StagePresetId | null) => {
+    setStageId(id);
+    setGearCaps(null);
+    saveNumbersTicks(build.id, { stageId: id });
   };
-  const onSoftCostChange = (checked: boolean) => {
-    setSoftCost(checked);
-    markPresetCustomIfMismatch(checked, hardRdEnabled, hardRd);
-  };
-  const onHardRdEnabledChange = (checked: boolean) => {
-    setHardRdEnabled(checked);
-    markPresetCustomIfMismatch(softCost, checked, hardRd);
-  };
+  const onSoftCostChange = (checked: boolean) => setSoftCost(checked);
+  const onHardRdEnabledChange = (checked: boolean) => setHardRdEnabled(checked);
   const onHardRdChange = (value: number) => {
-    const v = Math.max(1, Math.min(MAX_RD, Math.round(Number(value) || 1)));
-    setHardRd(v);
-    markPresetCustomIfMismatch(softCost, hardRdEnabled, v);
+    setHardRd(Math.max(1, Math.min(MAX_RD, Math.round(Number(value) || 1))));
   };
 
-  const setAllMoves = (on: boolean) => setMoves(on ? { ...ALL_MOVES_ON } : { ...ALL_MOVES_OFF });
+  const setAllMoves = (on: boolean) => {
+    const next = on ? { ...ALL_MOVES_ON } : { ...ALL_MOVES_OFF };
+    setMoves(next);
+    saveNumbersTicks(build.id, { moves: next });
+  };
+  const toggleMove = (id: OptimizerMove, checked: boolean) => {
+    const next = { ...moves, [id]: checked };
+    setMoves(next);
+    saveNumbersTicks(build.id, { moves: next });
+  };
 
   const poolSelection = useMemo(() => parseCandidatePoolMode(candidateMode), [candidateMode]);
   const updatePoolSelection = (patch: Partial<CandidatePoolSelection>) => {
@@ -675,6 +666,7 @@ export function OptimizeWorkspace({
   /* ---------------------------------------------------------------------- */
   const handleResetConfig = () => {
     resetOptimizeConfig(build.id);
+    clearNumbersTicksFields(build.id, ['goals', 'moves', 'stageId']);
     const restored = loadResolvedOptimizeConfig(build, data);
     const nextConstraints = {
       ...restored.constraints,
@@ -685,9 +677,6 @@ export function OptimizeWorkspace({
       skipSaveKeyRef.current = nextKey;
       setSim(JSON.parse(JSON.stringify(restored.sim)) as SimOptions);
       setGoals({ ...restored.goals });
-      const restoredPreset = normalizePresetId(restored.preset);
-      setPreset(restoredPreset);
-      setWeightsOpen(restoredPreset === 'custom');
       setMoves({ ...ALL_MOVES_OFF, ...restored.moves } as Record<OptimizerMove, boolean>);
       setFusionPolicy(restored.fusionPolicy);
       setGearPolicy(restored.gearPolicy);
@@ -722,6 +711,17 @@ export function OptimizeWorkspace({
     setNotice('Cleared results and pins for this build.');
   };
 
+  // Reset ticks from the Observatory rail (or anywhere) clears weights, moves and planning cap locally.
+  useEffect(() => subscribeNumbersTicks(build.id, (change) => {
+    if (!change.reset) return;
+    setGoals(normalizeGoals({
+      ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT, worstSurvival: DEFAULT_WORST_SURVIVAL_WEIGHT,
+    }));
+    setMoves({ ...ALL_MOVES_OFF });
+    setStageId(null);
+    setGearCaps(null);
+  }), [build.id]);
+
   /* ---------------------------------------------------------------------- */
   /* Background job lifecycle (provider-owned workers; survives navigation)  */
   /* ---------------------------------------------------------------------- */
@@ -729,7 +729,7 @@ export function OptimizeWorkspace({
     if (activeJobForBuild || !canRun) return;
     const req = makeRequest();
     const reqKey = requestSignature(req);
-    const runPresetLabel = preset === 'custom' ? 'Custom weights' : (activePreset?.label ?? presetDisplayLabel(preset));
+    const runPresetLabel = 'Custom weights';
     const movesSummary = OPTIMIZER_MOVES.filter((m) => req.moves[m.id]).map((m) => m.label).join(', ') || 'none';
     const poolLabel = livePool.poolLabel;
 
@@ -884,8 +884,7 @@ export function OptimizeWorkspace({
       : workerLoading
         ? 'Loading simulator data in background workers.'
         : 'Runs continue while you navigate.';
-  const presetLabel = preset === 'custom' ? 'Custom weights' : (activePreset?.label ?? presetDisplayLabel(preset));
-  const weightEntries = goalWeightEntries(goals);
+  const presetLabel = 'Custom weights';
   const partnerPoolDef = PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope);
 
   const placeholderSprites = useMemo(() => build.party.map((slot) => {
@@ -927,51 +926,72 @@ export function OptimizeWorkspace({
         <div className="opt-layout">
           <aside className="opt-config" aria-label="Optimizer settings" hidden={configHidden}>
             <div className="opt-config-scroll" ref={configScrollRef}>
-              <section className="opt-section opt-goal-section">
+              <section className="opt-section opt-goal-section" aria-labelledby="opt-goal-heading">
                 <div className="opt-sec-head-row">
-                  <h2>Goal</h2>
-                  <span className="opt-sec-badge">{presetLabel}</span>
+                  <h2 id="opt-goal-heading">Goal weights</h2>
+                  <span className="opt-sec-badge">8 goals · ticks + slider</span>
                   <InfoTip
-                    content={activePreset
-                      ? `${activePreset.label}: ${activePreset.description}${activePreset.objectiveLabel ? ` Objective: ${activePreset.objectiveLabel}.` : ''} Weights: ${activePreset.weightSummary || 'custom'}.`
-                      : 'Custom weights.'}
-                    label="About the selected goal preset"
+                    content="Every goal is weighted 0–10. Tap a 0–10 tick cell or drag the fine slider on the same row — both stay in sync. No goal presets; weights are remembered locally for this build."
+                    label="About goal weights"
                     placement="bottom"
                   />
                 </div>
-                <div className="opt-preset-list" role="group" aria-label="Goal presets">
-                  {presets.map((p) => {
-                    const selected = preset === p.id;
+                <div className="opt-weights-list">
+                  {GOAL_DEFS.map((g) => {
+                    const value = Math.max(0, Math.min(10, Math.round(Number(goals[g.id] ?? 0))));
                     return (
-                      <button
-                        type="button"
-                        key={p.id}
-                        className={`opt-preset-card${selected ? ' is-active' : ''}`}
-                        aria-pressed={selected}
-                        aria-label={`${p.label}${p.objectiveLabel ? ` (${p.objectiveLabel})` : ''}: ${p.description}${p.weightSummary ? ` Weights: ${p.weightSummary}.` : ''}`}
-                        onClick={() => applyPreset(p.id)}
-                      >
-                        <span className="opt-preset-name-row">
-                          <span className="opt-preset-name">{p.label}</span>
-                          {p.objective === 'no-loss' && <span className="opt-preset-badge">No-loss</span>}
-                          {p.objective === 'survival' && <span className="opt-preset-badge">Survive {p.survivalTurns ?? 20}</span>}
-                          {p.softCost && <span className="opt-preset-badge">Cost</span>}
-                          {p.hardRd && <span className="opt-preset-badge">Hard RD</span>}
-                          {selected && <span className="opt-preset-picked" aria-hidden="true">Selected</span>}
+                      <div className="opt-wrow" key={g.id} data-goal-weight={g.id}>
+                        <span className="opt-wname">
+                          <span className="opt-wname-text">{g.label}</span>
+                          <InfoTip plain content={g.hint} label={`${g.label} goal details`} placement="top">
+                            <Info size={11} aria-hidden="true" />
+                          </InfoTip>
                         </span>
-                        <span className="opt-preset-line">{p.optimizes}</span>
-                      </button>
+                        <span className="opt-wcells" role="group" aria-label={`${g.label} weight 0 to 10`}>
+                          {Array.from({ length: 11 }, (_, n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              className={`opt-wcell${n === value ? ' is-on' : ''}`}
+                              aria-pressed={n === value}
+                              aria-label={`${g.label} weight ${n}`}
+                              data-weight-cell={`${g.id}:${n}`}
+                              onClick={() => setGoalWeight(g.id, n)}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </span>
+                        <input
+                          type="range"
+                          className="opt-range"
+                          min={0}
+                          max={10}
+                          step={1}
+                          value={value}
+                          data-weight-slider={g.id}
+                          aria-label={`${g.label} fine weight slider 0 to 10`}
+                          onChange={(e) => setGoalWeight(g.id, Number(e.target.value))}
+                        />
+                        <span className="opt-wval" data-weight-value={g.id} aria-live="off">{value}</span>
+                      </div>
                     );
                   })}
-                  {preset === 'custom' && (
-                    <span className="opt-custom-tag">Custom weights — edited below</span>
-                  )}
                 </div>
-                <p className="opt-goal-note">
-                  {activePreset
-                    ? (activePreset.sacrifices ? `Trade-off: ${activePreset.sacrifices}` : activePreset.optimizes)
-                    : 'Custom scoring weights for this build.'}
-                </p>
+                <p className="sim-panel-note">Tick cells and fine slider stay in sync. Remembered for this build — local only.</p>
+                {Number(goals.acquisition ?? 0) > 0 && !softCost && (
+                  <div className="opt-warn-line" role="note">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>Acquisition weight is {goals.acquisition}, but soft cost scoring is off — acquisition does not affect ranking.</span>
+                    <button type="button" className="link-btn" onClick={() => onSoftCostChange(true)}>Enable soft cost</button>
+                  </div>
+                )}
+                {Number(goals.acquisition ?? 0) === 0 && softCost && (
+                  <div className="opt-warn-line" role="note">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>Soft cost scoring is on, but the acquisition weight is 0 — it has no effect on ranking.</span>
+                  </div>
+                )}
               </section>
 
               <section className="opt-section opt-pool-section">
@@ -1144,18 +1164,29 @@ export function OptimizeWorkspace({
                     </button>
                   </div>
                 </div>
-                <label className="opt-field opt-runfield-spec">
+                <div className="opt-field opt-runfield-spec">
                   <span>Specialization</span>
-                  <select
-                    className="obs-field obs-field-sm opt-spec-select"
-                    aria-label="Specialization mode"
-                    value={specMode}
-                    onChange={(e) => setSpecMode(e.target.value as 'lock' | 'choose')}
-                  >
-                    <option value="lock">{currentSpecName ? `Lock ${currentSpecName}` : 'Lock: Any spec (none)'}</option>
-                    <option value="choose">Optimizer chooses ({allowedSpecIds === null ? data.specs.length : allowedSpecIds.length}/{data.specs.length})</option>
-                  </select>
-                </label>
+                  <div className="opt-tick-grid is-2" role="group" aria-label="Specialization mode">
+                    <label className="opt-tk">
+                      <input
+                        type="checkbox"
+                        checked={specMode === 'lock'}
+                        data-opt-tick="specmode:lock"
+                        onChange={() => setSpecMode('lock')}
+                      />
+                      <span className="opt-tk-main">{currentSpecName ? `Lock ${currentSpecName}` : 'Lock: Any spec (none)'}</span>
+                    </label>
+                    <label className="opt-tk">
+                      <input
+                        type="checkbox"
+                        checked={specMode === 'choose'}
+                        data-opt-tick="specmode:choose"
+                        onChange={() => setSpecMode('choose')}
+                      />
+                      <span className="opt-tk-main">Optimizer chooses ({allowedSpecIds === null ? data.specs.length : allowedSpecIds.length}/{data.specs.length})</span>
+                    </label>
+                  </div>
+                </div>
               </section>
 
               <section className="opt-section opt-moves-section">
@@ -1175,7 +1206,8 @@ export function OptimizeWorkspace({
                         type="checkbox"
                         checked={moves[m.id]}
                         aria-describedby={`opt-move-hint-${m.id}`}
-                        onChange={(e) => setMoves((prev) => ({ ...prev, [m.id]: e.target.checked }))}
+                        data-opt-tick={`move:${m.id}`}
+                        onChange={(e) => toggleMove(m.id, e.target.checked)}
                       />
                       <span><strong>{m.label}</strong></span>
                     </label>
@@ -1190,86 +1222,29 @@ export function OptimizeWorkspace({
 
               <section className="opt-section opt-scoring-section">
                 <div className="opt-sec-head-row">
-                  <h2>Scoring</h2>
-                  <span className="opt-sec-badge">{presetLabel}</span>
+                  <h2>Scoring policies</h2>
+                  <span className="opt-sec-badge">1 tick per row</span>
                 </div>
-                <div className="opt-weight-summary" aria-label="Current goal weights">
-                  {weightEntries.map((entry) => (
-                    <InfoTip
-                      key={entry.id}
-                      plain
-                      placement="top"
-                      triggerClassName="opt-weight-chip"
-                      label={`${entry.label}: ${entry.value}`}
-                      content={`${entry.label} weight is set to ${entry.value}.`}
-                    >
-                      {entry.short} <strong>{entry.value}</strong>
-                    </InfoTip>
-                  ))}
-                </div>
-                <Accordion
-                  className="opt-weight-acc"
-                  title="Custom weights"
-                  meta={preset !== 'custom' ? 'preset untouched' : 'editing'}
-                  open={weightsOpen}
-                  onOpenChange={setWeightsOpen}
-                >
-                  <div className="opt-weights">
-                    {GOAL_DEFS.map((g) => (
-                      <label className="opt-weight" key={g.id}>
-                        <span>{g.label} <em>{goals[g.id] ?? 0}</em></span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={10}
-                          step={1}
-                          value={Number(goals[g.id] ?? 0)}
-                          aria-label={`${g.label} weight`}
-                          aria-describedby={`opt-goal-hint-${g.id}`}
-                          onChange={(e) => {
-                            const v = Number(e.target.value);
-                            setPreset('custom');
-                            setGoals((prev) => ({ ...prev, [g.id]: v }));
-                          }}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <div className="sr-only">
-                    {GOAL_DEFS.map((g) => (
-                      <span key={g.id} id={`opt-goal-hint-${g.id}`}>{g.label}: {g.hint}</span>
-                    ))}
-                  </div>
-                  <p className="sim-panel-note">Saves custom weights for this build.</p>
-                </Accordion>
-                {Number(goals.acquisition ?? 0) > 0 && !softCost && (
-                  <div className="opt-warn-line" role="note">
-                    <AlertTriangle size={12} aria-hidden="true" />
-                    <span>Acquisition weight is {goals.acquisition}, but soft cost scoring is off — acquisition does not affect ranking.</span>
-                    <button type="button" className="link-btn" onClick={() => onSoftCostChange(true)}>Enable soft cost</button>
-                  </div>
-                )}
-                {Number(goals.acquisition ?? 0) === 0 && softCost && (
-                  <div className="opt-warn-line" role="note">
-                    <AlertTriangle size={12} aria-hidden="true" />
-                    <span>Soft cost scoring is on, but the acquisition weight is 0 — it has no effect on ranking.</span>
-                  </div>
-                )}
-
                 <div className="opt-fusion-policy">
-                  <label className="opt-field">
+                  <div className="opt-field">
                     <span>Fusion policy</span>
-                    <select
-                      className="obs-field obs-field-sm"
-                      aria-label="Fusion policy"
-                      value={fusionPolicy}
-                      onChange={(e) => setFusionPolicy(e.target.value as FusionPolicy)}
-                    >
+                    <div className="opt-tick-grid is-2" role="group" aria-label="Fusion policy">
                       {FUSION_POLICIES.map((p) => (
-                        <option key={p.id} value={p.id}>{p.label}</option>
+                        <label className="opt-tk" key={p.id}>
+                          <input
+                            type="checkbox"
+                            checked={fusionPolicy === p.id}
+                            data-opt-tick={`fusion:${p.id}`}
+                            onChange={() => setFusionPolicy(p.id)}
+                          />
+                          <span className="opt-tk-main">
+                            <strong>{p.label}</strong>
+                            <em>{FUSION_POLICY_NOTES[p.id]}</em>
+                          </span>
+                        </label>
                       ))}
-                    </select>
-                  </label>
+                    </div>
+                  </div>
                   <p className="sim-panel-note">{FUSION_POLICY_NOTES[fusionPolicy]}</p>
                   {!moves.fusions && (
                     <p className="sim-panel-note">Fusion partners move is off — existing pairs are gated by policy only.</p>
@@ -1302,70 +1277,83 @@ export function OptimizeWorkspace({
                   </div>
 
                   <div className="opt-advanced-block">
-                    <label className="opt-field">
-                      <span>Artifact, Nether &amp; gems policy</span>
-                      <select
-                        className="obs-field obs-field-sm"
-                        aria-label="Artifact, Nether & gems policy"
-                        value={gearPolicy}
-                        onChange={(e) => setGearPolicy(e.target.value as GearPolicy)}
-                      >
-                        {GEAR_POLICIES.map((p) => (
-                          <option key={p.id} value={p.id}>{p.label}</option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="opt-advanced-head"><span>Artifact, Nether &amp; gems policy</span></div>
+                    <div className="opt-tick-grid is-1" role="group" aria-label="Artifact, Nether & gems policy">
+                      {GEAR_POLICIES.map((p) => (
+                        <label className="opt-tk" key={p.id}>
+                          <input
+                            type="checkbox"
+                            checked={gearPolicy === p.id}
+                            data-opt-tick={`gear:${p.id}`}
+                            onChange={() => setGearPolicy(p.id)}
+                          />
+                          <span className="opt-tk-main"><strong>{p.label}</strong><em>{p.hint}</em></span>
+                        </label>
+                      ))}
+                    </div>
                     <p className="sim-panel-note">{gearPolicyNote(gearPolicy)}</p>
+                  </div>
 
-                    <label className="opt-field">
-                      <span>Partner fusion pool</span>
-                      <select
-                        className="obs-field obs-field-sm"
-                        aria-label="Partner fusion pool"
-                        value={partnerPoolScope}
-                        onChange={(e) => setPartnerPoolScope(e.target.value as PartnerPoolScope)}
-                      >
-                        {PARTNER_POOL_SCOPES.map((p) => (
-                          <option key={p.id} value={p.id}>{p.label}</option>
-                        ))}
-                      </select>
-                    </label>
+                  <div className="opt-advanced-block">
+                    <div className="opt-advanced-head"><span>Partner fusion pool</span></div>
+                    <div className="opt-tick-grid is-1" role="group" aria-label="Partner fusion pool">
+                      {PARTNER_POOL_SCOPES.map((p) => (
+                        <label className="opt-tk" key={p.id}>
+                          <input
+                            type="checkbox"
+                            checked={partnerPoolScope === p.id}
+                            data-opt-tick={`partner:${p.id}`}
+                            onChange={() => setPartnerPoolScope(p.id)}
+                          />
+                          <span className="opt-tk-main"><strong>{p.label}</strong><em>{p.hint}</em></span>
+                        </label>
+                      ))}
+                    </div>
                     <p className="sim-panel-note">{partnerPoolDef?.hint}</p>
                   </div>
 
                   <div className="opt-advanced-block">
                     <div className="opt-advanced-head">
-                      <span>Stage preset &amp; caps</span>
+                      <span>Planning caps · stage envelope</span>
+                      <span className="opt-sec-badge">single choice</span>
                     </div>
-                    <label className="opt-field">
-                      <span>Stage preset</span>
-                      <select
-                        className="obs-field obs-field-sm"
-                        aria-label="Stage preset"
-                        value={stageId ?? ''}
-                        onChange={(e) => setStageId(isStagePresetId(e.target.value) ? e.target.value : null)}
-                      >
-                        <option value="">None — uncapped planning</option>
-                        {STAGE_PRESET_IDS.map((id) => (
-                          <option key={id} value={id}>{STAGE_META[id].stageLabel}</option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="opt-tick-grid is-3" role="group" aria-label="Planning caps · stage envelope" data-stage-caps>
+                      <label className="opt-tk opt-tk-sm">
+                        <input
+                          type="checkbox"
+                          checked={stageId === null}
+                          data-stage-cap="none"
+                          onChange={() => setStageCap(null)}
+                        />
+                        <span className="opt-tk-main"><strong>None</strong><em>uncapped planning</em></span>
+                      </label>
+                      {STAGE_PRESET_IDS.map((sid) => (
+                        <label className="opt-tk opt-tk-sm" key={sid}>
+                          <input
+                            type="checkbox"
+                            checked={stageId === sid}
+                            data-stage-cap={sid}
+                            onChange={() => setStageCap(sid)}
+                          />
+                          <span className="opt-tk-main"><strong>{STAGE_META[sid].label}</strong><em>{STAGE_META[sid].band}</em></span>
+                        </label>
+                      ))}
+                    </div>
                     {resolvedGearCaps ? (
                       <p className="sim-panel-note opt-caps-line">
-                        Active caps: {gearCapsSummary(resolvedGearCaps)}
-                        {gearCaps ? ' · explicit caps applied' : ''}
+                        Active planning cap: <strong>{stageId ? STAGE_META[stageId].stageLabel : 'None — uncapped planning'}</strong> · caps: {gearCapsSummary(resolvedGearCaps)}
+                        {gearCaps && !stageId ? ' · explicit caps applied' : ''}
                         <span className="sr-only"> — stage caps are advisory planning envelopes, not game restrictions.</span>
                       </p>
                     ) : (
-                      <p className="sim-panel-note">No stage caps.</p>
+                      <p className="sim-panel-note opt-caps-line">Active planning cap: <strong>None — uncapped planning</strong>.</p>
                     )}
                     {gearCaps && (
                       <div className="opt-advanced-actions">
                         <button type="button" className="link-btn" onClick={() => setGearCaps(null)}>Clear explicit caps</button>
                       </div>
                     )}
-                    <p className="sim-panel-note">Presets add generic caps; explicit caps override.</p>
+                    <p className="sim-panel-note">Stage envelopes are advisory planning caps, not game restrictions. No presets — every option is its own tick.</p>
                   </div>
 
                   <div className="opt-advanced-block">
@@ -1482,10 +1470,12 @@ export function OptimizeWorkspace({
               <div className="opt-runbar-grid">
                 <div className="opt-run-summary">
                   <span className="opt-run-kicker">Optimize</span>
-                  <span className="opt-run-goal">{presetLabel}</span>
+                  <span className="opt-run-goal">8 goal weights · every option its own tick</span>
                   <span className="opt-run-meta">
                     {livePool.poolLabel} · {fmtInt(livePool.eligibleCount)} eligible · {enabledMoves}/{OPTIMIZER_MOVES.length} moves
+                    {stageId ? ` · cap ${STAGE_META[stageId].label}` : ' · cap none'}
                   </span>
+                  <NumbersTickMemory buildId={build.id} onReset={() => resetNumbersTicks(build.id)} className="opt-run-remember" />
                 </div>
                 <div className="opt-runbar-action">
                   {!activeJobForBuild ? (
@@ -1526,11 +1516,10 @@ export function OptimizeWorkspace({
             <div id={OPTIMIZE_JOB_TOAST_SLOT_ID} className="opt-job-toast-slot"><OptimizeJobToast /></div>
 
             {hasMobileSwitch && (
-              <div className="opt-mobile-switch" role="tablist" aria-label="Optimizer view">
+              <div className="opt-mobile-switch" role="group" aria-label="Optimizer view">
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={mobilePane === 'results'}
+                  aria-pressed={mobilePane === 'results'}
                   className={`opt-mobile-tab${mobilePane === 'results' ? ' is-active' : ''}`}
                   onClick={() => setMobilePane('results')}
                 >
@@ -1538,8 +1527,7 @@ export function OptimizeWorkspace({
                 </button>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={mobilePane === 'setup'}
+                  aria-pressed={mobilePane === 'setup'}
                   className={`opt-mobile-tab${mobilePane === 'setup' ? ' is-active' : ''}`}
                   onClick={() => setMobilePane('setup')}
                 >

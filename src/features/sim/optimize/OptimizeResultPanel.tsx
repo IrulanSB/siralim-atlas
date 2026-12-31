@@ -607,27 +607,28 @@ function MadeCompareBlock({
   return (
     <div className="opt-trust-block">
       <h3>Made-build comparison</h3>
-      <label className="opt-made-select">
+      <div className="opt-made-select">
         <span className="opt-made-select-label">Compare against</span>
-        <select
-          className="obs-field obs-field-sm opt-made-select-input"
-          aria-label="Made build to compare"
-          value={made?.key ?? madeKey}
-          onChange={(e) => onMadeChange(e.target.value)}
-          disabled={madeOptions.length === 0}
-        >
-          {madeOptions.length === 0 && <option value="">No builds available</option>}
-          <optgroup label="Original (source build)">
-            {madeOptions.filter((o) => o.group === 'original').map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-          </optgroup>
-          <optgroup label="Saved builds">
-            {madeOptions.filter((o) => o.group === 'saved').map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-          </optgroup>
-          <optgroup label="Approved Shared builds">
-            {madeOptions.filter((o) => o.group === 'shared').map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-          </optgroup>
-        </select>
-      </label>
+        <div className="opt-made-chips" role="group" aria-label="Made build to compare">
+          {madeOptions.length === 0 ? (
+            <span className="sim-muted">No builds available</span>
+          ) : madeOptions.map((o) => {
+            const active = (made?.key ?? madeKey) === o.key;
+            return (
+              <button
+                key={o.key}
+                type="button"
+                className={`opt-made-chip${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                data-made-option={o.group}
+                onClick={() => onMadeChange(o.key)}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       {made ? (
         <p className="opt-made-target">
           Optimized <strong>#{view.rank} {view.label}</strong> against <strong>{made.label}</strong> — {made.subtitle}.

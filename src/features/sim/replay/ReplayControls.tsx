@@ -3,7 +3,7 @@ import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Pause, Play, RotateCcw,
 } from 'lucide-react';
 import {
-  REPLAY_SPEEDS, type ReplayPlan, type ReplaySpeed,
+  REPLAY_SPEEDS, type ReplayBeat, type ReplayPlan, type ReplaySpeed,
 } from './plan';
 import './replay.css';
 
@@ -24,6 +24,10 @@ export interface ReplayControlsProps {
   onSpeedChange: (speed: ReplaySpeed) => void;
   /** Called once when a pointer scrub starts (host may pause playback). */
   onScrubStart?: () => void;
+  /** Optional event-kind filter: hidden beats keep their slot but fade out in the scrub strip. */
+  isBeatVisible?: (beat: ReplayBeat, index: number) => boolean;
+  /** Optional key-event seqs highlighted in the scrub strip. */
+  keyBeatSeqs?: ReadonlySet<number>;
 }
 
 function speedLabel(speed: ReplaySpeed): string {
@@ -49,6 +53,7 @@ function toneClass(tone: string): string {
 export function ReplayControls({
   plan, beatIndex, playing, speed, totalTurns, truncated = false,
   onTogglePlay, onSeek, onStepEvent, onStepTurn, onRestart, onSpeedChange, onScrubStart,
+  isBeatVisible, keyBeatSeqs,
 }: ReplayControlsProps) {
   const n = plan.beats.length;
   const safeIndex = Math.max(0, Math.min(Math.max(0, n - 1), beatIndex));
@@ -215,7 +220,7 @@ export function ReplayControls({
               {plan.beats.map((b, i) => (
                 <span
                   key={`dot-${b.seq}`}
-                  className={`replay-dot ${toneClass(b.tone)}${i === safeIndex ? ' is-current' : ''}${b.approx ? ' is-approx' : ''}${b.enemyPhase ? ' is-enemy' : ''}${b.enemyTurnStart ? ' is-enemy-start' : ''}`.trim()}
+                  className={`replay-dot ${toneClass(b.tone)}${i === safeIndex ? ' is-current' : ''}${b.approx ? ' is-approx' : ''}${b.enemyPhase ? ' is-enemy' : ''}${b.enemyTurnStart ? ' is-enemy-start' : ''}${isBeatVisible && !isBeatVisible(b, i) ? ' is-filtered' : ''}${keyBeatSeqs?.has(b.seq) ? ' is-key' : ''}`.trim()}
                   style={{ left: `${((i + 0.5) / Math.max(1, n)) * 100}%` }}
                   aria-hidden="true"
                 />
@@ -237,6 +242,7 @@ export function ReplayControls({
           <span><i className="replay-dot is-status" aria-hidden="true" /> Status</span>
           <span><i className="replay-dot is-neutral is-approx" aria-hidden="true" /> Approx</span>
           <span><i className="replay-tl-enemy-mark is-legend" aria-hidden="true" /> Enemy turn</span>
+          <span><i className="replay-dot is-key-legend" aria-hidden="true" /> Key event</span>
         </div>
       </div>
     </div>

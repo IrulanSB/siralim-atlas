@@ -11,7 +11,7 @@ import {
 import { STAGE_ENVELOPES } from '../../lib/stagePresets';
 import { testData, testIndex, makeTestSharedRecord, dataWithShared } from '../playbook/playbookTestFixtures';
 import {
-  CURRENT_BUILD_TARGET_LABEL, UPGRADE_CREATURE_TEAM_CATEGORIES, UPGRADE_GEAR_CATEGORIES, UPGRADE_PRESETS,
+  CURRENT_BUILD_TARGET_LABEL,
   UPGRADE_WIZARD_STEPS,
   actionMatchesSlotFilter, actionSlotFilter, buildPastedTarget, buildSavedTarget, buildSharedTarget, buildTargetOptions,
   buildTargetReachedProof, currentBuildTargetOption, defaultUpgradeSelection, dependentActionIds,
@@ -21,8 +21,7 @@ import {
   prevUpgradeWizardStep, readUpgradeRecentKeys, rememberUpgradeTargetKey, resolveTargetState,
   resolveUpgradeSelection, resolveUpgradeWizardStep, sumUpgradeCosts, targetCoalesceKey, targetReachedActions,
   targetSnapshotDate, targetSpecLabel, targetStateFromTarget, targetStateFromTargetKey, targetUrlKey,
-  toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, upgradePresetForSelection,
-  upgradePresetSelection, UPGRADE_CATEGORY_ORDER,
+  toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, UPGRADE_CATEGORY_ORDER,
 } from './upgradeModel';
 import { computeNextBestUpgrades, formatScoreGain, scoreDeltaBetween } from './upgradeNextBest';
 import {
@@ -348,44 +347,30 @@ describe('upgrade targets, parsing, selection and groups', () => {
     });
   });
 
-  it('maps quick presets, slot/team filters, safe defaults, legality pruning and target option grouping', () => {
+  it('maps slot/team filters, safe defaults, legality pruning and target option grouping (no plan presets)', () => {
     const { plan, targetBuild: planTarget, current: planCurrent, data, index } = planFixture();
     const reversePlan = buildUpgradePlan(planTarget, planCurrent, data, index);
     expect(reversePlan.actions.some((a) => a.destructive || a.downgrade)).toBe(true);
-    expect(UPGRADE_PRESETS.map((p) => p.id)).toEqual(['non-destructive', 'all', 'gear', 'creatures-team', 'none']);
-    expect(UPGRADE_PRESETS[0]?.label).toBe('Non-destructive');
-    expect(upgradePresetSelection(plan, 'all')).toBeNull();
-    expect(upgradePresetSelection(plan, 'none')?.size).toBe(0);
-    const nonDestructive = upgradePresetSelection(reversePlan, 'non-destructive')!;
+    const defaultSafe = defaultUpgradeSelection(reversePlan);
     const byId = new Map(reversePlan.actions.map((a) => [a.id, a]));
-    for (const id of nonDestructive) {
+    for (const id of defaultSafe) {
       const action = byId.get(id)!;
       expect(action.destructive, id).toBe(false);
       expect(action.downgrade, id).toBe(false);
     }
-    const expectedNonDestructive = reversePlan.actions.filter((action) => {
+    const expectedDefault = reversePlan.actions.filter((action) => {
       if (action.destructive || action.downgrade) return false;
       return expandPrerequisites(reversePlan, [action.id]).every((id) => {
         const dep = byId.get(id)!;
         return !dep.destructive && !dep.downgrade;
       });
     }).map((a) => a.id);
-    expect([...nonDestructive]).toEqual(expectedNonDestructive);
-    const safeSelection = resolveUpgradeSelection(reversePlan, nonDestructive);
+    expect([...defaultSafe]).toEqual(expectedDefault);
+    const safeSelection = resolveUpgradeSelection(reversePlan, defaultSafe);
     expect(safeSelection.effectiveIds.every((id) => {
       const a = byId.get(id)!;
       return !a.destructive && !a.downgrade;
     })).toBe(true);
-    const gear = upgradePresetSelection(plan, 'gear')!;
-    const team = upgradePresetSelection(plan, 'creatures-team')!;
-    const gearCats = new Set(UPGRADE_GEAR_CATEGORIES);
-    const teamCats = new Set(UPGRADE_CREATURE_TEAM_CATEGORIES);
-    expect([...gearCats].some((c) => teamCats.has(c))).toBe(false);
-    expect(gear.size + team.size).toBe(plan.actions.length);
-    for (const action of plan.actions) {
-      expect(gear.has(action.id) !== team.has(action.id), action.id).toBe(true);
-      expect(gear.has(action.id), action.id).toBe(gearCats.has(action.category));
-    }
 
     const groups = groupUpgradeActions(plan.actions);
     expect(actionSlotFilter({ slotIndex: 0 })).toBe('slot-1');
@@ -419,12 +404,6 @@ describe('upgrade targets, parsing, selection and groups', () => {
     expect(defaultSelection.summary).toMatchObject({ destructiveCount: 0, downgradeCount: 0, requiresConfirmation: false });
     const reverseSafe = defaultUpgradeSelection(reversePlan);
     expect(reverseSafe.size).toBeLessThan(reversePlan.actions.length);
-    expect(upgradePresetForSelection(reversePlan, reverseSafe)).toBe('non-destructive');
-    expect(upgradePresetForSelection(plan, safeDefault)).toBe('non-destructive');
-    expect(upgradePresetForSelection(plan, null)).toBe('all');
-    expect(upgradePresetForSelection(plan, new Set())).toBe('none');
-    expect(upgradePresetForSelection(plan, upgradePresetSelection(plan, 'gear'))).toBe('gear');
-    expect(upgradePresetForSelection(plan, new Set([plan.actions[0]?.id ?? 'x']))).toBeNull();
 
     const eligible = [...new Set(data.perks.filter((p) => p.anointmentEligible && !p.ascension).map((p) => p.id))];
     expect(eligible.length).toBeGreaterThanOrEqual(10);
@@ -434,12 +413,11 @@ describe('upgrade targets, parsing, selection and groups', () => {
     base.anointments = eligible.slice(0, 5);
     target.anointments = eligible.slice(5, 10);
     const capPlan = buildUpgradePlan(base, target, data, index);
-    const rawPreset = upgradePresetSelection(capPlan, 'non-destructive')!;
-    expect(rawPreset.size).toBe(5);
-    expect(applyUpgradeActions(base, target, capPlan, resolveUpgradeSelection(capPlan, rawPreset).effectiveIds, data, index).ok).toBe(false);
+    const rawSafe = defaultUpgradeSelection(capPlan);
+    expect(rawSafe.size).toBe(5);
+    expect(applyUpgradeActions(base, target, capPlan, resolveUpgradeSelection(capPlan, rawSafe).effectiveIds, data, index).ok).toBe(false);
     const safe = defaultUpgradeSelection(capPlan, { current: base, target, data, index });
     expect(safe.size).toBe(0);
-    expect(upgradePresetForSelection(capPlan, safe, { current: base, target, data, index })).toBe('non-destructive');
     const applied = applyUpgradeActions(base, target, capPlan, resolveUpgradeSelection(capPlan, safe).effectiveIds, data, index);
     expect(applied).toMatchObject({ ok: true, build: { anointments: expect.arrayContaining([]) } });
     expect(applied.build.anointments).toHaveLength(5);
@@ -797,22 +775,19 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
     expect(isStageOptimizeRouteState(null)).toBe(false);
   });
 
-  it('defines the Target → Review plan → Apply wizard steps and URL target-key helpers', () => {
+  it('defines the 2-step Target → Plan & Apply flow and URL target-key helpers', () => {
     expect(UPGRADE_WIZARD_STEPS.map((s) => [s.id, s.label])).toEqual([
-      ['target', 'Target'], ['review', 'Review plan'], ['apply', 'Apply'],
+      ['target', 'Target'], ['plan', 'Plan & Apply'],
     ]);
-    expect(nextUpgradeWizardStep('target')).toBe('review');
-    expect(nextUpgradeWizardStep('review')).toBe('apply');
-    expect(nextUpgradeWizardStep('apply')).toBeNull();
-    expect(prevUpgradeWizardStep('apply')).toBe('review');
-    expect(prevUpgradeWizardStep('review')).toBe('target');
+    expect(nextUpgradeWizardStep('target')).toBe('plan');
+    expect(nextUpgradeWizardStep('plan')).toBeNull();
+    expect(prevUpgradeWizardStep('plan')).toBe('target');
     expect(prevUpgradeWizardStep('target')).toBeNull();
-    expect(resolveUpgradeWizardStep('review', { hasTarget: false, onTarget: false })).toBe('target');
-    expect(resolveUpgradeWizardStep('apply', { hasTarget: false, onTarget: false })).toBe('target');
-    expect(resolveUpgradeWizardStep('review', { hasTarget: true, onTarget: true })).toBe('target');
-    expect(resolveUpgradeWizardStep('apply', { hasTarget: true, onTarget: true })).toBe('apply');
-    expect(resolveUpgradeWizardStep('review', { hasTarget: true, onTarget: false })).toBe('review');
-    expect(resolveUpgradeWizardStep('apply', { hasTarget: true, onTarget: false })).toBe('apply');
+    expect(resolveUpgradeWizardStep('plan', { hasTarget: false, onTarget: false })).toBe('target');
+    expect(resolveUpgradeWizardStep('plan', { hasTarget: true, onTarget: true })).toBe('plan');
+    expect(resolveUpgradeWizardStep('target', { hasTarget: true, onTarget: true })).toBe('target');
+    expect(resolveUpgradeWizardStep('plan', { hasTarget: true, onTarget: false })).toBe('plan');
+    expect(resolveUpgradeWizardStep('target', { hasTarget: true, onTarget: false })).toBe('target');
 
     const core = fixtureCore();
     const targetBuild = makeTargetBuild(core);
@@ -883,7 +858,7 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
     expect(scoreDeltaBetween(before, evidence({ score: 68.2, dummy: { expectedDamage: 1e12, ttkTurns: 1, speed: 80, consistencyPct: 70 } }))).toBeNull();
   });
 
-  it('renders the wizard steps, locked target, Next best above Changes, impact/diff open and Apply controls', () => {
+  it('renders 2 steps (Target → Plan & Apply), Next best ticks above Changes, impact/diff open and unified count', () => {
     const core = fixtureCore();
     const current = createEmptyBuild(core.data.meta.snapshot, 'Current');
     current.id = 'build_current';
@@ -892,46 +867,62 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
     const targetBuild = makeTargetBuild(core);
     targetBuild.id = 'target_build';
     mockApp.builds = [current, targetBuild];
-    const renderWizard = (props: { targetKey?: string | null; initialStep?: 'target' | 'review' | 'apply' }) => renderToStaticMarkup(
+    const renderWizard = (props: { targetKey?: string | null; initialStep?: 'target' | 'plan' }) => renderToStaticMarkup(
       createElement(MemoryRouter, null, createElement(UpgradeWorkspace, { build: current, ...props })),
     );
 
     const targetHtml = renderWizard({ targetKey: 'saved:target_build', initialStep: 'target' });
     expect(targetHtml).toContain('data-testid="upgrade-step-target"');
     expect(targetHtml).toContain('data-testid="upgrade-target-combobox"');
-    expect(targetHtml).toContain('data-testid="upgrade-preset-panel"');
-    expect(targetHtml).toContain('data-testid="upgrade-next-review"');
+    expect(targetHtml).toContain('data-testid="upgrade-next-plan"');
     expect(targetHtml).toContain('up-target-summary');
-    expect(targetHtml.indexOf('data-step="target"')).toBeLessThan(targetHtml.indexOf('data-step="review"'));
-    expect(targetHtml.indexOf('data-step="review"')).toBeLessThan(targetHtml.indexOf('data-step="apply"'));
+    expect(targetHtml).not.toContain('data-testid="upgrade-preset-panel"');
+    expect(targetHtml).not.toContain('data-preset=');
+    expect(targetHtml).not.toContain('role="tablist"');
+    expect((targetHtml.match(/data-step="/g) || []).length).toBe(2);
+    expect(targetHtml.indexOf('data-step="target"')).toBeLessThan(targetHtml.indexOf('data-step="plan"'));
+    expect(targetHtml).toContain('Plan &amp; Apply');
+    expect(targetHtml).not.toContain('data-step="review"');
 
-    const reviewHtml = renderWizard({ targetKey: 'saved:target_build', initialStep: 'review' });
-    expect(reviewHtml).toContain('data-testid="upgrade-step-review"');
-    expect(reviewHtml).toContain('data-testid="upgrade-locked-target"');
-    expect(reviewHtml).toContain('data-testid="upgrade-next-best"');
-    expect(reviewHtml).toContain('data-testid="upgrade-changes"');
-    expect(reviewHtml.indexOf('data-testid="upgrade-next-best"')).toBeLessThan(reviewHtml.indexOf('data-testid="upgrade-changes"'));
-    expect(reviewHtml).toContain('Next best upgrades');
-    expect(reviewHtml).toContain('Simulated');
-    expect(reviewHtml).toContain('Projected impact');
-    expect(reviewHtml).toContain('data-testid="upgrade-impact"');
-    expect(reviewHtml).toContain('Before → After');
-    expect(reviewHtml).toContain('data-testid="upgrade-diff"');
-    expect(reviewHtml).not.toContain('<details class="up-diff');
-    expect(reviewHtml).toContain('aria-label="Search upgrade actions"');
-    expect(reviewHtml).toContain('aria-label="Filter actions by section"');
-    expect(reviewHtml).toContain('up-gain-chip');
-    expect(reviewHtml).toContain('data-testid="upgrade-apply-bar"');
-    expect(reviewHtml).toContain('data-testid="upgrade-back-target"');
-    expect(reviewHtml).toContain('data-testid="upgrade-apply-primary"');
+    // Landing on the URL target without an explicit step opens Plan & Apply directly.
+    const autoPlanHtml = renderWizard({ targetKey: 'saved:target_build' });
+    expect(autoPlanHtml).toContain('data-testid="upgrade-step-plan"');
 
-    const applyHtml = renderWizard({ targetKey: 'saved:target_build', initialStep: 'apply' });
-    expect(applyHtml).toContain('data-testid="upgrade-step-apply"');
-    expect(applyHtml).toContain('data-testid="upgrade-final-review"');
-    expect(applyHtml).toContain('data-testid="upgrade-back-review"');
-    expect(applyHtml).toContain('data-testid="upgrade-apply-primary"');
-    expect(applyHtml).toContain('upgrade-save-new');
-    expect(applyHtml).toContain('Selected cost totals');
+    const planHtml = renderWizard({ targetKey: 'saved:target_build', initialStep: 'plan' });
+    expect(planHtml).toContain('data-testid="upgrade-step-plan"');
+    expect(planHtml).toContain('data-testid="upgrade-locked-target"');
+    expect(planHtml).toContain('data-testid="upgrade-next-best"');
+    expect(planHtml).toContain('data-testid="upgrade-changes"');
+    expect(planHtml.indexOf('data-testid="upgrade-next-best"')).toBeLessThan(planHtml.indexOf('data-testid="upgrade-changes"'));
+    expect(planHtml).toContain('Next best upgrades');
+    expect(planHtml).toContain('Simulated');
+    expect(planHtml).toContain('Projected impact');
+    expect(planHtml).toContain('data-testid="upgrade-impact"');
+    expect(planHtml).toContain('Before → After');
+    expect(planHtml).toContain('data-testid="upgrade-diff"');
+    expect(planHtml).not.toContain('<details class="up-diff');
+    expect(planHtml).toContain('aria-label="Search upgrade actions"');
+    expect(planHtml).toContain('aria-label="Filter actions by section"');
+    expect(planHtml).not.toContain('<select');
+    expect(planHtml).toContain('up-gain-chip');
+    expect(planHtml).toContain('data-testid="upgrade-apply-bar"');
+    expect(planHtml).toContain('data-testid="upgrade-back-target"');
+    expect(planHtml).toContain('data-testid="upgrade-apply-primary"');
+    // Unified action count everywhere: "X of Y actions selected" + "Apply X of Y actions".
+    expect(planHtml).toMatch(/<strong>\d+<\/strong> of <strong>\d+<\/strong> actions selected/);
+    expect(planHtml).toMatch(/Apply \d+ of \d+ actions/);
+    // Every group exposes All/None helpers; next-best rows are tickable and synced to actions.
+    expect(planHtml).toMatch(/data-testid="group-all-[a-z-]+"/);
+    expect(planHtml).toMatch(/data-testid="group-none-[a-z-]+"/);
+    expect(planHtml).toContain('data-proxy-action=');
+    expect(planHtml).not.toContain('data-testid="upgrade-step-review"');
+    expect(planHtml).not.toContain('data-testid="upgrade-step-apply"');
+    expect(planHtml).not.toContain('data-testid="upgrade-next-review"');
+    expect(planHtml).not.toContain('data-testid="upgrade-next-apply"');
+    expect(planHtml).not.toContain('data-testid="upgrade-back-review"');
+    expect(planHtml).not.toContain('data-testid="upgrade-final-review"');
+    expect(planHtml).not.toContain('Selection presets');
+    expect(planHtml).not.toContain('data-preset=');
 
     const emptyHtml = renderWizard({ targetKey: null, initialStep: 'target' });
     expect(emptyHtml).toContain('Choose a target');

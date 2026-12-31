@@ -512,37 +512,9 @@ export function toggleUpgradeAction(
 }
 
 // ---------------------------------------------------------------------------
-// Quick presets and slot filtering
+// Default selection and slot filtering (no plan presets — every action is its own tick)
 // ---------------------------------------------------------------------------
-export type UpgradePresetId = 'all' | 'non-destructive' | 'gear' | 'creatures-team' | 'none';
-
-export interface UpgradePresetDef {
-  id: UpgradePresetId;
-  label: string;
-  title: string;
-}
-
-export const UPGRADE_PRESETS: readonly UpgradePresetDef[] = [
-  { id: 'non-destructive', label: 'Non-destructive', title: 'Select actions that neither replace/remove content nor downgrade (including prerequisites)' },
-  { id: 'all', label: 'All', title: 'Select every upgrade action' },
-  { id: 'gear', label: 'Gear', title: 'Select artifact, Spell Gem and Nether Stone actions' },
-  { id: 'creatures-team', label: 'Creatures+team', title: 'Select creature/fusion and team-rule actions' },
-  { id: 'none', label: 'None', title: 'Clear the selection' },
-];
-
-export const DEFAULT_UPGRADE_PRESET: UpgradePresetId = 'non-destructive';
-
-export const UPGRADE_GEAR_CATEGORIES: readonly UpgradeCategory[] = [
-  'artifact-type', 'artifact-tier', 'artifact-extra', 'artifact-stat', 'artifact-trick', 'artifact-trait',
-  'artifact-spell', 'gem-spell', 'gem-tier', 'gem-property', 'gem-slots', 'nether',
-];
-
-export const UPGRADE_CREATURE_TEAM_CATEGORIES: readonly UpgradeCategory[] = [
-  'specialization', 'perk', 'perk-order', 'ascension', 'anointment', 'creature', 'personality', 'fusion',
-  'relic', 'card', 'guild',
-];
-
-/** Build/data context used to keep preset selections legally applicable. */
+/** Build/data context used to keep the default selection legally applicable. */
 export interface UpgradeLegalityContext {
   current: Build;
   target: Build;
@@ -585,68 +557,24 @@ function pruneSelectionForLegality(
 }
 
 /**
- * Deterministic selection set for a quick preset (`null` = all actions selected).
- * - non-destructive: excludes both destructive and downgrade actions.
- * - gear: all artifact / Spell Gem / Nether categories.
- * - creatures-team: all creature / fusion / team-rule categories (the complement of gear).
- * When `context` is provided, the preset is pruned to actions that keep the build legal
- * (never pre-selecting anointment overflow, slot/relic conflicts, or other validation errors).
+ * Safe default selection: actions whose full transitive prerequisite closure contains no
+ * destructive or downgrade actions (so auto-selected prerequisites never reintroduce one),
+ * pruned when `context` is supplied so the default never introduces a validation error.
  */
-export function upgradePresetSelection(
-  plan: UpgradePlan,
-  preset: UpgradePresetId,
-  context?: UpgradeLegalityContext,
-): Set<string> | null {
-  if (preset === 'all') return null;
-  if (preset === 'none') return new Set<string>();
-  let selected: Set<string>;
-  if (preset === 'non-destructive') {
-    // Only keep actions whose full transitive prerequisite closure is non-destructive and non-downgrade,
-    // otherwise auto-selected prerequisites would reintroduce destructive/downgrade actions.
-    const byId = new Map(plan.actions.map((a) => [a.id, a]));
-    const safe: string[] = [];
-    for (const action of plan.actions) {
-      if (action.destructive || action.downgrade) continue;
-      const closure = expandPrerequisites(plan, [action.id]);
-      const closureSafe = closure.every((id) => {
-        const dep = byId.get(id);
-        return !!dep && !dep.destructive && !dep.downgrade;
-      });
-      if (closureSafe) safe.push(action.id);
-    }
-    selected = new Set(safe);
-  } else {
-    const categories = preset === 'gear' ? UPGRADE_GEAR_CATEGORIES : UPGRADE_CREATURE_TEAM_CATEGORIES;
-    const allowed = new Set<UpgradeCategory>(categories);
-    selected = new Set(plan.actions.filter((a) => allowed.has(a.category)).map((a) => a.id));
-  }
-  return context ? pruneSelectionForLegality(plan, selected, context) : selected;
-}
-
-/** Safe default raw selection: non-destructive actions, legality-pruned when context is supplied. */
 export function defaultUpgradeSelection(plan: UpgradePlan, context?: UpgradeLegalityContext): Set<string> {
-  return upgradePresetSelection(plan, DEFAULT_UPGRADE_PRESET, context) ?? new Set<string>();
-}
-
-/** Identify which preset (if any) matches a raw selection (`null` = all actions). */
-export function upgradePresetForSelection(
-  plan: UpgradePlan,
-  rawSelected: ReadonlySet<string> | null | undefined,
-  context?: UpgradeLegalityContext,
-): UpgradePresetId | null {
-  if (rawSelected == null) return 'all';
-  for (const preset of UPGRADE_PRESETS) {
-    if (preset.id === 'all') continue;
-    const candidate = upgradePresetSelection(plan, preset.id, context);
-    if (!candidate) continue;
-    if (candidate.size !== rawSelected.size) continue;
-    let equal = true;
-    for (const id of candidate) {
-      if (!rawSelected.has(id)) { equal = false; break; }
-    }
-    if (equal) return preset.id;
+  const byId = new Map(plan.actions.map((a) => [a.id, a]));
+  const safe: string[] = [];
+  for (const action of plan.actions) {
+    if (action.destructive || action.downgrade) continue;
+    const closure = expandPrerequisites(plan, [action.id]);
+    const closureSafe = closure.every((id) => {
+      const dep = byId.get(id);
+      return !!dep && !dep.destructive && !dep.downgrade;
+    });
+    if (closureSafe) safe.push(action.id);
   }
-  return null;
+  const selected = new Set(safe);
+  return context ? pruneSelectionForLegality(plan, selected, context) : selected;
 }
 
 export type UpgradeTargetTab = 'saved' | 'shared' | 'paste';
@@ -830,12 +758,11 @@ export function filterUpgradeGroupsByQuery(
 // ---------------------------------------------------------------------------
 // Target-first wizard steps
 // ---------------------------------------------------------------------------
-export type UpgradeWizardStep = 'target' | 'review' | 'apply';
+export type UpgradeWizardStep = 'target' | 'plan';
 
 export const UPGRADE_WIZARD_STEPS: readonly { id: UpgradeWizardStep; label: string }[] = [
   { id: 'target', label: 'Target' },
-  { id: 'review', label: 'Review plan' },
-  { id: 'apply', label: 'Apply' },
+  { id: 'plan', label: 'Plan & Apply' },
 ];
 
 export function nextUpgradeWizardStep(step: UpgradeWizardStep): UpgradeWizardStep | null {
@@ -848,14 +775,13 @@ export function prevUpgradeWizardStep(step: UpgradeWizardStep): UpgradeWizardSte
   return idx > 0 ? UPGRADE_WIZARD_STEPS[idx - 1].id : null;
 }
 
-/** Effective wizard step: no target stays on Target; an on-target match shows Target unless Apply just ran. */
+/** Effective step: no target stays on Target; otherwise the chosen Target / Plan & Apply step. */
 export function resolveUpgradeWizardStep(
   step: UpgradeWizardStep,
   state: { hasTarget: boolean; onTarget: boolean },
 ): UpgradeWizardStep {
   if (!state.hasTarget) return 'target';
-  if (state.onTarget) return step === 'apply' ? 'apply' : 'target';
-  return step;
+  return step === 'plan' ? 'plan' : 'target';
 }
 
 // ---------------------------------------------------------------------------

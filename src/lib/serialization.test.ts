@@ -387,6 +387,7 @@ describe('backup registry, export/validate/apply and reset', () => {
     'atlas.optimize.result.global.v1': JSON.stringify({ snapshot: { result: {} }, pins: [] }),
     'atlas.optimize.result.build.build_1.v1': JSON.stringify({ snapshot: { result: {} }, pins: [] }),
     'atlas.optimize.jobs.v1': JSON.stringify({ version: 1, jobs: [] }),
+    'atlas.numbers.ticks.build_1.v1': JSON.stringify({ v: 1, goals: { damage: 5 } }),
     'siralim.atlas.picker.memory.v1.build_1.creature': JSON.stringify({ query: 'angel' }),
     'siralim-atlas.iru.pending.v1': JSON.stringify({ savedAt: 1, data: { pending: [] } }),
     'siralim-atlas.iru.votes.v1:1': JSON.stringify({ savedAt: 1, data: {} }),
