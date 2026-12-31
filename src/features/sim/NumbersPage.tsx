@@ -1974,7 +1974,7 @@ function NumbersCockpit({ id }: { id?: string }) {
       value: row.amount,
       tone: (row.kind === 'attack' ? 'gold' : row.kind === 'spell' ? 'violet' : row.kind === 'dot' ? 'status' : row.kind === 'indirect' ? 'info' : 'muted') as StackSegment['tone'],
     }));
-  const damageTypeSourceLabel = engineKinds && engineKindTotal > 0 ? 'engine damage kinds' : 'trace damage events';
+  const damageTypeSourceLabel = engineKinds && engineKindTotal > 0 ? 'Simulated damage dealt' : 'trace damage events';
 
   const statusSeries = [
     { key: 'ally', label: 'Allies', tone: 'ally' as const, values: traceInsights.statusesByTurn.map((p) => p.ally) },
@@ -2618,11 +2618,11 @@ function NumbersCockpit({ id }: { id?: string }) {
                       </div>
                       {damageTypeSegments.some((seg) => seg.value > 0) ? (
                         <>
-                          <MiniStackedBar segments={damageTypeSegments} format={formatDamage} ariaLabel="Damage composition by type" />
+                          <MiniStackedBar segments={damageTypeSegments} format={formatDamage} ariaLabel="Damage dealt to enemies by type" />
                           <ContributionBars
                             rows={damageTypeSegments.map((seg) => ({ key: seg.key, label: seg.label, value: seg.value, tone: seg.tone }))}
                             format={formatDamage}
-                            ariaLabel="Damage by type"
+                            ariaLabel="Damage dealt to enemies by type"
                           />
                         </>
                       ) : (

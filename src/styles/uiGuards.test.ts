@@ -409,6 +409,30 @@ describe('mobile scroll guards', () => {
     }
   });
 
+  it('keeps mobile Codex as a two-row tab grid with More sheet and compact creature cards', () => {
+    const css = stripComments(read('src/features/codex/codex.css'));
+    const tabs = allBlocks(css, '.codex-page.codex-root .codex-tabs');
+    expect(tabs.some((body) => /grid-template-columns\s*:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(body) && /overflow\s*:\s*visible/.test(body))).toBe(true);
+    const tab = allBlocks(css, '.codex-page.codex-root .codex-tab');
+    expect(tab.some((body) => /min-height\s*:\s*40px/.test(body) && /height\s*:\s*40px/.test(body))).toBe(true);
+    const cats = allBlocks(css, '.codex-page.codex-root .codex-cats');
+    expect(cats.some((body) => /display\s*:\s*none/.test(body))).toBe(true);
+    const more = allBlocks(css, '.codex-page.codex-root .codex-more-btn');
+    expect(more.length).toBeGreaterThan(0);
+    expect(more.some((body) => /display\s*:\s*none/.test(body))).toBe(true);
+    const moreMobile = more.find((body) => /min-height\s*:\s*40px/.test(body));
+    expect(moreMobile, 'mobile More category button 40px').toBeTruthy();
+    const grid = allBlocks(css, '.codex-page.codex-root .codex-creature-grid');
+    expect(grid.some((body) => /overflow\s*:\s*visible/.test(body) && /flex-direction\s*:\s*column/.test(body))).toBe(true);
+    const row = allBlocks(css, '.codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row');
+    expect(row.some((body) => /grid-template-areas\s*:\s*"name total"\s*"trait trait"/.test(body) && /min-width\s*:\s*0/.test(body))).toBe(true);
+    expect(allBlocks(css, '.codex-page.codex-root.is-compact .codex-creature-grid .codex-grid-head').some((body) => /display\s*:\s*none/.test(body))).toBe(true);
+    expect(allBlocks(css, '.codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat').some((body) => /display\s*:\s*none/.test(body))).toBe(true);
+    const total = allBlocks(css, '.codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat.is-total');
+    expect(total.some((body) => /grid-area\s*:\s*total/.test(body) && /display\s*:\s*flex/.test(body))).toBe(true);
+    expect(css).toMatch(/\[data-compact-family='true'\]\s+\.codex-creature-grid\s+\.codex-cg-family\s*\{\s*display:\s*none/);
+  });
+
   it('keeps workbench dock/pickers contained and in-page scrollers chainable', () => {
     const wb = stripComments(read('src/features/workbench/workbench.css'));
     const dock = block(wb, '.wb-dock.is-mobile-open .wb-dock-body');

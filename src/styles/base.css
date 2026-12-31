@@ -744,9 +744,29 @@ details > summary:focus-visible { outline: 2px solid var(--gold-bright); outline
   animation: obs-toast-in var(--obs-d2) var(--obs-ease-out) both;
 }
 
-.update-toast { gap: 8px; padding-right: 6px; }
-.update-toast-text { font-size: 12px; }
+.update-toast { gap: 8px; padding-right: 4px; }
+.update-toast-text { font-size: 12px; white-space: nowrap; }
 .update-toast-btn { flex: none; }
+.update-toast-dismiss {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.update-toast-dismiss:hover { background: rgba(192, 162, 92, 0.14); color: var(--gold-bright); }
+.update-toast-dismiss:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+@media (max-width: 720px) {
+  /* Keep the update prompt below the topbar so it never covers mobile Home CTAs or the footer. */
+  .toast.update-toast { top: calc(var(--header-h) + 8px + env(safe-area-inset-top)); bottom: auto; }
+  .update-toast-dismiss { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+}
 .global-toast { max-width: min(460px, calc(100vw - 24px)); justify-content: center; text-align: center; }
 .global-toast.is-error { border-color: #9a4a3a; }
 .global-toast-text { font-size: 12px; overflow-wrap: anywhere; }

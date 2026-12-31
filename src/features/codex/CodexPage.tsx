@@ -17,7 +17,7 @@ import {
 } from '../../lib/hotkeys';
 import { useBuilds } from '../../lib/store';
 import { formatNumber } from '../../lib/format';
-import { Button } from '../../components/ui';
+import { Button, Modal } from '../../components/ui';
 import { EmptyDiorama, Kbd } from '../../components/obsidian';
 import type {
   ArtifactMod, CardSet, Creature, GemProp, Material, Perk, Relic, ScenarioDef, Spec, Spell, Trait,
@@ -414,6 +414,7 @@ export function CodexPage() {
   const [statlessOpen, setStatlessOpen] = useState(true);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => readRailCollapsed());
+  const [catSheetOpen, setCatSheetOpen] = useState(false);
   const [history, setHistory] = useState<DetailRef[]>([]);
   const [collapsedFamilies, setCollapsedFamilies] = useState<Set<string>>(() => new Set());
   const activeCategory = categoryForCodexTab(tab);
@@ -2407,6 +2408,20 @@ export function CodexPage() {
           </div>
 
           <div className="codex-navrow">
+            <button
+              type="button"
+              className="codex-more-btn"
+              aria-haspopup="dialog"
+              aria-expanded={catSheetOpen}
+              aria-controls="codex-cat-sheet"
+              aria-label={`More categories (current: ${codexCategoryDef(displayCategory).label})`}
+              onClick={() => setCatSheetOpen(true)}
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span className="codex-more-btn-label">More</span>
+              <span className="codex-more-current">{codexCategoryDef(displayCategory).label}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
             <div className="codex-cats" role="group" aria-label="Codex category">
               {CODEX_CATEGORIES.map((category) => {
                 const CatIcon = CATEGORY_ICONS[category.id];
@@ -2721,6 +2736,42 @@ export function CodexPage() {
           )}
         </div>
       </div>
+
+      <Modal
+        open={catSheetOpen}
+        onClose={() => setCatSheetOpen(false)}
+        title="Codex categories"
+        subtitle="Switch category"
+        size="sm"
+        className="codex-cat-sheet"
+      >
+        <div id="codex-cat-sheet" className="codex-cat-sheet-list">
+          {CODEX_CATEGORIES.map((category) => {
+            const CatIcon = CATEGORY_ICONS[category.id];
+            const active = activeCategory === category.id;
+            const tabsInCategory = categoryTabs(category.id);
+            const count = category.id === 'data'
+              ? tabCounts.data
+              : tabsInCategory.reduce((sum, tabKey) => sum + tabCounts[tabKey], 0);
+            return (
+              <button
+                key={category.id}
+                type="button"
+                className={`codex-cat-sheet-item${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                onClick={() => {
+                  setCatSheetOpen(false);
+                  selectCategory(category.id);
+                }}
+              >
+                <CatIcon size={16} aria-hidden="true" />
+                <span className="codex-cat-sheet-name">{category.label}</span>
+                <span className="codex-cat-sheet-count">{formatNumber(count)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -2770,7 +2770,9 @@ class Battle {
     if (dmgCount === dmgLimit + 1) this.noteLimit(`${target.name} reached the action limit for damage_taken (${dmgLimit}/turn)`);
     target.hp = Math.max(0, hpBefore - dmg);
     this.recordDamage(sourceName, kind, credited, target.side, rawDmg, overkill);
-    this.damageKindTotals[damageKind] += credited;
+    // Damage-kind totals describe damage DEALT to enemy targets only; ally damage taken is
+    // tracked separately via damageTakenTotal/damageTakenPerTurn.
+    if (enemyTarget) this.damageKindTotals[damageKind] += credited;
     target.lastActionDamaged = true;
     if (opts.attacker) {
       opts.attacker.lastActionHit = true;

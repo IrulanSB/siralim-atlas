@@ -140,8 +140,9 @@ import {
   CoverageDetail, EnemyCoverageList, MechanismChips, MetricComparisonTable, SingleBuildMetricTable, SlotDetails, SourceComparisonTable,
 } from './compare/CompareBits';
 import {
-  activeScenarioLeader, buildArenaInsights, numbersHandoffForPick, replayCacheKey, scenarioReplayOptions,
+  activeScenarioLeader, buildArenaInsights, buildSoloScorecard, numbersHandoffForPick, replayCacheKey, scenarioReplayOptions,
 } from './compare/arenaModel';
+import { SoloScorecard } from './compare/SoloScorecard';
 import { readCompareRailCollapsed, writeCompareRailCollapsed } from './compare/compareRail';
 import type {
   CompareDetailsSection, ReplayLoadingState, ReplayViewState, ScenarioPanelData,
@@ -1457,6 +1458,11 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
     panelByKey.get(effectiveActiveKey) ?? scenarioPanels[0] ?? null
   ), [panelByKey, effectiveActiveKey, scenarioPanels]);
   const activePick = activePanel?.pick ?? null;
+  const soloEntry = entries.length === 1 ? entries[0] : null;
+  const soloScorecard = useMemo(
+    () => (soloEntry ? buildSoloScorecard({ pick: activePick, panel: activePanel }) : null),
+    [soloEntry, activePick, activePanel],
+  );
   const activeLeader = useMemo(() => (
     activePanel
       ? activeScenarioLeader({ pickLabel: activePanel.pick.label, outcome: activePanel.outcome, names: entryNames })
@@ -2790,7 +2796,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
           showRepick={resolvedScenarios.mode !== 'auto' || resolvedScenarios.picks.length === 0}
         />
 
-        <div className={`compare-workspace${railCollapsed ? ' is-rail-collapsed' : ''}`}>
+        <div className={`compare-workspace${railCollapsed ? ' is-rail-collapsed' : ''}${entries.length === 1 ? ' is-solo' : ''}`}>
           <div className="compare-main">
         {entries.length === 0 ? (
           <section className="sim-empty compare-empty compare-empty-v4" aria-label="Empty comparison">
@@ -2846,7 +2852,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                 });
                 const cardReplayKey = activePanel ? `${activePanel.pick.key}|${entry.key}` : '';
                 const cardReplayLoading = !!replayLoading && replayLoading.key === cardReplayKey;
-                const cardIsLeaderReplay = !!activePanel && replayLeaderTarget != null && replayLeaderTarget.key === entry.key;
+                const cardIsLeaderReplay = entries.length > 1 && !!activePanel && replayLeaderTarget != null && replayLeaderTarget.key === entry.key;
                 const replayDisabled = !activePanel || !!replayLoading || activePanel.outcome.pending || !hasParty || !!errorsForEntry.length;
                 const metaBits = [specName, `${partyCount}/6`];
                 if (signal?.testedRd != null) metaBits.push(`RD ${signal.testedRd}`);
@@ -2915,7 +2921,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                   </article>
                 );
               })}
-              {entries.length < MAX_COMPARE && (
+              {entries.length > 1 && entries.length < MAX_COMPARE && (
                 <button
                   type="button"
                   className="compare-add-card compare-add-card-compact"
@@ -2962,6 +2968,14 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
               </div>
             )}
 
+            {entries.length === 1 && soloScorecard ? (
+              <SoloScorecard
+                scorecard={soloScorecard}
+                onAddOpponent={() => openPicker({ mode: 'add' })}
+                onAutoPick={repickAuto}
+              />
+            ) : (
+              <>
             <section className="compare-verdict-banner" aria-label="Arena verdict">
               <div className="compare-verdict-text">
                 <div className="compare-verdict-row">
@@ -3020,6 +3034,8 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                   </button>
                 </div>
               </section>
+            )}
+              </>
             )}
           </>
         )}
@@ -3086,6 +3102,34 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
             </div>
 
             {detailsSection === 'why' && (
+              entries.length === 1 && soloScorecard ? (
+                <div className="compare-drawer-section">
+                  <h3>Simulated scorecard <span className="compare-not-scored-tag">Simulated</span></h3>
+                  <p className="compare-muted-line">Single-build run. Add an opponent to unlock leaders, tradeoffs and the Pareto front.</p>
+                  {soloScorecard.keyNumbers.length > 0 && (
+                    <div className="compare-build-drawer-score">
+                      {soloScorecard.keyNumbers.map((k) => (
+                        <span key={k.key} className="compare-card-keynum"><em>{k.label}</em> {k.text}</span>
+                      ))}
+                    </div>
+                  )}
+                  {soloScorecard.reasons.length > 0 && (
+                    <p className="compare-scenario-why"><strong>Why this scenario:</strong> {soloScorecard.reasons.join(' ')}</p>
+                  )}
+                  {soloScorecard.notes.length > 0 && (
+                    <ul className="compare-caveat-list">
+                      {soloScorecard.notes.map((n, i) => (
+                        <li key={`${i}-${n.text}`}><AlertTriangle size={12} aria-hidden="true" /> <span>{renderStatusText(n.text)}</span></li>
+                      ))}
+                    </ul>
+                  )}
+                  {soloScorecard.profileNotes.length > 0 && (
+                    <ul className="compare-rationale-list">
+                      {soloScorecard.profileNotes.map((n, i) => <li key={i}>{renderStatusText(n)}</li>)}
+                    </ul>
+                  )}
+                </div>
+              ) : (
               <>
                 <div className="compare-drawer-section">
                   <div className="compare-why-grid">
@@ -3130,6 +3174,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                   </div>
                 </div>
               </>
+              )
             )}
 
             {detailsSection === 'fairness' && (
@@ -3303,9 +3348,9 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                     {activePanel ? (
                       <>
                         <div className="compare-build-drawer-score">
-                          <span className={`compare-status-badge is-${status}`}>
-                            {(status === 'best' || status === 'best-tied') ? <Trophy size={11} aria-hidden="true" /> : null}
-                            {cell?.label ?? COMPARE_OUTCOME_LABELS.pending}
+                          <span className={`compare-status-badge is-${entries.length === 1 ? 'simulated' : status}`}>
+                            {entries.length > 1 && (status === 'best' || status === 'best-tied') ? <Trophy size={11} aria-hidden="true" /> : null}
+                            {entries.length === 1 ? 'Simulated' : (cell?.label ?? COMPARE_OUTCOME_LABELS.pending)}
                           </span>
                           {cell?.keyNumbers.map((k) => (
                             <span key={k.key} className="compare-card-keynum"><em>{k.label}</em> {k.text}</span>

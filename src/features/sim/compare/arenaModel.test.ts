@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Build } from '../../../lib/types';
 import type { SimOptions } from '../../../lib/sim/types';
@@ -6,9 +8,11 @@ import type { MetricRow } from '../../../lib/compareReport';
 import type { CompareMetricProfile, ResolvedCompareScenarioPick } from '../../../lib/sim/compareScenarios';
 import { DEFAULT_SIM_OPTIONS } from '../../../lib/sim/types';
 import {
-  activeScenarioLeader, buildArenaInsights, formatMetricRawText, leaderRawForRow, metricBarForCell,
+  activeScenarioLeader, buildArenaInsights, buildSoloScorecard, formatMetricRawText, leaderRawForRow, metricBarForCell,
   numbersHandoffForPick, replayCacheKey, scenarioPolicyLabel, scenarioReplayOptions, selectHeadlineMetricRows,
 } from './arenaModel';
+import { SoloScorecard } from './SoloScorecard';
+import type { ScenarioPanelData } from './types';
 import {
   COMPARE_RAIL_COLLAPSED_KEY, parseCompareRailCollapsed, readCompareRailCollapsed, writeCompareRailCollapsed,
 } from './compareRail';
@@ -253,6 +257,104 @@ describe('arena insights and replay/Numbers handoff', () => {
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D', libraryDef: { statsPolicy: 'proxy' } as ResolvedCompareScenarioPick['libraryDef'] }))).toBe('Proxy stats');
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D' }))).toBeNull();
     expect(scenarioPolicyLabel(makePick({ key: 'dummy', label: 'D', isProxy: true }))).toBe('Proxy template');
+  });
+});
+
+describe('single-build scorecard (solo Compare state)', () => {
+  function makeSoloPanel(): ScenarioPanelData {
+    const pick = makePick({
+      key: 'dummy', label: 'Training Dummy', profile: 'dummy', typeLabel: 'Dummy', actorSummary: 'Lv 100 dummy',
+      reasons: ['Matches this build’s acquisition depth.'],
+    });
+    const exp = makeRow({
+      key: 'exp', label: 'Expected damage', cells: [cell(1234, '1.23k')],
+    });
+    const ttk = makeRow({
+      key: 'ttk', label: 'Turns to kill', dir: 'min', format: 'turns', cells: [cell(4, '4 turns')],
+    });
+    const outcome = makeOutcome({
+      pickKey: 'dummy', title: 'Training Dummy', profile: 'dummy', names: ['Solo'],
+      metricView: {
+        profile: 'dummy', primary: [exp, ttk], secondary: [], hidden: [], scored: [exp, ttk],
+        notes: ['Scenario focus metrics: Expected damage, Turns to kill.'],
+      },
+      cells: [{ ...makeCell(0, 'only'), keyNumbers: [{ key: 'exp', label: 'Expected damage', text: '1.23k' }] }],
+      comparableEntries: 1, validIndices: [0],
+      caveats: ['Enemy coverage on Solo: 80% modeled (8/10).'],
+      mechanisms: [{
+        index: 0,
+        counts: { debuffs: 1, statusApplications: 2, triggers: 12, dodges: 0, crits: 3, resurrections: 0, minions: 0 },
+      }],
+      verdictText: 'Solo is the only evaluated build in this scenario.',
+      rationale: ['Only one build evaluated — add another build to compare.'],
+    });
+    return {
+      pick,
+      columns: [{
+        key: 'mine:solo', name: 'Solo',
+        result: {
+          coverage: { total: 10, modeled: 8, pct: 80, entries: [], ignored: ['Unmodeled X'] },
+        } as unknown as NonNullable<ScenarioPanelData['columns'][number]['result']>,
+        error: null,
+        empty: false,
+      }],
+      rows: [exp, ttk],
+      outcome,
+      isClear: false,
+      pendingIndices: [],
+      sourceComparison: {} as ScenarioPanelData['sourceComparison'],
+      targetHp: null,
+    };
+  }
+
+  it('builds a simulated scorecard from real metrics, notes, mechanisms and coverage without leader wording', () => {
+    const panel = makeSoloPanel();
+    const scorecard = buildSoloScorecard({ pick: panel.pick, panel });
+    expect(scorecard.noScenario).toBe(false);
+    expect(scorecard.scenarioLabel).toBe('Training Dummy');
+    expect(scorecard.pending).toBe(false);
+    expect(scorecard.metrics.map((m) => [m.key, m.valueText])).toEqual([['exp', '1.23k'], ['ttk', '4 turns']]);
+    expect(scorecard.metrics[0]!.definition).toBe('Expected damage definition');
+    expect(scorecard.keyNumbers).toEqual([{ key: 'exp', label: 'Expected damage', text: '1.23k' }]);
+    expect(scorecard.reasons).toEqual(['Matches this build’s acquisition depth.']);
+    expect(scorecard.notes.map((n) => n.text)).toEqual(['Enemy coverage on Solo: 80% modeled (8/10).']);
+    expect(scorecard.profileNotes).toContain('Scenario focus metrics: Expected damage, Turns to kill.');
+    expect(scorecard.mechanisms[0]).toMatchObject({ key: 'triggers', label: 'Triggers', value: 12 });
+    expect(scorecard.coverage).toMatchObject({ text: '80% modeled (8/10)', pct: 80, unmodeled: ['Unmodeled X'] });
+    // Never reuse the versus/leaderboard self-compare wording in the solo scorecard.
+    const serialized = JSON.stringify(scorecard);
+    expect(serialized).not.toMatch(/only evaluated build|only build|leads|leader/i);
+
+    const noScenario = buildSoloScorecard({ pick: null, panel: null });
+    expect(noScenario.noScenario).toBe(true);
+    expect(noScenario.metrics).toEqual([]);
+    expect(noScenario.scenarioLabel).toBe('No benchmark scenario selected');
+
+    const pending = buildSoloScorecard({ pick: panel.pick, panel: { ...panel, outcome: { ...panel.outcome, pending: true } } });
+    expect(pending.pending).toBe(true);
+    expect(pending.metrics).toEqual([]);
+  });
+
+  it('renders the Simulated label, scorecard values and one big Add opponent action', () => {
+    const panel = makeSoloPanel();
+    const scorecard = buildSoloScorecard({ pick: panel.pick, panel });
+    const html = renderToStaticMarkup(createElement(SoloScorecard, {
+      scorecard,
+      onAddOpponent: () => undefined,
+      onAutoPick: () => undefined,
+    }));
+    expect(html).toContain('data-solo-scorecard');
+    expect(html).toContain('Single-build scorecard');
+    expect(html).toContain('Simulated');
+    expect(html).toContain('Training Dummy');
+    expect(html).toContain('1.23k');
+    expect(html).toContain('4 turns');
+    expect(html).toContain('Enemy coverage on Solo');
+    expect(html).toContain('data-solo-add-opponent');
+    expect(html).toContain('Add opponent');
+    expect(html).toContain('aria-label="Add opponent build to compare"');
+    expect(html).not.toMatch(/only evaluated build|Only build/i);
+    expect(html).not.toMatch(/\stitle=/);
   });
 });
 

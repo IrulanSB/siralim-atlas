@@ -20,6 +20,7 @@ import {
   type MetricRow,
 } from '../../../lib/compareReport';
 import { encodeRunOptionsParam } from '../replay/numbersScenario';
+import type { ScenarioPanelData } from './types';
 
 /* ==========================================================================
    Pure arena presentation model for Compare.
@@ -604,6 +605,147 @@ export function buildArenaInsights(args: {
   }
 
   return out;
+}
+
+/* --------------------------------------------------------------------------
+ * Single-build scorecard (solo Compare state: no versus board / self-compare)
+ * -------------------------------------------------------------------------- */
+
+export interface SoloScorecardMetric {
+  key: string;
+  label: string;
+  valueText: string;
+  rawText: string;
+  definition: string;
+  notScored: boolean;
+}
+
+export interface SoloScorecardNote {
+  tone: 'info' | 'warn';
+  text: string;
+}
+
+export interface SoloScorecardMechanism {
+  key: string;
+  label: string;
+  value: number;
+  title: string;
+}
+
+export interface SoloScorecardCoverage {
+  text: string;
+  pct: number | null;
+  unmodeled: string[];
+}
+
+export interface SoloScorecard {
+  noScenario: boolean;
+  scenarioKey: string;
+  scenarioLabel: string;
+  typeLabel: string;
+  profileLabel: string;
+  policyLabel: string | null;
+  actorSummary: string;
+  detail: string;
+  horizon: number;
+  gearLabel: string;
+  isClear: boolean;
+  pending: boolean;
+  error: string | null;
+  empty: boolean;
+  metrics: SoloScorecardMetric[];
+  keyNumbers: CompareOutcomeCell['keyNumbers'];
+  reasons: string[];
+  notes: SoloScorecardNote[];
+  profileNotes: string[];
+  mechanisms: SoloScorecardMechanism[];
+  coverage: SoloScorecardCoverage | null;
+}
+
+/**
+ * Build the solo (one selected build) scorecard from the existing scenario evaluation.
+ * Never returns leaderboard/self-compare wording ("only evaluated build", leads, deltas):
+ * it only reports this build's own simulated metrics, notes and coverage.
+ */
+export function buildSoloScorecard(args: {
+  pick: ResolvedCompareScenarioPick | null;
+  panel: ScenarioPanelData | null;
+}): SoloScorecard {
+  const pick = args.panel?.pick ?? args.pick ?? null;
+  const panel = args.panel;
+  const outcome = panel?.outcome ?? null;
+  const column = panel?.columns[0] ?? null;
+  const result = column?.result ?? null;
+  const pending = !!panel && !!outcome?.pending;
+  const error = column?.error ?? null;
+  const empty = !!(column?.empty || outcome?.cells[0]?.status === 'empty');
+  const profile = pick?.profile ?? 'dummy';
+  const profileLabel = profile === 'dummy' ? 'Training dummy' : profile === 'enemy-attack' ? 'Enemy attack' : 'Clear objective';
+  const view = outcome?.metricView ?? null;
+
+  const metrics: SoloScorecardMetric[] = (!pending && !error && !empty && view)
+    ? selectHeadlineMetricRows(view, profile, 6).map((row) => ({
+      key: row.key,
+      label: row.label,
+      valueText: row.cells[0]?.text ?? '—',
+      rawText: formatMetricRawText(row, 0),
+      definition: row.definition,
+      notScored: row.grade !== 'outcome',
+    }))
+    : [];
+
+  const notes: SoloScorecardNote[] = [];
+  const seenNotes = new Set<string>();
+  const addNote = (tone: SoloScorecardNote['tone'], text: string) => {
+    const clean = (text ?? '').trim();
+    if (!clean || seenNotes.has(clean)) return;
+    seenNotes.add(clean);
+    notes.push({ tone, text: clean });
+  };
+  for (const warning of pick?.warnings ?? []) addNote('warn', warning);
+  for (const caveat of pick?.caveats ?? []) addNote('info', caveat);
+  for (const caveat of outcome?.caveats ?? []) addNote('warn', caveat);
+
+  const mechanismCounts = outcome?.mechanisms.find((m) => m.index === 0)?.counts ?? null;
+  const mechanisms: SoloScorecardMechanism[] = mechanismCounts
+    ? MECHANISM_FIELDS
+      .map((field) => ({ key: field.key, label: field.label, value: mechanismCounts[field.key], title: field.title }))
+      .filter((row) => row.value > 0)
+      .sort((a, b) => b.value - a.value)
+    : [];
+
+  const cov = result?.coverage;
+  const coverage: SoloScorecardCoverage | null = cov && Number.isFinite(cov.pct)
+    ? {
+      text: `${Math.round(cov.pct)}% modeled (${cov.modeled}/${cov.total})`,
+      pct: cov.pct,
+      unmodeled: Array.isArray(cov.ignored) ? cov.ignored.slice(0, 4) : [],
+    }
+    : null;
+
+  return {
+    noScenario: !pick || !panel,
+    scenarioKey: pick?.key ?? '',
+    scenarioLabel: pick?.label ?? 'No benchmark scenario selected',
+    typeLabel: pick?.typeLabel ?? '',
+    profileLabel,
+    policyLabel: pick ? scenarioPolicyLabel(pick) : null,
+    actorSummary: pick?.actorSummary ?? '',
+    detail: pick?.detail ?? '',
+    horizon: pick?.options.horizon ?? 0,
+    gearLabel: pick ? (pick.options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear') : '',
+    isClear: !!panel?.isClear,
+    pending,
+    error,
+    empty,
+    metrics,
+    keyNumbers: outcome?.cells[0]?.keyNumbers ?? [],
+    reasons: pick?.reasons ?? [],
+    notes,
+    profileNotes: view?.notes ?? [],
+    mechanisms,
+    coverage,
+  };
 }
 
 /* --------------------------------------------------------------------------

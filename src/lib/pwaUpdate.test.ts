@@ -23,7 +23,7 @@ function makeWorker(state: string) {
   return worker;
 }
 
-function makeContainer() {
+function makeContainer(opts: { controller?: PwaWorkerLike | null } = {}) {
   const containerListeners = new Map<string, Set<() => void>>();
   const regListeners = new Map<string, Set<() => void>>();
   const registration = {
@@ -42,6 +42,7 @@ function makeContainer() {
   };
   const registered: string[] = [];
   const container: PwaServiceWorkerContainerLike = {
+    controller: opts.controller === undefined ? makeWorker('activated') : opts.controller,
     async register(url) {
       registered.push(url);
       return registration;
@@ -144,6 +145,102 @@ describe('prompt-style PWA updates', () => {
     // Repeated controllerchange events must not schedule more reloads.
     emitControllerChange();
     expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('never prompts on a first-time install when no older worker controls the page', async () => {
+    const { container, registration } = makeContainer({ controller: null });
+    const onNeedRefresh = vi.fn();
+    const reloadPage = vi.fn();
+    const controller = setupPwaUpdates({
+      container,
+      swUrl: 'https://example.test/sw.js',
+      onNeedRefresh,
+      reloadPage,
+    });
+    await Promise.resolve();
+    const installing = makeWorker('installing');
+    registration.installing = installing;
+    registration.emit('updatefound');
+    // Even if the registration reports a waiting slot during a first install, there is no
+    // older controller to update from, so no prompt may appear.
+    const waiting = makeWorker('installed');
+    registration.waiting = waiting;
+    installing.state = 'installed';
+    installing.emit('statechange');
+    expect(onNeedRefresh).not.toHaveBeenCalled();
+    expect(controller.prompted).toBe(false);
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    // A waiting worker present at registration time on a first install must also stay silent.
+    const firstWaiting = makeContainer({ controller: null });
+    const firstWaitingRefresh = vi.fn();
+    firstWaiting.registration.waiting = makeWorker('installed');
+    setupPwaUpdates({
+      container: firstWaiting.container,
+      swUrl: 'https://example.test/sw.js',
+      onNeedRefresh: firstWaitingRefresh,
+      reloadPage: vi.fn(),
+    });
+    await Promise.resolve();
+    expect(firstWaitingRefresh).not.toHaveBeenCalled();
+  });
+
+  it('dismisses for the current worker/session without re-prompting, but a newer worker can prompt again', async () => {
+    const { container, registration } = makeContainer();
+    const onNeedRefresh = vi.fn();
+    const onDismiss = vi.fn();
+    const controller = setupPwaUpdates({
+      container,
+      swUrl: 'https://example.test/sw.js',
+      onNeedRefresh,
+      onDismiss,
+      reloadPage: vi.fn(),
+    });
+    await Promise.resolve();
+    const waiting = makeWorker('installed');
+    registration.waiting = waiting;
+    registration.emit('updatefound');
+    registration.installing = makeWorker('installed');
+    registration.emit('updatefound');
+    expect(onNeedRefresh).toHaveBeenCalledTimes(1);
+    expect(controller.dismissed).toBe(false);
+
+    controller.dismiss();
+    expect(controller.dismissed).toBe(true);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    controller.dismiss();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    // The same dismissed worker re-announcing must not nag again.
+    registration.emit('updatefound');
+    expect(onNeedRefresh).toHaveBeenCalledTimes(1);
+
+    // A new incoming worker (new version) can still prompt after the earlier dismissal.
+    const next = makeWorker('installed');
+    registration.waiting = next;
+    const nextInstalling = makeWorker('installing');
+    registration.installing = nextInstalling;
+    registration.emit('updatefound');
+    nextInstalling.state = 'installed';
+    nextInstalling.emit('statechange');
+    expect(onNeedRefresh).toHaveBeenCalledTimes(2);
+    expect(controller.dismissed).toBe(false);
+  });
+
+  it('suppresses prompts for the rest of the page load when already dismissed this session', async () => {
+    const { container, registration } = makeContainer();
+    const onNeedRefresh = vi.fn();
+    registration.waiting = makeWorker('installed');
+    const controller = setupPwaUpdates({
+      container,
+      swUrl: 'https://example.test/sw.js',
+      onNeedRefresh,
+      suppressPrompt: true,
+      reloadPage: vi.fn(),
+    });
+    await Promise.resolve();
+    expect(onNeedRefresh).not.toHaveBeenCalled();
+    expect(controller.prompted).toBe(false);
   });
 
   it('does nothing without a service worker container and disposes listeners cleanly', async () => {

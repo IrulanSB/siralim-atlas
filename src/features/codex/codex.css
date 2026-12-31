@@ -6972,3 +6972,247 @@ body .codex-trait-preview .codex-preview-actions { display: none !important; }
   .codex-page.codex-root .codex-select { height: 40px; min-height: 40px; }
   .codex-page.codex-root .codex-ref-folio { min-width: 36px; height: 36px; }
 }
+
+/* ==========================================================================
+   v4.13 mobile Codex: two-row tab grid + More category sheet + compact cards
+   ========================================================================== */
+
+.codex-page.codex-root .codex-more-btn { display: none; }
+.codex-page.codex-root .codex-cat-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.codex-page.codex-root .codex-cat-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.codex-page.codex-root .codex-cat-sheet-item svg { flex: none; color: var(--gold); }
+.codex-page.codex-root .codex-cat-sheet-item:hover { border-color: var(--border-strong); background: var(--panel-2); color: var(--ink); }
+.codex-page.codex-root .codex-cat-sheet-item:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
+.codex-page.codex-root .codex-cat-sheet-item.is-active {
+  border-color: var(--gold);
+  background: rgba(192, 162, 92, 0.12);
+  color: var(--gold-bright);
+}
+.codex-page.codex-root .codex-cat-sheet-name { flex: 1 1 auto; min-width: 0; }
+.codex-page.codex-root .codex-cat-sheet-count { flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+
+/* Grouped rows already carry the family in the group header; never repeat it per row. */
+.codex-page.codex-root[data-compact-family='true'] .codex-creature-grid .codex-cg-family { display: none; }
+
+@media (max-width: 720px) {
+  .codex-page.codex-root .codex-navrow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 0;
+  }
+  .codex-page.codex-root .codex-more-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-inset);
+    color: var(--ink-soft);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .codex-page.codex-root .codex-more-btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+  .codex-page.codex-root .codex-more-btn svg { flex: none; color: var(--gold); }
+  .codex-page.codex-root .codex-more-btn-label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--gold);
+  }
+  .codex-page.codex-root .codex-more-current {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    color: var(--ink);
+  }
+  .codex-page.codex-root .codex-more-btn svg:last-child { color: var(--muted); }
+  .codex-page.codex-root .codex-cats { display: none; }
+
+  /* All sub-tabs stay visible: 3-column x 2-row grid with 40px targets (no x-scroll). */
+  .codex-page.codex-root .codex-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: minmax(40px, auto);
+    gap: 3px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-inset);
+    overflow: visible;
+  }
+  .codex-page.codex-root .codex-tab {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+    height: 40px;
+    min-height: 40px;
+    min-width: 0;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+  }
+  .codex-page.codex-root .codex-tab.is-active {
+    border-color: var(--gold);
+    background: rgba(192, 162, 92, 0.14);
+    color: var(--gold-bright);
+    border-bottom-color: var(--gold);
+  }
+  .codex-page.codex-root .codex-tab-label {
+    gap: 4px;
+    min-width: 0;
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .codex-page.codex-root .codex-tab-label svg { display: none; }
+  .codex-page.codex-root .codex-tab-count { flex: none; font-size: 11px; }
+  .codex-page.codex-root .codex-tab-glider { display: none; }
+
+  /* Creature grid becomes compact cards: sprite + name + class/RD + key stat (Total). */
+  .codex-page.codex-root .codex-creature-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-grid-head { display: none; }
+  .codex-page.codex-root .codex-creature-grid > .codex-grouphead,
+  .codex-page.codex-root .codex-creature-grid > .codex-statless {
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name total"
+      "trait trait";
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 4px;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row:last-child { border-bottom: 1px solid var(--border); }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-name {
+    grid-area: name;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-name .codex-creature-sprite.sprite-sm {
+    width: 36px;
+    height: 36px;
+  }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-name-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-name .codex-row-top {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 2px;
+  }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-name .codex-row-title {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    font-size: 12.5px;
+  }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-meta {
+    flex-wrap: wrap;
+    overflow: visible;
+    white-space: normal;
+    row-gap: 2px;
+  }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-cg-family {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat { display: none; }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat.is-total {
+    grid-area: total;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border: 1px solid rgba(180, 160, 100, 0.35);
+    border-radius: var(--radius-sm);
+    background: rgba(192, 162, 92, 0.1);
+  }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat.is-total::before {
+    content: 'Total';
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat.is-total .codex-cg-num { font-size: 12px; }
+  .codex-page.codex-root.is-compact .codex-creature-grid .codex-creature-row .codex-cg-stat.is-total .codex-cg-bar { display: none; }
+  .codex-page.codex-root .codex-creature-grid .codex-creature-row .codex-creature-trait {
+    grid-area: trait;
+    height: auto;
+    min-height: 0;
+    width: 100%;
+    padding: 4px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+}

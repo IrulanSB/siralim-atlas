@@ -2821,4 +2821,18 @@ describe('accuracy pass 3: gem properties, actionChance gating and residual mech
     expect(noCapRes.expected.damageTaken).toBe(202);
     expect(capRes.expected.damageTaken).toBe(100);
   });
+
+  it('counts damage-kind totals only for damage dealt to enemies, never ally damage taken', () => {
+    const noop = traitSpec('Noop', []);
+    const opts = encounterOpts([{ creatureId: 'creature:fe-brute', level: 1 }], { horizon: 2 });
+    const { result } = runSynthetic(noop, opts);
+    const metrics = result.expected;
+    expect(metrics.damageTaken).toBeGreaterThan(0);
+    expect(metrics.totalDamage).toBeGreaterThan(0);
+    const kinds = metrics.engineStats!.damageByKind;
+    expect(kinds.attack).toBeCloseTo(metrics.totalDamage, 6);
+    expect(kinds.attack + kinds.spell + kinds.indirect).toBeCloseTo(metrics.totalDamage, 6);
+    // Regression: enemy damage taken by allies must not inflate the attack kind total.
+    expect(kinds.attack).toBeLessThan(metrics.totalDamage + metrics.damageTaken);
+  });
 });

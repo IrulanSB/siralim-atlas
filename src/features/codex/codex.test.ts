@@ -39,6 +39,7 @@ import {
   traitPreviewOpenDelay, traitPreviewRectsOverlap, traitPreviewSource, traitPreviewText, type TraitPreviewAnchor,
 } from './codexTraitPreview';
 import { Highlight, TextConfidence, Disclosure } from './CodexBits';
+import { CreatureResults } from './CodexResults';
 import { TraitPreviewCard } from './CodexTraitPreviewView';
 import { normalizeCodexClaims } from './codexUtils';
 
@@ -972,6 +973,40 @@ describe('codex trait preview and drawer helpers', () => {
     expect(isPointNearTraitPreviewCluster(null, bridgeRow, card)).toBe(false);
     expect(isPointNearTraitPreviewCluster({ x: 300, y: 320 }, null, null)).toBe(false);
     expect(TRAIT_PREVIEW_CLOSE_DELAY_MS).toBeGreaterThanOrEqual(120);
+  });
+
+  it('renders compact creature grid rows with sprite, class/RD chips and key stat hooks', () => {
+    const rowCreature = creature({
+      id: 'creature:abomination-brute',
+      name: 'Abomination Brute',
+      family: 'Abomination',
+      klass: 'Death',
+      realmDepth: 15,
+      hasStats: true,
+      baseStats: stats({ total: 303 }),
+      traitName: 'Flesh Rot',
+      materialName: 'Gore Stitches',
+      materialId: 'material:gore-stitches',
+    });
+    const html = renderToStaticMarkup(createElement(CreatureResults, {
+      rows: [
+        { type: 'group', key: 'group:abomination', label: 'Abomination family', meta: '1 creature' },
+        { type: 'item', key: rowCreature.id, item: rowCreature },
+      ],
+      tokens: [],
+      favorites: new Set<string>(),
+      onOpen: () => undefined,
+      statMax: { health: 100, attack: 50, intelligence: 40, defense: 60, speed: 45, total: 303 },
+    }));
+    expect(html).toContain('Abomination family');
+    expect(html).toContain('codex-creature-row');
+    expect(html).toContain('codex-cg-name');
+    expect(html).toContain('codex-cg-meta');
+    expect(html).toContain('codex-cg-stat is-total');
+    expect(html).toContain('RD 15');
+    expect(html).toContain('Death');
+    expect(html).toContain('codex-creature-trait');
+    expect(html).not.toMatch(/\stitle=/);
   });
 
   it('selects honest trait preview source/text and renders passive card, bits and drawer helpers', () => {
