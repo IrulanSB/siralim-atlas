@@ -414,7 +414,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
 | Version check | `npm run check:version` | instant |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~8min (SMOKE_LOCAL_TIME s on fresh production preview of v4.12.0; SMOKE_LIVE_TIME s live) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~8min (476.5 s on fresh production preview of v4.12.0; 490.4 s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -454,7 +454,7 @@ save/replay + trim, separate snapshot DB + boot recovery for deleted/corrupt bui
 snapshot, import preserves auth/cloudSync/ballots/corrupt-backup, Storage Health tiles/statuses, Save chip states +
 390px, auto-persist granted boot with no reload call, deny retry cap 3, Safari install hint banner, auto-backup opt-in/
 batched outbox/429+503 paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/
-guards with external API mocked. The v4.12.0 smoke suite passed **30/30 sections** locally against a fresh production preview (SMOKE_LOCAL_TIME s, zero console errors) and **30/30** live (SMOKE_LIVE_TIME s, zero console errors). Worker repo tests live locally at
+guards with external API mocked. The v4.12.0 smoke suite passed **30/30 sections** locally against a fresh production preview (476.5 s, zero console errors) and **30/30** live (490.4 s, zero console errors). Worker repo tests live locally at
 `C:\Windows\Temp\opencode\iru-api` (**236 tests across 8 files** + typecheck; read-only unless explicitly scoped).
 Never run `npm run data` for verification.
 
