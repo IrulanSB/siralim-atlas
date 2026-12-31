@@ -5,6 +5,7 @@ import {
   FlaskConical, Gauge, HeartPulse, Play, RotateCcw, Scale, Search, Settings, ShieldAlert, Sparkles,
   Swords, Timer, X, Zap,
 } from 'lucide-react';
+import type { ReplaySpeed } from './replay';
 import { useAppData } from '../../lib/data';
 import {
   getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent, isTopmostModalDialog,
@@ -37,8 +38,17 @@ import { ScenarioNotices, ScenarioPickerModal, ScenarioBadges, resolvedScenarioD
 import { EmptyState, CreatureSprite } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
 import { GameIcon } from '../../components/GameIcon';
-import { SegmentedTabs, StatTile, type SegmentedTab } from '../../components/obsidian';
-import { NumbersStickyBar, buildIdentityClass, buildIdentityGoal, numbersStickyStats } from './numbersSticky';
+import { StatTile } from '../../components/obsidian';
+import {
+  NumbersJumpRail, NumbersStickyBar, buildIdentityClass, buildIdentityGoal, numbersStickyStats,
+} from './numbersSticky';
+import {
+  ENEMIES_PREVIEW_LIMIT, EVENTS_PREVIEW_LIMIT, LOG_PREVIEW_LIMIT, NUMBERS_JUMP_SECTIONS,
+  SOURCES_PREVIEW_LIMIT, activeNumbersSection, isLogLineActiveTurn,
+  numbersSectionAnchor, numbersTabForSection, previewList, readNumbersSectionRequest,
+  replayClampBeatIndex, replaySeekTurnIndex, replayStepTurnIndex, sectionScrollTarget,
+  type NumbersSection,
+} from './numbersOnePage';
 import { renderStatusText } from '../../lib/statusText';
 import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
 import {
@@ -61,7 +71,8 @@ import {
   evaluateBenchmarkLadder, evaluateObjectiveOutcome, readFitScore, runOverrideSummary,
   suggestBenchmarkLadder, describeDifficultySetting, difficultyOptions, instabilityOptions,
   objectiveOptions, describeInstability,
-  parseNumbersTab, readNumbersUrlState, shortScenarioLabel, writeNumbersUrlState,
+  loadReplaySpeed, normalizeReplaySpeed, ReplayControls, replayTraceForMode, saveReplaySpeed,
+  readNumbersUrlState, shortScenarioLabel, writeNumbersUrlState,
 } from './replay';
 import '../sim/sim.css';
 import './numbers.css';
@@ -427,6 +438,16 @@ function formatDurationMs(ms: number): string {
   return `${sec.toFixed(1)}s`;
 }
 
+function prefersReducedMotionNow(): boolean {
+  try {
+    return typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function scenarioKeyFromOptions(options: SimOptions, data: ReturnType<typeof useAppData>['data'], index: ReturnType<typeof useAppData>['index']): string | null {
   if (options.scenario === 'library' && options.scenarioId) return `library:${options.scenarioId}`;
   const cls = classifyCurrentScenario(options, data, index);
@@ -461,11 +482,13 @@ function MiniEnemyArt({ row }: { row: EnemyRow }) {
  * Landing charts
  * -------------------------------------------------------------------------- */
 function TurnChart({
-  perTurn, wavesTotal, waveTurnNumbers,
+  perTurn, wavesTotal, waveTurnNumbers, activeTurn = null, compact = false,
 }: {
   perTurn: PerTurnMetrics[];
   wavesTotal: number;
   waveTurnNumbers: (number | null)[];
+  activeTurn?: number | null;
+  compact?: boolean;
 }) {
   const n = Math.max(1, perTurn.length);
   const maxDamage = Math.max(1, ...perTurn.flatMap((pt) => [pt.damage, pt.damageTaken]));
@@ -476,7 +499,7 @@ function TurnChart({
   }).join(' ');
   if (perTurn.length === 0) return <p className="sim-muted">No turns recorded.</p>;
   return (
-    <div className="numbers-chart" role="img" aria-label={`Damage and HP by turn across ${perTurn.length} turn${perTurn.length === 1 ? '' : 's'}`}>
+    <div className={`numbers-chart${compact ? ' is-compact' : ''}`} role="img" aria-label={`Damage and HP by turn across ${perTurn.length} turn${perTurn.length === 1 ? '' : 's'}`}>
       <div className="numbers-chart-legend" aria-hidden="true">
         <span><i className="is-dmg" /> Damage</span>
         <span><i className="is-taken" /> Taken</span>
@@ -487,7 +510,7 @@ function TurnChart({
         <div className="numbers-chart-yaxis" aria-hidden="true">
           <span>{fmtDmg(maxDamage)}</span><span>0</span>
         </div>
-        <div className="numbers-chart-plot" style={{ minHeight: 132 }}>
+        <div className="numbers-chart-plot" style={{ minHeight: compact ? 84 : 132 }}>
           <svg className="numbers-chart-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <line x1="0" y1="50" x2="100" y2="50" className="is-grid" />
             <polyline points={pts('enemyHpRemainingPct')} className="is-enemy" vectorEffect="non-scaling-stroke" />
@@ -506,7 +529,7 @@ function TurnChart({
             {perTurn.map((pt, idx) => {
               const wave = wavesTotal > 1 ? waveTurnNumbers[idx] : null;
               return (
-                <div className="numbers-chart-col" key={pt.turn}>
+                <div className={`numbers-chart-col${pt.turn === activeTurn ? ' is-active' : ''}`} key={pt.turn} data-wave={wave ?? undefined}>
                   <span className="numbers-chart-bar is-dmg" style={{ height: `${Math.max(2, (pt.damage / maxDamage) * 100)}%` }} />
                   <span className="numbers-chart-bar is-taken" style={{ height: `${Math.max(2, (pt.damageTaken / maxDamage) * 100)}%` }} />
                 </div>
@@ -518,7 +541,7 @@ function TurnChart({
       </div>
       <div className="numbers-chart-xaxis" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }} aria-hidden="true">
         {perTurn.map((pt, idx) => (
-          <span key={pt.turn}>T{pt.turn}{wavesTotal > 1 && waveTurnNumbers[idx] != null ? `·W${waveTurnNumbers[idx]}` : ''}</span>
+          <span key={pt.turn} className={pt.turn === activeTurn ? 'is-active' : undefined}>T{pt.turn}{wavesTotal > 1 && waveTurnNumbers[idx] != null ? `·W${waveTurnNumbers[idx]}` : ''}</span>
         ))}
       </div>
     </div>
@@ -800,9 +823,8 @@ function NumbersCockpit({ id }: { id?: string }) {
   const [contextLabel, setContextLabel] = useState<string | null>(initial.contextLabel ?? null);
   const [changeHints, setChangeHints] = useState<string[]>(initial.changeHints ?? []);
   const [notice, setNotice] = useState<string | null>(() => readRouteNotice(location.state));
-  const [tab, setTab] = useState<NumbersTab>(initialUrl.tab);
-  const [optimizeVisited, setOptimizeVisited] = useState<boolean>(() => initialUrl.tab === 'optimize');
-  const [upgradeVisited, setUpgradeVisited] = useState<boolean>(() => initialUrl.tab === 'upgrade');
+  const [initialRequest] = useState(() => readNumbersSectionRequest(location.search, location.hash));
+  const [activeSection, setActiveSection] = useState<NumbersSection>(() => initialRequest.section);
   const [upgradeTargetKey, setUpgradeTargetKey] = useState<string | null>(initialUrl.target);
   const [optimizeHandoff, setOptimizeHandoff] = useState<unknown>(() => (
     looksLikeOptimizeHandoff(location.state) ? location.state : null
@@ -813,11 +835,17 @@ function NumbersCockpit({ id }: { id?: string }) {
   const [scenarioPopoverOpen, setScenarioPopoverOpen] = useState(false);
   const scenarioChipRef = useRef<HTMLDivElement>(null);
   const [replayRng, setReplayRng] = useState<ReplayRngMode>(initialUrl.rng);
-  const [replaySeekSeq, setReplaySeekSeq] = useState<number | null>(initialUrl.beat);
-  const [replayRequest, setReplayRequest] = useState(0);
+  const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(() => normalizeReplaySpeed(loadReplaySpeed()));
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replayBeatSeq, setReplayBeatSeq] = useState<number | null>(initialUrl.beat);
   const [timelineCursorSeq, setTimelineCursorSeq] = useState<number | null>(initialUrl.beat);
   const [timelineOpen, setTimelineOpen] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const [logQuery, setLogQuery] = useState('');
+  const [logExpanded, setLogExpanded] = useState(false);
+  const [eventsExpanded, setEventsExpanded] = useState(false);
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
+  const [enemiesExpanded, setEnemiesExpanded] = useState(false);
   const [scenarioParam, setScenarioParam] = useState<string | null>(() => {
     if (initial.spec) return pickKeyOf(initial.spec);
     return scenarioKeyFromOptions(initial.options, data, index);
@@ -825,7 +853,10 @@ function NumbersCockpit({ id }: { id?: string }) {
 
   const tabRef = useRef<NumbersTab>(initialUrl.tab);
   const rngRef = useRef<ReplayRngMode>(initialUrl.rng);
-  const beatRef = useRef<number | null>(initialUrl.beat);
+  const replayBeatSeqRef = useRef<number | null>(initialUrl.beat);
+  const replayPlayingRef = useRef(false);
+  const replaySpeedRef = useRef<ReplaySpeed>(replaySpeed);
+  replaySpeedRef.current = replaySpeed;
   const scenarioRef = useRef<string | null>(scenarioParam);
   const upgradeTargetRef = useRef<string | null>(initialUrl.target);
   const lastWrittenRef = useRef<string | null>(null);
@@ -835,6 +866,16 @@ function NumbersCockpit({ id }: { id?: string }) {
   dataIndexRef.current = { data, index };
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  const pageRef = useRef<HTMLDivElement>(null);
+  const stickyBarRef = useRef<HTMLDivElement>(null);
+  const stickySentinelRef = useRef<HTMLSpanElement>(null);
+  const jumpNavRef = useRef<HTMLElement>(null);
+  const activeSectionRef = useRef<NumbersSection>(initialRequest.section);
+  const hasCreatures = !!build && build.party.some((s) => s.creatureId);
+  const initialScrollDoneRef = useRef(false);
+  const scrollCancelRef = useRef<(() => void) | null>(null);
+  const programmaticLockRef = useRef<{ section: NumbersSection; timer: number } | null>(null);
+  const scheduleSpyRef = useRef<(() => void) | null>(null);
 
   // Clear one-shot route state (notice + scenario handoff already applied at init).
   useEffect(() => {
@@ -855,7 +896,9 @@ function NumbersCockpit({ id }: { id?: string }) {
     tab?: NumbersTab; beat?: number | null; rng?: ReplayRngMode; scenario?: string | null; target?: string | null;
   }) => {
     const nextTab = patch?.tab ?? tabRef.current;
-    const nextBeat = patch && 'beat' in patch ? patch.beat ?? null : beatRef.current;
+    const nextBeat = patch && 'beat' in patch
+      ? patch.beat ?? null
+      : (nextTab === 'replay' ? replayBeatSeqRef.current : null);
     const nextRng = patch?.rng ?? rngRef.current;
     const nextScenario = patch && 'scenario' in patch ? patch.scenario ?? null : scenarioRef.current;
     const nextTarget = patch && 'target' in patch ? patch.target ?? null : upgradeTargetRef.current;
@@ -874,6 +917,179 @@ function NumbersCockpit({ id }: { id?: string }) {
     lastWrittenRef.current = search;
     navigate({ pathname: location.pathname, search, hash: location.hash }, { replace: true });
   }, [navigate, location.pathname, location.hash, location.search]);
+  const syncUrlRef = useRef(syncUrl);
+  syncUrlRef.current = syncUrl;
+
+  /* ------------------------------------------------------------------------
+   * One-page jump rail: scroll helpers, scrollspy, programmatic scroll lock
+   * ---------------------------------------------------------------------- */
+  const scrollChrome = useCallback(() => {
+    const bar = stickyBarRef.current;
+    if (bar) {
+      const workspaceTop = Number.parseFloat(window.getComputedStyle(bar).top) || 0;
+      // Deterministic compact toolbar height (22px identity + rail row + 7px padding/border):
+      // reading the live bar rect mid-transition would make scroll landing chase its 200ms ease.
+      const links = bar.querySelector<HTMLElement>('.numbers-jump-links');
+      const rail = bar.querySelector<HTMLElement>('.numbers-jump-rail');
+      const rowH = links?.getBoundingClientRect().height || rail?.getBoundingClientRect().height || 0;
+      const barH = rowH > 0 ? 22 + rowH + 7 : bar.getBoundingClientRect().height;
+      return { workspaceTop, barH, isStuck: true, hasBar: true };
+    }
+    const raw = window.getComputedStyle(document.documentElement).getPropertyValue('--workspace-h');
+    return { workspaceTop: Number.parseFloat(raw) || 34, barH: 0, isStuck: true, hasBar: false };
+  }, []);
+
+  const cancelSectionScroll = useCallback(() => {
+    const cancel = scrollCancelRef.current;
+    scrollCancelRef.current = null;
+    cancel?.();
+  }, []);
+  useEffect(() => () => cancelSectionScroll(), [cancelSectionScroll]);
+
+  const lockProgrammatic = useCallback((section: NumbersSection, ms = 1500) => {
+    const prev = programmaticLockRef.current;
+    if (prev) window.clearTimeout(prev.timer);
+    const timer = window.setTimeout(() => {
+      if (programmaticLockRef.current?.timer !== timer) return;
+      programmaticLockRef.current = null;
+      scheduleSpyRef.current?.();
+    }, ms);
+    programmaticLockRef.current = { section, timer };
+  }, []);
+
+  // Any direct user scroll input releases the lock so the scrollspy can take over again.
+  useEffect(() => {
+    const release = () => {
+      const cur = programmaticLockRef.current;
+      if (!cur) return;
+      programmaticLockRef.current = null;
+      window.clearTimeout(cur.timer);
+      scheduleSpyRef.current?.();
+    };
+    window.addEventListener('wheel', release, { passive: true });
+    window.addEventListener('touchstart', release, { passive: true });
+    window.addEventListener('pointerdown', release);
+    window.addEventListener('keydown', release);
+    return () => {
+      window.removeEventListener('wheel', release);
+      window.removeEventListener('touchstart', release);
+      window.removeEventListener('pointerdown', release);
+      window.removeEventListener('keydown', release);
+    };
+  }, []);
+
+  const scrollElementIntoView = useCallback((el: HTMLElement, behavior: ScrollBehavior = 'smooth') => {
+    const chrome = scrollChrome();
+    const top = sectionScrollTarget(
+      el.getBoundingClientRect().top + window.scrollY,
+      chrome.workspaceTop,
+      chrome.barH,
+      chrome.isStuck,
+      10,
+    );
+    window.scrollTo({ top, behavior: prefersReducedMotionNow() ? 'auto' : behavior });
+  }, [scrollChrome]);
+
+  const scrollToSectionStable = useCallback((section: NumbersSection) => {
+    if (typeof window === 'undefined') return;
+    cancelSectionScroll();
+    lockProgrammatic(section, 3200);
+    let cancelled = false;
+    let raf = 0;
+    let stable = 0;
+    let lastY = -1;
+    let ro: ResizeObserver | null = null;
+    let timer = 0;
+    const start = typeof performance !== 'undefined' ? performance.now() : 0;
+    const cleanup = () => {
+      if (cancelled && scrollCancelRef.current !== cleanup) return;
+      cancelled = true;
+      if (raf) cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.clearTimeout(timer);
+      window.removeEventListener('wheel', onUser);
+      window.removeEventListener('touchstart', onUser);
+      window.removeEventListener('pointerdown', onUser);
+      window.removeEventListener('keydown', onUser);
+      if (programmaticLockRef.current?.section === section) {
+        const cur = programmaticLockRef.current;
+        programmaticLockRef.current = null;
+        window.clearTimeout(cur.timer);
+      }
+      if (scrollCancelRef.current === cleanup) scrollCancelRef.current = null;
+      scheduleSpyRef.current?.();
+    };
+    const onUser = () => cleanup();
+    const apply = () => {
+      if (cancelled) return;
+      if (section === 'overview') {
+        window.scrollTo(0, 0);
+        stable = 3;
+      } else {
+        const el = document.getElementById(numbersSectionAnchor(section));
+        if (el) {
+          const chrome = scrollChrome();
+          const top = sectionScrollTarget(
+            el.getBoundingClientRect().top + window.scrollY,
+            chrome.workspaceTop,
+            chrome.barH,
+            chrome.isStuck,
+            10,
+          );
+          if (Math.abs(window.scrollY - top) > 1) window.scrollTo(0, top);
+          const loading = document.querySelector('.numbers-optimize-loading') != null;
+          const y = Math.round(window.scrollY);
+          if (!loading && Math.abs(y - Math.round(top)) <= 1 && y === lastY) stable += 1;
+          else stable = 0;
+          lastY = y;
+        }
+      }
+      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      if (stable >= 3 || now - start > 2800) { cleanup(); return; }
+      raf = requestAnimationFrame(apply);
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        if (cancelled) return;
+        if (raf) cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(apply);
+      });
+      ro.observe(document.documentElement);
+      if (document.body) ro.observe(document.body);
+    }
+    timer = window.setTimeout(() => cleanup(), 3400);
+    window.addEventListener('wheel', onUser, { passive: true });
+    window.addEventListener('touchstart', onUser, { passive: true });
+    window.addEventListener('pointerdown', onUser);
+    window.addEventListener('keydown', onUser);
+    scrollCancelRef.current = cleanup;
+    raf = requestAnimationFrame(apply);
+  }, [cancelSectionScroll, lockProgrammatic, scrollChrome]);
+
+  const handleJumpSection = useCallback((section: NumbersSection) => {
+    activeSectionRef.current = section;
+    setActiveSection(section);
+    const nextTab = numbersTabForSection(section);
+    if (tabRef.current !== nextTab) {
+      tabRef.current = nextTab;
+      syncUrlRef.current?.({ tab: nextTab });
+    }
+    const reduce = prefersReducedMotionNow();
+    lockProgrammatic(section, reduce ? 500 : 1700);
+    cancelSectionScroll();
+    if (section === 'overview') {
+      window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+      return;
+    }
+    const anchor = numbersSectionAnchor(section);
+    const el = document.getElementById(anchor);
+    if (!el) return;
+    scrollElementIntoView(el, 'smooth');
+    window.setTimeout(() => {
+      const target = document.getElementById(anchor);
+      if (target && document.contains(target)) target.focus({ preventScroll: true });
+    }, 0);
+  }, [cancelSectionScroll, lockProgrammatic, scrollElementIntoView]);
 
   // Canonicalize the URL once after applying any handoff (`pick=` → `scenario=` + `run=`).
   useEffect(() => {
@@ -898,19 +1114,24 @@ function NumbersCockpit({ id }: { id?: string }) {
     const url = readNumbersUrlState(location.search);
     tabRef.current = url.tab;
     rngRef.current = url.rng;
-    beatRef.current = url.beat;
-    setTab(url.tab);
-    if (url.tab === 'optimize') setOptimizeVisited(true);
-    if (url.tab === 'upgrade') setUpgradeVisited(true);
     if (url.target !== upgradeTargetRef.current) {
       upgradeTargetRef.current = url.target;
       setUpgradeTargetKey(url.target);
     }
     setReplayRng(url.rng);
-    if (url.beat != null) {
-      setReplaySeekSeq(url.beat);
+    if (url.beat !== replayBeatSeqRef.current) {
+      replayBeatSeqRef.current = url.beat;
+      setReplayBeatSeq(url.beat);
       setTimelineCursorSeq(url.beat);
-      setReplayRequest((n) => n + 1);
+      replayPlayingRef.current = false;
+      setReplayPlaying(false);
+    }
+    const request = readNumbersSectionRequest(location.search, location.hash);
+    const landing: NumbersSection = request.explicit ? request.section : 'overview';
+    if (activeSectionRef.current !== landing) {
+      activeSectionRef.current = landing;
+      setActiveSection(landing);
+      scrollToSectionStable(landing);
     }
     const runPatch = readRunOptionsPatchFromSearch(location.search);
     if (runPatch) {
@@ -949,7 +1170,7 @@ function NumbersCockpit({ id }: { id?: string }) {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search]);
+  }, [location.search, location.hash]);
 
   const result = useMemo(() => {
     if (!build) return null;
@@ -1052,6 +1273,87 @@ function NumbersCockpit({ id }: { id?: string }) {
     () => timelinePlan.beats.reduce((sum, beat) => sum + beat.durationMs, 0),
     [timelinePlan],
   );
+
+  // Unified stage: follows the selected RNG trace + shared playback state (same plan as ReplayPanel).
+  const replaySelection = useMemo(
+    () => (result ? replayTraceForMode(result, replayRng) : { trace: null, metrics: null }),
+    [result, replayRng],
+  );
+  const stageTrace = replaySelection.trace ?? expectedTrace;
+  const stagePlan: ReplayPlan = useMemo(
+    () => buildReplayPlan(stageTrace, { rngMode: replayRng, speed: replaySpeed }),
+    [stageTrace, replayRng, replaySpeed],
+  );
+  const stagePlanRef = useRef(stagePlan);
+  stagePlanRef.current = stagePlan;
+  const stageBeatIndex = findBeatIndexBySeq(stagePlan, replayBeatSeq);
+  const stageBeat = stagePlan.beats.length > 0 ? stagePlan.beats[stageBeatIndex] ?? null : null;
+  const activeBeatTurn = stageBeat?.turn ?? null;
+  const stageTurnPoint = activeBeatTurn != null && e
+    ? e.perTurn.find((pt) => pt.turn === activeBeatTurn) ?? null
+    : null;
+  const stageDurationMs = useMemo(
+    () => stagePlan.beats.reduce((sum, beat) => sum + beat.durationMs, 0),
+    [stagePlan],
+  );
+
+  const applyStageBeatSeq = useCallback((seq: number | null) => {
+    replayBeatSeqRef.current = seq;
+    setReplayBeatSeq(seq);
+  }, []);
+  const applyStagePlaying = useCallback((next: boolean) => {
+    replayPlayingRef.current = next;
+    setReplayPlaying(next);
+  }, []);
+  const seekStageBeatIndex = useCallback((index: number) => {
+    const p = stagePlanRef.current;
+    if (p.beats.length === 0) return;
+    const safe = replayClampBeatIndex(p, index);
+    applyStagePlaying(false);
+    const seq = p.beats[safe]!.seq;
+    if (replayBeatSeqRef.current !== seq) applyStageBeatSeq(seq);
+  }, [applyStageBeatSeq, applyStagePlaying]);
+  const handleStageTogglePlay = useCallback(() => {
+    const p = stagePlanRef.current;
+    if (p.beats.length === 0) return;
+    if (replayPlayingRef.current) {
+      applyStagePlaying(false);
+      return;
+    }
+    const idx = findBeatIndexBySeq(p, replayBeatSeqRef.current);
+    if (idx >= p.beats.length - 1) applyStageBeatSeq(p.beats[0]!.seq);
+    applyStagePlaying(true);
+  }, [applyStageBeatSeq, applyStagePlaying]);
+  const handleStageStepEvent = useCallback((delta: -1 | 1) => {
+    const p = stagePlanRef.current;
+    seekStageBeatIndex(findBeatIndexBySeq(p, replayBeatSeqRef.current) + delta);
+  }, [seekStageBeatIndex]);
+  const handleStageStepTurn = useCallback((delta: -1 | 1) => {
+    const p = stagePlanRef.current;
+    seekStageBeatIndex(replayStepTurnIndex(p, findBeatIndexBySeq(p, replayBeatSeqRef.current), delta));
+  }, [seekStageBeatIndex]);
+  const handleStageSeekTurn = useCallback((turn: number) => {
+    const idx = replaySeekTurnIndex(stagePlanRef.current, turn);
+    if (idx != null) seekStageBeatIndex(idx);
+  }, [seekStageBeatIndex]);
+  const handleStageRestart = useCallback(() => {
+    seekStageBeatIndex(0);
+  }, [seekStageBeatIndex]);
+  const handleSpeedChange = useCallback((next: ReplaySpeed) => {
+    const normalized = normalizeReplaySpeed(next);
+    replaySpeedRef.current = normalized;
+    setReplaySpeed(normalized);
+    saveReplaySpeed(normalized);
+  }, []);
+  const handleReplayBeatIndexChange = useCallback((_index: number, seq: number) => {
+    if (seq < 0 || replayBeatSeqRef.current === seq) return;
+    replayBeatSeqRef.current = seq;
+    setReplayBeatSeq(seq);
+  }, []);
+  const handleReplayPlayingChange = useCallback((next: boolean) => {
+    replayPlayingRef.current = next;
+    setReplayPlaying(next);
+  }, []);
   const replayPlanLike = useMemo<ReplayPlanLike>(() => ({
     hasTrace: timelinePlan.hasTrace,
     approxCount: timelinePlan.approxCount,
@@ -1191,14 +1493,14 @@ function NumbersCockpit({ id }: { id?: string }) {
     const key = scenarioKeyFromOptions(next, data, index);
     scenarioRef.current = key;
     setScenarioParam(key);
-    beatRef.current = null;
-    setReplaySeekSeq(null);
+    applyStageBeatSeq(null);
+    applyStagePlaying(false);
     setTimelineCursorSeq(null);
     syncUrl({ scenario: key, beat: null });
     if (build) {
       writeStoredNumbersScenario(build.id, { source: 'manual', options: next, label: next.scenarioId ?? next.scenario });
     }
-  }, [build, data, index, syncUrl]);
+  }, [applyStageBeatSeq, applyStagePlaying, build, data, index, syncUrl]);
 
   const handleSettingsChange = useCallback((next: SimOptions) => {
     setOptions(next);
@@ -1245,91 +1547,11 @@ function NumbersCockpit({ id }: { id?: string }) {
     scenarioRef.current = key;
     setScenarioParam(key);
     setScenarioPopoverOpen(false);
-    beatRef.current = null;
-    setReplaySeekSeq(null);
+    applyStageBeatSeq(null);
+    applyStagePlaying(false);
     setTimelineCursorSeq(null);
     syncUrl({ scenario: key, beat: null });
-  }, [build, options, data, index, syncUrl]);
-
-  // Sticky compact toolbar state + scroll-restore helper (used by changeTab).
-  const [stuck, setStuck] = useState(false);
-  const stuckRef = useRef(false);
-  stuckRef.current = stuck;
-  const pageRef = useRef<HTMLDivElement>(null);
-  const stickyBarRef = useRef<HTMLDivElement>(null);
-  const stickySentinelRef = useRef<HTMLSpanElement>(null);
-  const stickyScrollRestoreRef = useRef<{ cleanup: () => void; didScroll: boolean; lastWant: number } | null>(null);
-  const cancelStickyScrollRestore = useCallback(() => {
-    const cur = stickyScrollRestoreRef.current;
-    if (!cur) return;
-    stickyScrollRestoreRef.current = null;
-    cur.cleanup();
-  }, []);
-  useEffect(() => () => cancelStickyScrollRestore(), [cancelStickyScrollRestore]);
-
-  // Keep the compact toolbar stuck when switching tabs mid-scroll: shorter panels clamp
-  // naturally, while lazy Optimize/Upgrade chunks settle and the scroll position is restored.
-  const restoreScrollAfterTab = useCallback((target: number) => {
-    if (typeof window === 'undefined' || target <= 0) return;
-    cancelStickyScrollRestore();
-    const restore = { cleanup: () => {}, didScroll: false, lastWant: 0 };
-    const cancel = () => cancelStickyScrollRestore();
-    const apply = () => {
-      if (stickyScrollRestoreRef.current !== restore) return;
-      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const loading = document.querySelector('.numbers-optimize-loading') != null;
-      const want = Math.min(target, maxScroll);
-      if (want > 0 && Math.abs(window.scrollY - want) > 1) {
-        restore.didScroll = true;
-        restore.lastWant = want;
-        window.scrollTo(0, want);
-      }
-      if (maxScroll >= target && Math.abs(window.scrollY - target) <= 1) {
-        cancelStickyScrollRestore();
-        return;
-      }
-      // Shorter rendered panel with no lazy fallback pending: keep the natural clamp, stop waiting.
-      if (maxScroll < target && !loading) cancelStickyScrollRestore();
-    };
-    // A scroll we did not drive (user scrolling back / a shrinking panel) releases the restore.
-    const onScroll = () => {
-      if (!restore.didScroll) return;
-      if (Math.abs(window.scrollY - restore.lastWant) > 16) cancelStickyScrollRestore();
-    };
-    const cleanup = () => {
-      window.removeEventListener('wheel', cancel);
-      window.removeEventListener('touchstart', cancel);
-      window.removeEventListener('pointerdown', cancel);
-      window.removeEventListener('keydown', cancel);
-      window.removeEventListener('scroll', onScroll);
-      ro?.disconnect();
-      window.clearTimeout(timer);
-    };
-    restore.cleanup = cleanup;
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => apply()) : null;
-    ro?.observe(document.documentElement);
-    ro?.observe(document.body);
-    const timer = window.setTimeout(cancel, 12000);
-    window.addEventListener('wheel', cancel, { passive: true });
-    window.addEventListener('touchstart', cancel, { passive: true });
-    window.addEventListener('pointerdown', cancel);
-    window.addEventListener('keydown', cancel);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    stickyScrollRestoreRef.current = restore;
-    // Wait for the tab's first commit (and Suspense fallback) before judging layout height.
-    window.requestAnimationFrame(apply);
-  }, [cancelStickyScrollRestore]);
-
-  const changeTab = useCallback((nextTab: NumbersTab) => {
-    if (stuckRef.current && typeof window !== 'undefined' && window.scrollY > 2) {
-      restoreScrollAfterTab(window.scrollY);
-    }
-    tabRef.current = nextTab;
-    setTab(nextTab);
-    if (nextTab === 'optimize') setOptimizeVisited(true);
-    if (nextTab === 'upgrade') setUpgradeVisited(true);
-    syncUrl({ tab: nextTab });
-  }, [syncUrl, restoreScrollAfterTab]);
+  }, [applyStageBeatSeq, applyStagePlaying, build, options, data, index, syncUrl]);
 
   const handleUpgradeTargetChange = useCallback((key: string | null) => {
     upgradeTargetRef.current = key;
@@ -1344,26 +1566,25 @@ function NumbersCockpit({ id }: { id?: string }) {
   const openReplayAt = useCallback((_beatIndex: number, beat: ReplayBeat) => {
     rngRef.current = 'expected';
     setReplayRng('expected');
-    beatRef.current = beat.seq;
-    setReplaySeekSeq(beat.seq);
+    applyStageBeatSeq(beat.seq);
+    applyStagePlaying(false);
     setTimelineCursorSeq(beat.seq);
-    setReplayRequest((n) => n + 1);
+    activeSectionRef.current = 'timeline';
+    setActiveSection('timeline');
     tabRef.current = 'replay';
-    setTab('replay');
     syncUrl({ tab: 'replay', rng: 'expected', beat: beat.seq });
-  }, [syncUrl]);
+  }, [applyStageBeatSeq, applyStagePlaying, syncUrl]);
 
   const handleRngChange = useCallback((mode: ReplayRngMode) => {
     rngRef.current = mode;
     setReplayRng(mode);
+    applyStagePlaying(false);
     syncUrl({ rng: mode });
-  }, [syncUrl]);
+  }, [applyStagePlaying, syncUrl]);
 
   const handleReplayEventChange = useCallback((_beatIndex: number, seq: number) => {
     setTimelineCursorSeq(seq);
     if (tabRef.current !== 'replay') return;
-    if (beatRef.current === seq) return;
-    beatRef.current = seq;
     syncUrl({ beat: seq });
   }, [syncUrl]);
 
@@ -1378,13 +1599,93 @@ function NumbersCockpit({ id }: { id?: string }) {
     }, 30);
   }), [build, data, index, options]);
 
-  // Sticky compact toolbar: the tab strip is sticky under the workspace bar; a sentinel
+  // Sticky compact toolbar: the jump rail is sticky under the workspace bar; a sentinel
   // inside the strip at its top edge flips the compact state once the hero scrolls past.
-  const hasCreatures = !!build && build.party.some((s) => s.creatureId);
   const credit = sharedMetrics
     ? { ...sharedMetrics.damage, hasOverkill: sharedMetrics.damage.raw - sharedMetrics.damage.credited > 0.5 || sharedMetrics.damage.overkill > 0.5 }
     : null;
   const heroReady = hasCreatures && !!result && !!e && !!credit;
+
+  // Scrollspy: rAF-throttled scroll measurement over the in-page sections.
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return undefined;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (programmaticLockRef.current) return;
+      const els = Array.from(page.querySelectorAll<HTMLElement>('[data-numbers-section]'));
+      if (els.length === 0) return;
+      const scrollY = window.scrollY;
+      const rects = els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.dataset.numbersSection as NumbersSection, top: r.top + scrollY, bottom: r.bottom + scrollY };
+      });
+      const chrome = scrollChrome();
+      const offset = chrome.workspaceTop + (chrome.hasBar ? chrome.barH : 0) + 20;
+      const next = activeNumbersSection(
+        rects,
+        scrollY,
+        offset,
+        document.documentElement.scrollHeight,
+        window.innerHeight,
+      );
+      if (activeSectionRef.current === next) return;
+      activeSectionRef.current = next;
+      setActiveSection(next);
+      const nextTab = numbersTabForSection(next);
+      if (tabRef.current !== nextTab) {
+        tabRef.current = nextTab;
+        syncUrlRef.current?.({ tab: nextTab });
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    scheduleSpyRef.current = schedule;
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    ro?.observe(page);
+    for (const el of Array.from(page.querySelectorAll<HTMLElement>('[data-numbers-section]'))) ro?.observe(el);
+    schedule();
+    return () => {
+      scheduleSpyRef.current = null;
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      ro?.disconnect();
+    };
+  }, [build?.id, hasCreatures, heroReady, scrollChrome]);
+
+  // Keep the active jump link visible inside the horizontally scrollable rail (phones).
+  useEffect(() => {
+    const nav = jumpNavRef.current;
+    if (!nav) return;
+    const links = nav.querySelector<HTMLElement>('.numbers-jump-links');
+    const active = nav.querySelector<HTMLElement>('.numbers-jump-link.is-active');
+    if (!links || !active) return;
+    const lr = links.getBoundingClientRect();
+    const ar = active.getBoundingClientRect();
+    if (ar.left < lr.left + 2) {
+      links.scrollLeft = Math.max(0, links.scrollLeft - (lr.left - ar.left) - 8);
+    } else if (ar.right > lr.right - 2) {
+      links.scrollLeft = Math.min(links.scrollWidth - links.clientWidth, links.scrollLeft + (ar.right - lr.right) + 8);
+    }
+  }, [activeSection, stuck, hasCreatures, heroReady]);
+
+  // Deep-link landing (`?tab=replay|log|optimize|upgrade…`) once the page content is ready.
+  useEffect(() => {
+    if (initialScrollDoneRef.current || !build) return;
+    if (hasCreatures && !heroReady) return;
+    initialScrollDoneRef.current = true;
+    if (!initialRequest.explicit) return;
+    if (initialRequest.section === 'overview') {
+      window.scrollTo(0, 0);
+      return;
+    }
+    scrollToSectionStable(initialRequest.section);
+  }, [build, hasCreatures, heroReady, initialRequest, scrollToSectionStable]);
 
   useEffect(() => {
     const bar = stickyBarRef.current;
@@ -1515,27 +1816,20 @@ function NumbersCockpit({ id }: { id?: string }) {
   const dodgeCount = eventCounts?.dodges ?? 0;
   const approxEvents = eventCounts?.approxEvents ?? timelinePlan.approxCount;
 
-  const tabList: SegmentedTab[] = [
-    { id: 'breakdown', label: 'Breakdown', icon: <BarChart3 size={13} aria-hidden="true" /> },
-    { id: 'replay', label: 'Replay', icon: <Play size={13} aria-hidden="true" />, count: timelinePlan.beats.length || undefined },
-    { id: 'log', label: 'Log', icon: <FileText size={13} aria-hidden="true" />, count: e?.log.length ?? 0 },
-    { id: 'advisor', label: 'Advisor', icon: <Sparkles size={13} aria-hidden="true" />, count: measuredStrip.length || undefined },
-    { id: 'coverage', label: 'Coverage', icon: <ShieldAlert size={13} aria-hidden="true" />, count: coverageTiers ? `${coverageTiers.modeledPct}%` : undefined },
-    { id: 'optimize', label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" /> },
-    { id: 'upgrade', label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" /> },
-  ];
-
-  const tabPanelProps = (panelTab: NumbersTab) => ({
-    role: 'tabpanel' as const,
-    id: `numbers-panel-${panelTab}`,
-    'aria-labelledby': `numbers-tab-tab-${panelTab}`,
-    tabIndex: 0,
-    className: 'numbers-tab-panel obs-enter',
-  });
-
   const filteredLog = e
     ? (logQuery.trim() ? e.log.filter((line) => line.toLowerCase().includes(logQuery.trim().toLowerCase())) : e.log)
     : [];
+  const logPreview = previewList(filteredLog, LOG_PREVIEW_LIMIT, logExpanded);
+  const eventPreview = previewList(stagePlan.beats, EVENTS_PREVIEW_LIMIT, eventsExpanded);
+  const sourcePreview = e ? previewList(e.breakdown, SOURCES_PREVIEW_LIMIT, sourcesExpanded) : null;
+  const enemyPreview = previewList(enemyRows, ENEMIES_PREVIEW_LIMIT, enemiesExpanded);
+  const replayDeepSearch = writeNumbersUrlState({
+    tab: 'replay',
+    rng: replayRng,
+    beat: replayBeatSeq,
+    scenario: scenarioParam ?? undefined,
+    run: encodeRunOptionsParam(options),
+  });
 
   const heroAnimKey = e && result
     ? `${displayResolved.id}|${options.horizon}|${options.gearMode}|${options.scenario}|${options.scenarioId ?? ''}|${e.totalDamage}|${e.teamHpRemainingPct}`
@@ -1553,10 +1847,20 @@ function NumbersCockpit({ id }: { id?: string }) {
     teamHpRemainingPct: e.teamHpRemainingPct,
   }) : null;
 
-  // Embedded Optimize sub-tab: lazy-mounts on first visit and stays mounted (hidden) after
-  // switching tabs so config/results/pins and the candidate pool survive tab changes.
-  const optimizePanel = (optimizeVisited || tab === 'optimize') ? (
-    <div {...tabPanelProps('optimize')} hidden={tab !== 'optimize'}>
+  // Optimize + Upgrade are embedded one-page sections (lazy chunks, mounted once in place,
+  // never unmounted on jump/scroll so config, jobs, results, target and wizard state survive).
+  const optimizePanel = (
+    <section
+      id="numbers-panel-optimize"
+      data-numbers-section="optimize"
+      className="numbers-section numbers-optimize-section"
+      aria-labelledby="numbers-section-optimize"
+      tabIndex={-1}
+    >
+      <header className="numbers-section-head">
+        <h2 id="numbers-section-optimize"><FlaskConical size={13} aria-hidden="true" /> Optimize</h2>
+        <span className="numbers-section-meta">Run in place · no auto-apply</span>
+      </header>
       <Suspense fallback={<div className="numbers-optimize-loading" role="status">Loading optimizer…</div>}>
         <OptimizeWorkspace
           key={build.id}
@@ -1565,12 +1869,21 @@ function NumbersCockpit({ id }: { id?: string }) {
           onRouteStateConsumed={clearOptimizeHandoff}
         />
       </Suspense>
-    </div>
-  ) : null;
+    </section>
+  );
 
-  // Embedded Upgrade sub-tab: same lazy keep-alive behavior; target key is owned by the URL state.
-  const upgradePanel = (upgradeVisited || tab === 'upgrade') ? (
-    <div {...tabPanelProps('upgrade')} hidden={tab !== 'upgrade'}>
+  const upgradePanel = (
+    <section
+      id="numbers-panel-upgrade"
+      data-numbers-section="upgrade"
+      className="numbers-section numbers-upgrade-section"
+      aria-labelledby="numbers-section-upgrade"
+      tabIndex={-1}
+    >
+      <header className="numbers-section-head">
+        <h2 id="numbers-section-upgrade"><ArrowUpRight size={13} aria-hidden="true" /> Upgrade</h2>
+        <span className="numbers-section-meta">Target → Review plan → Apply</span>
+      </header>
       <Suspense fallback={<div className="numbers-optimize-loading" role="status">Loading upgrade planner…</div>}>
         <UpgradeWorkspace
           key={build.id}
@@ -1579,8 +1892,8 @@ function NumbersCockpit({ id }: { id?: string }) {
           onTargetKeyChange={handleUpgradeTargetChange}
         />
       </Suspense>
-    </div>
-  ) : null;
+    </section>
+  );
 
   // Scenario chip label: "Amalgam Gardens · RD 64 · Auto-picked ▾"
   const instabilityLevel = options.instability ?? 0;
@@ -1671,9 +1984,10 @@ function NumbersCockpit({ id }: { id?: string }) {
   ];
 
   return (
-    <div ref={pageRef} className={`numbers-page numbers-v4${stuck ? ' is-stuck' : ''}`}>
+    <div ref={pageRef} className={`numbers-page numbers-v4 numbers-onepage${stuck ? ' is-stuck' : ''}`}>
       <BuildWorkspaceNav build={build} />
       <div className="sim-page numbers-shell">
+        <section id="numbers-overview" data-numbers-section="overview" className="numbers-section numbers-overview" aria-label="Overview" tabIndex={-1}>
         {heroReady && (
           <div className="numbers-hero-id">
             {heroSpec && (
@@ -1797,7 +2111,7 @@ function NumbersCockpit({ id }: { id?: string }) {
             <div className="numbers-strip-warn">
               <AlertTriangle size={12} aria-hidden="true" />
               <span>{stripWarnings[0]}</span>
-              {result && <button type="button" className="link-btn" onClick={() => changeTab('coverage')}>Coverage</button>}
+              {result && <button type="button" className="link-btn" onClick={() => handleJumpSection('coverage')}>Coverage</button>}
             </div>
           )}
         </header>
@@ -1833,30 +2147,17 @@ function NumbersCockpit({ id }: { id?: string }) {
           </section>
         )}
 
-        {!hasCreatures ? (
-          <>
-            <div className="numbers-tabsbar numbers-tabsbar-v4">
-              <SegmentedTabs
-                tabs={tabList}
-                value={tab}
-                onChange={(next) => changeTab(parseNumbersTab(next))}
-                ariaLabel="Numbers sections"
-                idPrefix="numbers-tab"
-              />
-            </div>
-            {tab === 'optimize' ? optimizePanel : tab === 'upgrade' ? upgradePanel : (
-              <div {...tabPanelProps(tab)}>
-                <div className="sim-empty">
-                  <EmptyState icon={<Sparkles size={20} />} title="No creatures in this build yet" action={<Link to={`/build/${build.id}`} className="btn btn-primary">Open the workbench <ArrowRight size={14} /></Link>}>
-                    Add at least one creature in Edit.
-                  </EmptyState>
-                </div>
-              </div>
-            )}
-            {tab !== 'optimize' && optimizePanel}
-            {tab !== 'upgrade' && upgradePanel}
-          </>
-        ) : result && e && credit ? (
+        {!hasCreatures && (
+          <div className="sim-empty">
+            <EmptyState icon={<Sparkles size={20} />} title="No creatures in this build yet" action={<Link to={`/build/${build.id}`} className="btn btn-primary">Open the workbench <ArrowRight size={14} /></Link>}>
+              Add at least one creature in Edit.
+            </EmptyState>
+          </div>
+        )}
+        {hasCreatures && !(result && e && credit) && (
+          <p className="sim-muted numbers-sim-unavailable">Simulation unavailable for this build.</p>
+        )}
+        {hasCreatures && result && e && credit && (
           <>
             <div className="sim-stats numbers-hero numbers-hero-4" aria-label="Headline outcomes">
               {isClear ? (
@@ -1985,75 +2286,275 @@ function NumbersCockpit({ id }: { id?: string }) {
                 </span>
               </details>
             </div>
+          </>
+        )}
+        </section>
 
-            <div className={`numbers-tl-strip${stripWarnings.length > 0 ? ' has-warn' : ''}`} aria-label="Simulated sequence">
-              <span className="numbers-tl-strip-label">
-                <FlaskConical size={12} aria-hidden="true" /> Sequence
-              </span>
-              <span className="numbers-tl-strip-meta">
-                {timelinePlan.beats.length} event{timelinePlan.beats.length === 1 ? '' : 's'}
-                {timelinePlan.truncated ? ` captured (truncated at ${timelinePlan.traceLimit.toLocaleString('en-US')})` : ''}
-                {' · '}
-                {timelinePlan.truncated
-                  ? `${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} from outcome`
-                  : `${timelinePlan.turns.length || 1} turn${(timelinePlan.turns.length || 1) === 1 ? '' : 's'}`}
-                {approxEvents > 0 ? ` · ${approxEvents} approx` : ''} · {formatDurationMs(timelineDurationMs)}
-              </span>
-              <span className="numbers-tl-strip-actions">
-                <button
-                  type="button"
-                  className={`link-btn numbers-tl-view-btn${timelineOpen ? ' is-open' : ''}`}
-                  aria-expanded={timelineOpen}
-                  onClick={() => setTimelineOpen((v) => !v)}
-                >
-                  {timelineOpen ? 'Hide timeline' : 'View timeline'}
-                </button>
-                <button type="button" className="btn btn-sm btn-gold numbers-tl-open-btn" onClick={() => {
-                  const first = timelinePlan.beats[0];
-                  if (first) openReplayAt(0, first);
-                  else { tabRef.current = 'replay'; setTab('replay'); syncUrl({ tab: 'replay' }); }
-                }}>
-                  <Play size={12} aria-hidden="true" /> Open replay
-                </button>
-              </span>
+        {!hasCreatures && (
+          <>
+            <div className="numbers-jump-static">
+              <NumbersJumpRail sections={NUMBERS_JUMP_SECTIONS} active={activeSection} onJump={handleJumpSection} navRef={jumpNavRef} />
             </div>
-            {timelineOpen && (
-              <div className="numbers-timeline-disclosure">
-                <BattleTimeline
-                  plan={timelinePlan}
-                  currentBeatIndex={timelineCursorIndex}
-                  onSelectBeat={openReplayAt}
-                  onSelectTurn={(_turn, firstBeatIndex) => {
-                    const beat = timelinePlan.beats[firstBeatIndex];
-                    if (beat) openReplayAt(firstBeatIndex, beat);
-                  }}
-                  showLegend={false}
-                  compact
-                />
-              </div>
-            )}
+            {(['timeline', 'breakdown', 'advisor', 'coverage', 'log'] as const).map((section) => (
+              <section
+                key={section}
+                id={numbersSectionAnchor(section)}
+                data-numbers-section={section}
+                className="numbers-section numbers-empty-section"
+                aria-label={NUMBERS_JUMP_SECTIONS.find((s) => s.id === section)?.label ?? section}
+                tabIndex={-1}
+              >
+                <header className="numbers-section-head">
+                  <h2>{NUMBERS_JUMP_SECTIONS.find((s) => s.id === section)?.label ?? section}</h2>
+                </header>
+                <p className="sim-muted">No simulation yet — add creatures in Edit.</p>
+              </section>
+            ))}
+          </>
+        )}
 
+        {hasCreatures && result && e && credit && (
+          <>
             <NumbersStickyBar
-              tabs={tabList}
-              value={tab}
-              onChange={(next) => changeTab(parseNumbersTab(next))}
+              sections={NUMBERS_JUMP_SECTIONS}
+              activeSection={activeSection}
+              onJump={handleJumpSection}
               buildName={build.name}
               specId={heroSpec?.id ?? null}
               stats={stickyStats}
               compact={stuck}
               barRef={stickyBarRef}
               sentinelRef={stickySentinelRef}
+              navRef={jumpNavRef}
             />
 
-            {tab === 'breakdown' && (
-              <div {...tabPanelProps('breakdown')}>
-                <div className="numbers-breakdown-v4">
+            <section
+              id="numbers-panel-replay"
+              data-numbers-section="timeline"
+              className="numbers-section numbers-timeline-section"
+              aria-labelledby="numbers-section-timeline"
+              tabIndex={-1}
+            >
+              <div className={`numbers-tl-strip${stripWarnings.length > 0 ? ' has-warn' : ''}`} aria-label="Simulated sequence">
+                <span className="numbers-tl-strip-label">
+                  <FlaskConical size={12} aria-hidden="true" /> <span id="numbers-section-timeline">Timeline</span>
+                </span>
+                <span className="numbers-tl-strip-meta">
+                  {timelinePlan.beats.length} event{timelinePlan.beats.length === 1 ? '' : 's'}
+                  {timelinePlan.truncated ? ` captured (truncated at ${timelinePlan.traceLimit.toLocaleString('en-US')})` : ''}
+                  {' · '}
+                  {timelinePlan.truncated
+                    ? `${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} from outcome`
+                    : `${timelinePlan.turns.length || 1} turn${(timelinePlan.turns.length || 1) === 1 ? '' : 's'}`}
+                  {approxEvents > 0 ? ` · ${approxEvents} approx` : ''} · {formatDurationMs(timelineDurationMs)}
+                </span>
+                <span className="numbers-tl-strip-actions">
+                  <button
+                    type="button"
+                    className={`link-btn numbers-tl-view-btn${timelineOpen ? ' is-open' : ''}`}
+                    aria-expanded={timelineOpen}
+                    onClick={() => setTimelineOpen((v) => !v)}
+                  >
+                    {timelineOpen ? 'Hide timeline' : 'View timeline'}
+                  </button>
+                  <button type="button" className="btn btn-sm btn-gold numbers-tl-open-btn" onClick={() => {
+                    const first = stagePlan.beats[0];
+                    if (first) openReplayAt(0, first);
+                    else { tabRef.current = 'replay'; syncUrl({ tab: 'replay' }); }
+                    const detail = document.getElementById('numbers-replay-detail');
+                    if (detail) scrollElementIntoView(detail, 'smooth');
+                  }}>
+                    <Play size={12} aria-hidden="true" /> Open replay
+                  </button>
+                </span>
+              </div>
+              {timelineOpen && (
+                <div className="numbers-timeline-disclosure">
+                  <BattleTimeline
+                    plan={timelinePlan}
+                    currentBeatIndex={timelineCursorIndex}
+                    onSelectBeat={openReplayAt}
+                    onSelectTurn={(_turn, firstBeatIndex) => {
+                      const beat = timelinePlan.beats[firstBeatIndex];
+                      if (beat) openReplayAt(firstBeatIndex, beat);
+                    }}
+                    showLegend={false}
+                    compact
+                  />
+                </div>
+              )}
+
+              <div className="numbers-stage" data-testid="numbers-stage" aria-label="Timeline stage">
+                <div className="numbers-stage-head">
+                  <span className="numbers-stage-title"><Activity size={12} aria-hidden="true" /> Turn chart</span>
+                  <span className="numbers-stage-meta">
+                    peak {formatDamage(maxTurnDamage)} / turn
+                    {' · '}{stagePlan.beats.length} event{stagePlan.beats.length === 1 ? '' : 's'}
+                    {' · '}{stagePlan.turns.length || 1} turn{(stagePlan.turns.length || 1) === 1 ? '' : 's'}
+                    {stagePlan.approxCount > 0 ? ` · ${stagePlan.approxCount} approx` : ''}
+                    {' · '}{formatDurationMs(stageDurationMs)}
+                  </span>
+                  <span className="replay-sim-badge numbers-stage-sim">
+                    <FlaskConical size={11} aria-hidden="true" /> Simulated
+                  </span>
+                </div>
+                <TurnChart
+                  perTurn={e.perTurn}
+                  wavesTotal={wavesTotal}
+                  waveTurnNumbers={waveTurnNumbers}
+                  activeTurn={activeBeatTurn}
+                  compact
+                />
+                {stagePlan.beats.length > 0 ? (
+                  <>
+                    <div className="numbers-stage-transport">
+                      <ReplayControls
+                        plan={stagePlan}
+                        beatIndex={stageBeatIndex}
+                        playing={replayPlaying}
+                        speed={replaySpeed}
+                        totalTurns={turnsUsed}
+                        truncated={stagePlan.truncated}
+                        onTogglePlay={handleStageTogglePlay}
+                        onSeek={seekStageBeatIndex}
+                        onScrubStart={() => applyStagePlaying(false)}
+                        onStepEvent={handleStageStepEvent}
+                        onStepTurn={handleStageStepTurn}
+                        onRestart={handleStageRestart}
+                        onSpeedChange={handleSpeedChange}
+                      />
+                    </div>
+                    <div className="numbers-turn-chips" role="group" aria-label="Jump to turn">
+                      {stagePlan.turns.map((group) => {
+                        const isActive = activeBeatTurn === group.turn;
+                        return (
+                          <button
+                            key={`turn-${group.turn}-${group.firstBeatIndex}`}
+                            type="button"
+                            className={`numbers-turn-chip${isActive ? ' is-active' : ''}`}
+                            aria-pressed={isActive}
+                            aria-label={`Turn ${group.turn} — ${group.beatIndices.length} event${group.beatIndices.length === 1 ? '' : 's'}`}
+                            onClick={() => handleStageSeekTurn(group.turn)}
+                          >
+                            T{group.turn}<em>{group.beatIndices.length}</em>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {stageTurnPoint && activeBeatTurn != null && (
+                      <div className="numbers-stage-turn-detail" aria-label="Active turn detail">
+                        <span><b>T{activeBeatTurn}</b></span>
+                        <span>dmg {formatNumber(stageTurnPoint.damage)}</span>
+                        <span>taken {formatNumber(stageTurnPoint.damageTaken)}</span>
+                        <span>enemy HP {stageTurnPoint.enemyHpRemainingPct}%</span>
+                        <span>team HP {stageTurnPoint.teamHpRemainingPct}%</span>
+                      </div>
+                    )}
+                    <div className="numbers-event-strip" aria-label="Current replay event">
+                      <span className="numbers-event-pos">Event {stageBeatIndex + 1} / {stagePlan.beats.length}</span>
+                      <span className={`replay-kind-chip is-${stageBeat?.tone ?? 'neutral'}`}>{stageBeat?.kind ?? 'event'}</span>
+                      <span className="numbers-event-text">{stageBeat?.label ?? '—'}</span>
+                      {stageBeat?.source && <span className="replay-source">Source: {stageBeat.source}</span>}
+                      {stageBeat?.note && !stageBeat.causalKind && (
+                        <span className="replay-source">Note: {renderStatusText(stageBeat.note, { iconSize: 12 })}</span>
+                      )}
+                      {stageBeat?.approx && <span className="numbers-event-approx">approx</span>}
+                    </div>
+                  </>
+                ) : (
+                  <p className="sim-muted">No replay events captured for this run.</p>
+                )}
+              </div>
+
+              <div id="numbers-replay-detail" className="numbers-replay-detail numbers-replay-tab">
+                <div className="numbers-replay-topbar">
+                  <span className="numbers-replay-detail-title">Replay detail</span>
+                  <Link to={`/build/${build.id}/replay${replayDeepSearch}`} className="link-btn numbers-replay-deeplink">
+                    Open full-page replay
+                  </Link>
+                </div>
+                <ReplayPanel
+                  result={result}
+                  trace={expectedTrace}
+                  resolved={displayResolved}
+                  onLoadFullTrace={loadFullReplayTrace}
+                  rngMode={replayRng}
+                  onRngModeChange={handleRngChange}
+                  beatIndex={stageBeatIndex}
+                  playing={replayPlaying}
+                  speed={replaySpeed}
+                  onBeatIndexChange={handleReplayBeatIndexChange}
+                  onPlayingChange={handleReplayPlayingChange}
+                  onSpeedChange={handleSpeedChange}
+                  title={null}
+                  scenarioLabel={summary.label}
+                  buildName={build.name || 'Saved build'}
+                  onAssumptions={() => handleJumpSection('coverage')}
+                  onEventChange={handleReplayEventChange}
+                />
+              </div>
+
+              <div className="sim-panel numbers-events-panel" aria-label="Replay events list">
+                <div className="numbers-panel-head">
+                  <h2>Events</h2>
+                  <span className="numbers-panel-meta">{stagePlan.beats.length} events · click to seek</span>
+                </div>
+                {stagePlan.beats.length === 0 ? (
+                  <p className="sim-muted">No events recorded for this run.</p>
+                ) : (
+                  <>
+                    <ol className="numbers-events-list">
+                      {eventPreview.items.map((beat, i) => (
+                        <li key={`ev-${beat.seq}`}>
+                          <button
+                            type="button"
+                            className={`numbers-events-row${i === stageBeatIndex ? ' is-active' : ''}`}
+                            aria-current={i === stageBeatIndex ? 'true' : undefined}
+                            onClick={() => seekStageBeatIndex(i)}
+                          >
+                            <span className="numbers-events-turn">T{beat.turn}</span>
+                            <span className={`numbers-events-kind is-${beat.tone}`}>{beat.kind}</span>
+                            <span className="numbers-events-label">{beat.label}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                    {eventPreview.canExpand && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost numbers-show-more"
+                        aria-expanded={eventsExpanded}
+                        onClick={() => setEventsExpanded((v) => !v)}
+                      >
+                        {eventsExpanded ? 'Show fewer' : `Show all ${eventPreview.total} events`}
+                        <ChevronDown size={12} aria-hidden="true" className={eventsExpanded ? 'is-open' : undefined} />
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+
+            <section
+              id="numbers-panel-breakdown"
+              data-numbers-section="breakdown"
+              className="numbers-section numbers-breakdown-section"
+              aria-labelledby="numbers-section-breakdown"
+              tabIndex={-1}
+            >
+              <header className="numbers-section-head">
+                <h2 id="numbers-section-breakdown"><BarChart3 size={13} aria-hidden="true" /> Breakdown</h2>
+                <span className="numbers-section-meta">
+                  {isClear ? `${wavesCleared}/${wavesTotal} wave${wavesTotal === 1 ? '' : 's'}` : 'Dummy'} · {e.breakdown.length} source{e.breakdown.length === 1 ? '' : 's'}
+                </span>
+              </header>
+              <div className="numbers-breakdown-v4">
                   <section className="sim-panel numbers-chart-panel" aria-label="Damage and HP by turn">
                     <div className="numbers-panel-head">
                       <h2>Turn chart</h2>
                       <span className="numbers-panel-meta">peak {formatDamage(maxTurnDamage)} / turn</span>
                     </div>
-                    <TurnChart perTurn={e.perTurn} wavesTotal={wavesTotal} waveTurnNumbers={waveTurnNumbers} />
+                    <TurnChart perTurn={e.perTurn} wavesTotal={wavesTotal} waveTurnNumbers={waveTurnNumbers} activeTurn={activeBeatTurn} />
                     <details className="numbers-details numbers-turn-details">
                       <summary>Turn table</summary>
                       <div className="sim-table-wrap">
@@ -2070,7 +2571,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                             {e.perTurn.map((pt, idx) => {
                               const turnWave = wavesTotal > 1 ? waveTurnNumbers[idx] : null;
                               return (
-                                <tr key={pt.turn}>
+                                <tr key={pt.turn} className={pt.turn === activeBeatTurn ? 'is-active' : undefined}>
                                   <td>{pt.turn}</td>
                                   {wavesTotal > 1 && <td>{turnWave != null ? `Wave ${turnWave}` : '—'}</td>}
                                   <td className="num">{formatNumber(pt.damage)}</td>
@@ -2193,7 +2694,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                             ariaLabel="Damage composition by top sources"
                           />
                           <div className="numbers-breakdown">
-                            {e.breakdown.slice(0, 10).map((b) => (
+                            {(sourcePreview?.items ?? e.breakdown.slice(0, SOURCES_PREVIEW_LIMIT)).map((b) => (
                               <div className="sim-bar-row" key={b.source}>
                                 <span className="sim-bar-label">
                                   {b.source}
@@ -2204,6 +2705,17 @@ function NumbersCockpit({ id }: { id?: string }) {
                               </div>
                             ))}
                           </div>
+                          {sourcePreview?.canExpand && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost numbers-show-more"
+                              aria-expanded={sourcesExpanded}
+                              onClick={() => setSourcesExpanded((v) => !v)}
+                            >
+                              {sourcesExpanded ? 'Show fewer' : `Show all ${sourcePreview.total} sources`}
+                              <ChevronDown size={12} aria-hidden="true" className={sourcesExpanded ? 'is-open' : undefined} />
+                            </button>
+                          )}
                         </>
                       )}
                     </section>
@@ -2292,7 +2804,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                         <span className="numbers-panel-meta">{enemyRows.length} · HP {formatDamage(encounterHp)}</span>
                       </div>
                       <div className="numbers-enemy-visual" role="list">
-                        {enemyRows.map((row) => (
+                        {enemyPreview.items.map((row) => (
                           <div className="numbers-enemy-row" role="listitem" key={row.key}>
                             <MiniEnemyArt row={row} />
                             <span className="numbers-enemy-name">
@@ -2310,6 +2822,17 @@ function NumbersCockpit({ id }: { id?: string }) {
                           </div>
                         ))}
                       </div>
+                      {enemyPreview.canExpand && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost numbers-show-more"
+                          aria-expanded={enemiesExpanded}
+                          onClick={() => setEnemiesExpanded((v) => !v)}
+                        >
+                          {enemiesExpanded ? 'Show fewer' : `Show all ${enemyPreview.total} enemies`}
+                          <ChevronDown size={12} aria-hidden="true" className={enemiesExpanded ? 'is-open' : undefined} />
+                        </button>
+                      )}
                       <details className="numbers-details">
                         <summary>Enemy table &amp; scenario notes</summary>
                         {enemyStatsNote && <p className="numbers-detail-note">{renderStatusText(enemyStatsNote, { iconSize: 13 })}</p>}
@@ -2338,79 +2861,178 @@ function NumbersCockpit({ id }: { id?: string }) {
                     </section>
                   )}
                 </div>
-              </div>
-            )}
+            </section>
 
-            {tab === 'replay' && (() => {
-              const replayDeepSearch = writeNumbersUrlState({
-                tab: 'replay',
-                rng: replayRng,
-                beat: replaySeekSeq,
-                scenario: scenarioParam ?? undefined,
-                run: encodeRunOptionsParam(options),
-              });
-              return (
-                <div {...tabPanelProps('replay')} className="numbers-tab-panel obs-enter numbers-replay-tab">
-                  <div className="numbers-replay-topbar">
-                    <Link to={`/build/${build.id}/replay${replayDeepSearch}`} className="link-btn numbers-replay-deeplink">
-                      Open full-page replay
+            <section
+              id="numbers-panel-advisor"
+              data-numbers-section="advisor"
+              className="numbers-section numbers-advisor-section"
+              aria-label="Advisor"
+              tabIndex={-1}
+            >
+              <div className="numbers-advisor-strip" data-measured-count={measuredStrip.length}>
+                <div className="numbers-advisor-head">
+                  <div className="numbers-advisor-title">
+                    <h2>Advisor</h2>
+                    <span className="numbers-advisor-sub">Measured from this run.</span>
+                  </div>
+                  <div className="numbers-advisor-head-links">
+                    {lowCoverage && (
+                      <button type="button" className="link-btn numbers-advisor-shortcut" onClick={() => handleJumpSection('coverage')}>
+                        Coverage {coverageTiers?.modeledPct ?? 0}% · {coverageTiers?.unmodeled ?? 0} unmodeled →
+                      </button>
+                    )}
+                    <Link to={`/build/${build.id}`} state={{ openAdvisor: true }} className="link-btn numbers-advisor-open">
+                      Open Advisor in Edit
                     </Link>
                   </div>
-                  <ReplayPanel
-                    key={`replay-${replayRequest}`}
-                    result={result}
-                    trace={expectedTrace}
-                    resolved={displayResolved}
-                    onLoadFullTrace={loadFullReplayTrace}
-                    rngMode={replayRng}
-                    onRngModeChange={handleRngChange}
-                    initialEventSeq={replaySeekSeq}
-                    title={null}
-                    scenarioLabel={summary.label}
-                    buildName={build.name || 'Saved build'}
-                    onAssumptions={() => changeTab('coverage')}
-                    onEventChange={handleReplayEventChange}
-                  />
                 </div>
-              );
-            })()}
+                {measuredStrip.length === 0 ? (
+                  <p className="numbers-advisor-none"><CheckCircle2 size={12} aria-hidden="true" /> No measured red flags in this run.</p>
+                ) : (
+                  <ul className="numbers-advisor-list">
+                    {measuredStrip.map((item) => (
+                      <li key={item.id} className={`numbers-advisor-item is-${item.priority}`} data-advisor-item-id={item.id}>
+                        <div className="numbers-advisor-item-top">
+                          <strong>{item.title}</strong>
+                          <span className={`sim-badge ${item.priority === 'high' ? 'is-bad' : item.priority === 'medium' ? 'is-warn' : 'is-info'}`}>
+                            {item.priority === 'high' ? 'High' : item.priority === 'medium' ? 'Medium' : 'Low'}
+                          </span>
+                        </div>
+                        <p className="numbers-advisor-reason">{renderStatusText(item.reason, { iconSize: 13 })}</p>
+                        {item.evidence.benchmark && (
+                          <InfoTip
+                            plain
+                            content={item.evidence.benchmark.settings}
+                            label="Benchmark settings"
+                            triggerClassName="numbers-advisor-bench"
+                          >
+                            {item.evidence.benchmark.name}{item.evidence.benchmark.summary ? ` · ${item.evidence.benchmark.summary}` : ''}
+                          </InfoTip>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
 
-            {tab === 'log' && (
-              <div {...tabPanelProps('log')}>
-                <section className="sim-panel numbers-log-panel" aria-label="Simulated turn log">
-                  <div className="numbers-log-head">
-                    <div>
-                      <h2>Turn log</h2>
-                      <p className="numbers-log-meta">Expected · {filteredLog.length} of {e.log.length} lines</p>
-                    </div>
-                    <div className="search-field numbers-log-search">
-                      <Search size={14} aria-hidden="true" />
-                      <input
-                        type="search"
-                        value={logQuery}
-                        onChange={(ev) => setLogQuery(ev.target.value)}
-                        placeholder="Filter log…"
-                        aria-label="Filter simulated turn log"
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                      {logQuery && (
-                        <button type="button" className="search-clear" onClick={() => setLogQuery('')} aria-label="Clear log filter">
-                          <X size={13} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
+            <section
+              id="numbers-panel-coverage"
+              data-numbers-section="coverage"
+              className="numbers-section numbers-coverage-tab"
+              aria-labelledby="numbers-section-coverage"
+              tabIndex={-1}
+            >
+              <header className="numbers-section-head">
+                <h2 id="numbers-section-coverage"><ShieldAlert size={13} aria-hidden="true" /> Coverage</h2>
+                <span className="numbers-section-meta">
+                  player {coverageTiers?.modeledPct ?? 0}% modeled{enemyCoverageTiers ? ` · enemy ${enemyCoverageTiers.modeledPct}%` : ''}
+                </span>
+              </header>
+              {(scenarioWarnings.length > 0 || scenarioUnmodeled.length > 0) && (
+                <details className="numbers-details numbers-scenario-notes">
+                  <summary>Scenario warnings &amp; notes ({scenarioWarnings.length + scenarioUnmodeled.length})</summary>
+                  <ul className="sim-cov-list">
+                    {scenarioWarnings.map((warning, i) => <li key={`sw-${i}`}><strong>Warning</strong> — {warning}</li>)}
+                    {scenarioUnmodeled.map((note, i) => <li key={`su-${i}`}><strong>Note</strong> — {note}</li>)}
+                  </ul>
+                </details>
+              )}
+              <div className="sim-panel numbers-cov-panel" aria-label="Player modeled coverage">
+                <div className="numbers-panel-head">
+                  <h2>Player coverage</h2>
+                  <span className="numbers-panel-meta">{coverageTiers?.modeledPct ?? 0}% modeled</span>
+                </div>
+                {coverageTiers && <CoverageStackedBar tiers={coverageTiers} label="Player coverage" />}
+                <CoverageTierStats coverage={result.coverage} />
+                <details className="numbers-details">
+                  <summary>Entries, gaps &amp; assumption IDs</summary>
+                  <CoverageDetailLists coverage={result.coverage} />
+                </details>
+              </div>
+              {showEnemyCoverage && enemyCoverage && enemyCoverageTiers && (
+                <div className="sim-panel numbers-cov-panel numbers-enemy-coverage" aria-label="Enemy modeled coverage">
+                  <div className="numbers-panel-head">
+                    <h2>Enemy coverage</h2>
+                    <span className="numbers-panel-meta">{enemyCoverageTiers.modeledPct}% modeled</span>
                   </div>
-                  {filteredLog.length === 0 ? (
-                    <p className="sim-muted numbers-log-empty">
-                      {e.log.length === 0 ? 'No log lines recorded.' : 'No log lines match.'}
-                    </p>
-                  ) : (
+                  <CoverageStackedBar tiers={enemyCoverageTiers} label="Enemy coverage" />
+                  <CoverageTierStats coverage={enemyCoverage} />
+                  <details className="numbers-details">
+                    <summary>Enemy entries &amp; assumptions</summary>
+                    <CoverageDetailLists coverage={enemyCoverage} scope="enemy" />
+                  </details>
+                </div>
+              )}
+              <details className="numbers-details numbers-formula-panel">
+                <summary>Modeled formulas &amp; assumptions ({formulaAssumptions.length})</summary>
+                <div className="numbers-formula-how" aria-label="Formula reference in Codex">
+                  <span className="numbers-formula-how-label">How?</span>
+                  <a href={formulaCodexHref('attack-damage')}>Attack damage</a>
+                  <a href={formulaCodexHref('crit-chance')}>Critical hit chance</a>
+                  <a href={formulaCodexHref('crit-bonus')}>Critical damage bonus</a>
+                  <a href={formulaCodexHref('crit-expected-multiplier')}>Expected crit multiplier</a>
+                  <a href={formulaCodexHref('dodge-chance')}>Dodge chance</a>
+                  <a href="#/codex?tab=formulas">All formulas</a>
+                </div>
+                {formulaAssumptions.length === 0 ? (
+                  <p className="sim-muted">No extra formula assumptions recorded.</p>
+                ) : (
+                  <ul className="numbers-formula-list">
+                    {formulaAssumptions.map((line, i) => <li key={i}>{line}</li>)}
+                  </ul>
+                )}
+              </details>
+            </section>
+
+            <section
+              id="numbers-panel-log"
+              data-numbers-section="log"
+              className="numbers-section numbers-log-section"
+              aria-labelledby="numbers-section-log"
+              tabIndex={-1}
+            >
+              <header className="numbers-section-head">
+                <h2 id="numbers-section-log"><FileText size={13} aria-hidden="true" /> Log</h2>
+                <span className="numbers-section-meta">{e.log.length} lines · Expected</span>
+              </header>
+              <div className="sim-panel numbers-log-panel" aria-label="Simulated turn log">
+                <div className="numbers-log-head">
+                  <div>
+                    <h2>Turn log</h2>
+                    <p className="numbers-log-meta">Expected · {filteredLog.length} of {e.log.length} lines</p>
+                  </div>
+                  <div className="search-field numbers-log-search">
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={logQuery}
+                      onChange={(ev) => setLogQuery(ev.target.value)}
+                      placeholder="Filter log…"
+                      aria-label="Filter simulated turn log"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    {logQuery && (
+                      <button type="button" className="search-clear" onClick={() => setLogQuery('')} aria-label="Clear log filter">
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {filteredLog.length === 0 ? (
+                  <p className="sim-muted numbers-log-empty">
+                    {e.log.length === 0 ? 'No log lines recorded.' : 'No log lines match.'}
+                  </p>
+                ) : (
+                  <>
                     <div className="sim-log numbers-log-view" role="log" aria-label="Simulated turn log lines">
-                      {filteredLog.map((line, i) => {
+                      {logPreview.items.map((line, i) => {
                         const m = /^(T\d+)\s+([\s\S]*)$/.exec(line);
+                        const active = isLogLineActiveTurn(line, activeBeatTurn);
                         return (
-                          <div className="numbers-log-line" key={`${i}-${line.slice(0, 24)}`}>
+                          <div className={`numbers-log-line${active ? ' is-active-turn' : ''}`} key={`${i}-${line.slice(0, 24)}`}>
                             {m ? (
                               <>
                                 <span className="numbers-log-turn">{m[1]}</span>
@@ -2423,128 +3045,30 @@ function NumbersCockpit({ id }: { id?: string }) {
                         );
                       })}
                     </div>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {tab === 'advisor' && (
-              <div {...tabPanelProps('advisor')}>
-                <section className="numbers-advisor-strip" aria-label="Advisor measured next steps" data-measured-count={measuredStrip.length}>
-                  <div className="numbers-advisor-head">
-                    <div className="numbers-advisor-title">
-                      <h2>Advisor</h2>
-                      <span className="numbers-advisor-sub">Measured from this run.</span>
-                    </div>
-                    <div className="numbers-advisor-head-links">
-                      {lowCoverage && (
-                        <button type="button" className="link-btn numbers-advisor-shortcut" onClick={() => changeTab('coverage')}>
-                          Coverage {coverageTiers?.modeledPct ?? 0}% · {coverageTiers?.unmodeled ?? 0} unmodeled →
-                        </button>
-                      )}
-                      <Link to={`/build/${build.id}`} state={{ openAdvisor: true }} className="link-btn numbers-advisor-open">
-                        Open Advisor in Edit
-                      </Link>
-                    </div>
-                  </div>
-                  {measuredStrip.length === 0 ? (
-                    <p className="numbers-advisor-none"><CheckCircle2 size={12} aria-hidden="true" /> No measured red flags in this run.</p>
-                  ) : (
-                    <ul className="numbers-advisor-list">
-                      {measuredStrip.map((item) => (
-                        <li key={item.id} className={`numbers-advisor-item is-${item.priority}`} data-advisor-item-id={item.id}>
-                          <div className="numbers-advisor-item-top">
-                            <strong>{item.title}</strong>
-                            <span className={`sim-badge ${item.priority === 'high' ? 'is-bad' : item.priority === 'medium' ? 'is-warn' : 'is-info'}`}>
-                              {item.priority === 'high' ? 'High' : item.priority === 'medium' ? 'Medium' : 'Low'}
-                            </span>
-                          </div>
-                          <p className="numbers-advisor-reason">{renderStatusText(item.reason, { iconSize: 13 })}</p>
-                          {item.evidence.benchmark && (
-                            <InfoTip
-                              plain
-                              content={item.evidence.benchmark.settings}
-                              label="Benchmark settings"
-                              triggerClassName="numbers-advisor-bench"
-                            >
-                              {item.evidence.benchmark.name}{item.evidence.benchmark.summary ? ` · ${item.evidence.benchmark.summary}` : ''}
-                            </InfoTip>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {tab === 'coverage' && (
-              <div {...tabPanelProps('coverage')} className="numbers-tab-panel obs-enter numbers-coverage-tab">
-                {(scenarioWarnings.length > 0 || scenarioUnmodeled.length > 0) && (
-                  <details className="numbers-details numbers-scenario-notes">
-                    <summary>Scenario warnings &amp; notes ({scenarioWarnings.length + scenarioUnmodeled.length})</summary>
-                    <ul className="sim-cov-list">
-                      {scenarioWarnings.map((warning, i) => <li key={`sw-${i}`}><strong>Warning</strong> — {warning}</li>)}
-                      {scenarioUnmodeled.map((note, i) => <li key={`su-${i}`}><strong>Note</strong> — {note}</li>)}
-                    </ul>
-                  </details>
+                    {logPreview.canExpand && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost numbers-show-more"
+                        aria-expanded={logExpanded}
+                        onClick={() => setLogExpanded((v) => !v)}
+                      >
+                        {logExpanded ? 'Show fewer' : `Show all ${logPreview.total} lines`}
+                        <ChevronDown size={12} aria-hidden="true" className={logExpanded ? 'is-open' : undefined} />
+                      </button>
+                    )}
+                  </>
                 )}
-                <section className="sim-panel numbers-cov-panel" aria-label="Player modeled coverage">
-                  <div className="numbers-panel-head">
-                    <h2>Player coverage</h2>
-                    <span className="numbers-panel-meta">{coverageTiers?.modeledPct ?? 0}% modeled</span>
-                  </div>
-                  {coverageTiers && <CoverageStackedBar tiers={coverageTiers} label="Player coverage" />}
-                  <CoverageTierStats coverage={result.coverage} />
-                  <details className="numbers-details">
-                    <summary>Entries, gaps &amp; assumption IDs</summary>
-                    <CoverageDetailLists coverage={result.coverage} />
-                  </details>
-                </section>
-                {showEnemyCoverage && enemyCoverage && enemyCoverageTiers && (
-                  <section className="sim-panel numbers-cov-panel numbers-enemy-coverage" aria-label="Enemy modeled coverage">
-                    <div className="numbers-panel-head">
-                      <h2>Enemy coverage</h2>
-                      <span className="numbers-panel-meta">{enemyCoverageTiers.modeledPct}% modeled</span>
-                    </div>
-                    <CoverageStackedBar tiers={enemyCoverageTiers} label="Enemy coverage" />
-                    <CoverageTierStats coverage={enemyCoverage} />
-                    <details className="numbers-details">
-                      <summary>Enemy entries &amp; assumptions</summary>
-                      <CoverageDetailLists coverage={enemyCoverage} scope="enemy" />
-                    </details>
-                  </section>
-                )}
-                <details className="numbers-details numbers-formula-panel">
-                  <summary>Modeled formulas &amp; assumptions ({formulaAssumptions.length})</summary>
-                  <div className="numbers-formula-how" aria-label="Formula reference in Codex">
-                    <span className="numbers-formula-how-label">How?</span>
-                    <a href={formulaCodexHref('attack-damage')}>Attack damage</a>
-                    <a href={formulaCodexHref('crit-chance')}>Critical hit chance</a>
-                    <a href={formulaCodexHref('crit-bonus')}>Critical damage bonus</a>
-                    <a href={formulaCodexHref('crit-expected-multiplier')}>Expected crit multiplier</a>
-                    <a href={formulaCodexHref('dodge-chance')}>Dodge chance</a>
-                    <a href="#/codex?tab=formulas">All formulas</a>
-                  </div>
-                  {formulaAssumptions.length === 0 ? (
-                    <p className="sim-muted">No extra formula assumptions recorded.</p>
-                  ) : (
-                    <ul className="numbers-formula-list">
-                      {formulaAssumptions.map((line, i) => <li key={i}>{line}</li>)}
-                    </ul>
-                  )}
-                </details>
               </div>
-            )}
-
-            {optimizePanel}
-            {upgradePanel}
-
-            <div className="row-wrap numbers-foot-links">
-              <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} aria-hidden="true" /> Playbook</Link>
-            </div>
+            </section>
           </>
-        ) : null}
+        )}
+
+        {optimizePanel}
+        {upgradePanel}
+
+        <div className="row-wrap numbers-foot-links">
+          <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} aria-hidden="true" /> Playbook</Link>
+        </div>
       </div>
 
       <ScenarioPickerModal

@@ -5,25 +5,15 @@ import type { DataIndexes, PartySlot } from '../../lib/types';
 import {
   NumbersStickyBar, buildIdentityClass, buildIdentityGoal, numbersStickyStats, type NumbersStickyStats,
 } from './numbersSticky';
-import type { SegmentedTab } from '../../components/obsidian';
-
-const TABS: SegmentedTab[] = [
-  { id: 'breakdown', label: 'Breakdown' },
-  { id: 'replay', label: 'Replay' },
-  { id: 'log', label: 'Log' },
-  { id: 'advisor', label: 'Advisor' },
-  { id: 'coverage', label: 'Coverage' },
-  { id: 'optimize', label: 'Optimize' },
-  { id: 'upgrade', label: 'Upgrade' },
-];
+import { NUMBERS_JUMP_SECTIONS, type NumbersSection } from './numbersOnePage';
 
 const STATS: NumbersStickyStats = { damage: '5.52k', turns: '1 turn', survivability: '62.1%', turnsStrong: true };
 
 function renderBar(compact: boolean, patch: Record<string, unknown> = {}) {
   return renderToStaticMarkup(createElement(NumbersStickyBar, {
-    tabs: TABS,
-    value: 'breakdown',
-    onChange: () => {},
+    sections: NUMBERS_JUMP_SECTIONS,
+    activeSection: 'breakdown' as NumbersSection,
+    onJump: () => {},
     buildName: 'Hell Knight — Infernal Vanguard',
     specId: 'spec:hell-knight',
     stats: STATS,
@@ -71,28 +61,47 @@ describe('Numbers sticky compact toolbar helpers', () => {
   });
 });
 
-describe('NumbersStickyBar markup', () => {
-  it('renders one 7-tab tablist with the sentinel hook and hidden compact identity at scroll top', () => {
+describe('Numbers jump toolbar markup (one-page, no tab strip)', () => {
+  it('renders a scrollspy anchor rail instead of a tablist, with the sentinel hook and hidden compact identity at scroll top', () => {
     const html = renderBar(false);
-    expect(html).toContain('numbers-tabsbar numbers-tabsbar-v4 numbers-sticky-bar');
+    expect(html).toContain('numbers-sticky-bar numbers-jump-bar');
     expect(html).not.toContain('numbers-sticky-bar is-compact');
     expect(html).toContain('data-compact="false"');
-    expect((html.match(/role="tablist"/g) || []).length).toBe(1);
-    expect((html.match(/role="tab"/g) || []).length).toBe(7);
-    const ids = [...html.matchAll(/id="(numbers-tab-tab-[a-z]+)"/g)].map((m) => m[1]);
-    expect(ids).toEqual([
-      'numbers-tab-tab-breakdown', 'numbers-tab-tab-replay', 'numbers-tab-tab-log', 'numbers-tab-tab-advisor',
-      'numbers-tab-tab-coverage', 'numbers-tab-tab-optimize', 'numbers-tab-tab-upgrade',
-    ]);
-    expect(html).toContain('aria-selected="true"');
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tab"');
+    expect(html).not.toContain('aria-selected');
+    expect(html).not.toContain('numbers-tabsbar');
+    expect((html.match(/<nav /g) || []).length).toBe(1);
+    expect(html).toContain('aria-label="Numbers sections"');
+    expect((html.match(/data-numbers-jump="/g) || []).length).toBe(NUMBERS_JUMP_SECTIONS.length);
+    expect(html).toContain('href="#numbers-overview"');
+    expect(html).toContain('href="#numbers-panel-replay"');
+    expect(html).toContain('href="#numbers-panel-breakdown"');
+    expect(html).toContain('href="#numbers-panel-log"');
+    expect(html).toContain('href="#numbers-panel-optimize"');
+    expect(html).toContain('href="#numbers-panel-upgrade"');
+    for (const label of ['Overview', 'Timeline', 'Breakdown', 'Advisor', 'Coverage', 'Log', 'Optimize', 'Upgrade']) {
+      expect(html).toContain(`>${label}</a>`);
+    }
     expect(html).toContain('numbers-sticky-sentinel');
     expect(html).toMatch(/class="numbers-sticky-id" aria-hidden="true"/);
     expect(html).toContain('Hell Knight — Infernal Vanguard');
+    expect(html).not.toContain('title="');
   });
 
-  it('exposes the compact identity (name + key stats + spec icon) and active tab while stuck', () => {
+  it('marks only the active section with aria-current="location"', () => {
+    const html = renderBar(false, { activeSection: 'upgrade' });
+    expect(html).toMatch(/data-numbers-jump="upgrade"[^>]*aria-current="location"/);
+    expect(html).not.toMatch(/data-numbers-jump="breakdown"[^>]*aria-current/);
+    expect((html.match(/aria-current="location"/g) || []).length).toBe(1);
+    const logHtml = renderBar(true, { activeSection: 'log' });
+    expect(logHtml).toMatch(/data-numbers-jump="log"[^>]*aria-current="location"/);
+    expect(logHtml).toMatch(/data-numbers-jump="log"[^>]*is-active/);
+  });
+
+  it('exposes the compact identity (name + key stats + spec icon) while stuck', () => {
     const html = renderBar(true);
-    expect(html).toContain('numbers-sticky-bar is-compact');
+    expect(html).toContain('numbers-sticky-bar numbers-jump-bar is-compact');
     expect(html).toContain('data-compact="true"');
     expect(html).toMatch(/class="numbers-sticky-id" aria-hidden="false"/);
     expect(html).toContain('numbers-sticky-spec');
@@ -102,13 +111,5 @@ describe('NumbersStickyBar markup', () => {
     expect(html).toContain('numbers-sticky-stats');
     expect(html).toContain('data-icon-kind="spec"');
     expect(html).not.toContain('title="');
-  });
-
-  it('keeps the tablist keyboard semantics and active state for the Upgrade tab', () => {
-    const html = renderBar(true, { value: 'upgrade' });
-    expect(html).toMatch(/id="numbers-tab-tab-upgrade"[^>]*aria-selected="true"/);
-    expect(html).toMatch(/id="numbers-tab-tab-breakdown"[^>]*aria-selected="false"/);
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('aria-label="Numbers sections"');
   });
 });

@@ -1,14 +1,17 @@
 import type { RefObject } from 'react';
+import { Pin } from 'lucide-react';
 import { formatDamage } from '../../lib/sim/evaluate';
 import { BUILD_GOALS } from '../../lib/sim/buildContext';
 import { effectiveCreatureClass } from '../../lib/build';
 import type { Build, DataIndexes } from '../../lib/types';
 import { formatNumber } from '../../lib/format';
 import { GameIcon } from '../../components/GameIcon';
-import { SegmentedTabs, type SegmentedTab } from '../../components/obsidian';
+import {
+  NUMBERS_JUMP_SECTIONS, type NumbersJumpTarget, type NumbersSection,
+} from './numbersOnePage';
 
 /* --------------------------------------------------------------------------
- * Numbers sticky compact toolbar — key stats + bar (pure, SSR-testable)
+ * Numbers sticky compact jump toolbar — key stats + jump rail (pure, SSR-testable)
  * -------------------------------------------------------------------------- */
 
 export interface NumbersStickyStats {
@@ -70,38 +73,93 @@ export function buildIdentityGoal(build: Pick<Build, 'context'>): string | null 
   return BUILD_GOALS.find((g) => g.id === goal)?.label ?? null;
 }
 
+export interface NumbersJumpRailProps {
+  sections?: readonly NumbersJumpTarget[];
+  active: NumbersSection;
+  onJump?: (section: NumbersSection) => void;
+  navRef?: RefObject<HTMLElement | null>;
+  className?: string;
+}
+
+/**
+ * Scrollspy jump rail: real anchor links (`#numbers-…`) with `aria-current="location"`
+ * on the active section. One rail instance per surface (no tablist / duplicated tabs).
+ */
+export function NumbersJumpRail({
+  sections = NUMBERS_JUMP_SECTIONS,
+  active,
+  onJump,
+  navRef,
+  className = '',
+}: NumbersJumpRailProps) {
+  return (
+    <nav
+      ref={navRef}
+      className={`numbers-jump-rail${className ? ` ${className}` : ''}`}
+      aria-label="Numbers sections"
+    >
+      <span className="numbers-jump-cap" aria-hidden="true">
+        <Pin size={11} aria-hidden="true" /> Jump
+      </span>
+      <div className="numbers-jump-links">
+        {sections.map((section) => {
+          const isActive = section.id === active;
+          return (
+            <a
+              key={section.id}
+              href={`#${section.anchor}`}
+              data-numbers-jump={section.id}
+              className={`numbers-jump-link${isActive ? ' is-active' : ''}`}
+              aria-current={isActive ? 'location' : undefined}
+              onClick={(e) => {
+                if (!onJump) return;
+                e.preventDefault();
+                onJump(section.id);
+              }}
+            >
+              {section.label}
+            </a>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
 export interface NumbersStickyBarProps {
-  tabs: readonly SegmentedTab[];
-  value: string;
-  onChange: (id: string) => void;
+  sections?: readonly NumbersJumpTarget[];
+  activeSection: NumbersSection;
+  onJump: (section: NumbersSection) => void;
   buildName: string;
   specId?: string | null;
   stats?: NumbersStickyStats | null;
   compact: boolean;
   barRef?: RefObject<HTMLDivElement | null>;
   sentinelRef?: RefObject<HTMLSpanElement | null>;
+  navRef?: RefObject<HTMLElement | null>;
 }
 
 /**
- * Sticky Numbers tab strip: a plain tab row at scroll top that folds into the
- * compact toolbar (build name + key stats + 7 tabs) while pinned under the
- * workspace bar. One SegmentedTabs instance keeps tab ids/ARIA unique.
+ * Sticky Numbers jump toolbar: the jump rail sits in flow below the hero and
+ * pins under the workspace bar, folding in the compact identity row (build name
+ * + key stats) while stuck. No tablist — one scrollspy anchor rail.
  */
 export function NumbersStickyBar({
-  tabs,
-  value,
-  onChange,
+  sections = NUMBERS_JUMP_SECTIONS,
+  activeSection,
+  onJump,
   buildName,
   specId,
   stats,
   compact,
   barRef,
   sentinelRef,
+  navRef,
 }: NumbersStickyBarProps) {
   return (
     <div
       ref={barRef}
-      className={`numbers-tabsbar numbers-tabsbar-v4 numbers-sticky-bar${compact ? ' is-compact' : ''}`}
+      className={`numbers-sticky-bar numbers-jump-bar${compact ? ' is-compact' : ''}`}
       data-compact={compact ? 'true' : 'false'}
     >
       <div className="numbers-sticky-id" aria-hidden={!compact}>
@@ -122,13 +180,7 @@ export function NumbersStickyBar({
         )}
       </div>
       {sentinelRef && <span ref={sentinelRef} className="numbers-sticky-sentinel" aria-hidden="true" />}
-      <SegmentedTabs
-        tabs={tabs}
-        value={value}
-        onChange={onChange}
-        ariaLabel="Numbers sections"
-        idPrefix="numbers-tab"
-      />
+      <NumbersJumpRail sections={sections} active={activeSection} onJump={onJump} navRef={navRef} />
     </div>
   );
 }

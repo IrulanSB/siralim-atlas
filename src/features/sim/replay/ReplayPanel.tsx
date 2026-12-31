@@ -17,7 +17,6 @@ import {
   replayModeLabel,
   replayTraceForMode,
   saveReplaySpeed,
-  turnAtBeat,
   type ReplayPlan,
   type ReplayRngMode,
   type ReplaySpeed,
@@ -30,6 +29,7 @@ import { isTypingTarget } from '../../../lib/hotkeys';
 import { ReplayStage } from './ReplayStage';
 import { ReplayControls } from './ReplayControls';
 import { ReplayInsights } from './ReplayInsights';
+import { replayStepTurnIndex } from '../numbersOnePage';
 import './replay.css';
 
 /** Shared inputs for replay surfaces: trace-only or a full SimResult for RNG modes. */
@@ -75,6 +75,13 @@ export interface ReplayPanelProps extends ReplaySource {
   showInstability?: boolean;
   /** Fired whenever the visible beat changes (for a host timeline cursor). */
   onEventChange?: (beatIndex: number, seq: number) => void;
+  /** Controlled playback (Numbers unified one-page stage): beat index, play state and speed. */
+  beatIndex?: number;
+  playing?: boolean;
+  speed?: ReplaySpeed;
+  onBeatIndexChange?: (index: number, seq: number) => void;
+  onPlayingChange?: (playing: boolean) => void;
+  onSpeedChange?: (speed: ReplaySpeed) => void;
 }
 
 interface CoverageCounts {
@@ -127,6 +134,12 @@ export function ReplayPanel({
   compact = false,
   showInstability = true,
   onEventChange,
+  beatIndex: controlledBeatIndex,
+  playing: controlledPlaying,
+  speed: controlledSpeed,
+  onBeatIndexChange,
+  onPlayingChange,
+  onSpeedChange,
 }: ReplayPanelProps) {
   const hintId = useId();
   const rootRef = useRef<HTMLElement>(null);
@@ -193,7 +206,8 @@ export function ReplayPanel({
   const initialSeqRef = useRef<number | null>(initialEventSeq);
   initialSeqRef.current = initialEventSeq;
 
-  const [speed, setSpeed] = useState<ReplaySpeed>(() => normalizeReplaySpeed(initialSpeed ?? loadReplaySpeed()));
+  const [internalSpeed, setInternalSpeed] = useState<ReplaySpeed>(() => normalizeReplaySpeed(initialSpeed ?? loadReplaySpeed()));
+  const speed: ReplaySpeed = controlledSpeed !== undefined ? normalizeReplaySpeed(controlledSpeed) : internalSpeed;
   const plan: ReplayPlan = useMemo(
     () => buildReplayPlan(selected.trace, { rngMode: activeRng, speed }),
     [selected.trace, activeRng, speed],
@@ -202,25 +216,54 @@ export function ReplayPanel({
   const planRef = useRef(plan);
   planRef.current = plan;
 
-  const [beatIndex, setBeatIndex] = useState(() => findBeatIndexBySeq(plan, initialEventSeq));
-  const [playing, setPlaying] = useState(() => Boolean(autoPlay && plan.beats.length > 0));
+  const isBeatControlled = controlledBeatIndex !== undefined;
+  const isPlayingControlled = controlledPlaying !== undefined;
+  const [internalBeatIndex, setInternalBeatIndex] = useState(() => findBeatIndexBySeq(plan, initialEventSeq));
+  const [internalPlaying, setInternalPlaying] = useState(() => Boolean(autoPlay && plan.beats.length > 0));
+  const rawBeatIndex = isBeatControlled ? controlledBeatIndex : internalBeatIndex;
+  const boundedBeatIndex = total > 0 ? Math.max(0, Math.min(total - 1, rawBeatIndex)) : 0;
+  const safeIndex = boundedBeatIndex;
+  const playing = isPlayingControlled ? Boolean(controlledPlaying) : internalPlaying;
+  const beatIndexRef = useRef(boundedBeatIndex);
+  beatIndexRef.current = boundedBeatIndex;
   const lastInitialRef = useRef<number | null>(initialEventSeq);
 
+  const commitBeatIndex = useCallback((next: number) => {
+    const p = planRef.current;
+    const size = p.beats.length;
+    const clamped = size > 0 ? Math.max(0, Math.min(size - 1, next)) : 0;
+    if (isBeatControlled) onBeatIndexChange?.(clamped, p.beats[clamped]?.seq ?? -1);
+    else setInternalBeatIndex(clamped);
+  }, [isBeatControlled, onBeatIndexChange]);
+  const setBeatIndex = useCallback((updater: number | ((cur: number) => number)) => {
+    const cur = beatIndexRef.current;
+    const next = typeof updater === 'function' ? updater(cur) : updater;
+    commitBeatIndex(next);
+  }, [commitBeatIndex]);
+  const setPlaying = useCallback((next: boolean) => {
+    if (isPlayingControlled) onPlayingChange?.(next);
+    else setInternalPlaying(next);
+  }, [isPlayingControlled, onPlayingChange]);
+
   // New trace (RNG switch / different run / full log): pause and re-seek to the requested beat.
+  // In controlled mode the host owns playback state for its unified stage.
   useEffect(() => {
     if (selectedTraceRef.current === selected.trace) return;
     selectedTraceRef.current = selected.trace;
+    if (isBeatControlled || isPlayingControlled) return;
     setPlaying(false);
     setBeatIndex(findBeatIndexBySeq(planRef.current, initialSeqRef.current));
-  }, [selected.trace]);
+  }, [selected.trace, isBeatControlled, isPlayingControlled, setBeatIndex, setPlaying]);
 
   // Plan size changed (speed changes keep the current beat; trace changes handled above).
   useEffect(() => {
+    if (isBeatControlled) return;
     setBeatIndex((cur) => Math.max(0, Math.min(Math.max(0, total - 1), cur)));
-  }, [total]);
+  }, [total, isBeatControlled, setBeatIndex]);
 
   // Host-driven seek request (e.g. clicking an event on the Numbers timeline).
   useEffect(() => {
+    if (isBeatControlled) return;
     if (initialEventSeq == null) return;
     if (lastInitialRef.current === initialEventSeq) return;
     lastInitialRef.current = initialEventSeq;
@@ -228,29 +271,29 @@ export function ReplayPanel({
     if (nextTrace === undefined) selectedTraceRef.current = selected.trace;
     setPlaying(false);
     setBeatIndex(findBeatIndexBySeq(planRef.current, initialEventSeq));
-  }, [initialEventSeq, selected.trace]);
+  }, [initialEventSeq, selected.trace, isBeatControlled, setBeatIndex, setPlaying]);
 
   // Playback timer — one beat per its deterministic duration (already scaled by speed).
   useEffect(() => {
     if (!playing) return undefined;
     const beats = plan.beats;
-    if (beats.length <= 1 || beatIndex >= beats.length - 1) {
+    if (beats.length <= 1 || boundedBeatIndex >= beats.length - 1) {
       setPlaying(false);
       return undefined;
     }
-    const ms = Math.max(40, beats[beatIndex]?.durationMs ?? 400);
+    const ms = Math.max(40, beats[boundedBeatIndex]?.durationMs ?? 400);
     const timer = window.setTimeout(() => {
       setBeatIndex((cur) => (cur < beats.length - 1 ? cur + 1 : cur));
     }, ms);
     return () => window.clearTimeout(timer);
-  }, [playing, beatIndex, plan]);
+  }, [playing, boundedBeatIndex, plan, setBeatIndex, setPlaying]);
 
   const onEventChangeRef = useRef(onEventChange);
   onEventChangeRef.current = onEventChange;
   useEffect(() => {
-    const beat = plan.beats[Math.max(0, Math.min(total - 1, beatIndex))];
-    if (beat) onEventChangeRef.current?.(beatIndex, beat.seq);
-  }, [beatIndex, plan, total]);
+    const beat = plan.beats[Math.max(0, Math.min(total - 1, boundedBeatIndex))];
+    if (beat) onEventChangeRef.current?.(boundedBeatIndex, beat.seq);
+  }, [boundedBeatIndex, plan, total]);
 
   // Focus the panel when opened at a requested event so keyboard shortcuts work immediately.
   useEffect(() => {
@@ -258,52 +301,27 @@ export function ReplayPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const safeIndex = total > 0 ? Math.max(0, Math.min(total - 1, beatIndex)) : 0;
   const currentBeat = plan.beats[safeIndex] ?? null;
 
   const seekTo = useCallback((index: number) => {
     setPlaying(false);
-    setBeatIndex(() => {
-      const size = planRef.current.beats.length;
-      if (size <= 0) return 0;
-      return Math.max(0, Math.min(size - 1, index));
-    });
-  }, []);
+    commitBeatIndex(index);
+  }, [commitBeatIndex, setPlaying]);
 
   const stepEvent = useCallback((delta: -1 | 1) => {
     setPlaying(false);
-    setBeatIndex((cur) => {
-      const size = planRef.current.beats.length;
-      if (size <= 0) return 0;
-      return Math.max(0, Math.min(size - 1, cur + delta));
-    });
-  }, []);
+    setBeatIndex((cur) => cur + delta);
+  }, [setBeatIndex, setPlaying]);
 
   const stepTurn = useCallback((delta: -1 | 1) => {
     setPlaying(false);
-    setBeatIndex((cur) => {
-      const p = planRef.current;
-      const size = p.beats.length;
-      if (size <= 0) return 0;
-      const idx = Math.max(0, Math.min(size - 1, cur));
-      const currentTurn = turnAtBeat(p, idx);
-      const turnIdx = p.turns.findIndex((t) => t.turn === currentTurn);
-      if (turnIdx < 0) return idx;
-      if (delta < 0) {
-        const group = p.turns[turnIdx]!;
-        if (idx > group.firstBeatIndex) return group.firstBeatIndex;
-        const prevGroup = p.turns[turnIdx - 1];
-        return prevGroup ? prevGroup.firstBeatIndex : group.firstBeatIndex;
-      }
-      const nextGroup = p.turns[turnIdx + 1];
-      return nextGroup ? nextGroup.firstBeatIndex : idx;
-    });
-  }, []);
+    setBeatIndex((cur) => replayStepTurnIndex(planRef.current, cur, delta));
+  }, [setBeatIndex, setPlaying]);
 
   const restart = useCallback(() => {
     setPlaying(false);
-    setBeatIndex(0);
-  }, []);
+    commitBeatIndex(0);
+  }, [commitBeatIndex, setPlaying]);
 
   const togglePlay = () => {
     if (total <= 0) return;
@@ -311,7 +329,7 @@ export function ReplayPanel({
       setPlaying(false);
       return;
     }
-    if (safeIndex >= total - 1) setBeatIndex(0);
+    if (boundedBeatIndex >= total - 1) commitBeatIndex(0);
     setPlaying(true);
   };
 
@@ -322,8 +340,10 @@ export function ReplayPanel({
   };
 
   const changeSpeed = (next: ReplaySpeed) => {
-    setSpeed(next);
-    saveReplaySpeed(next);
+    const normalized = normalizeReplaySpeed(next);
+    if (controlledSpeed === undefined) setInternalSpeed(normalized);
+    onSpeedChange?.(normalized);
+    saveReplaySpeed(normalized);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {

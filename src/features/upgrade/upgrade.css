@@ -2106,6 +2106,7 @@
     left: 8px;
     right: 8px;
     top: auto;
+    bottom: 8px;
     width: auto;
     max-height: min(calc(var(--app-vh-stable, 100vh) * 0.7), 520px);
     z-index: 90;
