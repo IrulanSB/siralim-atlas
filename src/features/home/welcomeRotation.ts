@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FocusEvent as ReactFocusEvent, PointerEvent as ReactPointerEvent } from 'react';
 
-/** Auto-advance interval for the hero carousel (mirrored by the CSS progress fill). */
-export const SHOWCASE_INTERVAL_MS = 6000;
+/** Auto-advance interval for the hero carousel (mirrored by welcomeShowcase + CSS fills). */
+export const SHOWCASE_INTERVAL_MS = 6600;
 
 /** Wrap-around step for the showcase index. */
 export function nextIndex(index: number, count: number, dir: 1 | -1): number {

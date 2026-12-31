@@ -1,13 +1,14 @@
 /**
- * Home showcase data for the Eternal Carousel welcome page.
+ * Home showcase data for the Director's Cut Living Portal homepage.
  *
- * Slides are built from the player's saved builds first (most recent, class-diverse order) and
- * topped up with five curated showcase builds assembled from committed data records. Every
- * number shown on the hero comes from the real simulator (`evaluateBuild`) against a named
- * library scenario and is labelled `Simulated`.
+ * The hero rotates the five curated showcase builds assembled from committed records (one per
+ * class). Every number shown on the hero, Recommended deck and Daily featured tile comes from
+ * the real simulator (`evaluateBuild`) against a named library scenario and is labelled
+ * `Simulated`. Saved builds power Your Atlas and "More like your builds"; approved Shared
+ * builds (when the Worker feed has any) power Community ahead of the curated fallback.
  */
 import type {
-  AppData, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, RelicPlan,
+  AppData, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, RelicPlan, SharedBuildRecord,
 } from '../../lib/types';
 import { makeEmptyArtifact, makeEmptyGem, makeEmptyNether } from '../../lib/build';
 import { consistencyOf } from '../../lib/sim/metrics';
@@ -15,11 +16,13 @@ import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../lib/sim/types';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { gameIconUrl } from '../../lib/gameIcons';
 import { formatDate, formatNumber } from '../../lib/format';
+import { mergeSharedBuilds } from '../../lib/iruApi';
 import curatedDefsJson from './curatedShowcase.json';
+import type { FxKey } from './showcaseFx';
 
 export const SHOWCASE_SIZE = 5;
-/** Auto-advance interval; mirrored by the CSS progress fill. */
-export const SHOWCASE_INTERVAL_MS = 6000;
+/** Auto-advance interval for the hero carousel (mirrors welcomeRotation.ts + CSS fills). */
+export const SHOWCASE_INTERVAL_MS = 6600;
 
 const CURATED_TIMESTAMP = '2026-12-20T18:40:00.000Z';
 const SHOWCASE_SEED_KEY = 'atlas';
@@ -202,8 +205,10 @@ export interface ShowcaseSlide {
   palette: ClassPalette;
   specIconUrl: string | null;
   classIconUrl: string | null;
-  /** Raw relative sprite paths in hero order: [main, left, right, far]. */
+  /** Raw relative sprite paths: primary creatures of the first four filled slots. */
   sprites: string[];
+  /** Seven raw sprite paths for the Living Portal diorama (primaries + fusions of the party). */
+  heroSprites: string[];
   scenarioId: string;
   scenarioRd: number;
   ctaTo: string;
@@ -262,38 +267,27 @@ export function artSpritesForBuild(build: Build, index: DataIndexes): string[] {
   return out;
 }
 
-/** Per-spec showcase scenarios (all real library scenarios). */
-const SPEC_SCENARIOS: Record<string, { scenarioId: string; rd: number }> = {
-  'spec:hell-knight': { scenarioId: 'realm:pack:caustic-reactor:rd415', rd: 415 },
-  'spec:animator': { scenarioId: 'realm:pack:amalgam-gardens:rd415', rd: 415 },
-  'spec:cleric': { scenarioId: 'realm:pack:unsullied-meadows:rd415', rd: 415 },
-  'spec:grovetender': { scenarioId: 'realm:pack:overgrown-temple:rd415', rd: 415 },
-  'spec:pyromancer': { scenarioId: 'realm:family:unicorn', rd: 90 },
-};
-
-/** Class-based fallback for saved builds outside the five curated showcase specializations. */
-const CLASS_SCENARIOS: Record<string, { scenarioId: string; rd: number }> = {
-  chaos: { scenarioId: 'realm:pack:caustic-reactor:rd415', rd: 415 },
-  death: { scenarioId: 'realm:pack:amalgam-gardens:rd415', rd: 415 },
-  life: { scenarioId: 'realm:pack:unsullied-meadows:rd415', rd: 415 },
-  nature: { scenarioId: 'realm:pack:overgrown-temple:rd415', rd: 415 },
-  sorcery: { scenarioId: 'realm:pack:azure-dream:rd415', rd: 415 },
-};
-
-export function scenarioForBuild(build: Build, klass: string): { scenarioId: string; rd: number } {
-  const bySpec = build.specializationId ? SPEC_SCENARIOS[build.specializationId] : undefined;
-  if (bySpec) return bySpec;
-  const byClass = CLASS_SCENARIOS[String(klass ?? '').trim().toLowerCase()];
-  if (byClass) return byClass;
-  return CLASS_SCENARIOS.chaos;
-}
-
-export function savedShortLabel(name: string): string {
-  const base = (name || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || 'Build';
-  const parts = base.split(/\s+[—–-]\s+/);
-  const tail = parts.length > 1 ? parts[parts.length - 1] : base;
-  const word = tail.trim().split(/\s+/)[0] || base;
-  return word.slice(0, 14);
+/**
+ * Living Portal hero art: up to seven real sprites taken from the build's own party —
+ * primary creatures first, then fusion sprites — so every slot on the diorama is real art.
+ */
+export function heroArtForBuild(build: Build, index: DataIndexes): string[] {
+  const primary: string[] = [];
+  const fusion: string[] = [];
+  for (const slot of build.party ?? []) {
+    const p = slot.creatureId ? index.creatureById.get(slot.creatureId)?.sprite : null;
+    if (p) primary.push(p);
+    const f = slot.fusionId ? index.creatureById.get(slot.fusionId)?.sprite : null;
+    if (f) fusion.push(f);
+  }
+  const out: string[] = [];
+  const push = (sprite: string | null | undefined) => {
+    if (sprite && out.length < 7 && !out.includes(sprite)) out.push(sprite);
+  };
+  // Diorama order: main, left, right, front (slot-1 fusion), far-left, far-right, crown (slot-2 fusion).
+  push(primary[0]); push(primary[1]); push(primary[2]); push(fusion[0]); push(primary[3]); push(primary[4]); push(fusion[1]);
+  for (const sprite of [...primary.slice(5), ...fusion.slice(2), ...fusion, ...primary]) push(sprite);
+  return out;
 }
 
 /** Recent-first saved build order (newest updatedAt, then createdAt, then name). */
@@ -331,6 +325,7 @@ function makeCuratedSlide(def: CuratedLoadoutDef, data: AppData, index: DataInde
     specIconUrl: spec.specIconUrl,
     classIconUrl: className ? gameIconUrl('class', className) : null,
     sprites: artSpritesForBuild(build, index),
+    heroSprites: heroArtForBuild(build, index),
     scenarioId: def.scenarioId,
     scenarioRd: def.scenarioRd,
     ctaTo: `/showcase/${def.slug}`,
@@ -344,100 +339,6 @@ export function curatedShowcaseSlides(data: AppData, index: DataIndexes): Showca
   if (cached) return cached;
   const slides = CURATED_LOADOUT_DEFS.map((def) => makeCuratedSlide(def, data, index));
   curatedSlidesCache.set(data, slides);
-  return slides;
-}
-
-function makeSavedSlide(build: Build, data: AppData, index: DataIndexes): ShowcaseSlide {
-  const spec = specInfoForBuild(build, data, index);
-  const className = buildClassName(build, index);
-  const scenario = scenarioForBuild(build, className);
-  const title = (build.name ?? '').trim() || 'Untitled build';
-  const partyCount = (build.party ?? []).filter((slot) => !!slot.creatureId).length;
-  const updated = formatDate(build.updatedAt);
-  return {
-    key: `saved:${build.id}`,
-    source: 'saved',
-    build,
-    slug: null,
-    title,
-    shortLabel: savedShortLabel(title),
-    tagline: `Saved build · ${partyCount} ${partyCount === 1 ? 'creature' : 'creatures'} · updated ${updated}`,
-    specId: spec.specId,
-    specName: spec.specName,
-    className: className || 'No class',
-    classKey: className.toLowerCase(),
-    palette: paletteForClass(className),
-    specIconUrl: spec.specIconUrl,
-    classIconUrl: className ? gameIconUrl('class', className) : null,
-    sprites: artSpritesForBuild(build, index),
-    scenarioId: scenario.scenarioId,
-    scenarioRd: scenario.rd,
-    ctaTo: `/build/${encodeURIComponent(build.id)}`,
-    ctaLabel: 'Continue building',
-  };
-}
-
-/**
- * Showcase selection: saved builds first (most recent, one per class before repeats, up to 5),
- * then curated real builds filling the remaining slots without repeating a class or spec.
- * Zero saved builds -> the five curated builds across all classes.
- */
-export function selectShowcaseSlides(
-  savedBuilds: readonly Build[] | null | undefined,
-  data: AppData,
-  index: DataIndexes,
-): ShowcaseSlide[] {
-  const sorted = sortSavedBuilds(savedBuilds);
-  const unique: Build[] = [];
-  const seenIds = new Set<string>();
-  for (const build of sorted) {
-    const id = String(build.id ?? '');
-    if (!id || seenIds.has(id)) continue;
-    seenIds.add(id);
-    unique.push(build);
-  }
-
-  // Pass 1: newest build per class (class diversity); pass 2: remaining builds by recency.
-  const picked: Build[] = [];
-  const seenClasses = new Set<string>();
-  for (const build of unique) {
-    if (picked.length >= SHOWCASE_SIZE) break;
-    const classKey = buildClassName(build, index).toLowerCase();
-    if (!seenClasses.has(classKey)) {
-      seenClasses.add(classKey);
-      picked.push(build);
-    }
-  }
-  for (const build of unique) {
-    if (picked.length >= SHOWCASE_SIZE) break;
-    if (!picked.includes(build)) picked.push(build);
-  }
-
-  const slides: ShowcaseSlide[] = picked.map((build) => makeSavedSlide(build, data, index));
-  const usedClasses = new Set(slides.map((slide) => slide.classKey).filter(Boolean));
-  const usedSpecs = new Set(slides.map((slide) => slide.specId).filter((id): id is string => !!id));
-  const usedKeys = new Set(slides.map((slide) => slide.key));
-
-  for (const slide of curatedShowcaseSlides(data, index)) {
-    if (slides.length >= SHOWCASE_SIZE) break;
-    if (usedClasses.has(slide.classKey) || (slide.specId && usedSpecs.has(slide.specId)) || usedKeys.has(slide.key)) continue;
-    slides.push(slide);
-    usedClasses.add(slide.classKey);
-    if (slide.specId) usedSpecs.add(slide.specId);
-    usedKeys.add(slide.key);
-  }
-
-  // Guarantee five slides when every remaining curated class is already represented.
-  if (slides.length < SHOWCASE_SIZE) {
-    for (const slide of curatedShowcaseSlides(data, index)) {
-      if (slides.length >= SHOWCASE_SIZE) break;
-      if ((slide.specId && usedSpecs.has(slide.specId)) || usedKeys.has(slide.key)) continue;
-      slides.push(slide);
-      usedKeys.add(slide.key);
-      if (slide.specId) usedSpecs.add(slide.specId);
-    }
-  }
-
   return slides;
 }
 
@@ -594,16 +495,6 @@ export function atlasTotals(data: AppData): AtlasTotals {
   const records = creatures + traits + materials + spells + specs + perks + relics + cards + artifactMods + gemProps;
   const scenarios = count('scenarios', data.scenarios?.scenarios?.length ?? 0);
   return { records, scenarios, creatures, specs };
-}
-
-/** Formatted Atlas totals for display (comma-grouped). */
-export function formattedAtlasTotals(totals: AtlasTotals): { key: keyof AtlasTotals; label: string; value: string }[] {
-  return [
-    { key: 'records', label: 'records', value: formatNumber(totals.records) },
-    { key: 'scenarios', label: 'scenarios', value: formatNumber(totals.scenarios) },
-    { key: 'creatures', label: 'creatures', value: formatNumber(totals.creatures) },
-    { key: 'specs', label: 'specs', value: formatNumber(totals.specs) },
-  ];
 }
 
 export interface SavedBuildVisual {

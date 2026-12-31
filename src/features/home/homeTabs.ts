@@ -14,6 +14,11 @@ export function homeTabFromParam(value: string | null | undefined): HomeTab | nu
   }
 }
 
+/** `/builds?new=1` — the pure-link "New build" contract used by the homepage. */
+export function isNewBuildRequest(value: string | null | undefined): boolean {
+  return value === '1';
+}
+
 /** Saved builds is the default tab and carries no `tab` query param. */
 export function homeTabParam(tab: HomeTab): string | null {
   return tab === 'saved' ? null : tab;

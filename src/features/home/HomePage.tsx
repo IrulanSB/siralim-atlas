@@ -9,7 +9,7 @@ import {
 import { useAppData, useEnsureAppDataShards, type DeferredShard } from '../../lib/data';
 import { isEscapeKeyEvent, isTypingTarget } from '../../lib/hotkeys';
 import { RouteFallback } from '../../components/RouteFallback';
-import { homeTabFromParam, homeTabParam, type HomeTab } from './homeTabs';
+import { homeTabFromParam, homeTabParam, isNewBuildRequest, type HomeTab } from './homeTabs';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { decodeBuild } from '../../lib/codec';
@@ -854,6 +854,26 @@ export function HomePage() {
     if (code) navigate('/builds', { replace: true });
   };
   const startNewBuild = () => { const b = createBuild(); navigate(`/build/${b.id}`, { state: { chooseSpec: true } }); };
+
+  // `/builds?new=1` (home Quick action / Welcome start card): start exactly one blank build and
+  // open the Workbench. The param is stripped first so reload/back never creates a second build.
+  const newParam = searchParams.get('new');
+  const newBuildStartedRef = useRef(false);
+  useEffect(() => {
+    if (!isNewBuildRequest(newParam)) {
+      newBuildStartedRef.current = false;
+      return;
+    }
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('new');
+      return next;
+    }, { replace: true });
+    if (newBuildStartedRef.current) return;
+    newBuildStartedRef.current = true;
+    const created = createBuild();
+    navigate(`/build/${created.id}`, { replace: true, state: { chooseSpec: true } });
+  }, [newParam, createBuild, navigate, setSearchParams]);
 
   const setTabParam = (next: HomeTab) => {
     setSearchParams((prev) => {
