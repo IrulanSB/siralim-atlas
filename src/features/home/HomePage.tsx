@@ -13,6 +13,7 @@ import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { decodeBuild } from '../../lib/codec';
 import { clearAcquisitionDone } from '../../lib/acquisition';
+import { buildForCopy, useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 import {
   SHARED_STAGE_FILTERS, sharedBuildEntry, sharedBuildsOf, sharedOriginOf, sharedSpecLabel, stageFilterFor,
 } from '../../lib/sharedBuilds';
@@ -700,6 +701,7 @@ export function HomePage() {
   const { data, index } = useAppData();
   const { builds, createBuild, importBuild, updateBuild, deleteBuildWithUndo, duplicateBuild, patchBuild } = useBuilds();
   const navigate = useNavigate();
+  const copyPrompt = useAcquisitionCopyPrompt();
   const { code } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const seedShared = useMemo(() => sharedBuildsOf(data), [data]);
@@ -1607,8 +1609,21 @@ export function HomePage() {
   const copySharedBuild = (record: SharedBuildRecord) => {
     // sharedBuildEntry keeps originSharedId pointing at the approved shared record; importBuild sanitizes and re-ids.
     const entry = sharedBuildEntry(record);
-    const created = importBuild({ ...entry.build, name: uniqueBuildName(entry.build.name || record.name) });
-    setNotice(`Saved “${created.name}” to Builds.`);
+    copyPrompt.requestCopy(entry.build, (choice) => {
+      const source = buildForCopy(entry.build, choice);
+      const created = importBuild({ ...source, name: uniqueBuildName(source.name || record.name) });
+      setNotice(`Saved “${created.name}” to Builds.`);
+    });
+  };
+
+  const duplicateSavedBuild = (source: Build) => {
+    copyPrompt.requestCopy(source, (choice) => {
+      const copy = duplicateBuild(source.id, { resetAcquisitionProgress: choice === 'reset' });
+      if (copy) {
+        setSelectedBuildId(copy.id);
+        setNotice(`Duplicated as “${copy.name}”.`);
+      }
+    });
   };
 
   const copySharedLink = (record: SharedBuildRecord) => {
@@ -1647,14 +1662,7 @@ export function HomePage() {
           type="button"
           className="btn btn-sm btn-ghost bp-action"
           aria-label={`Duplicate ${build.name}`}
-          onClick={() => {
-            closeSheet();
-            const copy = duplicateBuild(build.id);
-            if (copy) {
-              setSelectedBuildId(copy.id);
-              setNotice(`Duplicated as “${copy.name}”.`);
-            }
-          }}
+          onClick={() => { closeSheet(); duplicateSavedBuild(build); }}
         >
           <Copy size={12} aria-hidden="true" /> Duplicate
         </button>
@@ -2133,13 +2141,7 @@ export function HomePage() {
                           onToggleMenu={(build) => setMenuOpenId((cur) => (cur === build.id ? null : build.id))}
                           onCloseMenu={() => setMenuOpenId(null)}
                           onShare={(build) => setShareTarget(build)}
-                          onDuplicate={(build) => {
-                            const copy = duplicateBuild(build.id);
-                            if (copy) {
-                              setSelectedBuildId(copy.id);
-                              setNotice(`Duplicated as “${copy.name}”.`);
-                            }
-                          }}
+                          onDuplicate={duplicateSavedBuild}
                           onDelete={(build) => setDeleteTarget(build)}
                           onSubmit={(build) => navigate(`/build/${build.id}/submit`)}
                         />
@@ -2363,6 +2365,8 @@ export function HomePage() {
           </button>
         </div>
       </Modal>
+
+      {copyPrompt.dialog}
 
       {notice && <div className="toast" role="status"><CheckCircle2 size={13} aria-hidden="true" /> {notice}</div>}
     </div>

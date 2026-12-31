@@ -54,6 +54,7 @@ import { setItemNote } from '../../lib/itemNotes';
 import type { AsideTab, BoxFocus, BoxKind, GearTab, MaxPulse, PickerRequest, TeamTab, TraitSlotKind } from './types';
 import { readRememberedBox, writeTeamTab } from './teamTabMemory';
 import { BoxInspector } from './BoxInspector';
+import { useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 import type { IssueQuickAction } from './ChecksBody';
 import './workbench.css';
 import './dockPicker.css';
@@ -559,6 +560,7 @@ export function WorkbenchPage() {
     updateBuild, patchBuild, duplicateBuild, deleteBuildWithUndo, undoBuild, redoBuild, canUndo, canRedo,
   } = useBuilds();
   const { openKeywordSearch } = useKeywordSearch();
+  const copyPrompt = useAcquisitionCopyPrompt();
   const buildRef = useRef<Build | null>(null);
   const prevPartyRef = useRef<PartySlot[] | null>(null);
   const build = useBuild(id);
@@ -2474,8 +2476,10 @@ export function WorkbenchPage() {
 
   const handleDuplicate = () => {
     setActionsOpen(false);
-    const copy = duplicateBuild(build.id);
-    if (copy) navigate(`/build/${copy.id}`);
+    copyPrompt.requestCopy(build, (choice) => {
+      const copy = duplicateBuild(build.id, { resetAcquisitionProgress: choice === 'reset' });
+      if (copy) navigate(`/build/${copy.id}`);
+    });
   };
   const handleDelete = () => {
     setDeleteOpen(false);
@@ -2921,6 +2925,7 @@ export function WorkbenchPage() {
       </Modal>
 
       <ShareBuildModal build={build} open={shareOpen} onClose={() => setShareOpen(false)} />
+      {copyPrompt.dialog}
 
       {notice && (
         <div className="toast wb-toast" role="status">

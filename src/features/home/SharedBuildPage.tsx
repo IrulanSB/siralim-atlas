@@ -9,8 +9,9 @@ import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { selectedPerksInOrder } from '../../lib/perkOrder';
 import {
-  ACQUISITION_CATEGORIES, ACQUISITION_CATEGORY_LABELS, buildAcquisitionTasks, clearAcquisitionDone,
+  ACQUISITION_CATEGORIES, ACQUISITION_CATEGORY_LABELS, buildAcquisitionTasks,
 } from '../../lib/acquisition';
+import { buildForCopy, useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 import { sharedBuildEntry, sharedBuildsOf, sharedSpecLabel, stageFilterFor } from '../../lib/sharedBuilds';
 import { formatDate } from '../../lib/format';
 import { copyTextToClipboard, sharedBuildRef, sharedPageUrl } from '../../lib/submissions';
@@ -394,8 +395,7 @@ export function SharedBuildPage() {
   // Saved-copy state
   const [savedCopyId, setSavedCopyId] = useState<string | null>(null);
   useEffect(() => { setSavedCopyId(null); }, [routeKey]);
-  const [resetCopyProgress, setResetCopyProgress] = useState(false);
-  useEffect(() => { setResetCopyProgress(false); }, [routeKey]);
+  const copyPrompt = useAcquisitionCopyPrompt();
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -454,7 +454,6 @@ export function SharedBuildPage() {
 
   const copyBuild = approved?.build ?? null;
   const canSaveCopy = !!copyBuild && !!copyBuild.party;
-  const copyHasProgress = (copyBuild?.acquisitionDone?.length ?? 0) > 0;
   const acqTasks = useMemo(
     () => (copyBuild && copyBuild.party ? buildAcquisitionTasks(copyBuild, data, index) : []),
     [copyBuild, data, index],
@@ -479,14 +478,11 @@ export function SharedBuildPage() {
       name = `${baseName} (${n})`;
       n += 1;
     }
-    const copied = { ...source, name };
-    const created = importBuild(
-      resetCopyProgress
-        ? clearAcquisitionDone(copied)
-        : copied,
-    );
-    setSavedCopyId(created.id);
-    setNotice(`Saved “${created.name}” to Builds.`);
+    copyPrompt.requestCopy(source, (choice) => {
+      const created = importBuild({ ...buildForCopy(source, choice), name });
+      setSavedCopyId(created.id);
+      setNotice(`Saved “${created.name}” to Builds.`);
+    });
   };
 
   const copyLink = async () => {
@@ -659,16 +655,6 @@ export function SharedBuildPage() {
                   <Save size={14} aria-hidden="true" /> Save a copy
                 </button>
               )
-            )}
-            {canSaveCopy && !savedCopyId && copyHasProgress && (
-              <label className="shared-acq-reset-opt">
-                <input
-                  type="checkbox"
-                  checked={resetCopyProgress}
-                  onChange={(e) => setResetCopyProgress(e.target.checked)}
-                />
-                <span>Reset acquisition progress</span>
-              </label>
             )}
             <button type="button" className="btn btn-sm btn-ghost shared-copy-link-btn" onClick={() => void copyLink()}>
               <Copy size={12} aria-hidden="true" /> Copy link
@@ -907,6 +893,7 @@ export function SharedBuildPage() {
           </aside>
         </div>
       </div>
+      {copyPrompt.dialog}
       {notice && (
         <div className="toast" role="status">
           <CheckCircle2 size={13} aria-hidden="true" /> {notice}

@@ -11,6 +11,7 @@ import {
   type OwnedSubmissionList, type OwnedSubmissionSummary,
 } from '../../lib/revisionApi';
 import type { Build } from '../../lib/types';
+import { buildForCopy, useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 
 interface RowError {
   id: string;
@@ -27,6 +28,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
   const navigate = useNavigate();
   const { builds } = useBuilds();
   const { importBuild, patchBuild } = useBuildActions();
+  const copyPrompt = useAcquisitionCopyPrompt();
   const [list, setList] = useState<OwnedSubmissionList | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -111,10 +113,18 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
         }
       } else {
         const sourceBuild = base.build as Build;
-        const cloned = importBuild({ ...sourceBuild, notes: meta.strategy });
-        buildId = cloned.id;
-        saveDraftMetaForBuild(buildId, meta);
-        saveSubmissionEditLink({ submissionId: sub.id, buildId, title: sub.title });
+        setEditBusyId(null);
+        copyPrompt.requestCopy(sourceBuild, (choice) => {
+          try {
+            const cloned = importBuild({ ...buildForCopy(sourceBuild, choice), notes: meta.strategy });
+            saveDraftMetaForBuild(cloned.id, meta);
+            saveSubmissionEditLink({ submissionId: sub.id, buildId: cloned.id, title: sub.title });
+            navigate(`/build/${encodeURIComponent(cloned.id)}/submit?revision=${encodeURIComponent(sub.id)}`);
+          } catch {
+            setRowError({ id: sub.id, message: 'Could not prepare a local copy of this build. Retry in a moment.' });
+          }
+        });
+        return;
       }
       navigate(`/build/${encodeURIComponent(buildId)}/submit?revision=${encodeURIComponent(sub.id)}`);
     } catch {
@@ -284,6 +294,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
           </div>
         </>
       )}
+      {copyPrompt.dialog}
     </section>
   );
 }

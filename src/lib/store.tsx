@@ -3,6 +3,7 @@ import type { AppData, Build, DataIndexes } from './types';
 import { useAppData } from './data';
 import { createEmptyBuild, normalizeBuildGems } from './build';
 import { migrateLegacyBuild, migrateStoredBuilds } from './buildMigration';
+import { clearAcquisitionDone } from './acquisition';
 import {
   BUILD_HISTORY_LIMIT, canRedoBuildHistory, canUndoBuildHistory, recordBuildEdit, redoBuildHistory, undoBuildHistory,
 } from './buildHistory';
@@ -56,6 +57,11 @@ export interface UpdateBuildOptions {
   coalesceKey?: string;
 }
 
+export interface DuplicateBuildOptions {
+  /** Start the copy with no acquisition ticks instead of carrying the source ticks. */
+  resetAcquisitionProgress?: boolean;
+}
+
 interface BuildsContextValue {
   builds: Build[];
   createBuild: (name?: string) => Build;
@@ -63,7 +69,7 @@ interface BuildsContextValue {
   updateBuild: (id: string, updater: (b: Build) => Build, options?: UpdateBuildOptions) => void;
   patchBuild: (id: string, patch: Partial<Build>, options?: UpdateBuildOptions) => void;
   deleteBuild: (id: string) => void;
-  duplicateBuild: (id: string) => Build | null;
+  duplicateBuild: (id: string, options?: DuplicateBuildOptions) => Build | null;
   undoBuild: (id: string) => void;
   redoBuild: (id: string) => void;
   canUndo: (id: string) => boolean;
@@ -2030,12 +2036,12 @@ export class BuildStore {
     await this.flushSave();
   };
 
-  duplicateBuild = (id: string): Build | null => {
+  duplicateBuild = (id: string, options: DuplicateBuildOptions = {}): Build | null => {
     const found = this.getBuild(id);
     if (!found) return null;
     const source = migrateLegacyBuild(found) ?? found;
     const now = new Date().toISOString();
-    const copy: Build = {
+    const baseCopy: Build = {
       ...source,
       id: `build_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`,
       name: `${source.name} (copy)`,
@@ -2045,6 +2051,7 @@ export class BuildStore {
       party: source.party.map((s) => ({ ...s, id: `slot_${Math.random().toString(36).slice(2, 9)}` })),
       relics: source.relics.map((r) => ({ ...r, id: `relic_${Math.random().toString(36).slice(2, 9)}` })),
     };
+    const copy = options.resetAcquisitionProgress ? clearAcquisitionDone(baseCopy) : baseCopy;
     const normalized = normalizeBuildGems(copy, this.data, this.index);
     this.commitLocal({ builds: [normalized, ...this.state.builds], history: this.state.history }, [normalized.id]);
     return normalized;

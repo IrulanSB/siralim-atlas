@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
+import { buildForCopy, useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 import {
   clearComparePicks,
   coverageOptionsSignature,
@@ -849,6 +850,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
   const { id } = useParams<{ id?: string }>();
   const location = useLocation();
   const navigate = useNavigate();
+  const copyPrompt = useAcquisitionCopyPrompt();
   const { data, index } = useAppData();
   const { builds, createBuild, importBuild } = useBuilds();
   const anchorBuild = useBuild(id);
@@ -1829,15 +1831,17 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
   };
 
   const saveCopy = (entry: CompareEntry) => {
-    try {
-      const copy = importBuild(entry.build);
-      setNotice({
-        text: `Saved a copy of ${entry.name} to Saved builds.`,
-        link: { to: `/build/${copy.id}`, label: 'Open' },
-      });
-    } catch {
-      setNotice({ text: 'Could not save a copy — local storage may be unavailable.' });
-    }
+    copyPrompt.requestCopy(entry.build, (choice) => {
+      try {
+        const copy = importBuild(buildForCopy(entry.build, choice));
+        setNotice({
+          text: `Saved a copy of ${entry.name} to Saved builds.`,
+          link: { to: `/build/${copy.id}`, label: 'Open' },
+        });
+      } catch {
+        setNotice({ text: 'Could not save a copy — local storage may be unavailable.' });
+      }
+    });
   };
 
   const applyAutoFill = (keepAnchor: boolean) => {
@@ -4059,6 +4063,8 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
         </div>
       </Modal>
       </Portal>
+
+      {copyPrompt.dialog}
 
       {notice && (
         <div className="toast compare-toast" role="status">

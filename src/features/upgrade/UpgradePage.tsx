@@ -76,6 +76,7 @@ import {
 import { UpgradeImpact, UpgradeReachedSnapshot } from './UpgradeImpact';
 import { computeUpgradeEvidence } from './upgradeImpactModel';
 import { computeNextBestUpgrades, formatScoreGain, scoreDeltaBetween } from './upgradeNextBest';
+import { buildForCopy, useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 import './upgrade.css';
 
 /** Compress "cost is not modeled" notes into short tokens for a single muted line. */
@@ -217,6 +218,7 @@ export function UpgradeWorkspace({
   const { data, index } = useAppData();
   const { builds, updateBuild, importBuild, undoBuild, canUndo } = useBuilds();
   const navigate = useNavigate();
+  const copyPrompt = useAcquisitionCopyPrompt();
 
   const sharedBuilds = useMemo(() => sharedBuildsOf(data), [data]);
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
@@ -651,9 +653,11 @@ export function UpgradeWorkspace({
     const next = finalizeUpgradeBuild(result, target);
     const hasChanges = !plan.summary.empty && selection.effectiveIds.length > 0;
     const name = uniqueUpgradeName(builds.map((b) => b.name), upgradeCopyName(build.name, target, hasChanges));
-    const created = importBuild({ ...next, name });
-    setApplyNotice(null);
-    navigate(`/build/${created.id}`);
+    copyPrompt.requestCopy(next, (choice) => {
+      const created = importBuild({ ...buildForCopy(next, choice), name });
+      setApplyNotice(null);
+      navigate(`/build/${created.id}`);
+    });
   };
 
   const handleUndo = () => {
@@ -2145,6 +2149,8 @@ export function UpgradeWorkspace({
         {effectiveStep === 'review' && renderReviewStep()}
         {effectiveStep === 'apply' && renderApplyStep()}
       </div>
+
+      {copyPrompt.dialog}
 
       <Modal
         open={pendingApply}

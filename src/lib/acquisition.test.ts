@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { CloudBuildItem } from './accountApi';
 import {
-  ACQUISITION_DONE_ID_MAX, ACQUISITION_DONE_MAX, acquisitionBoxProgress, acquisitionDoneShapeErrors,
-  acquisitionScopeKey, acquisitionTaskId, buildAcquisitionTasks, clearAcquisitionDone, normalizeAcquisitionKey,
-  pruneAcquisitionDone, sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone, setAcquisitionDone,
-  summarizeAcquisitionScopes, summarizeAcquisitionTasks, toggleAcquisitionDone,
+  ACQUISITION_CATEGORIES, ACQUISITION_DONE_ID_MAX, ACQUISITION_DONE_MAX, acquisitionBoxProgress,
+  acquisitionDoneShapeErrors, acquisitionProgressCount, acquisitionScopeKey, acquisitionTaskId,
+  acquisitionTaskSource, acquisitionTaskSourceLines, applyAcquisitionCopyChoice, applyAcquisitionPhaseBulk,
+  buildAcquisitionTasks, clearAcquisitionDone, formatAcquisitionRemainingText, isAcquisitionUnknownSourceTask,
+  needsAcquisitionCopyPrompt, nextAcquisitionTask, normalizeAcquisitionKey, pruneAcquisitionDone,
+  sanitizeAcquisitionDone, sanitizeBuildAcquisitionDone, setAcquisitionDone, summarizeAcquisitionScopes,
+  summarizeAcquisitionSourceCounts, summarizeAcquisitionTasks, toggleAcquisitionDone, undoAcquisitionTicks,
 } from './acquisition';
 import type { AcquisitionCategory, AcquisitionTask } from './acquisition';
+import { claimsSourceLabel } from './sourceLabels';
+import { BuildStore } from './store';
 import { acquisitionProgressForBox, acquisitionScopesForBuild, buildAcquisitionTasksForBuild } from './acquisitionSelectors';
 import { FIXTURE, demoHkBuild, gem, memoryStorage, newBuild, testEnv } from './advisor/testFixtures';
 import { applyBackup, exportBackup, validateBackup } from './backup';
 import { createEmptyBuild, createEmptySlot, makeEmptyNether } from './build';
-import { buildAcquisitionGuide } from './guide';
+import { buildAcquisitionGuide, GUIDE_PHASES } from './guide';
 import { migrateLegacyBuild, migrateStoredBuilds } from './buildMigration';
 import { cloudItemToBuild, hashBuild } from './cloudSync';
 import { decodeBuild, encodeBuild } from './codec';
@@ -394,6 +399,166 @@ describe('acquisition selector caching', () => {
     expect(acquisitionBoxProgress(demoTasks, [spell.id], 'nether', 0)?.done).toBe(1);
     expect(acquisitionBoxProgress(demoTasks, [], 'spec')).not.toBeNull();
     expect(acquisitionBoxProgress(demoTasks, [], 'macros' as never)).toBeNull();
+  });
+});
+
+describe('acquisition farm route helpers', () => {
+  it('orders tasks phase-first in route order with category/title tie-breaks', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    const phaseOrder = new Map(GUIDE_PHASES.map((p, i) => [p.id, i]));
+    const catOrder = new Map(ACQUISITION_CATEGORIES.map((c, i) => [c, i]));
+    const seenPhases = [...new Set(tasks.map((t) => t.phase))];
+    expect(seenPhases).toEqual(GUIDE_PHASES.map((p) => p.id).filter((id) => seenPhases.includes(id)));
+    expect(seenPhases[0]).toBe('unlock');
+    for (let i = 1; i < tasks.length; i += 1) {
+      const prev = tasks[i - 1]!;
+      const cur = tasks[i]!;
+      const dp = phaseOrder.get(prev.phase)! - phaseOrder.get(cur.phase)!;
+      expect(dp).toBeLessThanOrEqual(0);
+      if (dp === 0) {
+        const dc = catOrder.get(prev.category)! - catOrder.get(cur.category)!;
+        expect(dc).toBeLessThanOrEqual(0);
+        if (dc === 0) expect(prev.title.localeCompare(cur.title)).toBeLessThanOrEqual(0);
+      }
+    }
+    expect(tasks[0]!.phase).toBe('unlock');
+  });
+
+  it('computes aggregate source labels/counts and honest Unknown totals', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    const counts = summarizeAcquisitionSourceCounts(tasks);
+    const expected = { game: 0, wiki: 0, both: 0, unknown: 0 };
+    for (const task of tasks) {
+      const info = acquisitionTaskSource(task);
+      expect(info.label).toBe(claimsSourceLabel(task.claims));
+      expect(['Game', 'Wiki', 'Game + Wiki', 'Unknown']).toContain(info.label);
+      expect(info.claimCount).toBe(task.claims.length);
+      expect(info.hasClaims).toBe(task.claims.length > 0);
+      if (info.label === 'Game') expected.game += 1;
+      else if (info.label === 'Wiki') expected.wiki += 1;
+      else if (info.label === 'Game + Wiki') expected.both += 1;
+      else expected.unknown += 1;
+    }
+    expect(counts).toEqual(expected);
+    expect(counts.game + counts.wiki + counts.both + counts.unknown).toBe(tasks.length);
+    expect(counts.wiki).toBeGreaterThan(0);
+    expect(counts.both).toBeGreaterThan(0);
+    expect(counts.game).toBeGreaterThan(0);
+
+    const unknownTasks = tasks.filter((t) => isAcquisitionUnknownSourceTask(t));
+    expect(unknownTasks.map((t) => t.id)).toEqual(['artifact-type:sword']);
+    const sword = taskById(tasks, 'artifact-type:sword');
+    expect(acquisitionTaskSource(sword)).toEqual({
+      label: 'Unknown', tone: 'unknown', claimCount: 0, hasClaims: false,
+    });
+    expect(sword.where).not.toBe('Source not documented');
+    const progress = summarizeAcquisitionTasks(tasks, [sword.id]);
+    expect(progress).toMatchObject({ done: 1, total: tasks.length });
+    expect(progress.phases.reduce((sum, p) => sum + p.total, 0)).toBe(tasks.length);
+  });
+
+  it('picks Next up as the first missing task in route order and handles all-done', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    expect(nextAcquisitionTask(tasks, [])?.id).toBe(tasks[0]!.id);
+    const twoDone = tasks.slice(0, 2).map((t) => t.id);
+    expect(nextAcquisitionTask(tasks, twoDone)?.id).toBe(tasks[2]!.id);
+    expect(nextAcquisitionTask(tasks, tasks.map((t) => t.id))).toBeNull();
+
+    const sourced = tasks.find((t) => t.claims.length > 0)!;
+    const lines = acquisitionTaskSourceLines(sourced, 2);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(2);
+    expect(lines[0]).toContain(sourced.claimViews[0]!.claim.label.replace(/\s+/g, ' ').trim());
+    expect(acquisitionTaskSourceLines(taskById(tasks, 'artifact-type:sword'))).toEqual(['Blacksmith']);
+  });
+
+  it('bulk marks/clears a phase and preserves exact previous ticks for one-step Undo', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    const storyIds = tasks.filter((t) => t.phase === 'story').map((t) => t.id);
+    expect(storyIds).toContain('artifact-type:sword');
+    const unrelated = tasks.find((t) => t.phase === 'campaign')!.id;
+    const initial = sanitizeAcquisitionDone([unrelated])!;
+
+    const marked = applyAcquisitionPhaseBulk(tasks, initial, 'story', true)!;
+    expect(marked.done).toEqual(sanitizeAcquisitionDone([...initial, ...storyIds]));
+    expect(storyIds.every((id) => marked.done.includes(id))).toBe(true);
+    expect(marked.done).toContain(unrelated);
+    expect(marked.undo.previous).toEqual(initial);
+    expect(marked.undo.label).toBe('Marked Story opening done');
+    expect(undoAcquisitionTicks(marked.undo)).toEqual(initial);
+    expect(applyAcquisitionPhaseBulk(tasks, marked.done, 'story', true)).toBeNull();
+
+    const cleared = applyAcquisitionPhaseBulk(tasks, marked.done, 'story', false)!;
+    expect(cleared.done).toEqual(initial);
+    expect(cleared.undo.previous).toEqual(marked.done);
+    expect(cleared.undo.label).toBe('Cleared Story opening');
+    expect(undoAcquisitionTicks(cleared.undo)).toEqual(marked.done);
+    expect(applyAcquisitionPhaseBulk(tasks, cleared.done, 'story', false)).toBeNull();
+    expect(undoAcquisitionTicks(null)).toEqual([]);
+  });
+
+  it('formats Copy remaining plaintext from the same ticks with phase/qty/source labels', () => {
+    const { data, index } = testEnv();
+    const tasks = buildAcquisitionTasks(demoHkBuild(), data, index);
+    const first = tasks[0]!;
+    const last = tasks[tasks.length - 1]!;
+    const done = [first.id, last.id];
+    const text = formatAcquisitionRemainingText(tasks, done, { buildName: 'Demo HK' });
+    const lines = text.split('\n');
+    expect(lines[0]).toBe(`Demo HK — Acquisition remaining (${tasks.length - 2}/${tasks.length} left)`);
+    for (const task of tasks) {
+      const line = `- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${claimsSourceLabel(task.claims)}`;
+      if (done.includes(task.id)) expect(text).not.toContain(line);
+      else expect(text).toContain(line);
+    }
+    const sword = taskById(tasks, 'artifact-type:sword');
+    expect(text).toContain(`- ${sword.title} ${sword.qty} · Unknown`);
+    const phasePositions = GUIDE_PHASES
+      .map((p) => text.indexOf(`${p.band} · ${p.title}`))
+      .filter((pos) => pos >= 0);
+    expect(phasePositions.length).toBeGreaterThan(0);
+    expect(phasePositions).toEqual([...phasePositions].sort((a, b) => a - b));
+    expect(text).toContain('Start · Unlock & perks');
+
+    const allDone = formatAcquisitionRemainingText(tasks, tasks.map((t) => t.id), { buildName: 'Demo HK' });
+    expect(allDone).toContain(`(0/${tasks.length} left)`);
+    expect(allDone).toContain('All caught up');
+  });
+
+  it('decides the copy-progress prompt and applies Reset/Keep choices (including store duplicate)', () => {
+    const { data, index } = testEnv();
+    const build = demoHkBuild();
+    expect(acquisitionProgressCount(build)).toBe(0);
+    expect(needsAcquisitionCopyPrompt(build)).toBe(false);
+    const ticked = setAcquisitionDone(build, ['spell:flame-lash', 'relic:vitreous', 'spell:flame-lash', 'bad id']);
+    expect(acquisitionProgressCount(ticked)).toBe(2);
+    expect(needsAcquisitionCopyPrompt(ticked)).toBe(true);
+    const kept = applyAcquisitionCopyChoice(ticked, 'keep');
+    expect(kept).toBe(ticked);
+    expect(kept.acquisitionDone).toEqual(['relic:vitreous', 'spell:flame-lash']);
+    const reset = applyAcquisitionCopyChoice(ticked, 'reset');
+    expect('acquisitionDone' in reset).toBe(false);
+    expect(reset.name).toBe(ticked.name);
+    expect(ticked.acquisitionDone).toEqual(['relic:vitreous', 'spell:flame-lash']);
+
+    const storage = memoryStorage();
+    const store = new BuildStore(
+      { builds: [ticked], loadedAt: 1, needsInitialSave: false },
+      data,
+      index,
+      storage as never,
+    );
+    const resetCopy = store.duplicateBuild(ticked.id, { resetAcquisitionProgress: true })!;
+    expect(resetCopy.id).not.toBe(ticked.id);
+    expect(resetCopy.name).toBe(`${ticked.name} (copy)`);
+    expect(resetCopy.acquisitionDone).toBeUndefined();
+    const keptCopy = store.duplicateBuild(ticked.id)!;
+    expect(keptCopy.acquisitionDone).toEqual(['relic:vitreous', 'spell:flame-lash']);
+    expect(store.getBuild(ticked.id)?.acquisitionDone).toEqual(['relic:vitreous', 'spell:flame-lash']);
   });
 });
 

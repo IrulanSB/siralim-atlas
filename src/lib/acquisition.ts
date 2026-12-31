@@ -19,7 +19,7 @@ import type {
 import { artifactCost, relicCostTotal } from './build';
 import { selectedPerksInOrder } from './perkOrder';
 import {
-  safeSourceUrl, sourceLabel, sourceTone, type SourceLabel, type SourceTone,
+  claimsSourceLabel, safeSourceUrl, sourceLabel, sourceTone, type SourceLabel, type SourceTone,
 } from './sourceLabels';
 import { resolveClaimEvidenceUrl } from './wikiLinks';
 import {
@@ -1167,9 +1167,12 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
     const subtitle = d.subtitle;
     const category = d.category;
     const sourceSummary = summarizeAcquisitionClaims(claims);
+    const claimSearch = claims.flatMap((claim) => [
+      claim.label, claim.location ?? '', claim.cost ?? '', claim.detail ?? '',
+    ]);
     const searchText = [
       title, subtitle, ACQUISITION_CATEGORY_LABELS[category], d.type, qty, where, cost, gate,
-      ...d.uses, ...steps, ...prerequisites, ...d.notes,
+      ...d.uses, ...steps, ...prerequisites, ...d.notes, ...claimSearch,
     ].join(' ').toLowerCase();
     finalized.push({
       id: d.id,
@@ -1194,12 +1197,188 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
       searchText,
     });
   }
+  // Phase-first route order (Start → Ascension); category and title only break ties inside a phase.
   finalized.sort((a, b) =>
-    CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category]
-    || PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase]
+    PHASE_ORDER[a.phase] - PHASE_ORDER[b.phase]
+    || CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category]
     || a.title.localeCompare(b.title)
     || a.id.localeCompare(b.id));
   return finalized;
+}
+
+/* --------------------------------------------------------------------------
+   Route helpers: aggregate sources, Next up, phase bulk marks, copy text
+   -------------------------------------------------------------------------- */
+
+export interface AcquisitionTaskSourceInfo {
+  /** Aggregate honesty label: Game, Wiki, Game + Wiki or Unknown. */
+  label: SourceLabel;
+  tone: SourceTone;
+  /** Number of recorded source claims (0 for claim-less tasks). */
+  claimCount: number;
+  /** True when at least one claim is recorded in the snapshot. */
+  hasClaims: boolean;
+}
+
+export interface AcquisitionSourceCounts {
+  game: number;
+  wiki: number;
+  both: number;
+  unknown: number;
+}
+
+export type AcquisitionCopyChoice = 'reset' | 'keep';
+
+/** Aggregate source label + claim count for one task using the shared source vocabulary. */
+export function acquisitionTaskSource(task: Pick<AcquisitionTask, 'claims'>): AcquisitionTaskSourceInfo {
+  const claims = task.claims ?? [];
+  const label = claimsSourceLabel(claims);
+  return {
+    label,
+    tone: sourceTone(label),
+    claimCount: claims.length,
+    hasClaims: claims.length > 0,
+  };
+}
+
+/** Claim-less tasks belong in the honest Unknown / track-manually bucket. */
+export function isAcquisitionUnknownSourceTask(task: Pick<AcquisitionTask, 'claims'>): boolean {
+  return (task.claims ?? []).length === 0;
+}
+
+export function summarizeAcquisitionSourceCounts(tasks: readonly AcquisitionTask[]): AcquisitionSourceCounts {
+  const counts: AcquisitionSourceCounts = { game: 0, wiki: 0, both: 0, unknown: 0 };
+  for (const task of tasks) {
+    const label = claimsSourceLabel(task.claims);
+    if (label === 'Game') counts.game += 1;
+    else if (label === 'Wiki') counts.wiki += 1;
+    else if (label === 'Game + Wiki') counts.both += 1;
+    else counts.unknown += 1;
+  }
+  return counts;
+}
+
+/** First missing task in route order (tasks must already be phase-first). */
+export function nextAcquisitionTask(
+  tasks: readonly AcquisitionTask[],
+  done: readonly string[] | null | undefined,
+): AcquisitionTask | null {
+  const doneSet = doneSetOf(done);
+  return tasks.find((task) => !doneSet.has(task.id)) ?? null;
+}
+
+/** Concise real source lines (claim title/location/cost) for Next up; max 2 by default. */
+export function acquisitionTaskSourceLines(task: AcquisitionTask, max = 2): string[] {
+  const lines: string[] = [];
+  for (const view of task.claimViews) {
+    const { claim } = view;
+    const label = claim.label.replace(/\s+/g, ' ').trim();
+    if (!label) continue;
+    const parts = [label];
+    const lower = label.toLowerCase();
+    if (claim.location && !lower.includes(claim.location.toLowerCase())) parts.push(claim.location);
+    if (claim.cost && !parts.some((part) => part.toLowerCase().includes(claim.cost!.toLowerCase()))) {
+      parts.push(claim.cost);
+    }
+    const line = parts.join(' · ').replace(/\s+/g, ' ').trim();
+    if (line && !lines.includes(line)) lines.push(line);
+    if (lines.length >= max) break;
+  }
+  if (lines.length === 0 && task.where && task.where !== 'Source not documented') {
+    lines.push(task.where);
+  }
+  return lines.slice(0, max);
+}
+
+/** Check or clear every task in one route phase; returns sanitized canonical ticks. */
+export function setAcquisitionPhaseDone(
+  tasks: readonly AcquisitionTask[],
+  done: readonly string[] | null | undefined,
+  phase: GuidePhaseId,
+  checked: boolean,
+): string[] {
+  const phaseIds = new Set(tasks.filter((task) => task.phase === phase).map((task) => task.id));
+  const current = sanitizeAcquisitionDone(done) ?? [];
+  const next = checked
+    ? [...current, ...phaseIds]
+    : current.filter((id) => !phaseIds.has(id));
+  return sanitizeAcquisitionDone(next) ?? [];
+}
+
+export interface AcquisitionBulkResult {
+  done: string[];
+  undo: { label: string; previous: string[] };
+}
+
+/**
+ * Mark done / Clear one phase and capture the exact previous ticks for the
+ * single-step Undo. Returns null when the ticks would not change.
+ */
+export function applyAcquisitionPhaseBulk(
+  tasks: readonly AcquisitionTask[],
+  done: readonly string[] | null | undefined,
+  phase: GuidePhaseId,
+  checked: boolean,
+): AcquisitionBulkResult | null {
+  const previous = sanitizeAcquisitionDone(done) ?? [];
+  const next = setAcquisitionPhaseDone(tasks, previous, phase, checked);
+  if (sameAcquisitionDone(previous, next)) return null;
+  const meta = GUIDE_PHASES.find((item) => item.id === phase);
+  const title = meta?.title ?? phase;
+  return {
+    done: next,
+    undo: {
+      label: checked ? `Marked ${title} done` : `Cleared ${title}`,
+      previous,
+    },
+  };
+}
+
+/** Restore the exact previous tick list captured by a bulk (or single) action. */
+export function undoAcquisitionTicks(undo: { previous: readonly string[] } | null | undefined): string[] {
+  return sanitizeAcquisitionDone(undo?.previous) ?? [];
+}
+
+/** Compact plaintext remaining-items list derived from the same tasks + ticks. */
+export function formatAcquisitionRemainingText(
+  tasks: readonly AcquisitionTask[],
+  done: readonly string[] | null | undefined,
+  options: { buildName?: string } = {},
+): string {
+  const doneSet = doneSetOf(done);
+  const missing = tasks.filter((task) => !doneSet.has(task.id));
+  const title = options.buildName?.trim()
+    ? `${options.buildName.trim()} — Acquisition remaining`
+    : 'Acquisition remaining';
+  const lines = [`${title} (${missing.length}/${tasks.length} left)`];
+  if (missing.length === 0) {
+    lines.push('', 'All caught up — no remaining items.');
+    return lines.join('\n');
+  }
+  for (const phase of GUIDE_PHASES) {
+    const phaseTasks = missing.filter((task) => task.phase === phase.id);
+    if (phaseTasks.length === 0) continue;
+    lines.push('', `${phase.band} · ${phase.title}`);
+    for (const task of phaseTasks) {
+      const source = claimsSourceLabel(task.claims);
+      lines.push(`- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${source}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Number of sanitized acquisition ticks on a build (source for copy prompt + duplicates). */
+export function acquisitionProgressCount(build: Pick<Build, 'acquisitionDone'>): number {
+  return sanitizeAcquisitionDone(build.acquisitionDone)?.length ?? 0;
+}
+
+export function needsAcquisitionCopyPrompt(build: Pick<Build, 'acquisitionDone'>): boolean {
+  return acquisitionProgressCount(build) > 0;
+}
+
+/** Apply the user's Reset/Keep choice for a build copy. */
+export function applyAcquisitionCopyChoice(build: Build, choice: AcquisitionCopyChoice): Build {
+  return choice === 'reset' ? clearAcquisitionDone(build) : build;
 }
 
 /* --------------------------------------------------------------------------
@@ -1230,7 +1409,7 @@ export interface AcquisitionTaskProgress {
   phases: AcquisitionPhaseProgress[];
 }
 
-function doneSetOf(done: readonly string[] | undefined): Set<string> {
+function doneSetOf(done: readonly string[] | null | undefined): Set<string> {
   return new Set(Array.isArray(done) ? done : []);
 }
 

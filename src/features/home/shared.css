@@ -674,17 +674,6 @@
 }
 
 /* Acquisition how-to on shared build info (Workstream G) */
-.shared-acq-reset-opt {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  color: var(--ink-soft, #c9c7bb);
-  font-size: 11px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.shared-acq-reset-opt input { width: 14px; height: 14px; accent-color: var(--gold, #c0a25c); flex: none; }
 .shared-acq-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .shared-acq-groups { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .shared-acq-group {
@@ -721,6 +710,5 @@
 .shared-acq-steps { margin: 0; padding-left: 14px; color: var(--ink-soft, #c9c7bb); font-size: 11px; line-height: 1.4; }
 .shared-acq-steps li { overflow-wrap: anywhere; }
 @media (pointer: coarse), (max-width: 720px) {
-  .shared-acq-reset-opt { min-height: 40px; }
   .shared-acq-item > details > summary { min-height: 40px; }
 }
