@@ -61,4 +61,6 @@ A contextual keyword overlay (dense, 390px-safe, `Esc` closes, focus restored) s
 
 ### Codex Formulas category + How? links (`src/features/codex/CodexFormulas.tsx`, `src/lib/formulaCodex.ts`)
 
+Atlas remains on live v4.12.0 plus the unreleased main batch on top of it (no version bump yet); the Planner import preview/flow and Builds Import modal entry points are unchanged by that batch (Director's Cut homepage, Numbers Observatory Rail, expanded Acquisition, Compare solo, Codex mobile tabs/cards, PWA update prompt).
+
 The Codex adds a **Formulas** category (tab `formulas`) rendering `FORMULA_GROUPS` as worked-example cards with exact honesty label chips. Entries use `formula:<id>` detail ids resolved through the shared Codex rail (`CodexDetail`, `codexEntries`, `codexDocs`, `codexUrl`): deep links like `#/codex?tab=formulas&entry=formula%3Aspell-gem-capacity` open the entry, Codex search matches formulas, and resolvable formula references (creatures, traits, perks, artifact properties, statuses) cross-link into their Codex entries. Concise **How?** links jump to the matching formula entry from the Numbers Coverage formula/assumption panel (attack damage, crit chance/bonus, expected crit multiplier, dodge), the Spell Gems capacity breakdown (`spell-gem-capacity`) and the Inspector personality selector / InfoTip area (`stat-level-growth`).

@@ -61,27 +61,36 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (`version` only). Run `npm run check:version`. Backup schema stays `BACKUP_VERSION = 1`.
   Never bump a version or deploy unless asked.
 - **Welcome home, Builds landing, shell & removed Tutorial:** `/` is the **Welcome homepage**
-  (animated **Eternal Carousel Director's Cut** + **Your Atlas** dashboard; user-approved
-  animation exception, reduced-motion safe, real game assets only — no fake/generated game art):
-  up to 5 saved builds first (recent, class-diverse) then fill from 5 curated real showcase
-  builds; metrics via `evaluateBuild` on real library scenarios labeled `Simulated`; 6-second
-  auto-advance pauses on hover, keyboard `:focus-visible` and hidden tab; dots/arrows jump and
-  reset the timer; reduced motion renders static with working controls; CTA **Continue building**
-  → `/build/:id` for saved, **Open build** → `/showcase/:slug` for curated; `/showcase/:slug` is a
-  read-only build sheet with **Copy to my builds**; Your Atlas shows Recent builds, Continue card,
-  quick actions (New build / Import → `/builds?import=1` / Codex / Shared) and real Atlas totals;
-  zero-saved state uses the welcome card + curated hero; no build-JSON export. `/builds` remains
-  the Builds landing and Builds nav is active only there; `/shared` redirects to
-  `/builds?tab=shared`; `/tutorial` and legacy `/guides/*` redirect to `/builds`; unknown routes
-  redirect to `/`; no Home nav link. Topbar is 36px icon-only with InfoTips/aria labels: left
-  brand → `/` (`aria-label="Siralim Atlas — Home"`) → Builds → Codex → Search (pure icon, no Ctrl K
-  keycap; aria/InfoTip keep the shortcut) → Riddle (`Alt+R`); right **Saved chip → Shortcuts (`?`)
-  → Account → Settings** (no Jobs; one topbar Saved chip, no duplicate `.wb-saved`; `TopbarIcon`
-  standardized lucide 16px/18px stroke 1.75, 28/40px hit boxes); no snapshot pill or word labels.
-  Mobile bottom nav is icon-only Builds/Codex; footer is **GitHub + Owner only** (no Changelog/Wiki,
-  tagline, disclaimer or snapshot line). **Tutorial stays removed** (no route/page/links/media/
-  scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and docs must not mention
-  tutorial verification or media as current.
+  rebuilt as the **Director's Cut Living Portal** (app-native tokens + real shell topbar;
+  user-approved animation exception, reduced-motion safe, real game assets only — no fake/generated
+  game art): a **curated-only** 5-slide hero (7 real sprites, 3 atlas FX canvases — spell + relic +
+  creature, aurora/embers/motes, cinema-sweep swap, icon-only dots/arrows with **no hero text labels
+  or source chip**, 6.6s auto-advance pausing on hover, keyboard `:focus-visible` and hidden tab;
+  reduced motion renders static with working controls), CTA **Open build** → `/showcase/:slug`;
+  sprite film band; **Your Atlas** bento (Continue card with relic FX, Recent builds, Daily featured
+  by local date, Explorer 5/5 classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios +
+  Next unlock, quick links New build → `/builds?new=1`, Import → `/builds?import=1`, Codex, Shared
+  → `/builds?tab=shared`); Recommended deck (5 curated builds, Simulated + scenario); More like your
+  builds (saved-only spec>class>theme matches, hidden at zero saves); Community = approved Shared via
+  idle live fetch, else explicit Curated fallback badges/note; Codex gallery (5 classes, 10 specs, 4
+  spell FX, 6 creatures, 8 realms, 6 relics, 8 statuses → real `#/codex?entry=…`); **no Atlas totals
+  panel**. `/showcase/:slug` is a read-only build sheet with **Copy to my builds**; `/builds?new=1`
+  one-shot handler creates one blank build and replace-navigates to the Workbench (reload/back never
+  duplicate); zero-saved state uses the welcome card; no build-JSON export. `/builds` remains the
+  Builds landing and Builds nav is active only there; `/shared` redirects to `/builds?tab=shared`;
+  `/tutorial` and legacy `/guides/*` redirect to `/builds`; unknown routes redirect to `/`; no Home
+  nav link; legacy `/?tab=…`, `/?shared=`, `/?import=1` redirects kept. Topbar is 36px icon-only
+  with InfoTips/aria labels: left brand → `/` (`aria-label="Siralim Atlas — Home"`) → Builds → Codex
+  → Search (pure icon, no Ctrl K keycap; aria/InfoTip keep the shortcut) → Riddle (`Alt+R`); right
+  **Saved chip → Shortcuts (`?`) → Account → Settings** (no Jobs; one topbar Saved chip, no duplicate
+  `.wb-saved`; the Saved chip is the approved exception — icon-only at all widths, 28px desktop /
+  40px mobile, **6px state-colored corner dot**, Saved/Saving spin/Journal 1/Not saved state colors,
+  **no visible label**, status text in aria-label + InfoTip, click opens Storage Health;
+  `TopbarIcon` standardized lucide 16px/18px stroke 1.75, 28/40px hit boxes); no snapshot pill or
+  word labels. Mobile bottom nav is icon-only Builds/Codex; footer is **GitHub + Owner only** (no
+  Changelog/Wiki, tagline, disclaimer or snapshot line). **Tutorial stays removed** (no
+  route/page/links/media/scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and docs
+  must not mention tutorial verification or media as current.
 - **Sharing, imports & approved-only Shared:** build Share is **share link + Submit build only**
   (no share-code box, no build JSON export); no Export JSON in More/Build actions, Playbook
   Export (HTML/Markdown/Playbook bundle only), Optimize results or Upgrade Paste. Existing
@@ -166,10 +175,13 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   notice, Browser storage estimate + collapsed advanced usage meter/16-row table + Free space
   safely + Clear optimizer data, and **Install app**. The topbar has a compact
   **`.topbar-save-chip`** (`[data-save-chip]`, click opens Storage Health) as the approved exception
-  to the icon-only rule: it is NOT `.topbar-tool`; left 2 tools (Search, Riddle) and right 3 tools
+  to the icon-only rule: it is NOT `.topbar-tool`; it is **icon-only at every width** (28px desktop,
+  40px / 18px icon mobile) with a **6px state-colored corner dot** and **no visible label**; state
+  colors Saved / Saving (spinning icon) / Journal 1 / Not saved stay, status text lives in
+  `aria-label` + InfoTip, innerText stays empty. Left 2 tools (Search, Riddle) and right 3 tools
   in order **Shortcuts → Account → Settings** (right order overall: single Saved chip →
   Shortcuts → Account → Settings; no Jobs; no duplicate `.wb-saved`) stay unchanged;
-  InfoTip/aria labels, 11px floor, label hidden on phones with no mobile overflow. **Auto
+  11px floor and no mobile overflow. **Auto
   persistent storage:** `navigator.storage.persist()` is requested **automatically at app boot**
   (shared once-per-app-load promise), plus limited automatic retries after the first user
   interaction and first saved build (max 3 attempts/load; failures never fatal). There is NO
@@ -185,7 +197,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
   v4.12.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
-  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0/v4.11.0/v4.12.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0/v4.11.0/v4.12.0 and unchanged by the unreleased main batch; live stays v4.12.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -254,61 +266,79 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   timers/frames clean up on unmount. `prefers-reduced-motion: reduce` skips hooks/timers in JS and
   forces end states instantly in CSS. Single-step Undo, `Alt+Arrow` swap and drag/drop stay
   unchanged.
-- **Numbers, Optimize & Upgrade — one-page dashboard (`c9a2f97`):** Numbers is **one scrolling page**
-  with **no tab strip/tablist/`aria-selected`/`SegmentedTabs`** and eight sections in flow order:
-  **Overview → Timeline → Breakdown → Advisor → Coverage → Log → Optimize → Upgrade**
-  (`[data-numbers-section]`; ids `numbers-overview`, `numbers-panel-replay`, `numbers-panel-breakdown`,
-  `numbers-panel-advisor`, `numbers-panel-coverage`, `numbers-panel-log`, `numbers-panel-optimize`,
-  `numbers-panel-upgrade`). The unified **Timeline** stage combines the turn chart, shared
-  `ReplayControls`, turn chips, active-turn detail, event strip, inline `ReplayPanel`
-  (`#numbers-replay-detail.numbers-replay-tab`) and Events list; long lists use progressive
-  disclosure previews (log 12 / events 8 / enemies 12 / sources 10 + Show all/fewer). A sticky
-  **jump rail** (`.numbers-sticky-bar.numbers-jump-bar`, 8 anchor links + `.numbers-sticky-sentinel`
-  / IntersectionObserver compact state, z-index 46) folds into the 22px compact identity/stats row,
-  marks the active section `aria-current="location"` (scrollspy) and syncs URLs: jump clicks
-  `replace` `?tab=`, legacy `?tab=breakdown` canonicalizes away, `?tab=replay` maps to Timeline with
-  `?beat=`/`?rng=` preserved, `?target=` persists, and the URL-sync guard must never overwrite a
-  route transition. `OptimizePage.tsx` exports `OptimizeWorkspace` and `UpgradePage.tsx` exports
-  `UpgradeWorkspace`, each lazy-loaded via `React.lazy`/`Suspense` and **always mounted inline** in
-  their sections (never hidden tab panels; `.optimize-page`/`.upgrade-page` keep state across jumps).
-  Legacy `/build/:id/optimize` redirects to `/build/:id/numbers?tab=optimize` and legacy
-  `/build/:id/upgrade` redirects to `/build/:id/numbers?tab=upgrade`, preserving search/hash/state
-  (`replace`, `UpgradeRedirect`); Numbers captures Compare/Upgrade handoff state and passes it once
-  as `routeState`; workspace links use `/numbers?tab=optimize`; `isOptimizeWorkspaceRoute`
-  suppresses the fixed job toast on Optimize (inline toast owns the slot). Empty builds render a
-  static `.numbers-jump-static` rail + all 8 sections (inline Optimize + Upgrade mounted/visible)
-  with **no sticky bar**; the Numbers footer has only Playbook. **Upgrade Target-first wizard
-  (shipped in v4.11.0, `6e6c693`):** steps **Target → Review plan → Apply** with clickable step
-  indicator + Back/Next; step 1 target picker/summary/legality/presets; step 2 locked target strip,
-  Review plan header (selected · Simulated delta), **Next best upgrades** top-3 above Changes
-  (real `computeUpgradeEvidence` score deltas with prerequisite closure; only
-  non-destructive/non-downgrade positive gains ranked; unavailable stays `—`), Changes search +
-  section filter + per-action cost/unpriced + Simulated gain chips, Projected impact +
-  Before→After open (diff groups collapsed, expand inline), preset/cost/action bar; step 3
-  category/cost summary, Apply/Save as new/Back, notices/Undo, reached panel/snapshot/next steps,
-  destructive-confirm modal. Target persists in the URL (`?tab=upgrade&target=saved:<id>|shared:<id>`)
-  and memory; invalid/self/pasted keys fall back safely and clear; pasted targets stay memory-only;
-  all simulated gain labels stay `Simulated`. `--numbers-sticky-h` offsets in-panel sticky elements
-  (Upgrade `.up-sticky`, desktop Optimize `.opt-config` +6px — the Optimize max-height/sticky rule is
-  desktop-only ≥681px so the ≤680px stacked layout stays unconstrained; `.opt-mobile-switch` and
-  Optimize scroll margins). Reduced motion removes transitions/animations; 390px keeps 8 jump links
-  at 40px touch height with active-link auto-scroll and no overflow; never add a second rail/tablist.
-  Workspace nav stays **four** tabs **Sheet · Numbers · Playbook · Acquisition**.
-- **Acquisition checklist (phase-first, shipped v4.12.0 `7009488`):** `/build/:id/acquisition` is
-  phase-first (phase → category → title) with a **Next up** card for the first missing task;
-  claim-less tasks sit in a dashed **Unknown sources** group (Unknown / 0 claims, counted in
-  totals). Filters are search + state chips (All/Missing/Done/Unknown) + category/source selects;
-  rows show an aggregate source badge (`claimsSourceLabel`) + SourcesBlock InfoTip and How to get
-  & sources details. Per-phase **Mark done / Clear** bulk actions and per-item ticks/Reset use
-  single-step **Undo** restoring the exact previous sanitized tick set; **Copy remaining** copies
-  plaintext `buildName — Acquisition remaining (N/M left)` + phase blocks, and a **Playbook** link
-  is offered. Every duplicate/copy surface with ticks asks **Reset progress / Keep progress /
-  Cancel** (Workbench duplicate, Home saved duplicate rail/menu/context, shared Save a copy,
-  Compare save copy, Upgrade Save as new, submission edit clone; zero-tick copies skip;
-  `duplicateBuild(buildId, { resetAcquisitionProgress })`). Ticks remain `Build.acquisitionDone`
-  (travel through share/backup/submission/cloud sync); legacy `hideDone` preference migrates to
-  Missing; no Hide done toggle.
-- **Simulator accuracy & documented limits (shipped v4.12.0 `5811c57` + `506be02`):** fixed gem
+- **Numbers Observatory Rail (`6c524b7`):** Numbers is **one continuous page with NO section
+  navigation**: no jump rail, scrollspy, tab strip/tablist/`aria-selected`/`SegmentedTabs`, no
+  presets and **no native `<select>` on the page** (shared dialogs `CandidatePoolModal` /
+  `ScenarioPickerModal` keep their own internal tablist/select only while opened). Eight sections
+  in flow order: **Overview → Timeline → Breakdown → Advisor → Coverage → Log → Optimize → Upgrade**
+  (`[data-numbers-section]`; ids `numbers-overview`, `numbers-panel-replay`,
+  `numbers-panel-breakdown`, `numbers-panel-advisor`, `numbers-panel-coverage`, `numbers-panel-log`,
+  `numbers-panel-optimize`, `numbers-panel-upgrade`). Layout is a main column (`.numbers-obs-main`)
+  + sticky right **Observatory rail** (`.numbers-obs-rail[data-numbers-rail]`, 300px;
+  `NumbersObservatoryRail` in `numbersSticky.tsx`): build identity, radial verdict dial, 4 gauges
+  (damage / turns / survivability / consistency), scenario tags, remembered-ticks chip + Reset ticks,
+  quick facts. **Timeline** is the real battle replay: `ReplayStage` arena + `ReplayControls` + turn
+  chips + active-turn detail + event strip + `BattleTimeline` lanes + event list (preview 10 + Show
+  all, `[data-filter-count]` `Showing N of M events`), with 6 event-kind filters (action/status/
+  death/proc/heal/summon) + Approx events + Enemy turns + Key events only, key badges, jump-to-event
+  input + Go, Key ‹/› prev-next and click-row seek; truncated traces offer Load full log. Breakdown
+  charts keep enemy-only Damage types labeled `Simulated damage dealt` (damageTaken separate),
+  enemies 12 / sources 10 previews; Log preview 12 + filter + active-turn emphasis. **Optimize**
+  (`OptimizeWorkspace`, lazy `React.lazy`/`Suspense`, always mounted inline): 8 goal weights as 0–10
+  tick cells synced with 8 fine sliders + value, 9 move tick groups (All/None), single-choice
+  planning caps (6 ticks, None default), gear/fusion/partner tick groups replacing selects, Advanced
+  setup `details.opt-advanced` snapshot/gear/caps and Config & session results (Reset config, Clear
+  results & pins); no goal presets. **Upgrade** (`UpgradeWorkspace`, lazy, always mounted inline):
+  **2 steps Target → Plan & Apply** with clickable indicator + Back; Target picker Saved/Shared/Paste
+  + summary/legality/counts + Next: Plan & Apply; Plan & Apply shows locked target, one unified
+  **“X of Y actions”** count (header + `Apply X of Y actions`), **Next best upgrades** top-3 as ticks
+  (real `computeUpgradeEvidence` Simulated score gain + cost/unpriced chips), Changes search +
+  section filter ticks + per-action Simulated gain/cost chips + Collapse/Expand all + per-group
+  **All/None** ticks (no plan presets), Projected impact + Before→After (diff groups collapsed,
+  expand inline), Apply/Save as new/Undo/reached panel (target-reached proof, View what changed)/
+  destructive confirm (Group None can leave prerequisite `auto` ticks when another selected action
+  requires them). Target persists in URL `?tab=upgrade&target=saved:<id>|shared:<id>` + memory;
+  invalid/self/pasted keys fall back safely and clear; pasted targets stay memory-only; simulated
+  gains stay `Simulated`. **Local-only remembered ticks:** `atlas.numbers.ticks.<buildId>.v1`
+  (sanitized/bounded; goals 0–10, moves, stageId cap, Upgrade selection scoped to `upgradeTargetKey`)
+  holds weights/moves/cap/Upgrade selection in this browser only — excluded from slim backups and
+  cloud, orphan-cleaned, cleared by Delete everything; Reset ticks clears it. Legacy `?tab=` / hash
+  deep links scroll once on load (no nav UI; `?tab=` persists except default breakdown), `?beat=`/
+  `?rng=` preserved, `?run=` restored; legacy `/build/:id/optimize` → `/numbers?tab=optimize` and
+  `/build/:id/upgrade` → `/numbers?tab=upgrade` preserve search/hash/state (`UpgradeRedirect`);
+  Numbers captures Compare/Upgrade handoff state once as `routeState`; `isOptimizeWorkspaceRoute`
+  suppresses the fixed job toast. Empty builds render all 8 sections + Observatory rail with inline
+  Optimize + Upgrade mounted/visible and no nav/presets. Reduced motion is instant; Numbers footer
+  has only Playbook. Workspace nav stays **four** tabs **Sheet · Numbers · Playbook · Acquisition**.
+- **Acquisition expanded (Farm board default + Route command toggle, `64ee71b`):**
+  `/build/:id/acquisition` opens on the source-first **Farm board** (default) over the same unified
+  tasks/ticks: slim ring summary strip (progressbar + missing/routes/unknown left + saved/snapshot/
+  phase chips), Undo strip, left sidebar (Route stages filter per phase + Show all phases, Build
+  budget full-build not tick-adjusted, By category bars), **Source routes** board (cards grouped from
+  claim kinds/locations in `src/lib/acquisitionRoutes.ts`: route **Mark route done / Clear** with
+  exact-previous-tick single-step Undo, `Show done (n)`, completed routes render last in Complete
+  state, dashed **Unknown sources** card for claim-less tasks with honest “No sources recorded — track
+  manually” + Copy unknown list), and a full-width **Shopping list** card (all Playbook groups/lines,
+  explicitly full build and not reduced by ticks). A shared view toggle switches to **Route command**
+  (phase-first): dashboard donut + 7-phase route map (`[data-acq-route-node]`) + KPIs + source mix,
+  **Next up** spotlight (unchanged `nextAcquisitionTask` = first missing in canonical route order) +
+  route-order next-3 queue, collapsible phase sections (default complete/non-active collapsed;
+  collapse memory per build) with **per-phase Mark done / Clear**, dashed Unknown group, right rail
+  (Shopping & budget, Where to find route filter, By category, Sources). Both views share search `/`,
+  state chips All/Missing/Done/Unknown with counts, category/source selects, result counts, **Copy
+  menu** (Copy remaining default locked plaintext `buildName — Acquisition remaining (N/M left)` +
+  phase blocks; Copy shopping list / by farm route / unknown list; clipboard fallback modal), Print +
+  Playbook links, richer rows with additive `entityId` + Codex deep links, real tiles/monogram
+  fallback, source chip + SourcesBlock InfoTip, How to get & sources details, and per-build UI prefs
+  `atlas.acquisition.ui.<buildId>.v1` (view/stage/route/sort/phaseCollapsed; legacy `hideDone`
+  migrates to Missing). Ticks remain only `Build.acquisitionDone` (travel through share/backup/
+  submission/cloud sync); every tick/bulk/Reset uses single-step Undo restoring the exact previous
+  sanitized tick set. Every duplicate/copy surface with ticks asks **Reset progress / Keep progress /
+  Cancel** (Workbench duplicate, Home saved duplicate rail/menu/context, shared Save a copy, Compare
+  save copy, Upgrade Save as new, submission edit clone; zero-tick copies skip;
+  `duplicateBuild(buildId, { resetAcquisitionProgress })`). Multi-build overview and focus mode were
+  not shipped; no Hide done toggle.
+- **Simulator accuracy & documented limits (shipped v4.12.0 `5811c57` + `506be02`; unreleased pass 3 `57ea3b8`):** fixed gem
   tier/trigger/socket scope, trigger counting/battle-start triggers, status duration/potency/
   lasts-forever, enemy Burning healing leak, zero/negative card tiers, replay status-tick healing
   and trace-less plans, optimizer/upgrade benchmark survival (no dummy 100%), swapped Enemy/Team
@@ -322,46 +352,72 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   gain/spend/refill/set/percent, `prevent_spend`, battle-start clauses, casts consume, grants/waves
   reset), Gate 300 proxy scenarios in `proxyTemplates` + `Proxy` label in command search/fallback
   ladder, and seeded cross-surface parity (Numbers/Compare/quick equal, deterministic, finite,
-  breakdown sums). Benchmark/handoff semantics: Compare→Numbers forwards full resolved options;
-  Optimize/Upgrade summaries use enemy benchmark survival. Residual approximations stay documented
-  and never fabricated: no per-trigger-type gating for `actionChance`; 5 `statusChance` activation
-  cases not modeled (Sleeping wake, Bomb extra detonation, Inverted extra activation, Invisible
-  maintain, Arcane extra charge); non-routed static rules (`critDamage`, `minionEffectiveness`,
-  `dodgeChance`, `resourceGain`, `actionLimit`, `immunity`, targeting flags) + SHARED/MAGNETIC/
-  SINGULAR approximate; Languid Limbs cap; triggered casts outside `doCast` do not consume charges
-  and undocumented recharge is not invented; 136 profile-only (21 story / 105 Nether / 10 False
-  God) + 595 proxy scenarios remain explicitly labeled approximations and meta gaps are not
-  fabricated; Gate ultimate action / 3 unmodeled traits / Instability / exact enemy level curve /
-  Rodian caveats; gem rules apply to direct spell actions. Honesty labels stay exact
-  (`Simulated`, `Modeled`, `Proxy`).
+  breakdown sums). **Accuracy pass 3 (unreleased, `57ea3b8`; calc + tests only):** fixed dodge/crit
+  formulas; Spell Gem property semantics (Generous ethereal copies, Magnetic copy potency, Singular
+  empty-slot potency, Cascading missing-charge scaling, Cast Twice / Damage / Healing / Stat scaling)
+  and gem-bound Cast Twice; removed `spellIgnoreDefense` double counting; modeled the
+  additional-damage rule, stat-gain formula and turn-line reset; Languid Limbs single-attack cap,
+  triggered extra-cast charges and relic double-apply guard; parser fallbacks and negative
+  `statusChance` clamp; modeled trigger-category `actionChance`, status residues (Sleeping wake,
+  Vivid Nightmares, Bomb extra detonation, Invisible maintain, Arcane extra charge, Shelled/Inverted
+  + cards) and named caps/rules (Hemostasis, Diagnosis, Rough Recovery, Meaningless Mind, Faulty
+  Fortune, Vext's Boldness, Further Beyond, Wretchedness, Languid Limbs, Memoriae, Escamotage,
+  Unending Boon, Master of Cockatrices, additional-damage and status immunity). Benchmark/handoff
+  semantics: Compare→Numbers forwards full resolved options; Optimize/Upgrade summaries use enemy
+  benchmark survival. Residual approximations stay documented and never fabricated: no
+  per-trigger-type gating for `actionChance`; residual non-routed static rules (`resourceGain`,
+  `actionLimit`, targeting flags/immunity) remain approximations; triggered casts outside `doCast`
+  do not consume charges and undocumented recharge is not invented; 136 profile-only (21 story / 105
+  Nether / 10 False God) + 595 proxy scenarios remain explicitly labeled approximations and meta gaps
+  are not fabricated; Gate ultimate action / 3 unmodeled challenge traits / Instability magnitudes /
+  exact fusion % / exact enemy level curve / Rodian caveats / exact enemy artifact+trait loadout;
+  gem rules apply to direct spell actions. Honesty labels stay exact (`Simulated`, `Modeled`,
+  `Proxy`).
 - **Shipped behavior that must stay verified (no regressions):** cross-slot trait drag &
   drop, Alt+Arrow swap, single-step Undo; InfoTip hover persistence, nested glossary and
   Codex deep links; native per-panel mobile scroll with no horizontal overflow; signature
   creatures max 1 across primary/fusion slots; real Spell Gem capacity + quick remove;
   submissions allowed with blockers/warnings (advisory, reviewer decides); Sheet categories
-  + remembered category; Acquisition phase-first checklist (Next up/Unknown/bulk Undo/copy
-  prompt); Welcome homepage routing + reduced-motion carousel + `/showcase/:slug` copy; Codex all
-  5 class chips + collapsible rail; Builds/Shared master-detail rail + collapse memory; Compare
-  inline setup + Details rail; no GitHub Releases links. Live is **v4.12.0** (released 2026-12-31,
-  frontend-only) using Worker `a802b02` +
-  `48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with
-  `BACKUP_DB` D1 `iru-api-backups` and `migrations_backup/0001_cloud_backup.sql` applied
-  remotely); v4.10.0, v4.9.0 and v4.8.0 ran on the same Worker; earlier frontend-only
-  v4.5.0/v4.6.0/v4.7.0 ran on
-  Worker `6a08371` (version `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28).
-  The v4.8+ frontend requires Worker ≥ a802b02 with `BACKUP_DB`; future releases with backend
-  changes deploy/migrate the Worker before the frontend. Version stays 4.12.0 until an explicit
-  bump is requested.
+  + remembered category; Acquisition expanded (Farm board default + Route command toggle, Next up/
+  Unknown in Route, exact-previous-tick Undo, Copy menu/copy prompt); Welcome homepage Director's
+  Cut Living Portal routing + reduced-motion carousel + `/showcase/:slug` copy + `/builds?new=1`
+  one-shot; Codex all 5 class chips + collapsible rail; Builds/Shared master-detail rail + collapse
+  memory; Compare inline setup + Details rail; no GitHub Releases links. **Audit fix slice 1 locks
+  (`38c7eb4`):** Compare solo shows `[data-solo-scorecard]` (Simulated) + `[data-solo-add-opponent]`
+  → `.compare-picker-modal` with zero Verdict/ArenaBoard when one build is selected, solo contender
+  Replay restored and scorecard before Details on mobile; Codex ≤720px keeps all 6 tabs visible in a
+  3×2 grid (40px, no x-scroll), `.codex-more-btn` → `#codex-cat-sheet` 5-category sheet, compact
+  cards (sprite/name/class/RD/Total/trait; `.codex-cg-family` hidden in grouped rows), desktop
+  unchanged; PWA update toast prompts only with an existing controller + waiting/installing worker
+  (never first install), dismiss ✕ persists `siralim.atlas.pwa.updateDismissed.v1:<swUrl>` in
+  sessionStorage, mobile toast sits below topbar; Numbers `damageByKind` counts enemy-target damage
+  only, `damageTaken` separate, label `Simulated damage dealt`. **Unreleased main batch:** the six
+  commits after v4.12.0 (`57ea3b8`, `7edd709`, `38c7eb4`, `64ee71b`, `ba01e14`, `6c524b7`) are on
+  `main` only and NOT live yet; **live stays v4.12.0** (released 2026-12-31, frontend-only, `gh-pages`
+  `46e2c08`) using Worker `a802b02` + `48caed1` (version
+  `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with `BACKUP_DB` D1 `iru-api-backups`
+  and `migrations_backup/0001_cloud_backup.sql` applied remotely); v4.10.0, v4.9.0 and v4.8.0 ran on
+  the same Worker; earlier frontend-only v4.5.0/v4.6.0/v4.7.0 ran on Worker `6a08371` (version
+  `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28). The v4.8+ frontend requires Worker ≥
+  a802b02 with `BACKUP_DB`; future releases with backend changes deploy/migrate the Worker before
+  the frontend. Version stays 4.12.0 until an explicit bump is requested; no version bump in the
+  unreleased batch.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
   (header button/palette action/browse mode; contextual picker + macro Keywords stay), manual
-  Protect storage button/toggle, old Numbers 7-tab strip/tablist, `/` as Builds landing, home view
-  toggles, legacy `/guides` / `/releases` links, rating/reaction-via-GitHub flows, Home
-  nav/route, Tutorial route/media/scripts, public Shared status segments/pending rows, build-JSON
-  sharing/export, Export JSON menu items, Compare/detail drawers, bottom Open in Inspector box
-  labels, party-roster header bar/footer, slot/group/box headers, Slot note box, inline box
-  notes/actions/acquisition mirrors, roster-header Inspector button, topbar Ctrl K keycap,
-  left-side shortcuts icon and old first-sign-in upload prompt).
+  Protect storage button/toggle, old Numbers 7-tab strip/tablist AND the v4.12 Numbers jump rail/
+  scrollspy/compact sticky toolbar/static empty rail/`--numbers-sticky-h`/`SegmentedTabs`/section
+  nav, Numbers goal presets, Upgrade/plan presets, stage preset `<select>`, native `<select>` on
+  Numbers (tick groups instead), Upgrade 3-step Review plan → Apply wizard, Numbers embedded
+  `ReplayPanel`/`numbers-replay-tab`/timeline strip toggle, hero text labels/source chip and
+  saved-first/Eternal Carousel hero, Atlas totals panel (6,609 records), visible Saved chip text
+  label, phase-first Acquisition as the default view (now Route command toggle), `/` as Builds
+  landing, home view toggles, legacy `/guides` / `/releases` links, rating/reaction-via-GitHub
+  flows, Home nav/route, Tutorial route/media/scripts, public Shared status segments/pending rows,
+  build-JSON sharing/export, Export JSON menu items, Compare/detail drawers, bottom Open in
+  Inspector box labels, party-roster header bar/footer, slot/group/box headers, Slot note box,
+  inline box notes/actions/acquisition mirrors, roster-header Inspector button, topbar Ctrl K
+  keycap, left-side shortcuts icon and old first-sign-in upload prompt).
 
 ## Workflow
 
@@ -398,52 +454,63 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2026-12-30, Windows)
+## Test ladder (measured locally 2026-12-31, Windows; live stays v4.12.0)
 
 | Step | Command | Measured |
 | --- | --- | --- |
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~19s wall, 51 files / 856 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~13s wall, 51 files / 899 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | 4 tests |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~20s wall, 52 files / 860 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~13s wall, 52 files / 903 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s (178 tests) |
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
-| Version check | `npm run check:version` | instant |
+| Version check | `npm run check:version` | instant (4.12.0) |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~8min (476.5 s on fresh production preview of v4.12.0; 490.4 s live) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~8min (500.1 s on fresh production preview of unreleased main on v4.12.0; v4.12.0 was 30 sections / 476.5 s local, 490.4 s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (52 files / 860 tests; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (52 files / 903 tests; fast 51 / 899; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5–v4.12: Welcome homepage at `/` (hero curated/saved real slides,
-Simulated metrics, dots/arrows, 6s auto-advance paused on hover then resumes, Your Atlas zero-saved + saved states,
+optional `SMOKE_ONLY`) covers v4.5–v4.12 + the unreleased main batch: Welcome homepage at `/` (Director's Cut Living
+Portal curated-only 5-slide hero + 3 atlas FX canvases, real sprites, Simulated metrics, dots/arrows, 6.6s auto-advance
+paused on hover then resumes, no source chip/text labels, film band, Your Atlas zero-saved + saved states with Daily
+featured / Explorer 5/5 + 1,362/43/1,003 counts / quick action anchors / NO Atlas totals, Recommended 5 cards, More like
+cards, Community curated fallback, Codex gallery + real `#/codex?entry=` links, `/builds?new=1` one-shot handler,
 `/showcase/:slug` copy, brand→`/`, Builds active only `/builds`, reduced-motion static) + fresh Builds landing
-(pure Search icon, right order Saved chip → Shortcuts → Account → Settings, no Jobs, standardized TopbarIcon, no Home
-nav, shared legacy redirects), approved-only Shared + live voting/Turnstile, master-detail rails, Codex chips/rail +
-Fusion glossary/Fusion base stats formula, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu +
+(pure Search icon, right order icon-only Saved chip (28px/6px dot) → Shortcuts → Account → Settings, no Jobs,
+standardized TopbarIcon, no Home nav, shared legacy redirects), approved-only Shared + live voting/Turnstile,
+master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats formula + ≤720px 6-tab 3×2 grid + More
+category sheet + compact cards, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu +
 scoped hover cards + gem-property combobox + contextual picker Keywords filter (no standalone keyword browse),
 Workbench motion pack, Spec & Perks box, 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on
 hover cards/picker peeks/previews/SourceChip InfoTip popovers + honest Unknown empty sources, blank-corner whole-box
-click + dashed empty placeholders, lean-copy prose checks, Compare inline setup/rail, Playbook 3-format export, import
+click + dashed empty placeholders, lean-copy prose checks, Compare inline setup/rail + solo Simulated scorecard +
+Add opponent picker + zero verdict/ArenaBoard + solo Replay + 390px order, Playbook 3-format export, import
 flows, Settings storage (numbered Storage Health flow, collapsed advanced details, 16-row table, usage meter, Free
 space safely, Clear optimizer data, slim backup + old-backup filtering, honest Protected status + auto-persist boot +
-limited interaction/save retries + no Protect toggle), Session-only Optimize results/slim IDB job metadata, Optimize +
-Upgrade embedded inline in the one-page Numbers dashboard (8 sections, no tab strip/tablist, sticky jump rail +
-sentinel + compact identity/scrollspy/URL sync, unified stage + turn chips/event strip, progressive disclosure previews,
-legacy ?tab mapping + /optimize//upgrade redirects, target URL/back-forward persistence, empty-build static rail,
-inline Optimize cancel UI with no Jobs popover, Upgrade Target → Review plan → Apply wizard with Next best above Changes
-+ Simulated cost/gain chips, Projected impact + Before→After, step 3 Apply/Save as new/Back, Apply/Undo/reached flow,
-invalid/self/pasted fallback), Acquisition phase-first checklist (Next up, Unknown group, state chips + category/source
-selects, per-phase bulk + exact single-step Undo, Copy remaining, Cancel/Reset/Keep copy prompt), keyboard shortcuts
+limited interaction/save retries + no Protect toggle), Session-only Optimize results/slim IDB job metadata, Numbers
+Observatory Rail (one continuous page, NO section nav/jump rail/scrollspy/tab strip/tablist/select/presets, main +
+sticky Observatory rail with dial/4 gauges/facts/remembered ticks, real ReplayStage arena + ReplayControls +
+BattleTimeline lanes + event filters/key-only/jump-to-event/Key prev-next/row seek + event preview 10 `[data-filter-count]`,
+Breakdown enemy-only `Simulated damage dealt` + separate damageTaken, previews, Advisor/Coverage/Log, legacy ?tab
+scroll-once + /optimize//upgrade redirects + target URL/popstate/back-forward, empty build, inline Optimize 8 weight
+tick cells + fine sliders + planning caps + remembered ticks store restore/reset + inline cancel UI/no Jobs popover,
+Upgrade 2-step Target → Plan & Apply + unified X of Y count + Next-best ticks + group All/None + Projected impact +
+Before→After + Apply/Undo/reached flow + invalid/self/pasted fallback), Acquisition expanded (Farm board default:
+summary/route cards/Unknown card/shopping list/Copy menu/route bulk + completed-last/Show done/exact Undo + filters,
+Route command toggle persisted with route map/Next up/queue/Unknown group/Where-to-find filter/phase collapse/
+per-phase bulk Undo/category+source selects/Copy remaining, view prefs, Cancel/Reset/Keep copy prompt), PWA update
+prompt (never on first install, only with controller + waiting worker, sessionStorage dismiss, mobile below topbar),
+keyboard shortcuts
 (overlay from `?` with shared source rows, palette from typing field, open-menu guard), IndexedDB API caches + receipt
 snapshots, boot cleanup, IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked localStorage
 fallback, v4.7 storage (legacy→IndexedDB migration + legacy key removed, fresh boot, rolling snapshots
@@ -451,10 +518,13 @@ auto/dedupe/1h/prune-3, Delete builds + Restore modal/Before restore, reset/dele
 export reminder Never/Overdue cleared via Export now, Browser storage estimate + honest Protected Yes/No/Unsupported +
 automatic boot persistence explanation, corrupt legacy backup, 390px labels/overflow), v4.8 checks (journal instant
 save/replay + trim, separate snapshot DB + boot recovery for deleted/corrupt builds DB, delete Undo + Before delete
-snapshot, import preserves auth/cloudSync/ballots/corrupt-backup, Storage Health tiles/statuses, Save chip states +
-390px, auto-persist granted boot with no reload call, deny retry cap 3, Safari install hint banner, auto-backup opt-in/
+snapshot, import preserves auth/cloudSync/ballots/corrupt-backup, Storage Health tiles/statuses, icon-only Save chip
+states (28px desktop / 40px 390px, 6px dot, no label) + 390px, auto-persist granted boot with no reload call, deny
+retry cap 3, Safari install hint banner, auto-backup opt-in/
 batched outbox/429+503 paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/
-guards with external API mocked. The v4.12.0 smoke suite passed **30/30 sections** locally against a fresh production preview (476.5 s, zero console errors) and **30/30** live (490.4 s, zero console errors). Worker repo tests live locally at
+guards with external API mocked. The unreleased-main smoke suite passed **29/29 sections** locally against a fresh
+production preview (500.1 s, zero console errors); v4.12.0 was **30/30** locally (476.5 s) and live
+(490.4 s). Worker repo tests live locally at
 `C:\Windows\Temp\opencode\iru-api` (**236 tests across 8 files** + typecheck; read-only unless explicitly scoped).
 Never run `npm run data` for verification.
 
@@ -487,7 +557,8 @@ Never run `npm run data` for verification.
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
   Docs must reflect the live release accurately (**v4.12.0** frontend-only as of 2026-12-31 + Worker
-  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0–v4.12.0) and never claim an
+  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0–v4.12.0) plus the
+  explicit **unreleased main batch on top of v4.12.0** (no version bump yet), and never claim an
   unreleased change is live; future releases require a matching Worker deploy/migration first
   when the backend changes; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
