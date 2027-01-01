@@ -117,8 +117,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Owner only** (no Changelog/Wiki, tagline, disclaimer or snapshot line). **Tutorial stays removed**
   (no route/page/links/media/scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and
   docs must not mention tutorial verification or media as current.
-- **Community videos (v5.0.0 release, 2027-01-01; live; v5.1.0 homepage/hub refinements built/gated
-  locally, pending deploy):**
+- **Community videos (v5.0.0 release, 2027-01-01; live; v5.1.0 homepage/hub refinements live):**
   **YouTube only, Siralim Ultimate only, any Siralim community creator, owner-curated only** (no
   public posting form). Five categories in order **Guides, Builds & Combos, Runs & Boss Fights, News &
   Trailers, Community**. Surfaces: homepage **Videos** section between **Community builds** and
@@ -173,11 +172,13 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (released 2027-01-01; `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit
   `ff67c9d`, verification `caddfd7`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0;
   locally gated and smoke-tested 30/30 in 534.1 s, read-only live smoke 30/30 in 552.0 s, zero
-  console/script errors). **v5.1.0 release (2027-01-01; Worker redeployed first as `437f324` /
-  version `36027a1d-f3aa-4445-913f-d7eba568efa4` with content-filter numeric hardening + 8s
-  Turnstile siteverify timeout, no D1 migration; frontend 5.1.0 built/gated locally pending
-  `gh-pages` deploy)** refreshes the homepage Videos section/hub/cards with the live-empty
-  semantics above and ships the Submit/Turnstile token-reset fix.
+  console/script errors). **v5.1.0 release (2027-01-01; live — two-repo release: Worker redeployed
+  first as `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4` with content-filter numeric
+  hardening + 8s Turnstile siteverify timeout, no D1 migration; then frontend `gh-pages`
+  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` / bundle `assets/index-DK0ldGbw.js`, main release
+  commit `442a5c1`, live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in 556.6 s
+  with zero console/script errors)** refreshes the homepage Videos section/hub/cards with the
+  live-empty semantics above and ships the Submit/Turnstile token-reset fix.
 - **Submit/Turnstile (v5.1.0 locked behavior):** Turnstile tokens are single-use; the token is
   cleared and `turnstileReset` bumped after **every** submit attempt outcome (any `!res.ok` —
   content/duplicate/validation/rate-limit/Turnstile — thrown network catch, and success; supersedes
@@ -324,11 +325,14 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (version `36027a1d-f3aa-4445-913f-d7eba568efa4`, deployed 2027-01-01; previous v5.0.0 Worker
   `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `a802b02`/`48caed1`,
   version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, was the Worker for frontend-only v4.9.0–v4.13.0).
-  **v5.1.0 release in progress:** Worker redeployed first 2027-01-01 as `437f324` / version
+  **v5.1.0 release (2027-01-01; live — two-repo release: Worker first, then frontend):** Worker
+  redeployed first 2027-01-01 as `437f324` / version
   `36027a1d-f3aa-4445-913f-d7eba568efa4` (content-filter numeric hardening + 8s Turnstile siteverify
   timeout; 273/273 local tests across 9 files + typecheck; no D1 migration applied/needed; bindings
-  `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact, cron preserved); frontend 5.1.0 built/gated locally,
-  pending `gh-pages` deploy. Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact, cron preserved); frontend published to `gh-pages`
+  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` (main release commit `442a5c1`, bundle
+  `assets/index-DK0ldGbw.js`), live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in
+  556.6 s with zero console/script errors. Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -389,7 +393,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `0 / N targeted`, Cards `0 sets targeted`, Relics `0 planned · 0 Piety` / `0/N unlocked`; the
   editor header hides `Anointments 0/5`. Never show zero-value fraction counters.
   **Anointments editor + guided Spec & Perks stack + Relic package (v5.0.0 Anointments/Relics live;
-  v5.1.0 guided stack built/gated locally, pending `gh-pages` deploy):** the Inspector Spec & Perks
+  v5.1.0 guided stack live):** the Inspector Spec & Perks
   editor keeps the v5.0.0 Anointments controls (violet `x/cap` pips + removable chips showing perk +
   owning spec; **`+ Add anointment`** searchable multi-add combobox over ALL eligible cross-spec
   perks, not just the active spec, excluding ineligible/duplicates and disabled at cap; old per-row
@@ -413,8 +417,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Bearer select annotates/disables slots already holding a relic, flags legacy conflicts with
   InfoTip, offers **Attune to active slot**; zero-value Relics fractions hidden on Sheet (see
   zero-value fractions rule).
-  **Roster Option D — name-first rail cell (v5.1.0 release, 2027-01-01; frontend built/gated locally,
-  pending `gh-pages` deploy; replaces v5.0.0 Option C):** single primary-class color rail (2px; the
+  **Roster Option D — name-first rail cell (v5.1.0 release, 2027-01-01; live; replaces v5.0.0
+  Option C):** single primary-class color rail (2px; the
   fusion two-tone split is removed; brass active-slot selection rail unchanged); **no slot numbers
   `01–06`** on rows (slot identity stays in aria-label / Inspector / hover / context menu); class
   icon inline **before** the larger name (no class word text duplication); meta line = family/race +
@@ -635,9 +639,11 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   was deployed to `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a` (main release commit `ff67c9d`).
   Live verification passed: site serves `meta.json` version **5.0.0** + bundle `assets/index-Xr2p2_kN.js`,
   read-only live smoke **30/30 sections** in **552.0 s** with zero console errors, Worker `/health` 200,
-  `/v1/videos` 200 with 18 videos. **v5.1.0 release (2027-01-01; Worker redeployed first as `437f324`
-  / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration; frontend 5.1.0 built/gated
-  locally, pending `gh-pages` deploy):** frontend version 5.1.0 is bumped
+  `/v1/videos` 200 with 18 videos. **v5.1.0 release (2027-01-01; live — two-repo release: Worker
+  redeployed first as `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration;
+  then frontend `gh-pages` `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` / bundle `assets/index-DK0ldGbw.js`,
+  main release commit `442a5c1`, live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in
+  556.6 s with zero console/script errors):** frontend version 5.1.0 is bumped
   in all five places (`BACKUP_VERSION = 1` stays); `check:version` OK 5.1.0 in 5 places; Vitest
   **54 files / 979 tests** (fast **53 files / 975 tests**), owner **61**, Python full **178**,
   `validate:data` **6,609 records / 10 shards + 0 shared builds / 1,003 scenarios**, production build
@@ -648,8 +654,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `/health` 200, `/v1/videos` 200 with 18 videos);
   smoke suite still **30 sections** with updated assertions (full local release smoke passed
   **30/30 sections** in **539.5 s** with zero console/script errors; targeted runs: home/videos
-  8 sections 127.8 s; Wave A 11 sections 247.3 s); deploy `TODO(release)`, bundle/live smoke/live
-  v5.1.0 status `TODO(release)`. No D1 migration applied or needed.
+  8 sections 127.8 s; Wave A 11 sections 247.3 s; read-only live smoke passed **30/30 sections** in
+  **556.6 s** with zero console/script errors). No D1 migration applied or needed.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
   (header button/palette action/browse mode; contextual picker + macro Keywords stay), manual
@@ -714,7 +720,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2027-01-01, Windows; Worker live `437f324` (v5.1.0 redeploy, no D1 migration; previous v5.0.0 Worker `3b951e37`), frontend v5.1.0 built/gated locally pending `gh-pages` deploy; previous live frontend v5.0.0 released 2027-01-01)
+## Test ladder (measured locally 2027-01-01, Windows; Worker live `437f324` (v5.1.0 redeploy, no D1 migration; previous v5.0.0 Worker `3b951e37`), frontend v5.1.0 live 2027-01-01 (gh-pages `ef4bbf7`, bundle `assets/index-DK0ldGbw.js`; previous live frontend v5.0.0 released 2027-01-01))
 
 | Step | Command | Measured |
 | --- | --- | --- |
@@ -809,18 +815,19 @@ precache **181 entries / 20,545.20 KiB**; Worker local **270/270 across 9 files*
 applied remotely (18 video rows, `backup_builds.content_hash` present, no pending migrations; `/health` 200,
 `/v1/videos` 200, admin/flag 401 without credentials); frontend `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`
 (main release commit `ff67c9d`, verification `caddfd7`), live `meta.json` 5.0.0 + bundle `assets/index-Xr2p2_kN.js`,
-read-only live smoke **30/30** in **552.0 s** with zero console errors. **v5.1.0 release (2027-01-01; Worker
-redeployed first as `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration; frontend 5.1.0
-built/gated locally, pending `gh-pages` deploy):** `check:version` OK 5.1.0 in
+read-only live smoke **30/30** in **552.0 s** with zero console errors. **v5.1.0 release (2027-01-01; live — two-repo
+release: Worker redeployed first as `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration;
+then frontend `gh-pages` `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` / bundle `assets/index-DK0ldGbw.js`, main
+release commit `442a5c1`, live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in 556.6 s with zero
+console/script errors):** `check:version` OK 5.1.0 in
 5 places; Vitest **54 files / 979 tests** (fast **53 files / 975 tests**); owner **61**; Python full **178**;
 `validate:data` **6,609 records / 10 shards + 0 shared builds / 1,003 scenarios**; production build precache
 **168 entries / 20,599.68 KiB**; Worker local **273/273 tests across 9 files** + typecheck (live `437f324` /
 version `36027a1d-f3aa-4445-913f-d7eba568efa4`; no D1 migrations applied/needed; bindings intact; cron preserved;
 content-filter numeric hardening + 8s Turnstile siteverify timeout); smoke suite still **30 sections** with updated
 assertions (full local release smoke passed **30/30 sections** in **539.5 s** with zero console/script errors;
-targeted: home/videos 8 sections 127.8 s; Wave A 11 sections 247.3 s); frontend 5.1.0 pending deploy — `npm run deploy` (`gh-pages` commit `TODO(release)`) and live
-verify (`meta.json` 5.1.0 + bundle `TODO(release)`, live smoke `TODO(release)`, live v5.1.0 status
-`TODO(release)`). Never run `npm run data` for verification.
+targeted: home/videos 8 sections 127.8 s; Wave A 11 sections 247.3 s; read-only live smoke **30/30 sections** in
+**556.6 s** with zero console/script errors). Never run `npm run data` for verification.
 
 ## Delegation protocol
 
@@ -850,36 +857,38 @@ verify (`meta.json` 5.1.0 + bundle `TODO(release)`, live smoke `TODO(release)`, 
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (**current live frontend remains v5.0.0**,
-  released 2027-01-01 in a two-repo release: Worker first, then frontend; `gh-pages`
-  `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit `ff67c9d` + verification
-  `caddfd7`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0 confirmed, read-only live
-  smoke 30/30 in 552.0 s with zero console errors; **Worker live `437f324` / version
-  `36027a1d-f3aa-4445-913f-d7eba568efa4`** — redeployed 2027-01-01 for v5.1.0 before the frontend
-  with content-filter numeric hardening and an 8s Turnstile siteverify timeout (parent `3b951e37`;
-  bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact; cron preserved; 273/273 local tests across 9
-  files + typecheck; no D1 migration applied or needed) — with `BACKUP_DB`
-  `migrations_backup/0002_backup_dedupe.sql` and `ATLAS_DB` `0004_videos.sql` + `0005_seed_videos.sql`
-  applied remotely, `/health` 200, `/v1/videos` 200 with 18 videos; previous v5.0.0 Worker
-  `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`).
-  **v5.1.0 release (2027-01-01; Worker redeployed first, frontend pending) is in progress:** version 5.1.0 is bumped in all
-  five places and built/gated locally (`BACKUP_VERSION = 1` stays); **frontend not deployed yet** —
-  local full smoke is done (passed 30/30 sections in 539.5 s with zero console/script errors);
-  `npm run deploy` and live verification are `TODO(release)` (`gh-pages` commit, bundle filename,
-  live smoke time/result, final live v5.1.0 status lines are the only `TODO(release)` placeholders
-  until the post-deploy verification follow-up replaces them). Worker `437f324` was redeployed first on 2027-01-01 with no D1 migration. Never claim an undeployed change
-  is live in future releases; future releases require a matching Worker deploy/migration first
+  Docs must reflect the live release accurately (**live v5.1.0**, released 2027-01-01 in a two-repo
+  release: Worker first, then frontend; `gh-pages` `ef4bbf746f00f4462cf3d64e825bc3190f1a9327`,
+  main release commit `442a5c1`, bundle `assets/index-DK0ldGbw.js`, live `meta.json` 5.1.0
+  confirmed, read-only live smoke 30/30 in 556.6 s with zero console/script errors; **Worker
+  live `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`** — redeployed 2027-01-01 for
+  v5.1.0 before the frontend with content-filter numeric hardening and an 8s Turnstile siteverify
+  timeout (parent `3b951e37`; bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact; cron preserved;
+  273/273 local tests across 9 files + typecheck; no D1 migration applied or needed) — with
+  `BACKUP_DB` `migrations_backup/0002_backup_dedupe.sql` and `ATLAS_DB` `0004_videos.sql` +
+  `0005_seed_videos.sql` applied remotely, `/health` 200, `/v1/videos` 200 with 18 videos;
+  previous v5.0.0 Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266` and previous
+  live frontend v5.0.0: `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit
+  `ff67c9d` + verification `caddfd7`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0
+  confirmed, read-only live smoke 30/30 in 552.0 s with zero console errors).
+  **v5.1.0 release (2027-01-01; live) is complete:** version 5.1.0 is bumped in all
+  five places (`BACKUP_VERSION = 1` stays), built/gated locally and preview-smoked (passed 30/30
+  sections in 539.5 s with zero console/script errors), deployed to `gh-pages`
+  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` (main release commit `442a5c1`, bundle
+  `assets/index-DK0ldGbw.js`), and live-verified (`meta.json` 5.1.0 confirmed, read-only live smoke
+  30/30 in 556.6 s with zero console/script errors). Worker `437f324` was redeployed first on 2027-01-01 with no D1 migration.
+  Never claim an undeployed change is live in future releases; future releases require a matching Worker deploy/migration first
   when the backend changes; screenshots keep the v4.1 caveat (they also predate v5.0.0 and v5.1.0).
   **v5.0.0 release (2027-01-01; previous live frontend):** frontend version 5.0.0 is bumped in 5 places
   (`BACKUP_VERSION = 1` stays), locally gated, preview-smoked (30/30, 534.1 s) and deployed
   (release order: D1 migrations [applied] → Worker deploy [live `3b951e37`] → frontend 5.0.0
   bump → gate → local smoke 30/30 in 534.1 s → `npm run deploy` [`0251fd1`] → live verify
   [meta 5.0.0 + `assets/index-Xr2p2_kN.js`, live smoke 30/30 in 552.0 s]).
-  **v5.1.0 release order:** Worker redeploy first [`437f324` / version
-  `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration — DONE 2027-01-01] → frontend 5.1.0 bump
+  **v5.1.0 release order (DONE 2027-01-01):** Worker redeploy first [`437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration] → frontend 5.1.0 bump
   → gate → local full smoke (passed 30/30 sections in 539.5 s, zero console/script errors) → `npm run deploy` (`gh-pages` commit
-  `TODO(release)`) → live verify (`meta.json` 5.1.0 + bundle `TODO(release)`, live smoke
-  `TODO(release)`, final live v5.1.0 status `TODO(release)`).
+  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327`, main release commit `442a5c1`) → live verify (`meta.json` 5.1.0 + bundle
+  `assets/index-DK0ldGbw.js`, live smoke 30/30 in 556.6 s, final live v5.1.0 status confirmed).
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;

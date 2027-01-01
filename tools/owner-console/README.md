@@ -14,12 +14,14 @@
 > **Videos** tab) against the live Worker `/v1/admin/videos*` endpoints
 > (`437f324`, version `36027a1d-f3aa-4445-913f-d7eba568efa4`; previous v5.0.0
 > Worker `3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `ATLAS_DB`
-> video migrations applied, no pending migrations; current live frontend v5.0.0 at
+> video migrations applied, no pending migrations; previous live frontend v5.0.0 at
 > `gh-pages` `0251fd1` / bundle `assets/index-Xr2p2_kN.js`).
-> **v5.1.0 (2027-01-01; Worker redeployed first as `437f324` / version
+> **v5.1.0 (2027-01-01; live — two-repo release: Worker redeployed first as `437f324` / version
 > `36027a1d-f3aa-4445-913f-d7eba568efa4` with content-filter numeric hardening +
-> 8s Turnstile siteverify timeout, no D1 migration applied/needed; frontend
-> built/gated locally pending `gh-pages` deploy)** keeps the video endpoints,
+> 8s Turnstile siteverify timeout, no D1 migration applied/needed; then frontend
+> `gh-pages` `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` / main release commit `442a5c1` /
+> bundle `assets/index-DK0ldGbw.js`; live `meta.json` 5.1.0 confirmed, read-only live smoke
+> 30/30 in 556.6 s with zero console/script errors)** keeps the video endpoints,
 > `/v1/admin/videos*` and in-app Owner Videos tab unchanged (bindings intact; cron
 > preserved; 273/273 local Worker tests across 9 files + typecheck); the frontend
 > consumes `/v1/videos` with live-empty semantics (an empty live list stays empty
