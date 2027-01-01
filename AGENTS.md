@@ -43,7 +43,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   next (creature/fusion/artifactTrait pickers) and roster `Start here`/`NEXT` cues share
   `nextFillTarget`: creature → fusion → artifact trait, then the next unfilled slot skipping
   filled slots; one Undo step per applied pick. The relic picker's **`Use & next`** (v5.0.0
-  release, 2027-01-01; Worker live, frontend pending gh-pages deploy) is multi-add: it keeps the
+  release, 2027-01-01; live) is multi-add: it keeps the
   picker open, advances to the next free bearer slot,
   and records one Undo step per add (shortcut hint text + `pickerFlow` comment stay in sync).
 - **Notes:** all note fields use `NoteField` in Inspector/Submit surfaces — **Slot note** in the Inspector
@@ -76,16 +76,14 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   → `/builds?tab=shared`); Recommended deck (5 curated builds, Simulated + scenario); More like your
   builds (saved-only spec>class>theme matches, hidden at zero saves); Community = approved Shared via
   idle live fetch, else explicit Curated fallback badges/note; **Videos** section (v5.0.0 release
-  2027-01-01; Worker live, frontend pending gh-pages deploy — between Community builds and Codex
-  gallery; see the Community videos rule below);
+  2027-01-01; live — between Community builds and Codex gallery; see the Community videos rule below);
   Codex gallery (5 classes, 10 specs, 4 spell FX, 6 creatures, 8 realms, 6 relics, 8 statuses → real
   `#/codex?entry=…`); **no Atlas totals panel**. `/showcase/:slug` is a read-only build sheet with **Copy to my builds**; `/builds?new=1`
   one-shot handler creates one blank build and replace-navigates to the Workbench (reload/back never
   duplicate); zero-saved state uses the welcome card; no build-JSON export. `/builds` remains the
   Builds landing and Builds nav is active only there; `/shared` redirects to `/builds?tab=shared`;
   `/tutorial` and legacy `/guides/*` redirect to `/builds`; `#/videos` hub and
-  `#/videos/watch/:videoId` watch page (lazy routes, v5.0.0 release 2027-01-01; Worker live,
-  frontend pending gh-pages deploy); unknown routes
+  `#/videos/watch/:videoId` watch page (lazy routes, v5.0.0 release 2027-01-01; live); unknown routes
   redirect to `/`; no Home nav link; legacy `/?tab=…`, `/?shared=`, `/?import=1` redirects kept.
   Topbar/nav/footer are unchanged by Community videos (no Videos nav item; reached from the
   homepage + hash routes). Topbar is 36px icon-only
@@ -100,8 +98,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Changelog/Wiki, tagline, disclaimer or snapshot line). **Tutorial stays removed** (no
   route/page/links/media/scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and docs
   must not mention tutorial verification or media as current.
-- **Community videos (v5.0.0 release, 2027-01-01; Worker live, frontend 5.0.0 pending gh-pages
-  deploy — live frontend v4.13.0 has no Videos section until the deploy):**
+- **Community videos (v5.0.0 release, 2027-01-01; live):**
   **YouTube only, Siralim Ultimate only, any Siralim community creator, owner-curated only** (no
   public posting form). Five categories in order **Guides, Builds & Combos, Runs & Boss Fights, News &
   Trailers, Community**. Surfaces: homepage **Videos** section between **Community builds** and
@@ -141,9 +138,10 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `0002_backup_dedupe.sql`: `backup_builds.content_hash` present) and the Worker is LIVE
   (`3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, bindings `IRU_KV`/`ATLAS_DB`/
   `BACKUP_DB`; `/health` 200, `/v1/videos` 200 with 18 videos newest-first, `/v1/admin/videos` and
-  `/v1/videos/:id/flag` 401 without credentials). Frontend 5.0.0 is bumped in all five places
-  (`BACKUP_VERSION = 1` stays), locally gated and smoke-tested (30/30 sections), pending
-  `npm run deploy` + live verification (`TODO(live)` in docs).
+  `/v1/videos/:id/flag` 401 without credentials). Frontend 5.0.0 is live (released 2027-01-01;
+  `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit `ff67c9d`, bundle
+  `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0; locally gated and smoke-tested 30/30 in
+  534.1 s, read-only live smoke 30/30 in 552.0 s, zero console/script errors).
 - **Sharing, imports & approved-only Shared:** build Share is **share link + Submit build only**
   (no share-code box, no build JSON export); no Export JSON in More/Build actions, Playbook
   Export (HTML/Markdown/Playbook bundle only), Optimize results or Upgrade Paste. Existing
@@ -249,7 +247,9 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
-  v4.13.0 frontend (frozen until the v5.0.0 `gh-pages` deploy) + v5.0.0 Worker `3b951e37`
+  v5.0.0 frontend (`gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, bundle
+  `assets/index-Xr2p2_kN.js`, released 2027-01-01; previous v4.13.0 was `d656aaa` /
+  `assets/index-Dv8QAEc2.js`) + v5.0.0 Worker `3b951e37`
   (version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, deployed 2027-01-01; `a802b02`/`48caed1`,
   version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, was the Worker for frontend-only v4.9.0–v4.13.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
@@ -264,8 +264,9 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (429/503/quota until resetsAt/retryAfter); Account has versions (last 5, preview, restore, 409
   conflict resend/use-server) and trash (30-day countdown, restore, Delete forever). Snapshots are
   never uploaded to cloud backup.
-- **Cloud backup cadence + Worker dedupe (v5.0.0 release, 2027-01-01; Worker live `3b951e37` /
-  version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, frontend 5.0.0 pending gh-pages deploy):** free-tier limits are unchanged (150 active builds, 4 MiB
+- **Cloud backup cadence + Worker dedupe (v5.0.0 release, 2027-01-01; live: Worker `3b951e37` /
+  version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, frontend 5.0.0 `gh-pages` `0251fd1` / bundle
+  `assets/index-Xr2p2_kN.js`, main release commit `ff67c9d`):** free-tier limits are unchanged (150 active builds, 4 MiB
   active, 16 MiB total incl. 8 MiB history + 4 MiB trash, 256 KiB build, 32 KiB meta, 5 versions/build
   15-min coalesce, 500 tombstones, 10 mutations/sync, 200 credits/day/account, 2,000 sync calls/day/
   account, 60,000 global credits/day, soft pause 250 MiB, hard 300 MiB). Frontend auto-push is
@@ -281,7 +282,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   UPDATE; global full-weight charge; legacy `/v1/me/builds*` no-op/coalesce/conflict refunds;
   additive response fields; old v4.13 clients compatible. `0002_backup_dedupe.sql` is applied to
   `BACKUP_DB` remotely and the v5 Worker (`3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`)
-  is live before the v5 frontend deploy; `BACKUP_DB` stays cloud-backup-only.
+  is live; the v5.0.0 frontend deployed after it on 2027-01-01; `BACKUP_DB` stays cloud-backup-only.
 - **Workbench visual boxes, notes, actions, scoped peeks & sources:** Workbench has no party-roster
   header bar/footer, no slot-row header, no group headings and no box title bars. The right dock has
   exactly three tabs **Inspector · Advisor · Checks** (no Sources tab; no open-sources plumbing/buttons).
@@ -302,7 +303,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (dashed full-bleed) or `No perks ranked` muted chip with meters hidden; stays a read-only
   whole-box button (click/Enter opens Inspector, ContextMenu Open in Inspector only, no headers
   or inline actions).
-  **Anointments editor + Relic package (v5.0.0 release, 2027-01-01; Worker live, frontend pending gh-pages deploy):** the Inspector Spec & Perks
+  **Anointments editor + Relic package (v5.0.0 release, 2027-01-01; live):** the Inspector Spec & Perks
   editor has a dedicated **Anointments** section above Perks (violet `x/cap` pips + removable chips
   showing perk + owning spec; **`+ Add anointment`** searchable multi-add combobox over ALL eligible
   cross-spec perks, not just the active spec, excluding ineligible/duplicates and disabled at cap;
@@ -313,7 +314,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   multi-add (one Undo per add); preview band/peek shows all 10 rank effects (scrollable); relic card
   Bearer select annotates/disables slots already holding a relic, flags legacy conflicts with
   InfoTip, offers **Attune to active slot**.
-  **Roster Option C (v5.0.0 release, 2027-01-01; Worker live, frontend pending gh-pages deploy):** no right markers column; the left creature cell is
+  **Roster Option C (v5.0.0 release, 2027-01-01; live):** no right markers column; the left creature cell is
   widened (≈245px desktop) with per-slot stuff badges overlaid on the sprite's left edge (top-left/
   bottom-left, middle for 3+, 4th kind falls to mirrored top-right b4; kind order relic bearer → artifact planned → nether blueprint on/off →
   spell gem count; only when set; real relic icon; existing Nether labels kept + "entries kept" for
@@ -486,7 +487,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   sessionStorage, mobile toast sits below topbar; Numbers `damageByKind` counts enemy-target damage
   only, `damageTaken` separate, label `Simulated damage dealt`. **v4.13.0 (released 2026-12-31,
   frontend-only):** the six commits after v4.12.0 (`57ea3b8`, `7edd709`, `38c7eb4`, `64ee71b`,
-  `ba01e14`, `6c524b7`) shipped as **live v4.13.0** on `gh-pages` (d656aaa54aee7a0a763ef4824ca3bea8f6f4b878) using Worker
+  `ba01e14`, `6c524b7`) shipped as **v4.13.0** on `gh-pages` (d656aaa54aee7a0a763ef4824ca3bea8f6f4b878; previous live frontend) using Worker
   `a802b02` + `48caed1` (version
   `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with `BACKUP_DB` D1 `iru-api-backups`
   and `migrations_backup/0001_cloud_backup.sql` applied remotely); v4.12.0 ran on `gh-pages`
@@ -497,18 +498,20 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   the frontend. Version 4.13.0 shipped; future bumps only when asked. Live verification
   2026-12-31: meta version 4.13.0 + bundle `assets/index-Dv8QAEc2.js`, read-only live smoke
   29/29 sections (512.4 s, zero console errors), Worker `/health` 200; release commit `aba563f`,
-  `gh-pages` `d656aaa54aee7a0a763ef4824ca3bea8f6f4b878`. **v5.0.0 release (2027-01-01; Worker live;
-  frontend 5.0.0 pending gh-pages deploy):** Worker `3b951e37` (version
+  `gh-pages` `d656aaa54aee7a0a763ef4824ca3bea8f6f4b878`. **v5.0.0 release (2027-01-01; live,
+  two-repo release: Worker first, then frontend):** Worker `3b951e37` (version
   `064fe230-75bb-4d4a-83d5-fc4fbad87266`, parent `48caed1`/`a802b02`, bindings `IRU_KV`/`ATLAS_DB`/
   `BACKUP_DB`) is live with remote migrations applied (`BACKUP_DB` `migrations_backup/0002_backup_dedupe.sql`;
   `ATLAS_DB` `migrations/0004_videos.sql` + `0005_seed_videos.sql`; `videos` 18 rows,
   `backup_builds.content_hash` present, no pending migrations; `/health` 200, `/v1/videos` 200 with 18
   videos newest-first, admin/flag 401 without credentials). Frontend 5.0.0 is bumped in all five places
-  (`BACKUP_VERSION = 1` stays) and passed the local gate (**54 files / 963 tests**, fast 53/959, owner
+  (`BACKUP_VERSION = 1` stays), passed the local gate (**54 files / 963 tests**, fast 53/959, owner
   61, Python 178, validation 6,609 records / 1,003 scenarios, build precache 181 entries / 20,545.20
-  KiB) plus local preview smoke **30/30 sections** (~530 s, zero console/script errors); `npm run
-  deploy` + live verification remain, with live-frontend values `TODO(live)` in the docs. Live
-  frontend remains **v4.13.0** until the deploy.
+  KiB) plus local preview smoke **30/30 sections** in **534.1 s** with zero console/script errors, and
+  was deployed to `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a` (main release commit `ff67c9d`).
+  Live verification passed: site serves `meta.json` version **5.0.0** + bundle `assets/index-Xr2p2_kN.js`,
+  read-only live smoke **30/30 sections** in **552.0 s** with zero console errors, Worker `/health` 200,
+  `/v1/videos` 200 with 18 videos.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
   (header button/palette action/browse mode; contextual picker + macro Keywords stay), manual
@@ -564,7 +567,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2027-01-01, Windows; Worker v5.0.0 live, frontend live v4.13.0 / 5.0.0 pending gh-pages deploy)
+## Test ladder (measured locally 2027-01-01, Windows; Worker v5.0.0 live, frontend v5.0.0 live and released 2027-01-01)
 
 | Step | Command | Measured |
 | --- | --- | --- |
@@ -580,7 +583,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Data validation | `npm run validate:data` | ~2s (6,609 records / 1,003 scenarios) |
 | Version check | `npm run check:version` | instant (5.0.0 in 5 places) |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~9min (30/30 sections, 530.4 s on fresh production preview of v5.0.0, zero console/script errors; live v5.0.0 smoke `TODO(live)`; v4.13.0 was 29 sections / 499.7 s local, 512.4 s live) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~9min (30/30 sections, 534.1 s on fresh production preview of v5.0.0, zero console/script errors; live v5.0.0 smoke 30/30 in 552.0 s, zero console errors; v4.13.0 was 29 sections / 499.7 s local, 512.4 s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -635,21 +638,22 @@ batched outbox/429+503 paused local-first, Account versions/trash restore with 4
 guards with external API mocked; v5.0.0 adds a **videos** section (homepage Videos section, `#/videos` hub +
 `?category=` chips, watch page click-to-play/no iframe before click, **Official** badge, signed-in flag form
 + signed-out disabled InfoTip, Owner Videos tab) plus roster badge coverage. **v5.0.0 release smoke:**
-**30/30 sections** locally against a fresh production preview (530.4 s, zero console/script errors); live
-verification `TODO(live)` after `npm run deploy`. The v4.13.0 smoke suite passed **29/29 sections** locally
+**30/30 sections** locally against a fresh production preview (534.1 s, zero console/script errors) and
+**30/30** live (552.0 s, zero console errors; live meta 5.0.0 + bundle `assets/index-Xr2p2_kN.js`). The v4.13.0 smoke suite passed **29/29 sections** locally
 against a fresh production preview (499.7 s, zero console errors) and **29/29** live (512.4 s, zero console
 errors); v4.12.0 was **30/30** locally (476.5 s) and live (490.4 s). Worker repo tests live locally at
 `C:\Windows\Temp\opencode\iru-api` (**270/270 tests across 9 files** + typecheck; read-only unless explicitly
 scoped; live Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; previous `a802b02`/`48caed1`
-was 236 tests across 8 files). **v5.0.0 release (2027-01-01; Worker live; frontend 5.0.0 pending gh-pages
-deploy):** frontend `check:version` OK 5.0.0 in 5 places; Vitest **54 files / 963 tests** (fast **53 files /
+was 236 tests across 8 files). **v5.0.0 release (2027-01-01; live, two-repo release: Worker then frontend):**
+frontend `check:version` OK 5.0.0 in 5 places; Vitest **54 files / 963 tests** (fast **53 files /
 959 tests**); owner **61**; Python full **178** (100.3 s); `validate:data` **6,609 records / 10 shards + 0
 shared builds / 1,003 scenarios** (`public/data/videos.json` is not counted by the validator); production build
 precache **181 entries / 20,545.20 KiB**; Worker local **270/270 across 9 files** + typecheck, Worker live
 `3b951e37` with `BACKUP_DB` `0002_backup_dedupe.sql` + `ATLAS_DB` `0004_videos.sql`/`0005_seed_videos.sql`
 applied remotely (18 video rows, `backup_builds.content_hash` present, no pending migrations; `/health` 200,
-`/v1/videos` 200, admin/flag 401 without credentials). Frontend deploy + live verification remain (`TODO(live)`
-in docs). Never run `npm run data` for verification.
+`/v1/videos` 200, admin/flag 401 without credentials); frontend `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`
+(main release commit `ff67c9d`), live `meta.json` 5.0.0 + bundle `assets/index-Xr2p2_kN.js`, read-only live
+smoke **30/30** in **552.0 s** with zero console errors. Never run `npm run data` for verification.
 
 ## Delegation protocol
 
@@ -679,19 +683,22 @@ in docs). Never run `npm run data` for verification.
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (**live frontend v4.13.0** as of 2026-12-31,
-  frontend-only, `gh-pages` `d656aaa`, bundle `assets/index-Dv8QAEc2.js`; **Worker v5.0.0 live
+  Docs must reflect the live release accurately (**live frontend v5.0.0**, released 2027-01-01
+  in a two-repo release: Worker first, then frontend; `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`,
+  main release commit `ff67c9d`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0
+  confirmed, read-only live smoke 30/30 in 552.0 s with zero console errors; **Worker v5.0.0 live
   2027-01-01** as `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266` with `BACKUP_DB`
   `migrations_backup/0002_backup_dedupe.sql` and `ATLAS_DB` `0004_videos.sql` + `0005_seed_videos.sql`
-  applied remotely, replacing `a802b02`/`48caed1`), and never claim an undeployed change is live;
-  future releases require a matching Worker deploy/migration first when the backend changes;
-  screenshots keep the v4.1 caveat. **v5.0.0 release (2027-01-01; Worker live; frontend 5.0.0
-  pending gh-pages deploy):** frontend version 5.0.0 is bumped in 5 places (`BACKUP_VERSION = 1`
-  stays), locally gated and preview-smoked; only live-frontend values (gh-pages commit, bundle
-  filename, live `meta.json` 5.0.0 confirmation, live smoke time/confirmation) use `TODO(live)`
-  until the deploy verification follow-up (release order: D1 migrations [applied] → Worker deploy
-  [live `3b951e37`] → frontend 5.0.0 bump [done] → gate [green] → full smoke [local 30/30] →
-  `npm run deploy` → live verify).
+  applied remotely, `/health` 200, `/v1/videos` 200 with 18 videos, replacing `a802b02`/`48caed1`).
+  Previous live frontend was **v4.13.0** (released 2026-12-31, frontend-only, `gh-pages` `d656aaa`,
+  bundle `assets/index-Dv8QAEc2.js`, Worker `a802b02`/`48caed1`). Never claim an undeployed change
+  is live in future releases; future releases require a matching Worker deploy/migration first
+  when the backend changes; screenshots keep the v4.1 caveat (they also predate v5.0.0).
+  **v5.0.0 release (2027-01-01; live):** frontend version 5.0.0 is bumped in 5 places
+  (`BACKUP_VERSION = 1` stays), locally gated, preview-smoked (30/30, 534.1 s) and deployed
+  (release order: D1 migrations [applied] → Worker deploy [live `3b951e37`] → frontend 5.0.0
+  bump → gate → local smoke 30/30 in 534.1 s → `npm run deploy` [`0251fd1`] → live verify
+  [meta 5.0.0 + `assets/index-Xr2p2_kN.js`, live smoke 30/30 in 552.0 s]).
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;

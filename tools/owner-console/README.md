@@ -9,11 +9,12 @@
 > pipeline scripts described below; its approval step still creates a local commit
 > and is not required for publishing.
 >
-> **Community videos (v5.0.0 release, 2027-01-01; Worker live, frontend 5.0.0
-> pending gh-pages deploy):** curation/admin of owner-curated
-> Community videos lives in the in-app Owner console (`#/owner`, **Videos** tab)
-> against the live Worker `/v1/admin/videos*` endpoints (`3b951e37`, version
-> `064fe230-75bb-4d4a-83d5-fc4fbad87266`, `ATLAS_DB` video migrations applied).
+> **Community videos (v5.0.0, released 2027-01-01; live):** curation/admin of
+> owner-curated Community videos lives in the in-app Owner console (`#/owner`,
+> **Videos** tab) against the live Worker `/v1/admin/videos*` endpoints
+> (`3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, `ATLAS_DB`
+> video migrations applied; frontend live at `gh-pages` `0251fd1` / bundle
+> `assets/index-Xr2p2_kN.js`).
 > This local fallback console is unchanged and has no video tools.
 
 A PC-only review console for the owner. It wraps the live `iru-api` admin API
