@@ -606,6 +606,8 @@ export function WorkbenchPage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [slotClipboard, setSlotClipboardState] = useState<SlotClipboard | null>(() => loadSlotClipboard());
   const [setupFirstRun, setSetupFirstRun] = useState(false);
+  /** Live read-only Spec & Perks draft preview for the Sheet box; cleared on Save/Discard/close. */
+  const [setupPreview, setSetupPreview] = useState<Build | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [slotConfirm, setSlotConfirm] = useState<{ op: 'slot' | 'gear' | 'gems'; slotIndex: number } | null>(null);
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
@@ -840,6 +842,7 @@ export function WorkbenchPage() {
     setDeleteOpen(false);
     setSlotConfirm(null);
     setSetupFirstRun(false);
+    setSetupPreview(null);
     setMaxConfirm(null);
     setBulkPulse(null);
     setSpecSealKey(0);
@@ -1073,9 +1076,14 @@ export function WorkbenchPage() {
     if (draft.specId) clearSpecSkipMarker(buildId);
     setSpecSealKey((n) => n + 1);
     setSetupFirstRun(false);
+    setSetupPreview(null);
     clearRouteState();
     return { changed: didChange, nextBuild: next, signature };
   };
+
+  const handleSetupDraftChange = useCallback((preview: Build | null) => {
+    setSetupPreview(preview);
+  }, []);
 
   const handleSetupConfirm = (draft: SetupDraft) => {
     const currentBuild = buildRef.current;
@@ -1129,6 +1137,7 @@ export function WorkbenchPage() {
     const hadSpec = !!buildRef.current?.specializationId;
     if ((setupFirstRun || !hadSpec) && buildId) setSpecSkipMarker(buildId);
     setSetupFirstRun(false);
+    setSetupPreview(null);
     setPicker(null);
     setBoxFocus(null);
     setAsideTab('inspector');
@@ -2582,6 +2591,7 @@ export function WorkbenchPage() {
       onSetupConfirm={handleSetupConfirm}
       onSetupSaveExit={handleSetupSaveExit}
       onSetupSkip={handleSetupSkip}
+      onSetupDraftChange={handleSetupDraftChange}
     />
   ) : null;
 
@@ -2782,6 +2792,7 @@ export function WorkbenchPage() {
                 patchSlot={patchSlot}
                 tools={tools}
                 activeSlot={safeSlotIndex}
+                specPreview={setupPreview}
                 selectedBox={boxFocus}
                 onFocusBox={(box, itemId) => focusBox(box, itemId)}
                 onRunMax={(actionId, slotIndex) => runMaxAction(actionId, slotIndex)}

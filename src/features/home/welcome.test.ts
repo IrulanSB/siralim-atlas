@@ -648,27 +648,34 @@ describe('Director\'s Cut home markup', () => {
     expect(html).toContain('sprites/spr_crits_battle_2126.png');
   });
 
-  it('renders Your Atlas zero-saved state with start prompt, empty recent, daily, explorer and quick-action links', () => {
+  it('renders a quiet Your Atlas zero-saved state: compact start card, daily featured, explorer counts and quick links', () => {
     const html = render(createElement(WelcomeAtlas, {
       savedBuilds: [], data: testData, index: testIndex, daily, dailyMetrics: daily ? METRICS_BY_KEY[daily.slide.key] : null,
       catalogue: explorerCatalogue(testData), ambientSlide: curated[0],
     }));
     expect(html).toContain('id="your-atlas"');
     expect(html).toContain('data-your-atlas');
+    expect(html).toContain('<h2 class="w-sec-title" id="w-atlas-title">Your Atlas</h2>');
+    expect(html).not.toContain('w-sec-kicker');
+    expect(html).not.toContain('Your builds, in motion.');
     expect(html).toContain('data-continue-card="empty"');
     expect(html).toContain('Start your first build');
+    expect(html).not.toContain('Pick a specialization, add creatures');
     expect(html).toContain('data-empty-new');
     expect(html).toContain('href="/builds?new=1"');
     expect(html).toContain('data-empty-import');
     expect(html).toContain('href="/builds?import=1"');
     expect(html).toContain('data-recent-empty');
+    expect(html).toContain('Recent builds · none yet');
+    expect(html).not.toContain('data-recent-builds');
     expect((html.match(/data-recent-card=/g) ?? []).length).toBe(0);
-    // Daily featured: deterministic slide, date label, Simulated metric, showcase link.
+    // Daily featured: deterministic slide, date label, Simulated chip + metric, showcase link.
     expect(html).toContain(`data-daily-featured="2026-12-31"`);
     expect(html).toContain('Daily featured · Dec 31');
     expect(html).toContain(`href="/showcase/${daily!.slide.slug}"`);
     expect(html).toContain('Simulated');
-    // Explorer: 5/5 classes, real catalogue counts, class links, next unlock nudge.
+    expect(html).not.toContain('Open pick');
+    // Explorer: 5/5 classes, real catalogue counts, class links, next unlock nudge (no Explore/constellation).
     expect(html).toContain('data-atlas-explorer');
     expect(html).toContain('5/5');
     expect(html).toContain('data-explorer-count="creatures"><b>1,362</b>');
@@ -678,21 +685,28 @@ describe('Director\'s Cut home markup', () => {
     expect(html).toContain('href="/codex?tab=creatures&amp;cClass=Chaos"');
     expect(html).toContain('data-explorer-next');
     expect(html).toContain('href="/codex?tab=specs"');
+    expect(html).toContain('Next unlock');
+    expect(html).toContain('All 43 →');
+    expect(html).not.toContain('Spec constellation');
+    expect(html).not.toContain('Explore specs');
     // No Atlas totals panel / records total.
     expect(html).not.toContain('data-atlas-total');
     expect(html).not.toContain('6,609');
-    // Quick actions are pure links.
+    // Quick actions are pure compact links (no sub-label filler).
     expect((html.match(/data-quick-action=/g) ?? []).length).toBe(4);
     const quickHref = (action: string) => new RegExp(`<a[^>]*href="([^"]+)"[^>]*data-quick-action="${action}"|<a[^>]*data-quick-action="${action}"[^>]*href="([^"]+)"`).exec(html)?.slice(1).find(Boolean) ?? null;
     expect(quickHref('new')).toBe('/builds?new=1');
     expect(quickHref('import')).toBe('/builds?import=1');
     expect(quickHref('codex')).toBe('/codex');
     expect(quickHref('shared')).toBe('/builds?tab=shared');
+    for (const filler of ['Start fresh', 'Link or export', 'Open archive', 'Approved builds']) {
+      expect(html).not.toContain(filler);
+    }
     expect(html).not.toMatch(/\stitle=/);
     expect(html).not.toMatch(/<(?:input|select|textarea|form)\b/);
   });
 
-  it('renders Your Atlas saved state with Continue, Recent builds and real sprites', () => {
+  it('renders Your Atlas saved state with Continue, Recent builds when present and real sprites', () => {
     const saved = [
       savedClone(0, 'saved-hk', '2026-12-29T10:00:00.000Z', 'Hell Knight — Infernal Vanguard (Endgame)'),
       savedClone(1, 'saved-anim', '2026-12-20T16:15:00.000Z', 'Animator — Corpse Bloom (Endgame)'),
@@ -707,6 +721,7 @@ describe('Director\'s Cut home markup', () => {
     expect(html).toContain('data-continue-open="true"');
     expect(html).toContain('Continue building');
     expect(html).toContain('Hell Knight — Infernal Vanguard (Endgame)');
+    expect(html).toContain('data-recent-builds');
     expect((html.match(/data-recent-card=/g) ?? []).length).toBe(3);
     expect(html).not.toContain('data-recent-empty');
     expect(html).not.toContain('data-continue-card="empty"');
@@ -714,61 +729,89 @@ describe('Director\'s Cut home markup', () => {
     expect(html).not.toMatch(/\stitle=/);
   });
 
-  it('renders the Recommended starter deck with five curated builds, Simulated metrics and real scenarios', () => {
-    const html = render(createElement(RecommendedDeck, { slides: curated, metricsByKey: METRICS_BY_KEY, scenariosReady: true }));
+  it('renders the compact Recommended rail: five curated builds, class · spec, one Simulated chip each and no editorial noise', () => {
+    const html = render(createElement(RecommendedDeck, { slides: curated }));
     expect(html).toContain('id="recommended"');
+    expect(html).toContain('<h2 class="w-sec-title" id="w-rec-title">Recommended</h2>');
+    expect(html).not.toContain('w-sec-kicker');
+    expect(html).not.toContain('Choose your legend');
+    expect(html).not.toContain('Recommended · Curated');
     expect((html.match(/data-rec-card=/g) ?? []).length).toBe(5);
     expect(html).toContain('data-rec-card="infernal-vanguard"');
     expect(html).toContain('href="/showcase/efreet-living-flame"');
-    expect(html).toContain('5.52k · Caustic Reactor · RD 415');
-    expect(html).toContain('7.24k · Unicorn Family Six-Stack · RD 90');
-    expect((html.match(/Simulated/g) ?? []).length).toBeGreaterThanOrEqual(5);
-    expect(html).toContain('Open build');
+    expect(html).toContain('Infernal Vanguard');
+    expect(html).toContain('Chaos · Hell Knight');
+    expect(html).toContain('Sorcery · Pyromancer');
+    // One compact Simulated chip per card, never repeated Sim damage/scenario lines.
+    expect((html.match(/class="w-sim-chip"/g) ?? []).length).toBe(5);
+    expect((html.match(/Simulated/g) ?? []).length).toBe(5);
+    expect(html).not.toContain('5.52k');
+    expect(html).not.toContain('7.24k');
+    expect(html).not.toContain('Caustic Reactor');
+    expect(html).not.toContain('Unicorn Family Six-Stack');
+    expect(html).not.toContain('Open build');
+    expect(html).not.toContain('w-card-tagline');
+    expect(html).not.toContain('w-card-open');
+    for (const slide of curated) expect(html, slide.key).not.toContain(slide.tagline);
     expect(html).not.toMatch(/\stitle=/);
   });
 
-  it('hides More like your builds with zero saved builds and renders reason chips when seeded', () => {
-    const emptyHtml = render(createElement(MoreLikeRail, { matches: [], metricsByKey: METRICS_BY_KEY, scenariosReady: true, savedCount: 0 }));
+  it('hides More like your builds with zero saved builds and renders compact reason cards when seeded', () => {
+    const emptyHtml = render(createElement(MoreLikeRail, { matches: [], metricsByKey: METRICS_BY_KEY, savedCount: 0 }));
     expect(emptyHtml).toBe('');
     const hkMid = savedClone(0, 'saved-hk-mid', '2026-12-29T10:00:00.000Z', 'Hell Knight — Infernal Vanguard (Mid)');
     const matches = moreLikeYours({ savedBuilds: [hkMid], curated, community: [], data: testData, index: testIndex });
-    const html = render(createElement(MoreLikeRail, { matches, metricsByKey: METRICS_BY_KEY, scenariosReady: true, savedCount: 1 }));
+    const html = render(createElement(MoreLikeRail, { matches, metricsByKey: METRICS_BY_KEY, savedCount: 1 }));
     expect(html).toContain('data-more-like');
     expect(html).toContain('More like your builds');
     expect(html).toContain('data-like-reason="spec"');
     expect(html).toContain('Same spec · curated');
     expect(html).toContain('data-like-card="curated:curated:hk"');
     expect(html).toContain('Curated · Simulated 5.52k');
+    expect(html).not.toContain('Matched from your saved builds');
+    expect(html).not.toContain('Open build');
     expect(html).not.toMatch(/\stitle=/);
   });
 
-  it('renders Community fallback and approved Shared states with exact badges and notes', () => {
+  it('renders Community fallback and approved Shared states with exact badges, notes and a Share yours tile', () => {
     const fallback = communityShowcaseModel({ seed: [], live: [], status: 'empty', curated, data: testData, index: testIndex });
-    const fallbackHtml = render(createElement(CommunityRail, { model: fallback, metricsByKey: METRICS_BY_KEY, scenariosReady: true }));
+    const fallbackHtml = render(createElement(CommunityRail, { model: fallback }));
     expect(fallbackHtml).toContain('data-community-mode="fallback"');
+    expect(fallbackHtml).toContain('<h2 class="w-sec-title" id="w-comm-title">Community builds</h2>');
+    expect(fallbackHtml).not.toContain('Built by players');
+    expect(fallbackHtml).not.toContain('w-sec-kicker');
     expect((fallbackHtml.match(/data-community-card="fallback"/g) ?? []).length).toBe(4);
     expect((fallbackHtml.match(/>Curated fallback</g) ?? []).length).toBe(4);
     expect(fallbackHtml).toContain('0 approved Shared builds in this snapshot — curated fallback shown.');
+    expect(fallbackHtml).toContain('data-community-note');
     expect(fallbackHtml).toContain('href="/builds?tab=shared"');
-    expect(fallbackHtml).toContain('Submit a build from Shared');
+    expect(fallbackHtml).toContain('data-community-share');
+    expect(fallbackHtml).toContain('Share yours');
+    expect(fallbackHtml).toContain('Submit a build →');
     expect(fallbackHtml).not.toContain('>Community<');
+    expect(fallbackHtml).not.toContain('Open build');
 
     const record = makeTestSharedRecord(curated[1].build, {
       id: 'shared:test-corpse-bloom', slug: 'test-corpse-bloom', name: 'Test Corpse Bloom', author: 'Grave Tester',
       specId: 'spec:animator', specName: 'Animator',
     });
     const approved = communityShowcaseModel({ seed: [], live: [record], status: 'ready', curated, data: testData, index: testIndex });
-    const approvedHtml = render(createElement(CommunityRail, { model: approved, metricsByKey: METRICS_BY_KEY, scenariosReady: true }));
+    const approvedHtml = render(createElement(CommunityRail, { model: approved }));
     expect(approvedHtml).toContain('data-community-mode="approved"');
+    expect(approvedHtml).toContain('w-comm-grid is-single');
+    expect(approvedHtml).toContain('w-comm-card is-wide');
     expect((approvedHtml.match(/data-community-card="approved"/g) ?? []).length).toBe(1);
     expect(approvedHtml).toContain('>Community<');
     expect(approvedHtml).toContain('href="/shared/test-corpse-bloom"');
     expect(approvedHtml).toContain('by Grave Tester');
-    expect(approvedHtml).toContain('1 approved Shared build — Community picks shown.');
+    expect(approvedHtml).toContain('data-community-share');
+    expect(approvedHtml).toContain('Share yours');
+    expect(approvedHtml).not.toContain('data-community-note');
     expect(approvedHtml).not.toContain('Curated fallback');
+    expect(approvedHtml).not.toContain('curated fallback shown');
   });
 
-  it('renders the Videos section between Community and Codex with featured newest, shelves, fallback, loading and empty states', () => {
+  it('renders the Videos section with a quiet head, ultra-compact featured, all 5 shelves without descriptions, featured excluded and honest empty/fallback states', () => {
     const makeVideo = (overrides: Partial<CommunityVideo> & { id: string; title: string }): CommunityVideo => ({
       creator: 'Atlas Tester',
       creatorUrl: 'https://www.youtube.com/@atlas',
@@ -794,29 +837,38 @@ describe('Director\'s Cut home markup', () => {
     ];
     const feed: VideosFeedState = { status: 'ready', videos, source: 'live', error: null };
     const html = render(createElement(HomeVideosSection, { feed }));
-    // Section head: Videos / Community videos + All videos link.
+    // Quiet section head: Videos + All videos link, no kicker / editorial title / curator foot line.
     expect(html).toContain('data-home-videos');
     expect(html).toContain('data-videos-source="live"');
     expect(html).toContain('href="/videos"');
-    expect(html).toContain('Videos');
-    expect(html).toContain('<h2 class="w-sec-title" id="w-videos-title">Community videos</h2>');
+    expect(html).toContain('<h2 class="w-sec-title" id="w-videos-title">Videos</h2>');
     expect(html).toContain('All videos');
-    // Featured newest by recordedOn (Runs Newest), title link + thumbnail + inline play button.
+    expect(html).not.toContain('w-sec-kicker');
+    expect(html).not.toContain('Community videos');
+    expect(html).not.toContain('Curated from the Siralim Ultimate community on YouTube.');
+    expect(html).not.toContain('data-videos-note');
+    expect(html).not.toContain('w-videos-featured-kicker');
+    // Featured newest-added (tie recordedOn -> Runs Newest); compact card with title link, chips, duration + inline play.
     expect(html).toContain('data-featured-video="vidRuns0001"');
-    expect(html).toContain('Featured · Newest');
+    expect(html).toContain('data-video-featured-chip');
+    expect(html).not.toContain('Featured · Newest');
     expect(html).toContain('Runs Newest');
     expect(html).toContain('href="/videos/watch/vidRuns0001"');
     expect(html).toContain('https://i.ytimg.com/vi/vidRuns0001/hqdefault.jpg');
     expect(html).toContain('aria-label="Play Runs Newest"');
-    // Up to three non-empty category shelves in canonical order; 4 cards per row max.
+    expect(html).toContain('Runs &amp; Boss Fights');
+    // All five shelves in canonical order with All N links and NO descriptions.
     const shelfOrder = [...html.matchAll(/data-home-video-shelf="([a-z]+)"/g)].map((m) => m[1]);
-    expect(shelfOrder).toEqual(['guides', 'builds', 'runs']);
-    expect(html).not.toContain('data-home-video-shelf="news"');
-    expect(html).not.toContain('data-home-video-shelf="community"');
+    expect(shelfOrder).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
+    expect((html.match(/data-home-video-shelf=/g) ?? []).length).toBe(5);
     expect(html).toContain('data-home-video-shelf-all="guides"');
     expect(html).toContain('href="/videos?category=guides"');
     expect(html).toContain('All 5');
-    expect((html.match(/data-video-card="/g) ?? []).length).toBe(1 + 4 + 1 + 1);
+    expect(html).not.toContain('Walkthroughs, mechanics explainers');
+    expect(html).not.toContain('Build showcases, team compositions');
+    expect(html).not.toContain('Challenge runs, boss fights');
+    expect(html).not.toContain('Patch news, updates');
+    expect(html).not.toContain('Community events, spotlights');
     const guidesHtml = html.slice(
       html.indexOf('data-home-video-shelf="guides"'),
       html.indexOf('data-home-video-shelf="builds"'),
@@ -824,13 +876,63 @@ describe('Director\'s Cut home markup', () => {
     expect((guidesHtml.match(/data-video-card="/g) ?? []).length).toBe(4);
     expect(guidesHtml).toContain('vidGuides02');
     expect(guidesHtml).not.toContain('vidGuides05');
-    // Inline playback only after click: no iframe is rendered in the initial markup.
+    // Featured (vidRuns0001) is excluded from its runs shelf; the only-video shelf shows the muted empty line.
+    const runsHtml = html.slice(
+      html.indexOf('data-home-video-shelf="runs"'),
+      html.indexOf('data-home-video-shelf="news"'),
+    );
+    expect(runsHtml).toContain('data-home-video-shelf-empty="runs"');
+    expect(runsHtml).toContain('No videos in this category yet.');
+    expect(runsHtml).not.toContain('data-video-card=');
+    expect(runsHtml).not.toContain('vidRuns0001');
+    const newsHtml = html.slice(
+      html.indexOf('data-home-video-shelf="news"'),
+      html.indexOf('data-home-video-shelf="community"'),
+    );
+    expect((newsHtml.match(/data-video-card="/g) ?? []).length).toBe(1);
+    expect(newsHtml).toContain('vidNews0001');
+    // 1 featured + 4 guides + 1 builds + 0 runs + 1 news + 1 community = 8 cards; featured appears once.
+    expect((html.match(/data-video-card="/g) ?? []).length).toBe(8);
+    expect((html.match(/data-video-card="vidRuns0001"/g) ?? []).length).toBe(1);
+    // Compact cards: no "Watch page" details link, no description text, inline playback only after click.
+    expect(html).not.toContain('Watch page');
+    expect(html).not.toContain('data-video-details');
+    expect(html).not.toContain('data-video-desc');
+    expect(html).not.toContain('A community walkthrough recorded for Siralim Ultimate.');
     expect(html).not.toContain('<iframe');
     expect(html).not.toContain('youtube-nocookie.com');
     expect(html).not.toMatch(/\stitle=/);
     expect(html).not.toMatch(/<(?:input|select|textarea|form)\b/);
-    // Live source shows no fallback badge.
     expect(html).not.toContain('Curated fallback');
+
+    // A newly added video (later addedAt) becomes Featured; its category shelf updates with no duplicate.
+    const newest = makeVideo({
+      id: 'vidNewest01', title: 'Newest Guide', category: 'guides', recordedOn: '2024-01-01', addedAt: 1750000000001,
+    });
+    const withNewest = render(createElement(HomeVideosSection, { feed: { ...feed, videos: [...videos, newest] } }));
+    expect(withNewest).toContain('data-featured-video="vidNewest01"');
+    expect(withNewest).toContain('href="/videos/watch/vidNewest01"');
+    expect((withNewest.match(/data-video-card="vidNewest01"/g) ?? []).length).toBe(1);
+    expect(withNewest).toContain('All 6');
+    // Previous featured returns to its own runs shelf instead of showing an empty line.
+    const runsAfter = withNewest.slice(
+      withNewest.indexOf('data-home-video-shelf="runs"'),
+      withNewest.indexOf('data-home-video-shelf="news"'),
+    );
+    expect(runsAfter).toContain('data-video-card="vidRuns0001"');
+    expect(runsAfter).not.toContain('No videos in this category yet.');
+    // Adding an even newer video moves vidNewest01 into the guides shelf (newest-added first).
+    const evenNewer = makeVideo({
+      id: 'vidNewest02', title: 'Even Newer Run', category: 'runs', recordedOn: '2023-01-01', addedAt: 1750000000002,
+    });
+    const withTwoNewer = render(createElement(HomeVideosSection, { feed: { ...feed, videos: [...videos, newest, evenNewer] } }));
+    expect(withTwoNewer).toContain('data-featured-video="vidNewest02"');
+    const guidesAfter = withTwoNewer.slice(
+      withTwoNewer.indexOf('data-home-video-shelf="guides"'),
+      withTwoNewer.indexOf('data-home-video-shelf="builds"'),
+    );
+    expect((guidesAfter.match(/data-video-card="/g) ?? []).length).toBe(4);
+    expect(guidesAfter.indexOf('vidNewest01')).toBeLessThan(guidesAfter.indexOf('vidGuides02'));
 
     const fallback = render(createElement(HomeVideosSection, {
       feed: { status: 'ready', videos: videos.slice(0, 2), source: 'fallback', error: null },
@@ -859,9 +961,20 @@ describe('Director\'s Cut home markup', () => {
     expect(empty).not.toContain('data-home-video-featured');
     expect(empty).toContain('href="/videos"');
     expect(empty).not.toMatch(/\stitle=/);
+
+    // Successful empty live feed stays live-empty: no fallback badge/note and no curated cards.
+    const liveEmpty = render(createElement(HomeVideosSection, {
+      feed: { status: 'ready', videos: [], source: 'live', error: null },
+    }));
+    expect(liveEmpty).toContain('data-videos-source="live"');
+    expect(liveEmpty).toContain('data-videos-empty');
+    expect(liveEmpty).toContain('No videos yet');
+    expect(liveEmpty).not.toContain('Curated fallback');
+    expect(liveEmpty).not.toContain('data-videos-fallback-note');
+    expect(liveEmpty).not.toContain('data-video-card=');
   });
 
-  it('loads the homepage video feed through a mocked fetcher (live, fallback, empty, error)', async () => {
+  it('loads the homepage video feed through a mocked fetcher (live, live-empty, fallback, empty, error)', async () => {
     const sample: CommunityVideo = {
       id: 'vidMocked01', title: 'Mocked Video', creator: 'Mock Creator', creatorUrl: null,
       description: 'Mocked description', category: 'guides', durationSeconds: 125, recordedOn: '2025-09-01',
@@ -874,6 +987,13 @@ describe('Director\'s Cut home markup', () => {
     expect(html).toContain('Mocked Video');
     expect(html).toContain('Mock Creator');
     expect(html).not.toContain('Curated fallback');
+
+    const liveEmpty = await loadVideosFeed(async () => ({ videos: [], source: 'live' }));
+    expect(liveEmpty).toEqual({ status: 'ready', videos: [], source: 'live', error: null });
+    const liveEmptyHtml = render(createElement(HomeVideosSection, { feed: liveEmpty }));
+    expect(liveEmptyHtml).toContain('data-videos-empty');
+    expect(liveEmptyHtml).not.toContain('Curated fallback');
+    expect(liveEmptyHtml).not.toContain('data-video-card=');
 
     const fallback = await loadVideosFeed(async () => ({ videos: [sample], source: 'fallback' }));
     expect(fallback.source).toBe('fallback');
@@ -903,8 +1023,19 @@ describe('Director\'s Cut home markup', () => {
     expect(home.indexOf('<HomeVideosSection')).toBeLessThan(home.indexOf('<CodexGallery'));
   });
 
-  it('renders the Codex gallery modules with real links, FX canvases and no title attributes', () => {
+  it('renders the simplified Codex gallery: quiet heading, plain sub-labels, ALL links, real counts/links and no editorial copy', () => {
     const html = render(createElement(CodexGallery, { index: testIndex }));
+    expect(html).toContain('<h2 class="w-sec-title" id="w-codex-title">Codex</h2>');
+    expect(html).toContain('Open Codex');
+    expect(html).not.toContain('w-sec-kicker');
+    expect(html).not.toContain('Five classes. One living codex.');
+    expect(html).not.toContain('The Codex');
+    const panels = [...html.matchAll(/data-codex-panel="([a-z]+)"/g)].map((m) => m[1]);
+    expect(panels).toEqual(['classes', 'specs', 'spells', 'relics', 'creatures', 'realms', 'statuses']);
+    for (const label of ['Classes', 'Specializations', 'Spells', 'Relics', 'Creatures', 'Realms', 'Statuses']) {
+      expect(html).toContain(`>${label}</h3>`);
+    }
+    expect(html).toContain('All 43');
     expect((html.match(/data-codex-class=/g) ?? []).length).toBe(5);
     expect((html.match(/data-codex-spec=/g) ?? []).length).toBe(10);
     expect((html.match(/data-codex-spell=/g) ?? []).length).toBe(4);
@@ -916,12 +1047,26 @@ describe('Director\'s Cut home markup', () => {
     expect(html).toContain('href="/codex?entry=realm:pack:caustic-reactor:rd7"');
     expect(html).toContain('href="/codex?entry=status:burning"');
     expect(html).toContain('href="/codex?entry=spell:firestorm"');
+    expect(html).toContain('href="/codex?entry=spec:hell-knight"');
+    expect(html).toContain('href="/codex?entry=relic:blazefury"');
+    expect(html).toContain('href="/codex?entry=creature:asura-bonebreaker"');
     expect(html).toContain('href="/codex?tab=specs"');
+    expect(html).toContain('href="/codex?tab=spells"');
+    expect(html).toContain('href="/codex?tab=relics"');
+    expect(html).toContain('href="/codex?tab=creatures"');
+    expect(html).toContain('href="/codex?tab=scenarios"');
+    expect(html).toContain('href="/codex?tab=reference"');
+    for (const removed of [
+      'Explore', 'Open realms', 'Explore specs', 'Spells in motion', 'Relics in motion',
+      'Status constellation', 'Realm gates', 'All specs', 'All spells', 'All relics', 'All statuses',
+    ]) {
+      expect(html, removed).not.toContain(removed);
+    }
     expect(html).not.toMatch(/\stitle=/);
     expect(html).not.toMatch(/<(?:input|select|textarea|form)\b/);
   });
 
-  it('assembles the full page in Director\'s Cut order with no inputs, totals or dead helper copy', () => {
+  it('assembles the full page in Director\'s Cut order with quiet headings, no editorial/motion copy and no inputs/totals', () => {
     const zeroHtml = render(createElement(WelcomeHomeView, viewProps()));
     expect(zeroHtml).toContain('class="welcome-page"');
     expect(zeroHtml).toContain('data-welcome-home="true"');
@@ -936,6 +1081,29 @@ describe('Director\'s Cut home markup', () => {
       expect(at, marker).toBeGreaterThan(cursor);
       cursor = at;
     }
+    for (const heading of [
+      '<h2 class="w-sec-title" id="w-atlas-title">Your Atlas</h2>',
+      '<h2 class="w-sec-title" id="w-rec-title">Recommended</h2>',
+      '<h2 class="w-sec-title" id="w-comm-title">Community builds</h2>',
+      '<h2 class="w-sec-title" id="w-videos-title">Videos</h2>',
+      '<h2 class="w-sec-title" id="w-codex-title">Codex</h2>',
+    ]) {
+      expect(zeroHtml).toContain(heading);
+    }
+    expect(zeroHtml).not.toContain('w-sec-kicker');
+    for (const removed of [
+      'in motion', 'Choose your legend', 'Built by players', 'Community videos',
+      'Five classes', 'constellation', 'Spec constellation', 'Explore specs', 'Open realms',
+      'Watch page', 'Featured · Newest', 'Open pick',
+      'Walkthroughs, mechanics explainers', 'Build showcases, team compositions', 'Challenge runs, boss fights',
+      'Patch news, updates', 'Community events, spotlights',
+      'Curated from the Siralim Ultimate community', 'Matched from your saved builds',
+      'Pick a specialization, add creatures', 'Your builds, in motion.',
+    ]) {
+      expect(zeroHtml, removed).not.toContain(removed);
+    }
+    expect(zeroHtml).not.toContain('w-card-tagline');
+    expect(zeroHtml).not.toContain('w-sec-kicker');
     expect(zeroHtml).not.toContain('data-more-like');
     expect(zeroHtml).not.toContain('data-atlas-total');
     expect(zeroHtml).not.toContain('6,609');

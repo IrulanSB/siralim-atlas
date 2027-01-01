@@ -52,6 +52,8 @@ export interface BoxInspectorProps {
   onSetupConfirm: (draft: SetupDraft) => void;
   onSetupSaveExit: (draft: SetupDraft) => void;
   onSetupSkip: () => void;
+  /** Publish/clear the unsaved Spec & Perks draft preview for the Sheet box (never persisted). */
+  onSetupDraftChange?: (preview: Build | null) => void;
 }
 
 function DetailSection({ kicker, title, meta, children }: {
@@ -207,7 +209,10 @@ function RelicsDetail({ build, data, index, boxFocus, activeSlot, onOpenPicker, 
       <div className="wbxd-toolbar">
         <div className="wbxd-toolbar-meta">
           <span className="wbxd-kicker">Relics</span>
-          <span className="wbxd-toolbar-sub">{build.relics.length} planned · {formatNumber(relicTotal)} Piety · awaken {formatNumber(data.rules.relicRules.unlockCostPiety)} Piety</span>
+          <span className="wbxd-toolbar-sub">
+            {build.relics.length > 0 ? `${build.relics.length} planned · ${formatNumber(relicTotal)} Piety · ` : ''}
+            awaken {formatNumber(data.rules.relicRules.unlockCostPiety)} Piety
+          </span>
         </div>
         <div className="wbxd-toolbar-actions">
           <button
@@ -345,7 +350,9 @@ function RelicsDetail({ build, data, index, boxFocus, activeSlot, onOpenPicker, 
                       <div className="wbxd-effects">
                         <div className="wbxd-effects-head">
                           <span className="wbxd-kicker">Effects</span>
-                          <span className="wbxd-meta">{unlocked.length}/{effects.length} unlocked at rank {rank}</span>
+                          <span className="wbxd-meta">
+                            {unlocked.length > 0 ? `${unlocked.length}/${effects.length} unlocked at rank ${rank}` : `rank ${rank}`}
+                          </span>
                         </div>
                         <ul className="teamw-effect-list">
                           {unlocked.map((e) => (
@@ -414,7 +421,9 @@ function CardsDetail({ build, index, onOpenPicker, onUpdate, onRunMax, onItemNot
       <div className="wbxd-toolbar">
         <div className="wbxd-toolbar-meta">
           <span className="wbxd-kicker">Cards</span>
-          <span className="wbxd-toolbar-sub">{cardEntries.length} set{cardEntries.length === 1 ? '' : 's'} targeted</span>
+          {cardEntries.length > 0 ? (
+            <span className="wbxd-toolbar-sub">{cardEntries.length} set{cardEntries.length === 1 ? '' : 's'} targeted</span>
+          ) : null}
         </div>
         <div className="wbxd-toolbar-actions">
           <button
@@ -528,7 +537,10 @@ function GuildsDetail({ build, data, onUpdate, onRunMax, onItemNoteChange }: {
       <div className="wbxd-toolbar">
         <div className="wbxd-toolbar-meta">
           <span className="wbxd-kicker">Guilds</span>
-          <span className="wbxd-toolbar-sub">{guildEntries.length} / {data.reference.guilds.length} targeted · rank 0–50</span>
+          <span className="wbxd-toolbar-sub">
+            {guildEntries.length > 0 ? `${guildEntries.length} / ${data.reference.guilds.length} targeted · ` : ''}
+            rank 0–50
+          </span>
         </div>
         <div className="wbxd-toolbar-actions">
           <button
@@ -648,7 +660,7 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
   const {
     build, data, index, boxFocus, activeSlot, issues, patchSlot, openPicker, onOpenChecks,
     tools, onUpdate, onItemNoteChange, onBuildNotesChange, onRunMax, maxPulse, onFocusBox,
-    setupFirstRun, onSetupConfirm, onSetupSaveExit, onSetupSkip,
+    setupFirstRun, onSetupConfirm, onSetupSaveExit, onSetupSkip, onSetupDraftChange,
   } = props;
   const slotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), boxFocus.slotIndex ?? activeSlot));
 
@@ -665,6 +677,7 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
             onConfirm={onSetupConfirm}
             onSaveExit={onSetupSaveExit}
             onSkip={onSetupSkip}
+            onDraftChange={onSetupDraftChange}
           />
         </div>
       );

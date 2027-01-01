@@ -497,14 +497,13 @@ export function WelcomeHomeView({
         ambientSlide={ambientSlide}
         reducedMotion={reducedMotion}
       />
-      <RecommendedDeck slides={slides} metricsByKey={metricsByKey} scenariosReady={scenariosReady} />
+      <RecommendedDeck slides={slides} />
       <MoreLikeRail
         matches={moreLike}
         metricsByKey={metricsByKey}
-        scenariosReady={scenariosReady}
         savedCount={savedBuilds.length}
       />
-      <CommunityRail model={community} metricsByKey={metricsByKey} scenariosReady={scenariosReady} />
+      <CommunityRail model={community} />
       <HomeVideosSection feed={videos} />
       <CodexGallery index={index} reducedMotion={reducedMotion} />
     </main>

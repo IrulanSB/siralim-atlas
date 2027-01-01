@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { validateBuild } from '../build';
 import type { EffectIR } from '../sim/ir';
@@ -21,8 +23,14 @@ import type { SpellRecommendation } from './recommend';
 import { roleTagsForModel, roleTagsForSpell, roleTagsForTrait, roleTagsForText, rolesBySource, ROLE_IDS, ROLE_LABELS, ROLE_GROUPS, roleLabel } from './roles';
 import { ADVISOR_LOW_COVERAGE_PCT, buildAdvisorReport, buildStaticAdvice } from './rules';
 import { FIXTURE, creatureId, gem, newBuild, spellId, testEnv, traitId } from './testFixtures';
+import {
+  adviceRowMetric, adviceTemplate, briefAdviceReason, buildAdvisorTriage, collectTriageItemIds,
+  ADVICE_CARD_SUMMARY_MAX,
+} from './triage';
 import type { AdviceItem } from './types';
+import { countAdviceItems } from './util';
 import { advisorProfileNeedsArchetypeReadiness, collectAdvisorBuildJobs, collectArchetypeReadinessJobs } from './warmup';
+import { AdvisorPanelView, type UseAdvisorReportResult } from '../../features/workbench/AdvisorPanel';
 
 function baseThreeCreatureBuild() {
   const b = newBuild('Rules fixture');
@@ -760,5 +768,234 @@ describe('applyAdviceFix and warmup jobs', () => {
     expect(new Set(archetypeJobs.map((j) => j.key)).size).toBe(archetypeJobs.length);
     for (const job of archetypeJobs.slice(0, 5)) job.run();
     expect(advisorProfileNeedsArchetypeReadiness(buildTeamProfile(newBuild('Empty'), data, index))).toBe(false);
+  });
+});
+
+function triageItem(overrides: Partial<AdviceItem> & { id: string; title: string }): AdviceItem {
+  const base: AdviceItem = {
+    id: overrides.id,
+    category: 'verify',
+    priority: 'low',
+    tier: 3,
+    scope: 'team',
+    title: overrides.title,
+    reason: 'Reason sentence.',
+    confidence: 'modeled',
+    evidence: {},
+    actions: [{ id: `act:${overrides.id}`, label: 'Open coverage', kind: 'navigate', target: 'coverage' }],
+    evidenceHash: `hash:${overrides.id}`,
+  };
+  return { ...base, ...overrides };
+}
+
+describe('Advisor triage feed', () => {
+  it('orders top cards by category, priority and confidence and dedupes duplicate ids', () => {
+    const items: AdviceItem[] = [
+      triageItem({ id: 'verify:inert:x', title: 'Inert pick: X', priority: 'medium' }),
+      triageItem({ id: 'improve:low', title: 'Improve low', category: 'improve', confidence: 'heuristic' }),
+      triageItem({ id: 'fix:high', title: 'Fix high', category: 'fix', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'verify:high', title: 'Verify high', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'improve:high', title: 'Improve high', category: 'improve', priority: 'high', confidence: 'measured' }),
+      triageItem({ id: 'fix:high', title: 'Fix high (duplicate)', category: 'fix', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'fix:medium', title: 'Fix medium', category: 'fix', priority: 'medium', confidence: 'rules' }),
+    ];
+    const triage = buildAdvisorTriage(items);
+    expect(triage.top.map((i) => i.id)).toEqual(['fix:high', 'fix:medium', 'improve:high']);
+    expect(collectTriageItemIds(triage)).toEqual([
+      'fix:high', 'fix:medium', 'improve:high', 'improve:low', 'verify:high', 'verify:inert:x',
+    ]);
+    expect(new Set(collectTriageItemIds(triage)).size).toBe(6);
+
+    const confidence = buildAdvisorTriage([
+      triageItem({ id: 'f:heur', title: 'H', category: 'fix', priority: 'high', confidence: 'heuristic' }),
+      triageItem({ id: 'f:rule', title: 'R', category: 'fix', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'f:meas', title: 'M', category: 'fix', priority: 'high', confidence: 'measured' }),
+    ], 2);
+    expect(confidence.top.map((i) => i.id)).toEqual(['f:rule', 'f:meas']);
+  });
+
+  it('groups repeated templates by template/severity with counts and keeps distinct items separate', () => {
+    const fillers = [
+      triageItem({ id: 'fix:a', title: 'Fix A', category: 'fix', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'fix:b', title: 'Fix B', category: 'fix', priority: 'medium', confidence: 'rules' }),
+      triageItem({ id: 'improve:a', title: 'Improve A', category: 'improve', priority: 'high', confidence: 'modeled' }),
+    ];
+    const inert = [1, 2, 3, 4, 5].map((n) => triageItem({
+      id: `verify:inert:slot:0:gem:${n}`,
+      title: `Inert pick: Spell ${n}`,
+      category: 'verify',
+      priority: 'medium',
+      confidence: 'modeled',
+      actions: [{ id: `go:slot:0:${n}`, label: 'Go to Slot 01', kind: 'navigate', target: 'slot', slotIndex: 0, primary: true }],
+    }));
+    const grouped = buildAdvisorTriage([...fillers, ...inert]);
+    expect(grouped.top.map((i) => i.id)).toEqual(['fix:a', 'fix:b', 'improve:a']);
+    expect(grouped.entries).toHaveLength(1);
+    const entry = grouped.entries[0]!;
+    expect(entry.kind).toBe('group');
+    if (entry.kind !== 'group') throw new Error('expected group');
+    expect(entry.templateId).toBe('verify:inert');
+    expect(entry.label).toBe('Inert pick');
+    expect(entry.category).toBe('verify');
+    expect(entry.priority).toBe('medium');
+    expect(entry.items.map((i) => i.id)).toEqual(inert.map((i) => i.id));
+    expect(entry.items.map((i) => i.actions[0]?.label)).toEqual(['Go to Slot 01', 'Go to Slot 01', 'Go to Slot 01', 'Go to Slot 01', 'Go to Slot 01']);
+
+    const split = buildAdvisorTriage([
+      ...fillers,
+      triageItem({ id: 'verify:inert:low1', title: 'Inert pick: Low 1', priority: 'low' }),
+      triageItem({ id: 'verify:inert:low2', title: 'Inert pick: Low 2', priority: 'low' }),
+      triageItem({ id: 'verify:inert:med1', title: 'Inert pick: Med 1', priority: 'medium' }),
+      triageItem({ id: 'verify:inert:med2', title: 'Inert pick: Med 2', priority: 'medium' }),
+    ]);
+    expect(split.entries.map((e) => (e.kind === 'group' ? `${e.templateId}:${e.priority}:${e.items.length}` : e.item.id)))
+      .toEqual(['verify:inert:medium:2', 'verify:inert:low:2']);
+
+    const distinct = buildAdvisorTriage([
+      triageItem({ id: 'improve:role-gap:defense', title: 'No defensive tools detected', category: 'improve', priority: 'medium', confidence: 'heuristic' }),
+      triageItem({ id: 'improve:role-gap:healing', title: 'No healing or sustain detected', category: 'improve', priority: 'medium', confidence: 'heuristic' }),
+      triageItem({ id: 'fix:gem-tier:0:0', title: 'Raise Gem 1 in Slot 01 to tier 5', category: 'fix', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'fix:gem-tier:1:0', title: 'Raise Gem 1 in Slot 02 to tier 5', category: 'fix', priority: 'high', confidence: 'rules' }),
+    ], 0);
+    expect(distinct.top).toEqual([]);
+    expect(distinct.entries.every((e) => e.kind === 'row')).toBe(true);
+    expect(distinct.entries).toHaveLength(4);
+    expect(adviceTemplate(distinct.entries[0]!.kind === 'row' ? distinct.entries[0]!.item : triageItem({ id: 'x', title: 'X' }))).toBeNull();
+  });
+
+  it('preserves every item and action exactly once across top cards, rows and groups', () => {
+    const items: AdviceItem[] = [
+      triageItem({ id: 'fix:a', title: 'Fix A', category: 'fix', priority: 'high', confidence: 'rules' }),
+      triageItem({ id: 'fix:b', title: 'Fix B', category: 'fix', priority: 'medium', confidence: 'rules' }),
+      triageItem({ id: 'improve:a', title: 'Improve A', category: 'improve', priority: 'high', confidence: 'modeled' }),
+      triageItem({ id: 'verify:inert:a', title: 'Inert pick: A', priority: 'medium' }),
+      triageItem({ id: 'verify:inert:b', title: 'Inert pick: B', priority: 'medium' }),
+      triageItem({ id: 'verify:single', title: 'Modeled coverage is 50%', priority: 'medium' }),
+      triageItem({ id: 'verify:approx:a', title: 'Approx coverage: A', priority: 'low' }),
+      triageItem({ id: 'verify:approx:b', title: 'Approx coverage: B', priority: 'low' }),
+    ];
+    const triage = buildAdvisorTriage(items);
+    const reachable = collectTriageItemIds(triage);
+    expect(reachable.slice().sort()).toEqual(items.map((i) => i.id).sort());
+    expect(new Set(reachable).size).toBe(items.length);
+    const byId = new Map(
+      [...triage.top, ...triage.entries.flatMap((e) => (e.kind === 'group' ? e.items : [e.item]))].map((i) => [i.id, i]),
+    );
+    for (const original of items) {
+      expect(byId.get(original.id)).toBe(original);
+      expect(byId.get(original.id)!.actions).toBe(original.actions);
+      expect(byId.get(original.id)!.evidence).toBe(original.evidence);
+    }
+    const groupTemplates = triage.entries.filter((e) => e.kind === 'group').map((e) => e.kind === 'group' ? `${e.templateId}:${e.items.length}` : '');
+    expect(groupTemplates).toEqual(['verify:inert:2', 'verify:approx:2']);
+  });
+
+  it('handles empty input, blank reasons and tiny row metrics', () => {
+    expect(buildAdvisorTriage([])).toEqual({ top: [], entries: [] });
+    expect(collectTriageItemIds(buildAdvisorTriage([]))).toEqual([]);
+    expect(briefAdviceReason('')).toBe('');
+    expect(briefAdviceReason('First sentence. Second sentence.')).toBe('First sentence.');
+    expect(briefAdviceReason('Single line without period')).toBe('Single line without period');
+    // Long reasons are capped on a word boundary with a clean ellipsis (never mid-word).
+    const archetype = briefAdviceReason('6 slots already match Buffs / Support; 375 candidate creatures (100% modeled readiness) fit the theme.');
+    expect(archetype).toBe('6 slots already match Buffs / Support; 375 candidate creatures…');
+    expect(archetype.length).toBeLessThanOrEqual(ADVICE_CARD_SUMMARY_MAX);
+    expect(briefAdviceReason('1 guild target planned (Sorcery Guild rank 50), but the current Numbers settings have Guild bonuses baseline off, so they do not affect simulated numbers.'))
+      .toBe('1 guild target planned (Sorcery Guild rank 50)…');
+    expect(briefAdviceReason('Nether spell target 1: Nether spell targets are rolled randomly and not simulated as castable.'))
+      .toBe('Nether spell target 1: Nether spell targets are rolled randomly…');
+    expect(briefAdviceReason('one two three four five six', 14)).toBe('one two…');
+    expect(briefAdviceReason('supercalifragilisticexpialidocious', 12)).toBe('supercalifr…');
+    expect(adviceRowMetric(triageItem({
+      id: 'metric',
+      title: 'Metric',
+      evidence: { facts: ['teamHpRemainingPct=35%', 'deaths=1'] },
+    }))).toMatchObject({ key: 'teamHpRemainingPct', label: 'Team HP left', value: '35%' });
+  });
+
+  it('renders top cards, collapsed repeat groups and hidden details with accessible disclosures', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Triage SSR');
+    const profile = buildTeamProfile(build, data, index);
+    const items: AdviceItem[] = [
+      triageItem({
+        id: 'fix:fusion:1',
+        title: 'Fix fusion setup in Slot 2',
+        category: 'fix',
+        priority: 'high',
+        confidence: 'rules',
+        scope: 'slot',
+        slotIndex: 1,
+        reason: 'Slot 2: a creature cannot be fused with itself. Choose a different partner.',
+        actions: [{ id: 'pick:fusion:1', label: 'Choose fusion partner', kind: 'picker', picker: { kind: 'fusion', slotIndex: 1 }, primary: true }],
+      }),
+      triageItem({
+        id: 'improve:lean',
+        title: 'Lean into Buffs',
+        category: 'improve',
+        priority: 'medium',
+        confidence: 'heuristic',
+        reason: '6 slots already match Buffs. Long explanation follows.',
+        actions: [{ id: 'go:optimizer', label: 'Open Optimizer with this theme', kind: 'navigate', target: 'optimizer', primary: true }],
+      }),
+      triageItem({
+        id: 'verify:guild-baseline-off',
+        title: 'Guild bonuses baseline is off',
+        category: 'verify',
+        priority: 'medium',
+        confidence: 'rules',
+        reason: 'Guild targets planned but the baseline is off.',
+      }),
+      ...Array.from({ length: 4 }, (_, i) => triageItem({
+        id: `verify:inert:slot:${i}:gem:0`,
+        title: `Inert pick: Spell ${i + 1}`,
+        category: 'verify',
+        priority: 'medium',
+        confidence: 'modeled',
+        evidence: {
+          pickIds: [`pick:${i}`],
+          coverage: { exact: 0, approx: 0, unmodeled: 1, total: 1, modeledPct: 0, exactPct: 0, tier: 'unmodeled' },
+        },
+        reason: 'Nether spell target 1: no simulated effect.',
+        actions: [{ id: `go:slot:${i}`, label: `Go to Slot 0${i + 1}`, kind: 'navigate', target: 'slot', slotIndex: i, primary: true }],
+      })),
+    ];
+    const counts = countAdviceItems(items);
+    const hook = {
+      report: { profile, fingerprint: 'fp', items, staticItems: items, measuredItems: [], counts, buildId: build.id },
+      items,
+      counts,
+      totalCount: items.length,
+      dismissed: [],
+      dismiss: () => {},
+      restore: () => {},
+      clearDismissed: () => {},
+    } as unknown as UseAdvisorReportResult;
+    const html = renderToStaticMarkup(createElement(AdvisorPanelView, {
+      build,
+      data,
+      index,
+      onApplyBuild: () => {},
+      onOpenPicker: () => {},
+      hook,
+    }));
+    expect(html).toContain('data-advisor-fingerprint="fp"');
+    expect(html).toContain('data-advisor-section="top"');
+    expect(html).toContain('data-advisor-top="true"');
+    expect(html).toContain('Fix fusion setup in Slot 2');
+    expect(html).toContain('Choose fusion partner');
+    expect(html).toContain('data-advisor-group="true"');
+    expect(html).toContain('data-advice-template="verify:inert"');
+    expect(html).toContain('data-advisor-group-count="4"');
+    expect(html).toContain('×4');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="');
+    expect(html).toContain('Expand details');
+    expect(html).not.toContain(' title="');
+    expect(html).toMatch(/class="adv-group-panel"[^>]*hidden/);
+    expect(html).toMatch(/class="adv-details-panel"[^>]*hidden/);
+    const filters = /<div class="chip-row adv-filters"[\s\S]*?<\/div>/.exec(html)?.[0] ?? '';
+    expect(filters).toContain('Build');
+    expect(filters).not.toMatch(/\bTeam\b/);
   });
 });

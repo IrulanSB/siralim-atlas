@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import {
   VIDEO_CATEGORY_LABEL, youtubeEmbedUrl, youtubeThumbnailUrl, type CommunityVideo,
 } from '../../lib/videos';
@@ -134,19 +134,17 @@ export function VideoPlayer({
 }
 
 /* --------------------------------------------------------------------------
-   VideoCard — inline click-to-play card with title/details links to the watch page
+   VideoCard — compact click-to-play card; title links to the watch page
    -------------------------------------------------------------------------- */
 
 export interface VideoCardProps {
   video: CommunityVideo;
   variant?: 'default' | 'featured';
   headingLevel?: 2 | 3 | 4;
-  /** Render the description line (also shown on featured cards). */
-  showDescription?: boolean;
 }
 
 export function VideoCard({
-  video, variant = 'default', headingLevel = 3, showDescription,
+  video, variant = 'default', headingLevel = 3,
 }: VideoCardProps) {
   const [playing, setPlaying] = useState(false);
   const duration = videoDurationLabel(video);
@@ -154,7 +152,6 @@ export function VideoCard({
   const categoryLabel = VIDEO_CATEGORY_LABEL[video.category];
   const official = isOfficialVideo(video);
   const watchPath = videoWatchPath(video.id);
-  const withDescription = showDescription ?? variant === 'featured';
   const TitleTag = headingLevel === 2 ? 'h2' : headingLevel === 4 ? 'h4' : 'h3';
   const playVariant: VideoPlayVariant = variant === 'featured' ? 'featured' : 'card';
 
@@ -174,14 +171,19 @@ export function VideoCard({
           variant={playVariant}
           duration={duration}
         />
+        {!playing ? (
+          <div className="video-card-badges">
+            {variant === 'featured' ? (
+              <span className="video-featured-chip" data-video-featured-chip>Featured</span>
+            ) : null}
+            <span className="video-cat-chip" data-video-category-chip>{categoryLabel}</span>
+            {official ? (
+              <span className="video-official-chip" data-video-official>Official</span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div className="video-card-body">
-        <div className="video-card-badges">
-          <span className="video-cat-chip" data-video-category-chip>{categoryLabel}</span>
-          {official ? (
-            <span className="video-official-chip" data-video-official>Official</span>
-          ) : null}
-        </div>
         <TitleTag className="video-card-title">
           <Link to={watchPath} data-video-title-link>{video.title}</Link>
         </TitleTag>
@@ -194,14 +196,6 @@ export function VideoCard({
             </>
           ) : null}
         </p>
-        {withDescription && video.description ? (
-          <p className="video-card-desc" data-video-desc>{video.description}</p>
-        ) : null}
-        <div className="video-card-foot">
-          <Link className="video-card-details" to={watchPath} data-video-details>
-            Watch page <ArrowRight size={12} aria-hidden="true" />
-          </Link>
-        </div>
       </div>
     </article>
   );

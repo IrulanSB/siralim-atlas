@@ -66,7 +66,7 @@ import {
 } from './storageHealth';
 import {
   autoBackupStateCopy, buildCloudUsageRows, describeCloudStatus, formatRelativeTime, formatResetsAt,
-  listCloudFailures, trashExpiryLabel, trashItemActive, versionMetaLabel,
+  listCloudFailures, trashExpiryLabel, trashItemActive, versionMetaLabel, type CloudStatusLineInput,
 } from '../account/accountHelpers';
 import { writeBuildsJournalTab, clearBuildsJournal, readBuildsPriorStateMarker, writeBuildsPriorStateMarker } from '../../lib/buildsJournal';
 import type { Build } from '../../lib/types';
@@ -96,6 +96,11 @@ import { SHORTCUT_GROUPS, SHORTCUT_OVERLAY_GROUPS, SHORTCUT_OVERLAY_GROUP_IDS } 
 import {
   backupSummaryLine, buildNamesPreview, formatBackupDate, formatBytes, formatDateTime, pluralize, readLocalStats,
 } from './settingsUtils';
+import {
+  SaveChipButton, handleSavePopoverKeyDown, isSavePopoverOutsidePointer, navigateToStorageHealth,
+  saveChipAriaLabel, shouldFocusSavePopover, toggleSavePopover, type SavePopoverKeyEvent,
+} from './SaveChip';
+import { SaveStatusDialog, buildSaveStatusPanelModel } from './SaveStatusPopover';
 
 class MemoryStorage implements StorageLike, BackupStorage {
   data = new Map<string, string>();
@@ -1836,6 +1841,223 @@ describe('v4.8 save indicator, storage hints, Storage Health and account helpers
     expect(listCloudFailures({
       build_0001: { error: 'build_too_large', message: 'Too large', kind: 'oversized', hash: 'h', title: 'Big', at: '' },
     })).toEqual([{ id: 'build_0001', title: 'Big', message: 'Too large', kind: 'oversized' }]);
+  });
+});
+
+describe('v5.1.0 save chip status popover', () => {
+  it('keeps the locked icon-only chip markup/aria, toggles without navigating and opens Storage Health from the popover link', () => {
+    const saved = deriveSaveIndicator({ saveStatuses: {} });
+    const saving = deriveSaveIndicator({ saveStatuses: { b: { state: 'saving', at: 1000 } }, pendingJournalOps: 1 });
+    const journal = deriveSaveIndicator({ saveStatuses: { b: { state: 'saved', at: 2000 } }, pendingJournalOps: 3 });
+    const error = deriveSaveIndicator({ saveStatuses: { b: { state: 'error', error: 'Quota full', at: 1000 } } });
+    const toggle = vi.fn();
+    const render = (indicator: typeof saved, open: boolean) => renderToStaticMarkup(createElement(SaveChipButton, {
+      indicator, open, popoverId: 'save-status-popover-test', onToggle: toggle,
+    }));
+
+    const savedHtml = render(saved, false);
+    expect(savedHtml).toContain('class="topbar-save-chip is-saved"');
+    expect(savedHtml).toContain('data-save-chip="saved"');
+    expect(savedHtml).toContain('aria-label="Save status: Saved. Open save status details."');
+    expect(savedHtml).toContain('aria-haspopup="dialog"');
+    expect(savedHtml).toContain('aria-expanded="false"');
+    expect(savedHtml).not.toContain('aria-controls');
+    expect(savedHtml).not.toContain('topbar-tool');
+    expect(savedHtml).not.toMatch(/\stitle=/);
+    expect(savedHtml.match(/<svg/g)?.length).toBe(1);
+    expect(savedHtml).toContain('topbar-save-chip-dot');
+    expect(savedHtml.replace(/<[^>]*>/g, '')).toBe('');
+    expect(saveChipAriaLabel(saved)).toBe('Save status: Saved. Open save status details.');
+    expect(saveChipAriaLabel(journal)).toBe('Save status: Journal 3. Open save status details.');
+
+    const openHtml = render(saved, true);
+    expect(openHtml).toContain('aria-expanded="true"');
+    expect(openHtml).toContain('aria-controls="save-status-popover-test"');
+    expect(openHtml).not.toContain('topbar-tool');
+
+    const savingHtml = render(saving, false);
+    expect(savingHtml).toContain('is-saving');
+    expect(savingHtml).toContain('is-spinning');
+    expect(savingHtml).toContain('data-save-chip="saving"');
+    const journalHtml = render(journal, false);
+    expect(journalHtml).toContain('class="topbar-save-chip is-journal"');
+    expect(journalHtml).toContain('data-save-chip="journal"');
+    const errorHtml = render(error, false);
+    expect(errorHtml).toContain('class="topbar-save-chip is-error"');
+    expect(errorHtml).toContain('data-save-chip="error"');
+    expect(errorHtml).toContain('aria-label="Save status: Not saved. Open save status details."');
+
+    // Clicking the chip only toggles the popover; no navigation is involved.
+    const setOpen = vi.fn();
+    toggleSavePopover(false, setOpen);
+    toggleSavePopover(true, setOpen);
+    expect(setOpen.mock.calls).toEqual([[true], [false]]);
+    // Focus moves into the dialog only after its anchored layout is resolved (visible).
+    expect(shouldFocusSavePopover(true, false)).toBe(false);
+    expect(shouldFocusSavePopover(false, true)).toBe(false);
+    expect(shouldFocusSavePopover(true, true)).toBe(true);
+
+    // Popover footer link closes first, then navigates to Settings → Storage & backup.
+    const order: string[] = [];
+    const navigate = vi.fn((to: string) => { order.push(`nav:${to}`); });
+    const close = vi.fn(() => { order.push('close'); });
+    navigateToStorageHealth(navigate, close);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(settingsSectionPath('storage'));
+    expect(navigate).toHaveBeenCalledWith('/settings?section=storage');
+    expect(order).toEqual(['close', 'nav:/settings?section=storage']);
+  });
+
+  it('closes on topmost Esc (returning focus to the chip) and on outside pointerdown only', () => {
+    const makeEvent = (patch: Partial<SavePopoverKeyEvent> = {}): SavePopoverKeyEvent => ({
+      key: 'Escape',
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      ...patch,
+    });
+    const close = vi.fn();
+    const triggerFocus = vi.fn();
+    const focusTrigger = () => triggerFocus();
+
+    const esc = makeEvent();
+    expect(handleSavePopoverKeyDown(esc, { close, focusTrigger })).toBe(true);
+    expect(esc.preventDefault).toHaveBeenCalledTimes(1);
+    expect(esc.stopPropagation).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(triggerFocus).toHaveBeenCalledTimes(1);
+
+    for (const ignored of [
+      makeEvent({ key: 'Enter' }),
+      makeEvent({ defaultPrevented: true }),
+      makeEvent({ repeat: true }),
+      makeEvent({ isComposing: true }),
+    ]) {
+      expect(handleSavePopoverKeyDown(ignored, { close, focusTrigger })).toBe(false);
+      expect(ignored.preventDefault).not.toHaveBeenCalled();
+      expect(ignored.stopPropagation).not.toHaveBeenCalled();
+    }
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(triggerFocus).toHaveBeenCalledTimes(1);
+
+    const chipNode = {} as Node;
+    const popupNode = {} as Node;
+    const outsideNode = {} as Node;
+    const chip = { contains: (node: Node | null) => node === chipNode };
+    const popup = { contains: (node: Node | null) => node === popupNode };
+    expect(isSavePopoverOutsidePointer(chipNode, chip, popup)).toBe(false);
+    expect(isSavePopoverOutsidePointer(popupNode, chip, popup)).toBe(false);
+    expect(isSavePopoverOutsidePointer(outsideNode, chip, popup)).toBe(true);
+    expect(isSavePopoverOutsidePointer(null, chip, popup)).toBe(false);
+    expect(isSavePopoverOutsidePointer(outsideNode, null, null)).toBe(true);
+  });
+
+  it('builds every panel row from live helpers (indicator, journal, snapshots, export, cloud) and renders the dialog', () => {
+    const now = Date.parse('2026-12-31T12:00:00.000Z');
+    const cloudBase: CloudStatusLineInput = {
+      signedIn: false, autoBackup: 'unset', syncing: false, initialized: false, lastSyncedAt: null,
+      outboxPending: 0, pause: null, global: null, lastError: null, daily: null, now,
+    };
+    const emptyExport = readExportReminder(new MemoryStorage(), now);
+    const row = (model: ReturnType<typeof buildSaveStatusPanelModel>, id: string) => model.rows.find((r) => r.id === id)!;
+    const modelFor = (indicator: ReturnType<typeof deriveSaveIndicator>, extra: Partial<Parameters<typeof buildSaveStatusPanelModel>[0]> = {}) =>
+      buildSaveStatusPanelModel({
+        indicator, buildCount: 0, snapshotCount: null, exportReminder: emptyExport, cloud: cloudBase, now, ...extra,
+      });
+    const cloudRow = (patch: Partial<CloudStatusLineInput>) =>
+      row(modelFor(deriveSaveIndicator({ saveStatuses: {} }), { cloud: { ...cloudBase, ...patch } }), 'cloud');
+
+    const saved = deriveSaveIndicator({ saveStatuses: {} });
+    const empty = modelFor(saved);
+    expect(empty).toMatchObject({ kind: 'saved', label: 'Saved', tone: 'ok', detail: 'All changes are saved locally.' });
+    expect(row(empty, 'lastCommit')).toMatchObject({ label: 'Last local commit', value: 'No saves yet' });
+    expect(row(empty, 'journalOps')).toMatchObject({ label: 'Pending journal ops', value: '0', tone: 'idle' });
+    expect(row(empty, 'localBuilds')).toMatchObject({ label: 'Local builds', value: '0 builds · —' });
+    expect(row(empty, 'export')).toMatchObject({ label: 'Export reminder', value: 'Never — export a backup', tone: 'danger' });
+    expect(row(empty, 'cloud')).toMatchObject({ label: 'Cloud backup', value: 'Signed out', tone: 'idle' });
+
+    const at = Date.parse('2026-12-31T11:59:00.000Z');
+    const errorIndicator = deriveSaveIndicator({
+      saveStatuses: { b: { state: 'error', error: 'Quota full' } }, lastSavedAt: at, pendingJournalOps: 2,
+    });
+    const errorModel = modelFor(errorIndicator, {
+      buildCount: 3,
+      snapshotCount: 1,
+      snapshotLimit: 3,
+      exportReminder: readExportReminder(new MemoryStorage({ [LAST_EXPORT_KEY]: '2026-12-01T00:00:00.000Z' }), now),
+    });
+    expect(errorModel).toMatchObject({ kind: 'error', label: 'Not saved', tone: 'danger' });
+    expect(errorModel.detail).toContain('Quota full');
+    expect(row(errorModel, 'lastCommit').value).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(row(errorModel, 'journalOps')).toMatchObject({ value: '2', tone: 'warn' });
+    expect(row(errorModel, 'localBuilds')).toMatchObject({ value: '3 builds · 1/3 snapshots' });
+    expect(row(errorModel, 'export')).toMatchObject({ value: 'Overdue — export a backup', tone: 'danger' });
+
+    const journalIndicator = deriveSaveIndicator({ saveStatuses: { b: { state: 'saved', at } }, pendingJournalOps: 3 });
+    const journalModel = modelFor(journalIndicator, {
+      buildCount: 1,
+      snapshotCount: 0,
+      exportReminder: readExportReminder(new MemoryStorage({ [LAST_EXPORT_KEY]: new Date(now - 3600_000).toISOString() }), now),
+    });
+    expect(journalModel).toMatchObject({ kind: 'journal', label: 'Journal 3' });
+    expect(row(journalModel, 'journalOps')).toMatchObject({ value: '3', tone: 'warn' });
+    expect(row(journalModel, 'localBuilds')).toMatchObject({ value: '1 build · 0/3 snapshots' });
+    expect(row(journalModel, 'export')).toMatchObject({ tone: 'ok' });
+    expect(row(journalModel, 'export').value).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+    expect(cloudRow({ signedIn: true, autoBackup: 'local_only' })).toMatchObject({ value: 'Off — local-only', tone: 'idle' });
+    expect(cloudRow({
+      signedIn: true, autoBackup: 'enabled', initialized: true, lastSyncedAt: new Date(now - 5 * 60_000).toISOString(),
+    })).toMatchObject({ value: 'Synced 5 min ago', tone: 'ok' });
+    expect(cloudRow({ signedIn: true, autoBackup: 'enabled', initialized: true, outboxPending: 2 }))
+      .toMatchObject({ value: '2 changes pending', tone: 'warn' });
+    expect(cloudRow({ signedIn: true, autoBackup: 'enabled', initialized: true, pendingChanges: 3 }))
+      .toMatchObject({ value: '3 changes pending', tone: 'warn' });
+    expect(cloudRow({
+      signedIn: true, autoBackup: 'enabled', initialized: true,
+      lastError: { message: 'Network unavailable', retryable: true },
+    })).toMatchObject({ value: 'Offline — pending', tone: 'warn' });
+    expect(cloudRow({
+      signedIn: true, autoBackup: 'enabled', initialized: true,
+      lastError: { message: 'Server error', retryable: false },
+    })).toMatchObject({ value: 'Sync error', tone: 'danger' });
+    expect(cloudRow({
+      signedIn: true, autoBackup: 'enabled', initialized: true,
+      pause: {
+        kind: 'budget', error: 'sync_budget_exceeded', message: 'Daily budget reached.',
+        until: now + 60_000, resetsAt: new Date(now + 60_000).toISOString(), at: new Date(now).toISOString(),
+      },
+    }).value).toMatch(/^Paused until .+ UTC$/);
+    expect(cloudRow({
+      signedIn: true, autoBackup: 'enabled', initialized: true,
+      global: { ok: false, paused: true, resetsAt: new Date(now + 3600_000).toISOString() },
+    }).value).toMatch(/^Paused until .+ UTC$/);
+
+    // Rendered dialog: state label/detail, all five rows, Storage Health link, aria/role, no native titles/copy.
+    const dialogModel = modelFor(deriveSaveIndicator({ saveStatuses: { b: { state: 'saved', at } } }), {
+      buildCount: 2, snapshotCount: 1, snapshotLimit: 3,
+    });
+    const html = renderToStaticMarkup(createElement(SaveStatusDialog, {
+      id: 'save-status-popover-test', model: dialogModel, onOpenStorageHealth: () => {},
+    }));
+    for (const needle of [
+      'role="dialog"', 'aria-modal="true"', 'aria-label="Save status"', 'id="save-status-popover-test"',
+      'tabindex="-1"', 'data-save-status-popover="true"', 'data-save-status-state="saved"',
+      '>Saved<', 'All changes are saved locally', 'Last local commit', 'Pending journal ops', 'Local builds',
+      '2 builds · 1/3 snapshots', 'Export reminder', 'Never — export a backup', 'Cloud backup', 'Signed out',
+      'data-save-status-open-storage="true"', 'Open Storage Health →',
+    ]) expect(html, needle).toContain(needle);
+    expect(html).not.toMatch(/\stitle=/);
+    expect(html).not.toMatch(/this device/i);
+
+    const savingHtml = renderToStaticMarkup(createElement(SaveStatusDialog, {
+      id: 'save-status-popover-saving',
+      model: modelFor(deriveSaveIndicator({ saveStatuses: { b: { state: 'saving', at: 1000 } }, pendingJournalOps: 1 })),
+      onOpenStorageHealth: () => {},
+    }));
+    expect(savingHtml).toContain('data-save-status-state="saving"');
+    expect(savingHtml).toContain('is-spinning');
+    expect(savingHtml).toContain('Saving…');
   });
 });
 

@@ -2,8 +2,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
-  MORE_DETAIL_FIELDS, REQUIRED_DESCRIBE_FIELDS, SUBMIT_STEPS, describeSubmitError, emptyMetaState,
-  initialSubmitMeta, prefillMetaFromTarget, submitCheckRows, submitGate,
+  MORE_DETAIL_FIELDS, REQUIRED_DESCRIBE_FIELDS, SUBMIT_STEPS, canSendSubmit, describeSubmitError,
+  emptyMetaState, freshTurnstileRequired, initialSubmitMeta, isFreshTurnstileToken, nextTurnstileState,
+  planSubmitRetry, prefillMetaFromTarget, resolveSubmitFailure, submitCheckRows, submitGate, submitTurnstileToken,
 } from './SubmitPage';
 import { TurnstileBox, createTurnstileController, type TurnstileApi } from '../home/TurnstileBox';
 import type { RevisionTarget, SharedBuildLike, SubmissionValidation } from '../../lib/submissions';
@@ -76,6 +77,12 @@ describe('submit flow model', () => {
     expect(describeSubmitError({ error: 'http_500' })).toBe('Could not submit — retry in a moment.');
     expect(describeSubmitError({ error: 'invalid_session', reasonCode: 'invalid_session', status: 401 })).toContain('session expired');
     expect(describeSubmitError({ error: 'open_revision_exists', reasonCode: 'open_revision_exists' })).toContain('already awaiting review');
+    for (const code of ['content_rejected', 'content_policy']) {
+      const copy = describeSubmitError({ error: 'x', reasonCode: code });
+      expect(copy).toContain('content checks');
+      expect(copy).toContain('review your title, credit, summary, strategy, tags and build/slot notes');
+      expect(copy).toContain('Nothing was saved');
+    }
 
     const build = makeTestBuild();
     const base: SubmissionValidation = {
@@ -132,6 +139,58 @@ describe('submit flow model', () => {
     expect(blocked.find((r) => r.id === 'duplicate')?.detail).toContain('reviewer decides');
     expect(blocked.find((r) => r.id === 'evidence')?.state).toBe('warn');
     expect(blocked.find((r) => r.id === 'spec')?.detail).toBe('Evoker');
+  });
+});
+
+describe('submit Turnstile token lifecycle', () => {
+  const spent = { token: 'spent-token', reset: 2 };
+
+  it('clears the spent token and bumps reset after content_rejected, duplicate and other failures', () => {
+    for (const reasonCode of [
+      'content_rejected', 'content_policy', 'duplicate_submission', 'duplicate_build', 'invalid_submission',
+      'validation_failed', 'rule_violation', 'rate_limited', 'turnstile_failed', 'turnstile_required',
+    ]) {
+      const outcome = resolveSubmitFailure({ error: 'nope', reasonCode, status: 400 }, spent);
+      expect(outcome.turnstile).toEqual({ token: null, reset: 3 });
+      expect(outcome.error.length).toBeGreaterThan(10);
+    }
+    expect(resolveSubmitFailure({ error: 'x', reasonCode: 'content_rejected' }, spent).error).toContain('Nothing was saved');
+    expect(resolveSubmitFailure({ error: 'x', reasonCode: 'duplicate_submission' }, spent).error).toContain('identical submission');
+    expect(resolveSubmitFailure({ error: 'x', reasonCode: 'turnstile_failed' }, spent).error).toContain('Verification failed');
+  });
+
+  it('resets the token after success and on network throws too', () => {
+    expect(nextTurnstileState(spent)).toEqual({ token: null, reset: 3 });
+    expect(nextTurnstileState({ token: 'fresh-token', reset: 0 })).toEqual({ token: null, reset: 1 });
+  });
+
+  it('requires a fresh token when a site key is configured, never in revision mode or without a key', () => {
+    expect(freshTurnstileRequired('site-key', false)).toBe(true);
+    expect(freshTurnstileRequired('site-key', true)).toBe(false);
+    expect(freshTurnstileRequired('', false)).toBe(false);
+    expect(freshTurnstileRequired('   ', false)).toBe(false);
+    expect(freshTurnstileRequired(undefined, false)).toBe(false);
+    expect(canSendSubmit({ siteKey: 'site-key', token: null })).toBe(false);
+    expect(canSendSubmit({ siteKey: 'site-key', token: '  ' })).toBe(false);
+    expect(canSendSubmit({ siteKey: 'site-key', token: 'fresh-token' })).toBe(true);
+    expect(canSendSubmit({ siteKey: '', token: null })).toBe(true);
+    expect(canSendSubmit({ siteKey: 'site-key', isRevisionMode: true, token: null })).toBe(true);
+    expect(isFreshTurnstileToken('fresh-token')).toBe(true);
+    expect(isFreshTurnstileToken('')).toBe(false);
+    expect(submitTurnstileToken({ siteKey: 'site-key', token: null })).toEqual({ ok: false });
+    expect(submitTurnstileToken({ siteKey: 'site-key', token: 'fresh-token' })).toEqual({ ok: true, token: 'fresh-token' });
+    expect(submitTurnstileToken({ siteKey: '', token: null })).toEqual({ ok: true, token: undefined });
+    expect(submitTurnstileToken({ siteKey: 'site-key', isRevisionMode: true, token: 'stale-token' })).toEqual({ ok: true, token: undefined });
+  });
+
+  it('Retry never resubmits with a missing token and requests fresh verification instead', () => {
+    expect(planSubmitRetry({ siteKey: 'site-key', token: null, canAttempt: true })).toEqual({ action: 'reset-turnstile' });
+    expect(planSubmitRetry({ siteKey: 'site-key', token: '', canAttempt: true })).toEqual({ action: 'reset-turnstile' });
+    expect(planSubmitRetry({ siteKey: 'site-key', token: 'fresh-token', canAttempt: true })).toEqual({ action: 'submit' });
+    expect(planSubmitRetry({ siteKey: '', token: null, canAttempt: true })).toEqual({ action: 'submit' });
+    expect(planSubmitRetry({ siteKey: 'site-key', isRevisionMode: true, token: null, canAttempt: true })).toEqual({ action: 'submit' });
+    expect(planSubmitRetry({ siteKey: 'site-key', token: 'fresh-token', canAttempt: false })).toEqual({ action: 'none' });
+    expect(planSubmitRetry({ siteKey: 'site-key', token: 'fresh-token', canAttempt: true, submitting: true })).toEqual({ action: 'none' });
   });
 });
 

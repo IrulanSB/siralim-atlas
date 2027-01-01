@@ -17,7 +17,7 @@ workstream notes and plans are shorter-lived pointers that never override these 
   `tools/owner-console/README.md` is its source of truth.
 - `scripts/` — release/smoke/social scripts plus `check-version.mjs`, `py-tests.mjs` (Python
   test wrapper) and `lib/seed.mjs`. Root `docs/` holds long-form guides; `README.md` is
-  the landing page; `CHANGELOG.md` is current v4.x history; `CHANGELOG-archive.md` is pre-v4.
+  the landing page; `CHANGELOG.md` is current v5.x history; `CHANGELOG-archive.md` is pre-v4.
 - Separate repositories: Worker backend `iru-api` lives at
   `C:\Windows\Temp\opencode\iru-api`; the root-site portfolio repo is also separate. Do not
   edit, deploy or touch either unless the task explicitly targets it. No live API/D1 calls.
@@ -46,6 +46,12 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   release, 2027-01-01; live) is multi-add: it keeps the
   picker open, advances to the next free bearer slot,
   and records one Undo step per add (shortcut hint text + `pickerFlow` comment stay in sync).
+  **Overlay visibility (v5.1.0):** `isVisibleOverlayElement` in `src/lib/hotkeys.ts` ignores
+  hidden/closed overlays (a closed mobile `<details class="build-nav-mobile">` menu no longer counts
+  as an open menu) using `checkVisibility({visibilityProperty:true})` + closed-details/computed-style
+  fallbacks; the Save-status popover is a modal dialog (`aria-modal="true"`) integrated with the
+  topbar hotkey guards (topmost Esc closes + restores focus to the chip), and the Personality matrix
+  popover closes on Esc in the capture phase (works on mobile).
 - **Notes:** all note fields use `NoteField` in Inspector/Submit surfaces — **Slot note** in the Inspector
   creature view; Artifact/Netherstone/Spell Gems/Relics/Cards/Guilds notes in
   BoxInspector/NetherstoneBuilder; Build notes in BoxInspector — never inline in the visual box grid.
@@ -64,64 +70,88 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (`version` only). Run `npm run check:version`. Backup schema stays `BACKUP_VERSION = 1`.
   Never bump a version or deploy unless asked.
 - **Welcome home, Builds landing, shell & removed Tutorial:** `/` is the **Welcome homepage**
-  rebuilt as the **Director's Cut Living Portal** (app-native tokens + real shell topbar;
+  rebuilt as the **Lean Director's Cut** (v5.1.0 Concept A; app-native tokens + real shell topbar;
   user-approved animation exception, reduced-motion safe, real game assets only — no fake/generated
-  game art): a **curated-only** 5-slide hero (7 real sprites, 3 atlas FX canvases — spell + relic +
-  creature, aurora/embers/motes, cinema-sweep swap, icon-only dots/arrows with **no hero text labels
-  or source chip**, 6.6s auto-advance pausing on hover, keyboard `:focus-visible` and hidden tab;
-  reduced motion renders static with working controls), CTA **Open build** → `/showcase/:slug`;
-  sprite film band; **Your Atlas** bento (Continue card with relic FX, Recent builds, Daily featured
-  by local date, Explorer 5/5 classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios +
-  Next unlock, quick links New build → `/builds?new=1`, Import → `/builds?import=1`, Codex, Shared
-  → `/builds?tab=shared`); Recommended deck (5 curated builds, Simulated + scenario); More like your
-  builds (saved-only spec>class>theme matches, hidden at zero saves); Community = approved Shared via
-  idle live fetch, else explicit Curated fallback badges/note; **Videos** section (v5.0.0 release
-  2027-01-01; live — between Community builds and Codex gallery; see the Community videos rule below);
-  Codex gallery (5 classes, 10 specs, 4 spell FX, 6 creatures, 8 realms, 6 relics, 8 statuses → real
-  `#/codex?entry=…`); **no Atlas totals panel**. `/showcase/:slug` is a read-only build sheet with **Copy to my builds**; `/builds?new=1`
+  game art): section order stays **Hero** (curated-only 5-slide Director's Cut portal, unchanged: 7
+  real sprites, 3 atlas FX canvases — spell + relic + creature, aurora/embers/motes, cinema-sweep
+  swap, icon-only dots/arrows with **no hero text labels or source chip**, 6.6s auto-advance pausing
+  on hover, keyboard `:focus-visible` and hidden tab; reduced motion renders static with working
+  controls; CTA **Open build** → `/showcase/:slug`) → **FilmBand** (sprite film band, unchanged) →
+  **Your Atlas** (`#your-atlas`) → **Recommended** (`#recommended`) → **More like yours**
+  (`#more-like`, saved-only spec>class>theme matches, hidden at 0 saves) → **Community builds**
+  (`#community`) → **Videos** (`#videos`) → **Codex** (`#codex`). Quiet plain headings **Your Atlas /
+  Recommended / Community builds / Videos / Codex** — no `/` kickers, no editorial subtitles, and no
+  "in motion"/"constellation"/"Explore"/"Open realms"/"Explore specs" copy. **Your Atlas** compact:
+  Continue/Start card (relic FX; New build + Import), Daily featured by local date, Explorer 5/5
+  classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios + Next unlock, quick links New
+  build → `/builds?new=1`, Import → `/builds?import=1`, Codex, Shared → `/builds?tab=shared`; Recent
+  builds shown when saved (inline "Recent builds · none yet" at zero); **no Atlas totals panel**.
+  **Recommended** compact rail (sprite/name/class · spec/`Simulated` chip; whole card links
+  `#/showcase/:slug`; no taglines/sim metrics/Open build text; "All builds →"). **Community builds**
+  full-width: approved Shared cards via idle live fetch + dashed **"Share yours / Submit a build →"**
+  tile `[data-community-share]` linking `#/builds?tab=shared`; honest `Curated fallback` badges/note
+  only on fallback (curated fallback row retained on fallback). **Videos** section (heading "Videos"
+  + "All videos →", no curator foot line; see the Community videos rule below). **Codex** gallery
+  simplified: plain "Codex" + "Open Codex →"; panels `[data-codex-panel]` — Classes (5 tiles, no
+  per-card Explore), Specializations (`All 43`), Spells + Relics side-by-side, Creatures, Realms,
+  Statuses — same real entries/counts (5 classes, 10 specs, 4 spell FX, 6 creatures, 8 realms, 6
+  relics, 8 statuses) with real `#/codex?entry=…` links and real icons/sprites; no editorial copy.
+  `/showcase/:slug` is a read-only build sheet with **Copy to my builds**; `/builds?new=1`
   one-shot handler creates one blank build and replace-navigates to the Workbench (reload/back never
   duplicate); zero-saved state uses the welcome card; no build-JSON export. `/builds` remains the
   Builds landing and Builds nav is active only there; `/shared` redirects to `/builds?tab=shared`;
   `/tutorial` and legacy `/guides/*` redirect to `/builds`; `#/videos` hub and
-  `#/videos/watch/:videoId` watch page (lazy routes, v5.0.0 release 2027-01-01; live); unknown routes
-  redirect to `/`; no Home nav link; legacy `/?tab=…`, `/?shared=`, `/?import=1` redirects kept.
-  Topbar/nav/footer are unchanged by Community videos (no Videos nav item; reached from the
-  homepage + hash routes). Topbar is 36px icon-only
+  `#/videos/watch/:videoId` watch page (lazy routes, since v5.0.0; live; v5.1.0 hub/watch updates);
+  unknown routes redirect to `/`; no Home nav link; legacy `/?tab=…`, `/?shared=`, `/?import=1`
+  redirects kept. Topbar/nav/footer are unchanged by Community videos (no Videos nav item; reached
+  from the homepage + hash routes). Topbar is 36px icon-only
   with InfoTips/aria labels: left brand → `/` (`aria-label="Siralim Atlas — Home"`) → Builds → Codex
   → Search (pure icon, no Ctrl K keycap; aria/InfoTip keep the shortcut) → Riddle (`Alt+R`); right
   **Saved chip → Shortcuts (`?`) → Account → Settings** (no Jobs; one topbar Saved chip, no duplicate
   `.wb-saved`; the Saved chip is the approved exception — icon-only at all widths, 28px desktop /
   40px mobile, **6px state-colored corner dot**, Saved/Saving spin/Journal 1/Not saved state colors,
-  **no visible label**, status text in aria-label + InfoTip, click opens Storage Health;
-  `TopbarIcon` standardized lucide 16px/18px stroke 1.75, 28/40px hit boxes); no snapshot pill or
-  word labels. Mobile bottom nav is icon-only Builds/Codex; footer is **GitHub + Owner only** (no
-  Changelog/Wiki, tagline, disclaimer or snapshot line). **Tutorial stays removed** (no
-  route/page/links/media/scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and docs
-  must not mention tutorial verification or media as current.
-- **Community videos (v5.0.0 release, 2027-01-01; live):**
+  **no visible label**, status text in aria-label `… Open save status details.` + InfoTip; click
+  opens the save-status dialog popover — see the Storage Health/Save chip rule below, no longer
+  navigation to Settings; `TopbarIcon` standardized lucide 16px/18px stroke 1.75, 28/40px hit boxes);
+  no snapshot pill or word labels. Mobile bottom nav is icon-only Builds/Codex; footer is **GitHub +
+  Owner only** (no Changelog/Wiki, tagline, disclaimer or snapshot line). **Tutorial stays removed**
+  (no route/page/links/media/scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and
+  docs must not mention tutorial verification or media as current.
+- **Community videos (v5.0.0 release, 2027-01-01; live; v5.1.0 homepage/hub refinements built/gated
+  locally, pending deploy):**
   **YouTube only, Siralim Ultimate only, any Siralim community creator, owner-curated only** (no
   public posting form). Five categories in order **Guides, Builds & Combos, Runs & Boss Fights, News &
   Trailers, Community**. Surfaces: homepage **Videos** section between **Community builds** and
-  **Codex gallery** (featured newest + category shelves + All videos link, app-native visuals,
-  hidden/deferred fetch, honest empty state, explicit `Curated fallback` badge when using the static
-  fallback); `#/videos` hub (hero/curator note, counted All/category chips with `?category=`, featured
-  newest, shelves, fallback/loading/error/empty states); `#/videos/watch/:videoId` watch page (inline
-  click-to-play player, title, category badge, creator link, recorded date/duration, description,
-  class/spec tags, Open on YouTube, signed-in **Flag** form — reasons outdated/wrong-metadata/
-  broken-link/other + optional note; signed-out disabled + InfoTip; related same-category). Lazy
-  routes; unknown routes still redirect to `/`; **no topbar/nav/footer changes** (homepage + hash
-  routes only). Cards use real YouTube thumbnails (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`) with
-  an `onError` obsidian play placeholder, duration + category badges, and click-to-play swapping to
+  **Codex gallery** (heading "Videos" + "All videos →" with no curator foot line; **Featured = newest
+  added** — `addedAt` desc, `recordedOn` tie-break; all **5 category shelves** in canonical order with
+  **no descriptions**; featured excluded from its category shelf; empty shelf shows muted "No videos
+  in this category yet."; compact cards; hidden/deferred fetch; honest empty state; explicit
+  `Curated fallback` badge/note only when using the static fallback); `#/videos` hub (heading/featured
+  newest-added, no category descriptions, featured excluded from shelves, counted All/category chips
+  with `?category=` links, fallback/loading/error/empty states, inline play); `#/videos/watch/:videoId`
+  watch page (unchanged except no category descriptions: inline click-to-play player, title,
+  category badge, creator link, recorded date/duration, description, class/spec tags, Open on
+  YouTube, signed-in **Flag** form — reasons outdated/wrong-metadata/broken-link/other + optional
+  note; signed-out disabled + InfoTip; related same-category). Lazy routes; unknown routes still
+  redirect to `/`; **no topbar/nav/footer changes** (homepage + hash routes only). Cards use real
+  YouTube thumbnails (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`) with an `onError` obsidian play
+  placeholder, duration + category chip, title link to the watch page (no description, no "Watch
+  page →" link), creator + recorded date, `Featured` chip `[data-video-featured-chip]` on the
+  featured card, and click-to-play swapping to
   `https://www.youtube-nocookie.com/embed/<id>?autoplay=1&rel=0` **only after click** (no iframe/
-  autoplay on load, no native titles); title/Details link to the watch page. The official Thylacine
-  Studios trailer is badged **Official** on cards/watch. In-app Owner console `#/owner` has a
+  autoplay on load, no native titles). The official Thylacine Studios trailer is badged **Official**
+  on cards/watch. **Live-empty semantics:** `fetchLiveVideos` returns `[]` for a successful empty
+  list (null only on error/invalid) and `fetchVideosWithFallback` returns `{videos: [], source:
+  'live'}` for live-empty (never resurrects the static fallback); fallback only on error/null; live
+  `/v1/videos` no-store picks up newly added owner videos on reload and a newly added video becomes
+  Featured. In-app Owner console `#/owner` has a
   **Videos** tab (list with flags, create via YouTube URL with server oEmbed autofill, edit, delete
   confirm, resolve flags; API accepts `youtubeUrl`/`url`/`youtubeId`; PATCH null/[] clears fields).
   Static fallback `public/data/videos.json` seeds **18 approved real Siralim Ultimate videos** (12
   recommended + 6 alternates verified 2027-01-01; Guides 3, Builds & Combos 4, Runs & Boss Fights 4,
   News & Trailers 3, Community 4; 17 community channels + 1 official Thylacine Studios trailer;
   Sisyphus Reborn appears twice — Runs + News) — **not indexed record data** (counts stay 6,609
-  records / 1,003 scenarios). Worker (live `3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`): `ATLAS_DB` migrations `0004_videos.sql` (`videos`
+  records / 1,003 scenarios). Worker (live `437f324`, version `36027a1d-f3aa-4445-913f-d7eba568efa4`; previous v5.0.0 Worker `3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`): `ATLAS_DB` migrations `0004_videos.sql` (`videos`
   id = 11-char YouTube ID PK, title, creator, creator_url, description, category CHECK
   guides/builds/runs/news/community, duration_seconds, recorded_on, tags JSON, created_at, updated_at;
   `video_flags` UNIQUE(video_id, account_id)) + `0005_seed_videos.sql` (idempotent INSERT OR IGNORE
@@ -136,12 +166,41 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `BACKUP_DB` stays cloud-backup-only. Remote D1 migrations are APPLIED (`ATLAS_DB`
   `0004_videos.sql` + `0005_seed_videos.sql`: `videos` 18 rows, no pending migrations; `BACKUP_DB`
   `0002_backup_dedupe.sql`: `backup_builds.content_hash` present) and the Worker is LIVE
-  (`3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, bindings `IRU_KV`/`ATLAS_DB`/
-  `BACKUP_DB`; `/health` 200, `/v1/videos` 200 with 18 videos newest-first, `/v1/admin/videos` and
-  `/v1/videos/:id/flag` 401 without credentials). Frontend 5.0.0 is live (released 2027-01-01;
-  `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit `ff67c9d`, bundle
-  `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0; locally gated and smoke-tested 30/30 in
-  534.1 s, read-only live smoke 30/30 in 552.0 s, zero console/script errors).
+  (`437f324`, version `36027a1d-f3aa-4445-913f-d7eba568efa4`, bindings `IRU_KV`/`ATLAS_DB`/
+  `BACKUP_DB` intact, cron preserved, no D1 migration applied/needed; `/health` 200 `turnstileRequired:true`,
+  `/v1/videos` 200 with 18 videos newest-first, `/v1/admin/videos` and
+  `/v1/videos/:id/flag` 401 without credentials). Frontend 5.0.0 is the **previous live** release
+  (released 2027-01-01; `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit
+  `ff67c9d`, verification `caddfd7`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0;
+  locally gated and smoke-tested 30/30 in 534.1 s, read-only live smoke 30/30 in 552.0 s, zero
+  console/script errors). **v5.1.0 release (2027-01-01; Worker redeployed first as `437f324` /
+  version `36027a1d-f3aa-4445-913f-d7eba568efa4` with content-filter numeric hardening + 8s
+  Turnstile siteverify timeout, no D1 migration; frontend 5.1.0 built/gated locally pending
+  `gh-pages` deploy)** refreshes the homepage Videos section/hub/cards with the live-empty
+  semantics above and ships the Submit/Turnstile token-reset fix.
+- **Submit/Turnstile (v5.1.0 locked behavior):** Turnstile tokens are single-use; the token is
+  cleared and `turnstileReset` bumped after **every** submit attempt outcome (any `!res.ok` —
+  content/duplicate/validation/rate-limit/Turnstile — thrown network catch, and success; supersedes
+  path too) because the Worker checks Turnstile before duplicate/content-filter and those
+  rejections consume the token. `turnstileTokenRef`/`turnstileResetRef` are synced wrappers so
+  `handleSubmit` reads the latest token and refuses to send an empty token when a site key is
+  active. Primary Submit is disabled while a required fresh Turnstile token is pending
+  (`siteKey && !isRevisionMode`; never disabled without a site key or in revision mode) with a lean
+  inline "Preparing verification…" status (suppressed when `TurnstileBox` reports
+  expired/error/unavailable). Error-banner **Retry** uses `planSubmitRetry`: clears the error and
+  resets Turnstile when the token is missing (never resubmits a stale/empty token) and submits only
+  when a fresh token exists. Revision mode ignores Turnstile tokens (Worker revisions don't require
+  Turnstile) and has no dead token-reset code. `TurnstileBox` has optional `onStatusChange` and its
+  unavailable copy points to Retry. `content_rejected`/`content_policy` copy says "Submission was not
+  accepted because it did not pass content checks — review your title, credit, summary, strategy,
+  tags and build/slot notes, then retry. Nothing was saved."; the Worker never echoes the matched
+  term/field. The loop root cause was client-side token reuse (Worker secret/config were verified
+  fine). Worker content filter folds leet digits→letters only for tokens containing at least one
+  letter (`455`/`8008`/`7175` are not lexicon words; `a55`/`t357`/`m0ckb4dword` still detected) and
+  phone/contact detection requires real phone shapes with ≥10 digits (`100-200-300`/`500-1000-2000`
+  are not contacts; thresholds unchanged: 2 phones → held, 3 phones or ≥2 contact types → reject
+  `contact_spam`); Turnstile siteverify fetch has an 8s `AbortController` timeout → `network_error`
+  → `turnstile_failed`.
 - **Sharing, imports & approved-only Shared:** build Share is **share link + Submit build only**
   (no share-code box, no build JSON export); no Export JSON in More/Build actions, Playbook
   Export (HTML/Markdown/Playbook bundle only), Optimize results or Upgrade Paste. Existing
@@ -225,14 +284,26 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   local copies, snapshot list/restore, export card with **Export now**, cloud status/usage/paused
   notice, Browser storage estimate + collapsed advanced usage meter/16-row table + Free space
   safely + Clear optimizer data, and **Install app**. The topbar has a compact
-  **`.topbar-save-chip`** (`[data-save-chip]`, click opens Storage Health) as the approved exception
-  to the icon-only rule: it is NOT `.topbar-tool`; it is **icon-only at every width** (28px desktop,
-  40px / 18px icon mobile) with a **6px state-colored corner dot** and **no visible label**; state
-  colors Saved / Saving (spinning icon) / Journal 1 / Not saved stay, status text lives in
-  `aria-label` + InfoTip, innerText stays empty. Left 2 tools (Search, Riddle) and right 3 tools
-  in order **Shortcuts → Account → Settings** (right order overall: single Saved chip →
-  Shortcuts → Account → Settings; no Jobs; no duplicate `.wb-saved`) stay unchanged;
-  11px floor and no mobile overflow. **Auto
+  **`.topbar-save-chip`** (`[data-save-chip]`) as the approved exception to the icon-only rule: it
+  is NOT `.topbar-tool`; it is **icon-only at every width** (28px desktop, 40px / 18px icon mobile)
+  with a **6px state-colored corner dot** and **no visible label**; state colors Saved / Saving
+  (spinning icon) / Journal 1 / Not saved stay, status text lives in `aria-label` +
+  InfoTip, innerText stays empty. **Save chip popover (v5.1.0, explicit locked-rule change):**
+  clicking the chip no longer navigates to Settings; it opens an anchored dialog
+  `[data-save-status-popover="true"]` (`role="dialog"`, `aria-modal="true"`,
+  `aria-label="Save status"`, portal + `useTipPosition`; chip gets `aria-haspopup="dialog"`,
+  `aria-expanded`, `aria-controls`; focus moves into the dialog after positioning; Tab trapped;
+  topmost Esc closes + restores focus to the chip; outside pointerdown and route change close;
+  `aria-modal` integrates topbar hotkey guards). Chip aria-label tail is
+  `Open save status details.` (e.g. `Save status: Saved. Open save status details.`); the hover
+  tooltip wrapper is removed. Popover shows the state row (label + detail), rows
+  `[data-save-status-row]` — Last local commit, Pending journal ops, Local builds (+ snapshots),
+  Export reminder (Never — export a backup / Overdue / date), Cloud backup line (honest status) —
+  and footer link `[data-save-status-open-storage="true"]` **Open Storage Health →** which navigates
+  to Settings Storage & backup and closes. Left 2 tools (Search, Riddle) and right 3 tools in order
+  **Shortcuts → Account → Settings** (right order overall: single Saved chip → Shortcuts → Account
+  → Settings; no Jobs; no duplicate `.wb-saved`) stay unchanged; 11px floor and no mobile overflow.
+  **Auto
   persistent storage:** `navigator.storage.persist()` is requested **automatically at app boot**
   (shared once-per-app-load promise), plus limited automatic retries after the first user
   interaction and first saved build (max 3 attempts/load; failures never fatal). There is NO
@@ -247,11 +318,17 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
-  v5.0.0 frontend (`gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, bundle
+  previous live frontend v5.0.0 (`gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, bundle
   `assets/index-Xr2p2_kN.js`, released 2027-01-01; previous v4.13.0 was `d656aaa` /
-  `assets/index-Dv8QAEc2.js`) + v5.0.0 Worker `3b951e37`
-  (version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, deployed 2027-01-01; `a802b02`/`48caed1`,
-  version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, was the Worker for frontend-only v4.9.0–v4.13.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  `assets/index-Dv8QAEc2.js`) + Worker `437f324`
+  (version `36027a1d-f3aa-4445-913f-d7eba568efa4`, deployed 2027-01-01; previous v5.0.0 Worker
+  `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `a802b02`/`48caed1`,
+  version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, was the Worker for frontend-only v4.9.0–v4.13.0).
+  **v5.1.0 release in progress:** Worker redeployed first 2027-01-01 as `437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4` (content-filter numeric hardening + 8s Turnstile siteverify
+  timeout; 273/273 local tests across 9 files + typecheck; no D1 migration applied/needed; bindings
+  `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact, cron preserved); frontend 5.1.0 built/gated locally,
+  pending `gh-pages` deploy. Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -264,8 +341,9 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   (429/503/quota until resetsAt/retryAfter); Account has versions (last 5, preview, restore, 409
   conflict resend/use-server) and trash (30-day countdown, restore, Delete forever). Snapshots are
   never uploaded to cloud backup.
-- **Cloud backup cadence + Worker dedupe (v5.0.0 release, 2027-01-01; live: Worker `3b951e37` /
-  version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, frontend 5.0.0 `gh-pages` `0251fd1` / bundle
+- **Cloud backup cadence + Worker dedupe (v5.0.0 release, 2027-01-01; live: Worker `437f324` /
+  version `36027a1d-f3aa-4445-913f-d7eba568efa4` (previous v5.0.0 Worker `3b951e37` / version
+  `064fe230-75bb-4d4a-83d5-fc4fbad87266`), frontend 5.0.0 `gh-pages` `0251fd1` / bundle
   `assets/index-Xr2p2_kN.js`, main release commit `ff67c9d`):** free-tier limits are unchanged (150 active builds, 4 MiB
   active, 16 MiB total incl. 8 MiB history + 4 MiB trash, 256 KiB build, 32 KiB meta, 5 versions/build
   15-min coalesce, 500 tombstones, 10 mutations/sync, 200 credits/day/account, 2,000 sync calls/day/
@@ -281,8 +359,10 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   coalesced update = **2 credits** (was 8); failed non-writes free; combined account sync-call+credits
   UPDATE; global full-weight charge; legacy `/v1/me/builds*` no-op/coalesce/conflict refunds;
   additive response fields; old v4.13 clients compatible. `0002_backup_dedupe.sql` is applied to
-  `BACKUP_DB` remotely and the v5 Worker (`3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`)
-  is live; the v5.0.0 frontend deployed after it on 2027-01-01; `BACKUP_DB` stays cloud-backup-only.
+  `BACKUP_DB` remotely and the v5 Worker (`437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`;
+  previously the v5.0.0 Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`) is live;
+  the v5.0.0 frontend deployed after it on 2027-01-01 (v5.1.0 Worker redeploy applied no D1
+  migration); `BACKUP_DB` stays cloud-backup-only.
 - **Workbench visual boxes, notes, actions, scoped peeks & sources:** Workbench has no party-roster
   header bar/footer, no slot-row header, no group headings and no box title bars. The right dock has
   exactly three tabs **Inspector · Advisor · Checks** (no Sources tab; no open-sources plumbing/buttons).
@@ -300,29 +380,72 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   e.g. `5/5 cap`), gold **Ascension** meter (`rank/max`, omitted when the spec has no ascension
   perk), up to 4 ranked rows with violet anointment diamonds, pips for ≤5-rank perks / gold bars
   for larger perks, numeric `rank/max`, `+N more ranked`; empty states `No specialization`
-  (dashed full-bleed) or `No perks ranked` muted chip with meters hidden; stays a read-only
-  whole-box button (click/Enter opens Inspector, ContextMenu Open in Inspector only, no headers
-  or inline actions).
-  **Anointments editor + Relic package (v5.0.0 release, 2027-01-01; live):** the Inspector Spec & Perks
-  editor has a dedicated **Anointments** section above Perks (violet `x/cap` pips + removable chips
-  showing perk + owning spec; **`+ Add anointment`** searchable multi-add combobox over ALL eligible
-  cross-spec perks, not just the active spec, excluding ineligible/duplicates and disabled at cap;
-  old per-row `+ Anoint` removed; unsaved-edits Back guard offers **Save & close / Discard & close /
-  Cancel**; in-memory session draft recovery). **Relics:** Add Relic smart default-bearer banner
+  (dashed full-bleed) or `No perks ranked` muted chip with meters hidden — except the
+  **Anointments** meter shows when anointed > 0 even with 0 ranked perks (v5.1.0); stays a
+  read-only whole-box button (click/Enter opens Inspector, ContextMenu Open in Inspector only, no
+  headers or inline actions). **Zero-value fractions hidden across Sheet (v5.1.0):** SpecBox
+  (`0/N perks ranked`, `0/cap` anointments, `0/1` ascension when zero), NetherBox zero traits/spells
+  counts + `0 / 8` extra row, GemsBox `SLOTS 0 / N` pips row when empty, BoxInspector Guilds
+  `0 / N targeted`, Cards `0 sets targeted`, Relics `0 planned · 0 Piety` / `0/N unlocked`; the
+  editor header hides `Anointments 0/5`. Never show zero-value fraction counters.
+  **Anointments editor + guided Spec & Perks stack + Relic package (v5.0.0 Anointments/Relics live;
+  v5.1.0 guided stack built/gated locally, pending `gh-pages` deploy):** the Inspector Spec & Perks
+  editor keeps the v5.0.0 Anointments controls (violet `x/cap` pips + removable chips showing perk +
+  owning spec; **`+ Add anointment`** searchable multi-add combobox over ALL eligible cross-spec
+  perks, not just the active spec, excluding ineligible/duplicates and disabled at cap; old per-row
+  `+ Anoint` removed; unsaved-edits Back guard offers **Save & close / Discard & close / Cancel**;
+  in-memory session draft recovery). **Guided stack (v5.1.0):** no-spec state is a focused 2-column
+  spec chooser (43 `[data-spec-id]` rows search/filter + detail; description collapsible
+  `<details>`), so perks/anointments are not flooded; a chosen spec shows a compact chosen-spec
+  header (seal/name/points/tags + Codex link + collapsed description); **Perks** is promoted top
+  when 0 ranks; once ranked perks exist Perks collapses to a one-line summary (`pts · n/m ranked`,
+  Edit toggle `[data-setup-perks-toggle]`) and **Anointments** is promoted above it; each section
+  header has an `aria-expanded` toggle; **Change spec** `[data-setup-change-spec]` is pinned at the
+  bottom and reopens the chooser preserving selection; manual expand/collapse is respected. **Live
+  draft preview:** `SetupWorkspace` publishes `draftToBuild(build, draft)` via `onDraftChange` →
+  `WorkbenchPage` holds `setupPreview` → passed as `specPreview` only to `TeamWorkspace`/`SpecBox`;
+  the Sheet Spec box updates live while editing (adding 5 anointments shows `5/5 cap` before Save),
+  is never persisted to the build/IDB/journal, and clears on Save/Save & close/Discard/Skip/close/
+  build switch so discard reverts. **Relics:** Add Relic smart default-bearer banner
   (active free slot → first free slot, else Unattuned) + rank-10/plan-rank Piety cost preview; picker
   `statBonus` + availability facets, name/stat/rank-100-cost sorts, claims search, `Use & next`
   multi-add (one Undo per add); preview band/peek shows all 10 rank effects (scrollable); relic card
   Bearer select annotates/disables slots already holding a relic, flags legacy conflicts with
-  InfoTip, offers **Attune to active slot**.
-  **Roster Option C (v5.0.0 release, 2027-01-01; live):** no right markers column; the left creature cell is
-  widened (≈245px desktop) with per-slot stuff badges overlaid on the sprite's left edge (top-left/
-  bottom-left, middle for 3+, 4th kind falls to mirrored top-right b4; kind order relic bearer → artifact planned → nether blueprint on/off →
-  spell gem count; only when set; real relic icon; existing Nether labels kept + "entries kept" for
-  off) and the slot-note icon sits at the end of the meta line; the 3×6 INNATE/FUSED/ARTIFACT trait
-  tiles are unchanged (same markup/classes/sizes); 58px desktop rows; drag grip + `Alt+Arrow`
-  reorder unchanged and touch reorder buttons sit at the trailing end of row 1 on coarse/narrow; badge/note tooltips
-  are **InfoTips only as siblings** (never an InfoTip trigger nested inside another button); no
-  native titles; scoped hover cards/peek unchanged. Notes are edited only in Inspector (see Notes
+  InfoTip, offers **Attune to active slot**; zero-value Relics fractions hidden on Sheet (see
+  zero-value fractions rule).
+  **Roster Option D — name-first rail cell (v5.1.0 release, 2027-01-01; frontend built/gated locally,
+  pending `gh-pages` deploy; replaces v5.0.0 Option C):** single primary-class color rail (2px; the
+  fusion two-tone split is removed; brass active-slot selection rail unchanged); **no slot numbers
+  `01–06`** on rows (slot identity stays in aria-label / Inspector / hover / context menu); class
+  icon inline **before** the larger name (no class word text duplication); meta line = family/race +
+  `RD n` + compact personality `+/−` stat icon pair (InfoTip name + +40%/−20% growth text; no gold
+  name chip/truncation) + slot-note InfoTip; gear icons moved off the sprite into a **2×2 micro-rail
+  at the right edge of the creature cell** (relic bearer real icon, artifact planned hammer, nether
+  blueprint on/off, spell gem count; only when set; existing labels kept); the sprite stays clean
+  except the fusion mini-sprite; the 3×6 INNATE/FUSED/ARTIFACT trait tiles are unchanged (same
+  markup/classes/sizes); 58px desktop rows; drag grip + `Alt+Arrow` reorder unchanged and touch
+  reorder buttons sit at the trailing end of row 1 on coarse/narrow; badge/note tooltips are
+  **InfoTips only as sibling buttons** over the full-cell inspect overlay (never an InfoTip trigger
+  nested inside another button); no native titles; `.wb-row-idx`/old badge/marker classes removed;
+  scoped hover cards/peek unchanged. **Personality 5×5 stat-pair matrix (v5.1.0):** the native
+  Inspector `<select>` is replaced by a compact trigger (name + `+/−` stat icons) opening an
+  anchored popover: 5×5 matrix of Health, Attack, Intelligence, Defense, Speed — 20 personality
+  cells (boost stat row × penalty stat col), 5 disabled neutral diagonal cells, hover/focus preview
+  line, **Unset**, and a **Codex glossary link**; Esc closes + restores focus (capture-phase; works
+  on mobile), outside click closes; roster rows show the compact two-stat `+/−` icon pair with
+  InfoTip (name + percentages); data unchanged (`rules.personalities` 20 entries + neutral
+  baseline). **Advisor triage feed (v5.1.0):** replaces wall-of-text cards — compact header stat
+  chips (Fix/Improve/Verify counts with severity colors), context chips, one compact filter row;
+  **Top priorities** — top 3 cards (`[data-advisor-top="true"]`) with title, short one-line summary
+  (word-boundary capped ~72 chars; full WHY/coverage/evidence behind Expand details
+  `[data-advisor-details-toggle]` / `.adv-details-panel`), metric bars, primary action + dismiss;
+  **More findings** — repeated Verify items grouped by advice template (`[data-advisor-group="true"]`,
+  count e.g. `Inert pick: spell ×105`, expandable `.adv-group-panel` listing items), remaining
+  individual items as compact rows (`[data-advisor-row="true"]`) with expand-on-demand details; all
+  items/actions/dismiss/evidence stay reachable; kept `.adv-filters`, `.adv-card`, `.adv-empty`,
+  `.adv-notice`, `.adv-dismiss`, `data-advice-*` attributes; removed
+  `.adv-stats/.adv-stat/.adv-priority*/.adv-foot/.adv-why`; pure helpers in
+  `src/lib/advisor/triage.ts`. Notes are edited only in Inspector (see Notes
   rule). Slot/
   gear actions live in the roster row ContextMenu (Copy/Paste gear keep `Alt+C`/`Alt+V`; box
   ContextMenu keeps box quick actions); the collapsed/narrow Inspector reopen control is the
@@ -355,11 +478,12 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   remount cue via WorkbenchPage; skipped on mount/unchanged), roster trait tiles + Inspector trait
   rows collapse (180ms) then stamp (120ms) with a temporary `aria-hidden` leaving element and no
   duplicate info, Checks dock count + Checks summary counts roll (150ms) + one-shot 360ms pulse on
-  issue changes (incl. picker remount cue), and 2px primary/fusion class-color rails from
-  `--class-*` tokens (200ms color blend, no row-height change). Rapid changes restart cleanly and
-  timers/frames clean up on unmount. `prefers-reduced-motion: reduce` skips hooks/timers in JS and
-  forces end states instantly in CSS. Single-step Undo, `Alt+Arrow` swap and drag/drop stay
-  unchanged.
+  issue changes (incl. picker remount cue), and the 2px primary-class color rail from `--class-*`
+  tokens (200ms color blend, no row-height change; v5.1.0 Option D removed the fusion two-tone
+  split, leaving one primary-class rail while the brass selection glider stays). Rapid changes
+  restart cleanly and timers/frames clean up on unmount. `prefers-reduced-motion: reduce` skips
+  hooks/timers in JS and forces end states instantly in CSS. Single-step Undo, `Alt+Arrow` swap
+  and drag/drop stay unchanged.
 - **Numbers Observatory Rail (`6c524b7`):** Numbers is **one continuous page with NO section
   navigation**: no jump rail, scrollspy, tab strip/tablist/`aria-selected`/`SegmentedTabs`, no
   presets and **no native `<select>` on the page** (shared dialogs `CandidatePoolModal` /
@@ -511,7 +635,21 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   was deployed to `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a` (main release commit `ff67c9d`).
   Live verification passed: site serves `meta.json` version **5.0.0** + bundle `assets/index-Xr2p2_kN.js`,
   read-only live smoke **30/30 sections** in **552.0 s** with zero console errors, Worker `/health` 200,
-  `/v1/videos` 200 with 18 videos.
+  `/v1/videos` 200 with 18 videos. **v5.1.0 release (2027-01-01; Worker redeployed first as `437f324`
+  / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration; frontend 5.1.0 built/gated
+  locally, pending `gh-pages` deploy):** frontend version 5.1.0 is bumped
+  in all five places (`BACKUP_VERSION = 1` stays); `check:version` OK 5.1.0 in 5 places; Vitest
+  **54 files / 979 tests** (fast **53 files / 975 tests**), owner **61**, Python full **178**,
+  `validate:data` **6,609 records / 10 shards + 0 shared builds / 1,003 scenarios**, production build
+  precache **168 entries / 20,599.68 KiB**; Worker live `437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4` (273/273 across 9 files locally + typecheck; content-filter
+  numeric hardening + 8s Turnstile siteverify timeout; bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB`
+  intact, cron preserved; migrations still applied; 18 video rows; previous v5.0.0 Worker `3b951e37`
+  / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `/health` 200, `/v1/videos` 200 with 18 videos);
+  smoke suite still **30 sections** with updated assertions (full local release smoke passed
+  **30/30 sections** in **539.5 s** with zero console/script errors; targeted runs: home/videos
+  8 sections 127.8 s; Wave A 11 sections 247.3 s); deploy `TODO(release)`, bundle/live smoke/live
+  v5.1.0 status `TODO(release)`. No D1 migration applied or needed.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
   (header button/palette action/browse mode; contextual picker + macro Keywords stay), manual
@@ -529,7 +667,16 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   inline box notes/actions/acquisition mirrors, roster-header Inspector button, topbar Ctrl K
   keycap, left-side shortcuts icon and old first-sign-in upload prompt; v5.0.0 also removes the
   roster's right markers column and the per-row `+ Anoint` controls, and keeps no public video
-  posting form, no iframe/autoplay on video page load, and no topbar/nav/footer Videos link).
+  posting form, no iframe/autoplay on video page load, and no topbar/nav/footer Videos link;
+  v5.1.0 removes roster Option C sprite-overlay badges/right-marker placement, row slot numbers
+  `01–06` and class word text duplication, the fusion two-tone rail split, `.wb-row-idx`/old
+  badge/marker classes, the Inspector personality native `<select>` (5×5 matrix popover instead),
+  zero-value fraction counters (`0/N perks ranked`, `0/cap` anointments, `0/1` ascension, `0/8`
+  extra row, `0/N` slots/targets/unlocked, editor `Anointments 0/5`), the old Advisor header stats
+  row/`.adv-why`/`.adv-priority*`/`.adv-foot` cards, the homepage "/" kickers/editorial subtitles/
+  "in motion"/"constellation"/"Explore"/"Open realms"/"Explore specs" copy and Codex per-card
+  `Explore`, video category descriptions and "Watch page →"/Details links and the curator foot
+  line, the old Save chip navigation to Settings and its hover tooltip wrapper).
 
 ## Workflow
 
@@ -549,7 +696,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - OpenChamber memory: compact **current state**, <2KB; rewrite/condense, never append endlessly.
 - Workstream notes: ≤3000 characters; archive the user's idea verbatim; condense when stale.
 - Plans: at most **1 active plan** at a time; delete when shipped/abandoned.
-- On ship: put durable detail in `CHANGELOG.md` (current history; v5.0.0 entry 2027-01-01)
+- On ship: put durable detail in `CHANGELOG.md` (current history; v5.1.0 entry 2027-01-01)
   or `CHANGELOG-archive.md` (pre-v4), capture any new rule in `AGENTS.md`, then delete
   the finished workstream note/plan.
 - Todos: ≤10 workstream-level items; reword/merge, never bulk-clear; check off as done.
@@ -567,42 +714,49 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2027-01-01, Windows; Worker v5.0.0 live, frontend v5.0.0 live and released 2027-01-01)
+## Test ladder (measured locally 2027-01-01, Windows; Worker live `437f324` (v5.1.0 redeploy, no D1 migration; previous v5.0.0 Worker `3b951e37`), frontend v5.1.0 built/gated locally pending `gh-pages` deploy; previous live frontend v5.0.0 released 2027-01-01)
 
 | Step | Command | Measured |
 | --- | --- | --- |
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~13s wall, 53 files / 959 tests |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~13s wall, 53 files / 975 tests |
 | Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | 4 tests |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~13s wall, 54 files / 963 tests |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~13s wall, 54 files / 979 tests |
 | Owner console | `npm run test:owner` (61 Node tests) | ~1s |
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
-| Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~100s (178 tests, 100.3 s measured) |
+| Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~100s (178 tests) |
 | Data validation | `npm run validate:data` | ~2s (6,609 records / 1,003 scenarios) |
-| Version check | `npm run check:version` | instant (5.0.0 in 5 places) |
+| Version check | `npm run check:version` | instant (5.1.0 in 5 places) |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~9min (30/30 sections, 534.1 s on fresh production preview of v5.0.0, zero console/script errors; live v5.0.0 smoke 30/30 in 552.0 s, zero console errors; v4.13.0 was 29 sections / 499.7 s local, 512.4 s live) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~9min (v5.1.0 full local release smoke 30/30 sections in 539.5 s, zero console/script errors; targeted runs: home/videos 8 sections 127.8 s, Wave A 11 sections 247.3 s; previous v5.0.0: 30/30 in 534.1 s local / 552.0 s live; v4.13.0 was 29 sections / 499.7 s local, 512.4 s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (54 files / 963 tests; fast 53 / 959; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (54 files / 979 tests; fast 53 / 975; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5–v5.0: Welcome homepage at `/` (Director's Cut Living
-Portal curated-only 5-slide hero + 3 atlas FX canvases, real sprites, Simulated metrics, dots/arrows, 6.6s auto-advance
+optional `SMOKE_ONLY`) covers v4.5–v5.1: Welcome homepage at `/` (Lean Director's Cut curated-only 5-slide hero +
+3 atlas FX canvases, real sprites, Simulated metrics, dots/arrows, 6.6s auto-advance
 paused on hover then resumes, no source chip/text labels, film band, Your Atlas zero-saved + saved states with Daily
-featured / Explorer 5/5 + 1,362/43/1,003 counts / quick action anchors / NO Atlas totals, Recommended 5 cards, More like
-cards, Community curated fallback, Codex gallery + real `#/codex?entry=` links, `/builds?new=1` one-shot handler,
-`/showcase/:slug` copy, brand→`/`, Builds active only `/builds`, reduced-motion static) + fresh Builds landing
-(pure Search icon, right order icon-only Saved chip (28px/6px dot) → Shortcuts → Account → Settings, no Jobs,
-standardized TopbarIcon, no Home nav, shared legacy redirects), approved-only Shared + live voting/Turnstile,
+featured / Explorer 5/5 + 1,362/43/1,003 counts / quick action anchors / NO Atlas totals, Recommended compact rail,
+More like cards, Community builds + `Share yours / Submit a build →` tile + curated fallback, Videos heading + newest-added
+Featured + 5 shelves + live-empty semantics, simplified Codex panels + real `#/codex?entry=` links, `/builds?new=1`
+one-shot handler, `/showcase/:slug` copy, brand→`/`, Builds active only `/builds`, reduced-motion static) + fresh
+Builds landing (pure Search icon, right order icon-only Saved chip (28px/6px dot) → Shortcuts → Account → Settings,
+no Jobs, standardized TopbarIcon, no Home nav, shared legacy redirects), approved-only Shared + live voting/Turnstile,
 master-detail rails, Codex chips/rail + Fusion glossary/Fusion base stats formula + ≤720px 6-tab 3×2 grid + More
 category sheet + compact cards, header-free 9-box Workbench + Inspector notes/actions + roster ContextMenu +
+**Option D name-first roster** (primary rail, no slot numbers, class icon before name, meta RD + personality `+/−`
+icons + slot note, 2×2 gear micro-rail right of creature cell, clean sprite) + **personality 5×5 matrix popover**
+(Esc restore, mobile, Unset, Codex link) + **guided Spec & Perks stack** (43-row chooser, chosen header, Perks
+promotion/collapse, Anointments promotion, Change spec, live draft preview in Sheet, zero-value fractions hidden) +
+**Advisor triage feed** (stat chips, Top priorities, grouped More findings, expand details, kept/reachable actions) +
+**Save-status popover** (open/aria-modal/focus/Tab/Esc restore/rows/Storage Health link) + hotkeys visibility fix +
 scoped hover cards + gem-property combobox + contextual picker Keywords filter (no standalone keyword browse),
 Workbench motion pack, Spec & Perks box, 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on
 hover cards/picker peeks/previews/SourceChip InfoTip popovers + honest Unknown empty sources, blank-corner whole-box
@@ -624,7 +778,8 @@ Route command toggle persisted with route map/Next up/queue/Unknown group/Where-
 per-phase bulk Undo/category+source selects/Copy remaining, view prefs, Cancel/Reset/Keep copy prompt), PWA update
 prompt (never on first install, only with controller + waiting worker, sessionStorage dismiss, mobile below topbar),
 keyboard shortcuts
-(overlay from `?` with shared source rows, palette from typing field, open-menu guard), IndexedDB API caches + receipt
+(overlay from `?` with shared source rows, palette from typing field, open-menu guard, closed `<details>` ignored),
+IndexedDB API caches + receipt
 snapshots, boot cleanup, IDB primary quota auto-free/retry + GlobalToast + pending kept + IDB-blocked localStorage
 fallback, v4.7 storage (legacy→IndexedDB migration + legacy key removed, fresh boot, rolling snapshots
 auto/dedupe/1h/prune-3, Delete builds + Restore modal/Before restore, reset/delete-everything, cleanup preservation,
@@ -635,25 +790,37 @@ snapshot, import preserves auth/cloudSync/ballots/corrupt-backup, Storage Health
 states (28px desktop / 40px 390px, 6px dot, no label) + 390px, auto-persist granted boot with no reload call, deny
 retry cap 3, Safari install hint banner, auto-backup opt-in/
 batched outbox/429+503 paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/
-guards with external API mocked; v5.0.0 adds a **videos** section (homepage Videos section, `#/videos` hub +
+guards with external API mocked; v5.0.0 added the **videos** section (homepage Videos section, `#/videos` hub +
 `?category=` chips, watch page click-to-play/no iframe before click, **Official** badge, signed-in flag form
 + signed-out disabled InfoTip, Owner Videos tab) plus roster badge coverage. **v5.0.0 release smoke:**
 **30/30 sections** locally against a fresh production preview (534.1 s, zero console/script errors) and
 **30/30** live (552.0 s, zero console errors; live meta 5.0.0 + bundle `assets/index-Xr2p2_kN.js`). The v4.13.0 smoke suite passed **29/29 sections** locally
 against a fresh production preview (499.7 s, zero console errors) and **29/29** live (512.4 s, zero console
 errors); v4.12.0 was **30/30** locally (476.5 s) and live (490.4 s). Worker repo tests live locally at
-`C:\Windows\Temp\opencode\iru-api` (**270/270 tests across 9 files** + typecheck; read-only unless explicitly
-scoped; live Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; previous `a802b02`/`48caed1`
-was 236 tests across 8 files). **v5.0.0 release (2027-01-01; live, two-repo release: Worker then frontend):**
-frontend `check:version` OK 5.0.0 in 5 places; Vitest **54 files / 963 tests** (fast **53 files /
+`C:\Windows\Temp\opencode\iru-api` (**273/273 tests across 9 files** + typecheck; read-only unless explicitly
+scoped; live Worker `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, v5.1.0 redeploy with no D1
+migration — content-filter numeric hardening + 8s Turnstile siteverify timeout; previous v5.0.0 Worker `3b951e37`
+/ version `064fe230-75bb-4d4a-83d5-fc4fbad87266` had 270/270; previous `a802b02`/`48caed1` was 236 tests across 8 files). **v5.0.0 release (2027-01-01; live as previous live frontend, two-repo release:
+Worker then frontend):** frontend `check:version` OK 5.0.0 in 5 places; Vitest **54 files / 963 tests** (fast **53 files /
 959 tests**); owner **61**; Python full **178** (100.3 s); `validate:data` **6,609 records / 10 shards + 0
 shared builds / 1,003 scenarios** (`public/data/videos.json` is not counted by the validator); production build
 precache **181 entries / 20,545.20 KiB**; Worker local **270/270 across 9 files** + typecheck, Worker live
 `3b951e37` with `BACKUP_DB` `0002_backup_dedupe.sql` + `ATLAS_DB` `0004_videos.sql`/`0005_seed_videos.sql`
 applied remotely (18 video rows, `backup_builds.content_hash` present, no pending migrations; `/health` 200,
 `/v1/videos` 200, admin/flag 401 without credentials); frontend `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`
-(main release commit `ff67c9d`), live `meta.json` 5.0.0 + bundle `assets/index-Xr2p2_kN.js`, read-only live
-smoke **30/30** in **552.0 s** with zero console errors. Never run `npm run data` for verification.
+(main release commit `ff67c9d`, verification `caddfd7`), live `meta.json` 5.0.0 + bundle `assets/index-Xr2p2_kN.js`,
+read-only live smoke **30/30** in **552.0 s** with zero console errors. **v5.1.0 release (2027-01-01; Worker
+redeployed first as `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration; frontend 5.1.0
+built/gated locally, pending `gh-pages` deploy):** `check:version` OK 5.1.0 in
+5 places; Vitest **54 files / 979 tests** (fast **53 files / 975 tests**); owner **61**; Python full **178**;
+`validate:data` **6,609 records / 10 shards + 0 shared builds / 1,003 scenarios**; production build precache
+**168 entries / 20,599.68 KiB**; Worker local **273/273 tests across 9 files** + typecheck (live `437f324` /
+version `36027a1d-f3aa-4445-913f-d7eba568efa4`; no D1 migrations applied/needed; bindings intact; cron preserved;
+content-filter numeric hardening + 8s Turnstile siteverify timeout); smoke suite still **30 sections** with updated
+assertions (full local release smoke passed **30/30 sections** in **539.5 s** with zero console/script errors;
+targeted: home/videos 8 sections 127.8 s; Wave A 11 sections 247.3 s); frontend 5.1.0 pending deploy — `npm run deploy` (`gh-pages` commit `TODO(release)`) and live
+verify (`meta.json` 5.1.0 + bundle `TODO(release)`, live smoke `TODO(release)`, live v5.1.0 status
+`TODO(release)`). Never run `npm run data` for verification.
 
 ## Delegation protocol
 
@@ -683,22 +850,36 @@ smoke **30/30** in **552.0 s** with zero console errors. Never run `npm run data
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (**live frontend v5.0.0**, released 2027-01-01
-  in a two-repo release: Worker first, then frontend; `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`,
-  main release commit `ff67c9d`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0
-  confirmed, read-only live smoke 30/30 in 552.0 s with zero console errors; **Worker v5.0.0 live
-  2027-01-01** as `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266` with `BACKUP_DB`
+  Docs must reflect the live release accurately (**current live frontend remains v5.0.0**,
+  released 2027-01-01 in a two-repo release: Worker first, then frontend; `gh-pages`
+  `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit `ff67c9d` + verification
+  `caddfd7`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0 confirmed, read-only live
+  smoke 30/30 in 552.0 s with zero console errors; **Worker live `437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4`** — redeployed 2027-01-01 for v5.1.0 before the frontend
+  with content-filter numeric hardening and an 8s Turnstile siteverify timeout (parent `3b951e37`;
+  bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact; cron preserved; 273/273 local tests across 9
+  files + typecheck; no D1 migration applied or needed) — with `BACKUP_DB`
   `migrations_backup/0002_backup_dedupe.sql` and `ATLAS_DB` `0004_videos.sql` + `0005_seed_videos.sql`
-  applied remotely, `/health` 200, `/v1/videos` 200 with 18 videos, replacing `a802b02`/`48caed1`).
-  Previous live frontend was **v4.13.0** (released 2026-12-31, frontend-only, `gh-pages` `d656aaa`,
-  bundle `assets/index-Dv8QAEc2.js`, Worker `a802b02`/`48caed1`). Never claim an undeployed change
+  applied remotely, `/health` 200, `/v1/videos` 200 with 18 videos; previous v5.0.0 Worker
+  `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`).
+  **v5.1.0 release (2027-01-01; Worker redeployed first, frontend pending) is in progress:** version 5.1.0 is bumped in all
+  five places and built/gated locally (`BACKUP_VERSION = 1` stays); **frontend not deployed yet** —
+  local full smoke is done (passed 30/30 sections in 539.5 s with zero console/script errors);
+  `npm run deploy` and live verification are `TODO(release)` (`gh-pages` commit, bundle filename,
+  live smoke time/result, final live v5.1.0 status lines are the only `TODO(release)` placeholders
+  until the post-deploy verification follow-up replaces them). Worker `437f324` was redeployed first on 2027-01-01 with no D1 migration. Never claim an undeployed change
   is live in future releases; future releases require a matching Worker deploy/migration first
-  when the backend changes; screenshots keep the v4.1 caveat (they also predate v5.0.0).
-  **v5.0.0 release (2027-01-01; live):** frontend version 5.0.0 is bumped in 5 places
+  when the backend changes; screenshots keep the v4.1 caveat (they also predate v5.0.0 and v5.1.0).
+  **v5.0.0 release (2027-01-01; previous live frontend):** frontend version 5.0.0 is bumped in 5 places
   (`BACKUP_VERSION = 1` stays), locally gated, preview-smoked (30/30, 534.1 s) and deployed
   (release order: D1 migrations [applied] → Worker deploy [live `3b951e37`] → frontend 5.0.0
   bump → gate → local smoke 30/30 in 534.1 s → `npm run deploy` [`0251fd1`] → live verify
   [meta 5.0.0 + `assets/index-Xr2p2_kN.js`, live smoke 30/30 in 552.0 s]).
+  **v5.1.0 release order:** Worker redeploy first [`437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4`, no D1 migration — DONE 2027-01-01] → frontend 5.1.0 bump
+  → gate → local full smoke (passed 30/30 sections in 539.5 s, zero console/script errors) → `npm run deploy` (`gh-pages` commit
+  `TODO(release)`) → live verify (`meta.json` 5.1.0 + bundle `TODO(release)`, live smoke
+  `TODO(release)`, final live v5.1.0 status `TODO(release)`).
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;

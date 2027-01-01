@@ -98,6 +98,8 @@ export interface TurnstileBoxProps {
   onToken: (token: string | null) => void;
   /** Increment to request a fresh token via turnstile.reset(widgetId); the widget is not re-rendered. */
   resetKey?: number;
+  /** Optional observer for widget status changes (idle/ready/expired/error/unavailable). */
+  onStatusChange?: (status: TurnstileStatus) => void;
   /** Widget theme; defaults to dark to match the Industrial palette. */
   theme?: TurnstileTheme;
   /** Visibility mode; defaults to interaction-only so most visitors never see a box. */
@@ -108,7 +110,7 @@ export interface TurnstileBoxProps {
 const STATUS_COPY: Record<Exclude<TurnstileStatus, 'idle' | 'ready'>, string> = {
   expired: 'Verification expired or timed out — retry for a fresh check.',
   error: 'Verification failed — retry before submitting.',
-  unavailable: 'Verification unavailable. You can still try submitting — the server may ask to retry.',
+  unavailable: 'Verification unavailable — retry to request a fresh check.',
 };
 
 /**
@@ -117,7 +119,7 @@ const STATUS_COPY: Record<Exclude<TurnstileStatus, 'idle' | 'ready'>, string> = 
  * (or the script cannot load) it renders nothing and the backend decides whether a token is needed.
  */
 export function TurnstileBox({
-  siteKey, onToken, resetKey = 0, theme = 'dark', appearance = 'interaction-only', className = '',
+  siteKey, onToken, onStatusChange, resetKey = 0, theme = 'dark', appearance = 'interaction-only', className = '',
 }: TurnstileBoxProps) {
   const key = (siteKey ?? '').trim();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -125,8 +127,14 @@ export function TurnstileBox({
   const lastResetKeyRef = useRef(resetKey);
   const tokenRef = useRef(onToken);
   tokenRef.current = onToken;
+  const statusCallbackRef = useRef(onStatusChange);
+  statusCallbackRef.current = onStatusChange;
   const [status, setStatus] = useState<TurnstileStatus>('idle');
   const [retryNonce, setRetryNonce] = useState(0);
+
+  useEffect(() => {
+    statusCallbackRef.current?.(status);
+  }, [status]);
 
   // Render once per mount/site key/theme; resetKey changes never tear the widget down.
   useEffect(() => {

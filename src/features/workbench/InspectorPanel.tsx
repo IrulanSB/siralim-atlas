@@ -12,7 +12,7 @@ import { NoteField } from '../../components/NoteField';
 import { getItemNote, slotNoteKey } from '../../lib/itemNotes';
 import { GameIcon } from '../../components/GameIcon';
 import { GlossaryText } from './glossary';
-import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
+import { PersonalityPicker } from './PersonalityPicker';
 import { formulaCodexHref } from '../../lib/formulaCodex';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { AdvisorPanelView } from './AdvisorPanel';
@@ -383,8 +383,6 @@ const InspectorBody = React.memo(function InspectorBody({
   const hasFusion = !!creature && !!fusion && fusion.id !== creature.id;
   const effectiveKlass = creature ? effectiveCreatureClass(slot, index) ?? creature.klass ?? '' : '';
   const effectiveStats = effectiveBaseStats(slot, index);
-  const personalityRule = personalityRuleOf(data, slot.personality);
-  const personalityOptions = data.rules.personalities ?? [];
   const slotSourceEntries = buildSlotSourceEntries(slot, data, index);
 
   const hoverValid = !!hoverTrait && !!hoverSlot;
@@ -481,9 +479,7 @@ const InspectorBody = React.memo(function InspectorBody({
         <div className="wb-insp-personality">
           <div className="wb-insp-personality-head">
             <span className="wb-insp-personality-label-wrap">
-              <label className="wb-insp-personality-label" htmlFor={`wb-personality-${slotIndex}`}>
-                Personality
-              </label>
+              <span className="wb-insp-personality-label">Personality</span>
               <a
                 className="wb-how-link"
                 href={formulaCodexHref('stat-level-growth')}
@@ -492,24 +488,13 @@ const InspectorBody = React.memo(function InspectorBody({
                 How?
               </a>
             </span>
-            <select
-              id={`wb-personality-${slotIndex}`}
-              className="wb-insp-personality-select"
-              value={personalityRule ? personalityRule.id : ''}
-              disabled={!onPersonalityChange}
-              onChange={(e) => onPersonalityChange?.(e.target.value || null)}
-            >
-              <option value="">Unset (sim baseline)</option>
-              {personalityOptions.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
+            <PersonalityPicker
+              data={data}
+              value={slot.personality ?? null}
+              onChange={onPersonalityChange}
+              slotIndex={slotIndex}
+            />
           </div>
-          {personalityRule ? (
-            <p className="wb-insp-personality-note">
-              {personalityRule.name}: {personalityEffectText(personalityRule)}
-            </p>
-          ) : null}
         </div>
       </section>
 

@@ -42,7 +42,7 @@ import type { Build, SharedBuildEvidence } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { PartyLineup, buildPartyTiles } from '../home/PartyStrip';
 import { EvidenceCharts } from '../home/EvidenceCharts';
-import { TurnstileBox } from '../home/TurnstileBox';
+import { TurnstileBox, type TurnstileStatus } from '../home/TurnstileBox';
 import { ReceiptStatusChip, reviewerNoteSnippet } from '../home/SubmissionsPanel';
 import { backendStatusLabel, humanizeVoteError, tagLabel } from '../home/communityHelpers';
 import {
@@ -181,7 +181,7 @@ export function describeSubmitError(res: { error: string; reasonCode?: string; s
       return 'An identical submission is already approved or in review.';
     case 'content_rejected':
     case 'content_policy':
-      return 'Submission was not accepted because it did not pass content checks.';
+      return 'Submission was not accepted because it did not pass content checks — review your title, credit, summary, strategy, tags and build/slot notes, then retry. Nothing was saved.';
     case 'validation_failed':
     case 'invalid_submission':
     case 'invalid_request':
@@ -203,6 +203,70 @@ export function describeSubmitError(res: { error: string; reasonCode?: string; s
       return 'Could not submit — retry in a moment.';
     }
   }
+}
+
+export interface TurnstileState {
+  token: string | null;
+  reset: number;
+}
+
+export function isFreshTurnstileToken(token: string | null | undefined): token is string {
+  return typeof token === 'string' && token.trim().length > 0;
+}
+
+/** New submissions need a Turnstile token when a site key is configured; revisions never do. */
+export function freshTurnstileRequired(siteKey: string | null | undefined, isRevisionMode: boolean): boolean {
+  return !isRevisionMode && typeof siteKey === 'string' && siteKey.trim().length > 0;
+}
+
+/** Every new-submission attempt spends the single-use token, so always clear it and request a fresh one. */
+export function nextTurnstileState(state: TurnstileState): TurnstileState {
+  return { token: null, reset: state.reset + 1 };
+}
+
+/** Pure failure mapping for a new-submission submit: error copy + fresh Turnstile token state. */
+export function resolveSubmitFailure(
+  failure: { error: string; reasonCode?: string; status?: number; disabled?: boolean },
+  state: TurnstileState,
+): { error: string; turnstile: TurnstileState } {
+  return { error: describeSubmitError(failure), turnstile: nextTurnstileState(state) };
+}
+
+/** Primary Submit button gate: disabled while a required fresh Turnstile token is missing. */
+export function canSendSubmit(args: {
+  siteKey?: string | null;
+  isRevisionMode?: boolean;
+  token?: string | null;
+}): boolean {
+  if (!freshTurnstileRequired(args.siteKey, args.isRevisionMode === true)) return true;
+  return isFreshTurnstileToken(args.token);
+}
+
+/** Token sent with the submit request; refuses to send an empty token when Turnstile is active. */
+export function submitTurnstileToken(args: {
+  siteKey?: string | null;
+  isRevisionMode?: boolean;
+  token?: string | null;
+}): { ok: true; token: string | undefined } | { ok: false } {
+  if (args.isRevisionMode === true) return { ok: true, token: undefined };
+  if (isFreshTurnstileToken(args.token)) return { ok: true, token: args.token };
+  if (freshTurnstileRequired(args.siteKey, false)) return { ok: false };
+  return { ok: true, token: undefined };
+}
+
+/** Error-banner Retry policy: never resubmit with a missing/spent Turnstile token. */
+export function planSubmitRetry(args: {
+  siteKey?: string | null;
+  isRevisionMode?: boolean;
+  token?: string | null;
+  canAttempt: boolean;
+  submitting?: boolean;
+}): { action: 'none' | 'submit' | 'reset-turnstile' } {
+  if (args.submitting || !args.canAttempt) return { action: 'none' };
+  if (freshTurnstileRequired(args.siteKey, args.isRevisionMode === true) && !isFreshTurnstileToken(args.token)) {
+    return { action: 'reset-turnstile' };
+  }
+  return { action: 'submit' };
 }
 
 export interface SubmitCheckRow {
@@ -383,6 +447,7 @@ function SubmitPageInner({ build }: { build: Build }) {
   const [healthNote, setHealthNote] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileReset, setTurnstileReset] = useState(0);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>('idle');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
@@ -393,6 +458,21 @@ function SubmitPageInner({ build }: { build: Build }) {
   const [revisionSubmitted, setRevisionSubmitted] = useState<{ revision: OwnedRevision; title: string } | null>(null);
   const ownedSeededRef = useRef(false);
   const aliveRef = useRef(true);
+  const turnstileTokenRef = useRef<string | null>(null);
+  const turnstileResetRef = useRef(0);
+  const applyTurnstileState = useCallback((next: TurnstileState) => {
+    turnstileTokenRef.current = next.token;
+    turnstileResetRef.current = next.reset;
+    setTurnstileToken(next.token);
+    setTurnstileReset(next.reset);
+  }, []);
+  const applyTurnstileToken = useCallback((token: string | null) => {
+    turnstileTokenRef.current = token;
+    setTurnstileToken(token);
+  }, []);
+  const resetTurnstile = useCallback(() => {
+    applyTurnstileState(nextTurnstileState({ token: turnstileTokenRef.current, reset: turnstileResetRef.current }));
+  }, [applyTurnstileState]);
 
   const detectedTarget = useMemo(
     () => detectBuildRevisionTarget(build, receipts, sharedBuilds),
@@ -570,6 +650,8 @@ function SubmitPageInner({ build }: { build: Build }) {
   const gate = useMemo(() => submitGate(preflight), [preflight]);
   const ready = preflight.ok;
   const submittable = gate.canSubmit;
+  const tokenRequiredForSubmit = freshTurnstileRequired(siteKey, isRevisionMode);
+  const submitTokenReady = canSendSubmit({ siteKey, isRevisionMode, token: turnstileToken });
   const blockerCount = preflight.blockers.length;
   const requiredBlockers = gate.requiredBlockers;
   const duplicateBlocker = preflight.blockers.find(
@@ -731,11 +813,11 @@ function SubmitPageInner({ build }: { build: Build }) {
         setSubmitError(freshOpen.reason ?? 'A revision is already awaiting review for this submission.');
         return;
       }
+      // Revisions are authenticated edits and do not require Turnstile.
       const { payload, sizeError } = buildRevisionPayload({
         meta,
         build: fresh.canonicalBuild,
         evidence,
-        turnstileToken: turnstileToken ?? '',
       });
       if (sizeError) {
         setSubmitError(sizeError);
@@ -758,22 +840,12 @@ function SubmitPageInner({ build }: { build: Build }) {
         if (!aliveRef.current) return;
         if (!res.ok) {
           setSubmitError(describeRevisionError(res));
-          if (res.error === 'turnstile_failed' || res.error === 'turnstile_required' || /turnstile/i.test(res.error)) {
-            if (!isRevisionMode) {
-              setTurnstileToken(null);
-              setTurnstileReset((n) => n + 1);
-            }
-          }
           if (res.error === 'open_revision_exists' || res.error === 'revision_conflict') {
             setOwnedNonce((n) => n + 1);
           }
           return;
         }
         setRevisionSubmitted({ revision: res.data.revision, title: payload.title || build.name });
-        if (!isRevisionMode && siteKey) {
-          setTurnstileToken(null);
-          setTurnstileReset((n) => n + 1);
-        }
         // Refresh the submission detail so an immediate revisit shows the open revision lock.
         setOwnedNonce((n) => n + 1);
         if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -784,22 +856,26 @@ function SubmitPageInner({ build }: { build: Build }) {
       }
       return;
     }
+    const tokenResult = submitTurnstileToken({ siteKey, isRevisionMode: false, token: turnstileTokenRef.current });
+    if (!tokenResult.ok) {
+      setSubmitError('Verification is not ready — wait for the check above, then retry.');
+      resetTurnstile();
+      return;
+    }
     const request = buildAtlasSubmissionRequest(meta, fresh.canonicalBuild, { supersedes: selectedTarget?.ref ?? null });
     setSubmitting(true);
     try {
       const res = await submitAtlasSubmissionAuthed({
         build: request.build,
         meta: request.meta,
-        turnstileToken: turnstileToken ?? undefined,
+        turnstileToken: tokenResult.token,
         supersedes: selectedTarget?.ref ?? null,
       }, { apiBaseUrl: apiBase });
       if (!aliveRef.current) return;
       if (!res.ok) {
-        setSubmitError(describeSubmitError(res));
-        if (res.reasonCode === 'turnstile_required' || res.reasonCode === 'turnstile_failed' || /turnstile/i.test(res.error)) {
-          setTurnstileToken(null);
-          setTurnstileReset((n) => n + 1);
-        }
+        const outcome = resolveSubmitFailure(res, { token: turnstileTokenRef.current, reset: turnstileResetRef.current });
+        applyTurnstileState(outcome.turnstile);
+        setSubmitError(outcome.error);
         return;
       }
       const nowIso = new Date().toISOString();
@@ -830,16 +906,33 @@ function SubmitPageInner({ build }: { build: Build }) {
       clearDraftMetaForBuild(build.id);
       invalidateAtlasPendingCache();
       setSubmitted({ submission: enriched, receipt, meta, selectedTarget });
-      if (siteKey) {
-        setTurnstileToken(null);
-        setTurnstileReset((n) => n + 1);
-      }
+      resetTurnstile();
       if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      if (aliveRef.current) setSubmitError('Network unavailable — check your connection and retry.');
+      if (aliveRef.current) {
+        setSubmitError('Network unavailable — check your connection and retry.');
+        resetTurnstile();
+      }
     } finally {
       if (aliveRef.current) setSubmitting(false);
     }
+  };
+
+  const handleRetry = () => {
+    const plan = planSubmitRetry({
+      siteKey,
+      isRevisionMode,
+      token: turnstileTokenRef.current,
+      canAttempt: submittable && !!apiBase && !revisionBlocked,
+      submitting,
+    });
+    if (plan.action === 'none') return;
+    setSubmitError(null);
+    if (plan.action === 'reset-turnstile') {
+      resetTurnstile();
+      return;
+    }
+    void handleSubmit();
   };
 
   const startAnother = () => {
@@ -1786,7 +1879,18 @@ function SubmitPageInner({ build }: { build: Build }) {
 
                 {siteKey && apiBase && !isRevisionMode && (
                   <div className="submit-turnstile">
-                    <TurnstileBox siteKey={siteKey} onToken={setTurnstileToken} resetKey={turnstileReset} />
+                    <TurnstileBox
+                      siteKey={siteKey}
+                      onToken={applyTurnstileToken}
+                      onStatusChange={setTurnstileStatus}
+                      resetKey={turnstileReset}
+                    />
+                  </div>
+                )}
+                {tokenRequiredForSubmit && !submitTokenReady && submittable
+                  && (turnstileStatus === 'idle' || turnstileStatus === 'ready') && (
+                  <div className="submit-backend-note is-checking" role="status">
+                    <RefreshCw size={13} className="spin" aria-hidden="true" /> Preparing verification…
                   </div>
                 )}
                 {apiBase && turnstileRequired && !siteKey && !isRevisionMode && (
@@ -1800,7 +1904,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <div className="submit-submit-error" role="alert">
                     <AlertTriangle size={14} aria-hidden="true" />
                     <span>{submitError}</span>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSubmitError(null); void handleSubmit(); }} disabled={submitting || !submittable || !apiBase}>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={handleRetry} disabled={submitting || !submittable || !apiBase || revisionBlocked}>
                       <RefreshCw size={11} aria-hidden="true" /> Retry
                     </button>
                   </div>
@@ -1810,7 +1914,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <button
                     type="button"
                     className="btn btn-primary btn-lg submit-submit-btn"
-                    disabled={!submittable || submitting || !apiBase || revisionBlocked}
+                    disabled={!submittable || submitting || !apiBase || revisionBlocked || !submitTokenReady}
                     onClick={() => void handleSubmit()}
                   >
                     <Send size={14} aria-hidden="true" /> {isRevisionMode

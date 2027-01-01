@@ -396,11 +396,14 @@
 @media (prefers-reduced-motion: reduce) {
   .topnav-glider, .mobile-nav-glider { transition: none !important; }
   .route-stage.page-enter { animation: none !important; }
+  .save-status-popover { animation: none !important; }
+  .save-status-head-ico .is-spinning { animation: none !important; }
 }
 
 @media print {
   .topbar, .mobile-nav, .site-footer { display: none !important; }
   .route-stage.page-enter { animation: none !important; }
+  .save-status-popover { display: none !important; }
 }
 
 /* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
@@ -417,8 +420,9 @@
 }
 
 /* ==========================================================================
-   v4.8 topbar Save chip — icon-only + status dot (approved exception to
-   .topbar-tool; single topbar save status, click opens Storage Health)
+   v4.8/v5.1 topbar Save chip — icon-only + status dot (approved exception to
+   .topbar-tool; single topbar save status). Click pops out the anchored save
+   status dialog (status rows + Open Storage Health link); it never navigates.
    ========================================================================== */
 .topbar-tools .topbar-save-chip {
   position: relative;
@@ -441,6 +445,7 @@
 .topbar-tools .topbar-save-chip:hover { background: #1b211c; border-color: var(--obs-gold-line, #5a5639); color: var(--gold-bright, #e2c47a); }
 .topbar-tools .topbar-save-chip:active { background: #202720; }
 .topbar-tools .topbar-save-chip:focus-visible { outline: 2px solid var(--gold-bright, #e2c47a); outline-offset: 1px; }
+.topbar-tools .topbar-save-chip[aria-expanded="true"] { background: #1b211c; border-color: var(--obs-gold-line, #5a5639); }
 .topbar-tools .topbar-save-chip.is-saved { color: #9ec28d; }
 .topbar-tools .topbar-save-chip.is-saving { color: var(--gold-bright, #e2c47a); }
 .topbar-tools .topbar-save-chip.is-journal { color: var(--warning, #d9a95c); }
@@ -456,6 +461,109 @@
   box-shadow: 0 0 0 1px #101310;
   pointer-events: none;
 }
+
+/* Save status popover (portaled anchored dialog below the chip) */
+@keyframes save-status-pop-in { from { opacity: 0; } }
+@keyframes save-status-spin { to { transform: rotate(360deg); } }
+.save-status-popover {
+  position: fixed;
+  z-index: 140; /* above topbar 60, below InfoTip 150 */
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 10px 11px;
+  border: 1px solid #6a623c;
+  border-radius: var(--radius-sm);
+  background: #1b211c;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  animation: save-status-pop-in var(--motion-micro) var(--obs-ease-out) both;
+}
+.save-status-popover:focus { outline: none; }
+.save-status-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding-bottom: 7px;
+  margin-bottom: 7px;
+  border-bottom: 1px solid var(--obs-line, rgba(176, 170, 140, 0.14));
+}
+.save-status-head-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--obs-gold-line, rgba(180, 160, 100, 0.28));
+  border-radius: var(--radius-sm);
+  background: #141914;
+  color: var(--gold-bright, #e2c47a);
+}
+.save-status-head-ico .is-spinning { animation: save-status-spin 0.9s linear infinite; }
+.save-status-head.is-ok .save-status-head-ico { color: #9ec28d; border-color: rgba(158, 194, 141, 0.42); }
+.save-status-head.is-idle .save-status-head-ico { color: var(--gold-bright, #e2c47a); }
+.save-status-head.is-warn .save-status-head-ico { color: var(--warning, #d9a95c); border-color: rgba(217, 169, 92, 0.5); }
+.save-status-head.is-danger .save-status-head-ico { color: var(--danger, #d7766a); border-color: rgba(215, 118, 106, 0.5); }
+.save-status-head-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.save-status-head-label { color: var(--ink); font-size: 12px; font-weight: 700; line-height: 1.3; }
+.save-status-head-detail { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.save-status-rows { display: flex; flex-direction: column; gap: 5px; }
+.save-status-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.save-status-row-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.save-status-row-value {
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.save-status-row.is-ok .save-status-row-value { color: #9ec28d; }
+.save-status-row.is-warn .save-status-row-value { color: var(--warning, #d9a95c); }
+.save-status-row.is-danger .save-status-row-value { color: var(--danger, #d7766a); }
+.save-status-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--obs-line, rgba(176, 170, 140, 0.14));
+}
+.save-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--gold-bright, #e2c47a);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.save-status-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.save-status-link:focus-visible { outline: 2px solid var(--gold-bright, #e2c47a); outline-offset: 2px; }
 
 .install-hint-banner {
   display: flex;
@@ -527,10 +635,12 @@
   }
 }
 @media (max-width: 720px) {
-  /* Keep the topbar within 390px: icon-only chip + status dot, status stays in aria-label/InfoTip. */
+  /* Keep the topbar within 390px: icon-only chip + status dot, status stays in aria-label/popover. */
   .topbar-tools .topbar-save-chip { width: 40px; height: 40px; min-width: 40px; padding: 0; }
   .topbar-tools .topbar-save-chip svg { width: 18px; height: 18px; }
   .topbar-tools .topbar-save-chip-dot { top: 6px; right: 6px; }
+  .save-status-popover { width: min(320px, calc(100vw - 16px)); padding: 9px 10px; }
+  .save-status-link { min-height: 36px; padding: 0 2px; }
   .install-hint-banner {
     padding: 8px max(10px, var(--shell-safe-right)) 8px max(10px, var(--shell-safe-left));
   }

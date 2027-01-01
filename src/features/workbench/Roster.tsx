@@ -13,6 +13,7 @@ import { formatNumber } from '../../lib/format';
 import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { personalityEffectText, personalityRuleOf } from '../../lib/personality';
+import { PersonalityStatPair } from './PersonalityPicker';
 import {
   HOVER_BRIDGE_RETRY_MS, HOVER_LEAVE_GRACE_MS, InfoTip, isPointNearTipCluster, useTipPosition,
   type TipLayout, type TipPoint,
@@ -125,7 +126,7 @@ export function rosterArtifactPlanned(slot: PartySlot): boolean {
 
 export type RosterBadgeKind = 'relic' | 'artifact' | 'nether' | 'gems';
 
-/** Option C badge kinds in display order (relic → artifact → nether → gems). */
+/** Option D gear-rail cell kinds in display order (relic → artifact → nether → gems). */
 export function rosterBadgeKinds(slot: PartySlot, slotIndex: number, relics: RelicPlan[]): RosterBadgeKind[] {
   const kinds: RosterBadgeKind[] = [];
   if (relics.some((r) => !!r.relicId && r.bearer === slotIndex)) kinds.push('relic');
@@ -134,16 +135,6 @@ export function rosterBadgeKinds(slot: PartySlot, slotIndex: number, relics: Rel
   if (slot.nether.enabled || netherEntries) kinds.push('nether');
   if (slot.gems.some((g) => !!g.spellId)) kinds.push('gems');
   return kinds;
-}
-
-/** Option C sprite badge slots: 1 → b1; 2 → b1,b2; 3+ → b1,b3,b2 (4th kind falls to mirrored b4). */
-export function rosterBadgeSlotClasses(count: number): string[] {
-  if (count <= 0) return [];
-  if (count === 1) return ['b1'];
-  if (count === 2) return ['b1', 'b2'];
-  const slots = ['b1', 'b3', 'b2'];
-  for (let i = 3; i < count; i += 1) slots.push('b4');
-  return slots;
 }
 
 export const MAX_EQUIP_FLASHES = 2;
@@ -741,16 +732,16 @@ const RosterRow = React.memo(function RosterRow({
   const rd = creature && typeof creature.realmDepth === 'number' && Number.isFinite(creature.realmDepth)
     ? `RD ${creature.realmDepth}`
     : '';
+  const metaLine = [familyLine, rd].filter(Boolean).join(' · ');
   const netherOn = slot.nether.enabled;
   const netherEntries = slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || (slot.nether.extraGemSlots || 0) > 0;
   const hasNotes = slot.notes.trim().length > 0;
-  // Option C sprite badges (relic bearer → artifact planned → nether blueprint → spell gem count).
+  // Option D 2×2 gear micro-rail (relic bearer → artifact planned → nether blueprint → spell gem count).
   const relicPlan = relics.find((r) => !!r.relicId && r.bearer === slotIndex) ?? null;
   const relicName = relicPlan && relicPlan.relicId ? index.relicById.get(relicPlan.relicId)?.name ?? relicPlan.relicId : '';
   const artifactPlanned = rosterArtifactPlanned(slot);
   const gemCount = slot.gems.filter((g) => !!g.spellId).length;
   const badgeKinds = rosterBadgeKinds(slot, slotIndex, relics);
-  const badgeSlots = rosterBadgeSlotClasses(badgeKinds.length);
   const netherLabel = netherOn
     ? `Nether blueprint on${netherEntries ? ' — entries planned' : ''}`
     : 'Nether blueprint off — entries kept';
@@ -788,7 +779,8 @@ const RosterRow = React.memo(function RosterRow({
     : null;
   const primaryChute = useChuteSwap(primarySprite);
   const fusionChute = useChuteSwap(fusionSprite);
-  const railColors = creature ? classRailColors(creature.klass, fusion?.klass, hasFusion) : null;
+  // Option D: single primary-class rail (no split primary/fusion two-tone segment).
+  const railColor = creature ? classRailColors(creature.klass, null, false).primary : null;
 
   // --- Trait slot content ---
   const innateName = creature
@@ -863,13 +855,8 @@ const RosterRow = React.memo(function RosterRow({
       onDrop={(e) => onDrop(slotIndex, e)}
     >
       {rowMenu.menu}
-      {railColors ? (
-        <span className="wb-row-classrail" aria-hidden="true">
-          <span className="wb-row-classrail-seg is-primary" style={{ backgroundColor: railColors.primary }} />
-          {railColors.fusion ? (
-            <span className="wb-row-classrail-seg is-fusion" style={{ backgroundColor: railColors.fusion }} />
-          ) : null}
-        </span>
+      {railColor ? (
+        <span className="wb-row-classrail" aria-hidden="true" style={{ backgroundColor: railColor }} />
       ) : null}
       <div className="wb-row-main">
         <span
@@ -889,7 +876,6 @@ const RosterRow = React.memo(function RosterRow({
         >
           <GripVertical size={13} aria-hidden="true" />
         </span>
-        <span className="wb-row-idx" aria-hidden="true">{number}</span>
 
         <div className="wb-row-creature-wrap">
           <button
@@ -939,72 +925,27 @@ const RosterRow = React.memo(function RosterRow({
               ) : (
                 <span className="wb-row-sprite-empty" aria-hidden="true"><Plus size={15} /></span>
               )}
-              {badgeKinds.map((badgeKind, i) => {
-                const slotClass = badgeSlots[i] ?? 'b4';
-                if (badgeKind === 'relic' && relicPlan?.relicId) {
-                  const label = `Relic bearer — ${relicName}`;
-                  return (
-                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
-                      <InfoTip plain placement="top" triggerClassName="c-badge is-relic" label={label} content={label}>
-                        <GameIcon kind="relic" id={relicPlan.relicId} size={12} decorative />
-                      </InfoTip>
-                    </span>
-                  );
-                }
-                if (badgeKind === 'artifact') {
-                  return (
-                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
-                      <InfoTip plain placement="top" triggerClassName="c-badge is-artifact" label="Artifact planned" content="Artifact planned">
-                        <Hammer size={11} aria-hidden="true" />
-                      </InfoTip>
-                    </span>
-                  );
-                }
-                if (badgeKind === 'nether') {
-                  return (
-                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
-                      <InfoTip
-                        plain
-                        placement="top"
-                        triggerClassName={`c-badge ${netherOn ? 'is-nether-on' : 'is-nether-off'}`}
-                        label={netherLabel}
-                        content={netherLabel}
-                      >
-                        <Sparkles size={11} aria-hidden="true" />
-                      </InfoTip>
-                    </span>
-                  );
-                }
-                if (badgeKind === 'gems' && gemCount > 0) {
-                  const label = `${gemCount} Spell Gem${gemCount > 1 ? 's' : ''} socketed`;
-                  return (
-                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
-                      <InfoTip plain placement="top" triggerClassName="c-badge is-gems" label={label} content={label}>
-                        <Gem size={11} aria-hidden="true" />
-                        <span className="c-badge-count">{gemCount}</span>
-                      </InfoTip>
-                    </span>
-                  );
-                }
-                return null;
-              })}
             </span>
             <span className="wb-row-creature-text">
               {creature ? (
                 <>
-                  <span className="wb-row-name">{creature.name}</span>
+                  <span className="wb-row-name">
+                    {effectiveKlass ? <GameIcon kind="class" id={effectiveKlass} size={12} label={effectiveKlass} /> : null}
+                    <span className="wb-row-name-text">{creature.name}</span>
+                  </span>
                   <span className="wb-row-meta">
-                    {effectiveKlass ? <GameIcon kind="class" id={effectiveKlass} size={11} label={effectiveKlass} decorative /> : null}
-                    <span className="wb-row-meta-text">
-                      {effectiveKlass || 'Unknown'}{familyLine ? ` · ${familyLine}` : ''}{rd ? ` · ${rd}` : ''}
-                    </span>
+                    <span className="wb-row-meta-text">{metaLine}</span>
                     {personalityRule ? (
-                      <span
-                        className="wb-row-personality"
-                        aria-label={`Personality: ${personalityRule.name} (${personalityEffectText(personalityRule)})`}
+                      <InfoTip
+                        plain
+                        placement="top"
+                        className="wb-row-pers-wrap"
+                        triggerClassName="wb-row-personality"
+                        label={`Personality: ${personalityRule.name} (${personalityEffectText(personalityRule)})`}
+                        content={`${personalityRule.name}: ${personalityEffectText(personalityRule)}`}
                       >
-                        {personalityRule.name}
-                      </span>
+                        <PersonalityStatPair rule={personalityRule} />
+                      </InfoTip>
                     ) : null}
                     {hasNotes ? (
                       <InfoTip
@@ -1043,6 +984,76 @@ const RosterRow = React.memo(function RosterRow({
                 </>
               )}
             </span>
+            {badgeKinds.length > 0 ? (
+              <span className="wb-row-gear" role="group" aria-label={`Slot ${number} gear`}>
+                {badgeKinds.map((badgeKind) => {
+                  if (badgeKind === 'relic' && relicPlan?.relicId) {
+                    const label = `Relic bearer — ${relicName}`;
+                    return (
+                      <InfoTip
+                        key={badgeKind}
+                        plain
+                        placement="top"
+                        className="wb-gear-cell"
+                        triggerClassName="wb-gear-badge is-relic"
+                        label={label}
+                        content={label}
+                      >
+                        <GameIcon kind="relic" id={relicPlan.relicId} size={12} decorative />
+                      </InfoTip>
+                    );
+                  }
+                  if (badgeKind === 'artifact') {
+                    return (
+                      <InfoTip
+                        key={badgeKind}
+                        plain
+                        placement="top"
+                        className="wb-gear-cell"
+                        triggerClassName="wb-gear-badge is-artifact"
+                        label="Artifact planned"
+                        content="Artifact planned"
+                      >
+                        <Hammer size={11} aria-hidden="true" />
+                      </InfoTip>
+                    );
+                  }
+                  if (badgeKind === 'nether') {
+                    return (
+                      <InfoTip
+                        key={badgeKind}
+                        plain
+                        placement="top"
+                        className="wb-gear-cell"
+                        triggerClassName={`wb-gear-badge ${netherOn ? 'is-nether-on' : 'is-nether-off'}`}
+                        label={netherLabel}
+                        content={netherLabel}
+                      >
+                        <Sparkles size={11} aria-hidden="true" />
+                      </InfoTip>
+                    );
+                  }
+                  if (badgeKind === 'gems' && gemCount > 0) {
+                    const label = `${gemCount} Spell Gem${gemCount > 1 ? 's' : ''} socketed`;
+                    return (
+                      <InfoTip
+                        key={badgeKind}
+                        plain
+                        placement="top"
+                        className="wb-gear-cell"
+                        triggerClassName="wb-gear-badge is-gems"
+                        label={label}
+                        content={label}
+                      >
+                        <Gem size={11} aria-hidden="true" />
+                        <span className="wb-gear-count">{gemCount}</span>
+                      </InfoTip>
+                    );
+                  }
+                  return null;
+                })}
+              </span>
+            ) : null}
           </span>
         </div>
 

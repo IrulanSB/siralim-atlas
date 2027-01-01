@@ -12,9 +12,19 @@
 > **Community videos (v5.0.0, released 2027-01-01; live):** curation/admin of
 > owner-curated Community videos lives in the in-app Owner console (`#/owner`,
 > **Videos** tab) against the live Worker `/v1/admin/videos*` endpoints
-> (`3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`, `ATLAS_DB`
-> video migrations applied; frontend live at `gh-pages` `0251fd1` / bundle
-> `assets/index-Xr2p2_kN.js`).
+> (`437f324`, version `36027a1d-f3aa-4445-913f-d7eba568efa4`; previous v5.0.0
+> Worker `3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `ATLAS_DB`
+> video migrations applied, no pending migrations; current live frontend v5.0.0 at
+> `gh-pages` `0251fd1` / bundle `assets/index-Xr2p2_kN.js`).
+> **v5.1.0 (2027-01-01; Worker redeployed first as `437f324` / version
+> `36027a1d-f3aa-4445-913f-d7eba568efa4` with content-filter numeric hardening +
+> 8s Turnstile siteverify timeout, no D1 migration applied/needed; frontend
+> built/gated locally pending `gh-pages` deploy)** keeps the video endpoints,
+> `/v1/admin/videos*` and in-app Owner Videos tab unchanged (bindings intact; cron
+> preserved; 273/273 local Worker tests across 9 files + typecheck); the frontend
+> consumes `/v1/videos` with live-empty semantics (an empty live list stays empty
+> and never resurrects the static fallback; fallback only on error/null) and adds
+> the Submit/Turnstile token-reset fix.
 > This local fallback console is unchanged and has no video tools.
 
 A PC-only review console for the owner. It wraps the live `iru-api` admin API

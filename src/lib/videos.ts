@@ -40,12 +40,12 @@ export interface AdminVideo extends CommunityVideo {
   flags: VideoFlag[];
 }
 
-export const VIDEO_CATEGORIES: { id: VideoCategory; label: string; description: string }[] = [
-  { id: 'guides', label: 'Guides', description: 'Walkthroughs, mechanics explainers and practical tips.' },
-  { id: 'builds', label: 'Builds & Combos', description: 'Build showcases, team compositions and combos.' },
-  { id: 'runs', label: 'Runs & Boss Fights', description: 'Challenge runs, boss fights and deep realm dives.' },
-  { id: 'news', label: 'News & Trailers', description: 'Patch news, updates and trailers.' },
-  { id: 'community', label: 'Community', description: 'Community events, spotlights and everything else.' },
+export const VIDEO_CATEGORIES: { id: VideoCategory; label: string }[] = [
+  { id: 'guides', label: 'Guides' },
+  { id: 'builds', label: 'Builds & Combos' },
+  { id: 'runs', label: 'Runs & Boss Fights' },
+  { id: 'news', label: 'News & Trailers' },
+  { id: 'community', label: 'Community' },
 ];
 
 export const VIDEO_CATEGORY_LABEL: Record<VideoCategory, string> = {
@@ -238,14 +238,14 @@ function normalizeVideoRecord(raw: unknown): CommunityVideo | null {
   };
 }
 
-/** Parses a raw list or `{ videos: [...] }` payload into valid, de-duplicated videos. */
-function parseVideosPayload(raw: unknown): CommunityVideo[] {
+/** Parses a raw list or `{ videos: [...] }` payload into valid, de-duplicated videos; null when invalid. */
+function parseVideosList(raw: unknown): CommunityVideo[] | null {
   const list = Array.isArray(raw)
     ? raw
     : isRecord(raw) && Array.isArray(raw.videos)
       ? raw.videos
       : null;
-  if (!list) return [];
+  if (!list) return null;
   const out: CommunityVideo[] = [];
   const seen = new Set<string>();
   for (const item of list) {
@@ -255,6 +255,11 @@ function parseVideosPayload(raw: unknown): CommunityVideo[] {
     out.push(video);
   }
   return out;
+}
+
+/** Parses a raw payload into valid, de-duplicated videos; [] on invalid input. */
+function parseVideosPayload(raw: unknown): CommunityVideo[] {
+  return parseVideosList(raw) ?? [];
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +301,10 @@ async function resolveVideoApiBase(options: Pick<VideoRequestOptions, 'apiBaseUr
   }
 }
 
-/** GET /v1/videos — live catalog; null when disabled/unreachable/empty/invalid. */
+/**
+ * GET /v1/videos — live catalog. Returns `[]` for a valid but empty live catalog;
+ * returns null only when disabled, unreachable, non-OK or invalid payload.
+ */
 export async function fetchLiveVideos(options: VideoRequestOptions = {}): Promise<CommunityVideo[] | null> {
   const base = await resolveVideoApiBase(options);
   if (!base) return null;
@@ -318,9 +326,9 @@ export async function fetchLiveVideos(options: VideoRequestOptions = {}): Promis
   } catch {
     return null;
   }
+  if (Array.isArray(body)) return parseVideosList(body);
   if (!isRecord(body) || body.ok === false) return null;
-  const videos = parseVideosPayload(body.videos);
-  return videos.length > 0 ? videos : null;
+  return parseVideosList(body.videos);
 }
 
 function normalizeAppBase(raw: string | undefined): string {
@@ -354,12 +362,16 @@ export async function fetchFallbackVideos(options: VideoRequestOptions = {}): Pr
   }
 }
 
-/** Live catalog when non-empty, otherwise the static fallback, otherwise none. */
+/**
+ * Live catalog whenever the request succeeded (including a valid empty catalog),
+ * otherwise the static fallback, otherwise none. A successful empty live list never
+ * resurrects fallback videos.
+ */
 export async function fetchVideosWithFallback(
   options: VideoRequestOptions = {},
 ): Promise<{ videos: CommunityVideo[]; source: 'live' | 'fallback' | 'none' }> {
   const live = await fetchLiveVideos(options);
-  if (live && live.length > 0) return { videos: live, source: 'live' };
+  if (live !== null) return { videos: live, source: 'live' };
   const fallback = await fetchFallbackVideos(options);
   if (fallback.length > 0) return { videos: fallback, source: 'fallback' };
   return { videos: [], source: 'none' };

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Plus, Share2, Upload } from 'lucide-react';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
 import { formatDamage } from '../../lib/sim/evaluate';
+import { formatNumber } from '../../lib/format';
 import { FxCanvas } from './ShowcaseCanvas';
 import {
   assetUrl, paletteCssVars, savedBuildVisual, sortSavedBuilds,
@@ -36,16 +37,9 @@ export function slideVars(slide: ShowcaseSlide): CssVars {
   return paletteVars(slide.palette);
 }
 
-/** Short "Simulated <damage> · <scenario>" model line, honest while metrics are pending. */
-export function simSummary(metrics: ShowcaseMetrics | null | undefined, scenariosReady: boolean): string {
-  if (metrics) return `${formatDamage(metrics.damage)} · ${metrics.scenarioLabel}`;
-  return scenariosReady ? 'Evaluating…' : 'Loading scenario data…';
-}
-
 export function SectionHead({
-  kicker, title, titleId, to, linkLabel,
+  title, titleId, to, linkLabel,
 }: {
-  kicker: string;
   title: string;
   titleId?: string;
   to: string;
@@ -53,10 +47,7 @@ export function SectionHead({
 }) {
   return (
     <div className="w-sec-head">
-      <div className="w-sec-heading">
-        <p className="obs-kicker w-sec-kicker">{kicker}</p>
-        <h2 className="w-sec-title" id={titleId}>{title}</h2>
-      </div>
+      <h2 className="w-sec-title" id={titleId}>{title}</h2>
       <Link className="w-sec-link" to={to}>
         {linkLabel}
         <ArrowRight size={13} aria-hidden="true" />
@@ -134,7 +125,7 @@ function WelcomeStartCard({ ambientSlide, reduced }: { ambientSlide: ShowcaseSli
   const sprites = (ambientSlide?.heroSprites ?? []).slice(0, 2);
   return (
     <div className="w-continue is-empty" style={ambientSlide ? slideVars(ambientSlide) : undefined} data-continue-card="empty">
-      <span className="w-continue-kicker">Welcome to Atlas</span>
+      <span className="w-continue-kicker">Continue</span>
       <FxCanvas fx="relicblazefury" className="w-continue-fx" reduced={reduced} />
       <span className="w-continue-art" aria-hidden="true">
         {sprites[1] ? <img className="b" src={assetUrl(sprites[1]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
@@ -142,7 +133,7 @@ function WelcomeStartCard({ ambientSlide, reduced }: { ambientSlide: ShowcaseSli
       </span>
       <span className="w-continue-spacer" />
       <span className="w-continue-title">Start your first build</span>
-      <span className="w-continue-meta">Pick a specialization, add creatures, and compare simulated clears.</span>
+      <span className="w-continue-meta w-continue-none" data-recent-empty>Recent builds · none yet</span>
       <span className="w-continue-actions">
         <Link className="btn btn-sm btn-primary" to="/builds?new=1" data-empty-new>
           <Plus size={13} aria-hidden="true" />
@@ -208,128 +199,109 @@ export function WelcomeAtlas({
     <section className="w-section w-atlas" id="your-atlas" aria-labelledby="w-atlas-title" data-your-atlas>
       <div className="w-wrap">
         <SectionHead
-          kicker="Your Atlas"
-          title="Your builds, in motion."
+          title="Your Atlas"
           titleId="w-atlas-title"
           to="/builds"
           linkLabel="All builds"
         />
         <div className="w-atlas-grid">
-          {continueBuild && continueVisual ? (
-            <ContinueCard build={continueBuild} visual={continueVisual} reduced={reducedMotion} />
-          ) : (
-            <WelcomeStartCard ambientSlide={ambientSlide} reduced={reducedMotion} />
-          )}
+          <div className="w-atlas-main">
+            {continueBuild && continueVisual ? (
+              <ContinueCard build={continueBuild} visual={continueVisual} reduced={reducedMotion} />
+            ) : (
+              <WelcomeStartCard ambientSlide={ambientSlide} reduced={reducedMotion} />
+            )}
 
-          <div className="w-panel w-recent" data-recent-builds>
-            <div className="w-panel-head">
-              <h3 className="w-panel-title">Recent builds</h3>
-              <Link className="w-panel-link" to="/builds">All builds <ArrowRight size={12} aria-hidden="true" /></Link>
+            <div className="w-atlas-side">
+              {daily ? (
+                <Link
+                  className="w-daily"
+                  to={`/showcase/${daily.slide.slug ?? ''}`}
+                  style={slideVars(daily.slide)}
+                  data-daily-featured={daily.dateKey}
+                >
+                  <span className="w-daily-head">
+                    <span className="w-daily-kicker"><i aria-hidden="true" />Daily featured · {daily.dateLabel}</span>
+                    <span className="w-sim-chip"><b>Simulated</b></span>
+                  </span>
+                  <span className="w-daily-body">
+                    <span className="w-daily-copy">
+                      <span className="w-daily-title">{daily.slide.title}</span>
+                      <span className="w-daily-meta">
+                        {dailyMetrics ? `${formatDamage(dailyMetrics.damage)} · ${dailyMetrics.scenarioLabel}` : 'Evaluating…'}
+                      </span>
+                    </span>
+                    <span className="w-daily-art" aria-hidden="true">
+                      {dailySprites[2] ? <img className="c" src={assetUrl(dailySprites[2]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
+                      {dailySprites[1] ? <img className="b" src={assetUrl(dailySprites[1]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
+                      {dailySprites[0] ? <img className="a" src={assetUrl(dailySprites[0]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
+                    </span>
+                  </span>
+                </Link>
+              ) : null}
+
+              <div className="w-panel w-explorer" data-atlas-explorer>
+                <span className="w-explorer-ring" aria-hidden="true"><span><b>5/5</b>classes</span></span>
+                <div className="w-explorer-copy">
+                  <h3 className="w-panel-title w-explorer-title">Atlas Explorer</h3>
+                  <p className="w-explorer-counts">
+                    <span data-explorer-count="creatures"><b>{catalogue.creatures}</b> creatures</span>
+                    <span data-explorer-count="specs"><b>{catalogue.specs}</b> specs</span>
+                    <span data-explorer-count="scenarios"><b>{catalogue.scenarios}</b> scenarios</span>
+                  </p>
+                </div>
+                <div className="w-explorer-classes">
+                  {classLinks.map((entry) => (
+                    <Link
+                      key={entry.key}
+                      className="w-explorer-class"
+                      to={`/codex?tab=creatures&cClass=${entry.name}`}
+                      style={paletteVars(entry.palette)}
+                      data-explorer-class={entry.key}
+                    >
+                      <img src={assetUrl(entry.icon) ?? undefined} alt="" width={24} height={24} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
+                      <b>{entry.name}</b>
+                    </Link>
+                  ))}
+                </div>
+                <Link className="w-explorer-next" to="/codex?tab=specs" data-explorer-next>
+                  <em>Next unlock</em>
+                  <b>Specializations</b>
+                  <span>All {catalogue.specs} →</span>
+                </Link>
+              </div>
             </div>
-            {recent.length > 0 ? (
+          </div>
+
+          {recent.length > 0 ? (
+            <div className="w-panel w-recent" data-recent-builds>
+              <div className="w-panel-head">
+                <h3 className="w-panel-title">Recent builds</h3>
+              </div>
               <div className="w-recent-grid">
                 {recent.map((build) => (
                   <RecentBuildCard key={build.id} build={build} visual={savedBuildVisual(build, data, index)} />
                 ))}
               </div>
-            ) : (
-              <div className="w-recent-empty" data-recent-empty>
-                <span className="w-recent-empty-text">No saved builds yet — start one or import a build.</span>
-                <span className="w-recent-empty-actions">
-                  <Link className="btn btn-sm btn-primary" to="/builds?new=1">
-                    <Plus size={13} aria-hidden="true" /> New build
-                  </Link>
-                  <Link className="btn btn-sm" to="/builds?import=1">
-                    <Upload size={13} aria-hidden="true" /> Import
-                  </Link>
-                </span>
-              </div>
-            )}
-          </div>
-
-          {daily ? (
-            <Link
-              className="w-daily"
-              to={`/showcase/${daily.slide.slug ?? ''}`}
-              style={slideVars(daily.slide)}
-              data-daily-featured={daily.dateKey}
-            >
-              <span className="w-daily-kicker"><i aria-hidden="true" />Daily featured · {daily.dateLabel}</span>
-              <span className="w-daily-title">{daily.slide.title}</span>
-              <span className="w-daily-art" aria-hidden="true">
-                {dailySprites[2] ? <img className="c" src={assetUrl(dailySprites[2]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
-                {dailySprites[1] ? <img className="b" src={assetUrl(dailySprites[1]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
-                {dailySprites[0] ? <img className="a" src={assetUrl(dailySprites[0]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
-              </span>
-              <span className="w-daily-foot">
-                <span className="w-daily-open">Open pick →</span>
-                <span className="w-daily-sim"><b>Simulated</b> {dailyMetrics ? formatDamage(dailyMetrics.damage) : '—'}</span>
-              </span>
-            </Link>
+            </div>
           ) : null}
-
-          <div className="w-panel w-explorer" data-atlas-explorer>
-            <span className="w-explorer-ring" aria-hidden="true"><span><b>5/5</b>classes</span></span>
-            <div className="w-explorer-copy">
-              <h3 className="w-panel-title w-explorer-title">Atlas Explorer</h3>
-              <p className="w-explorer-counts">
-                <span data-explorer-count="creatures"><b>{catalogue.creatures}</b> creatures</span>
-                <span data-explorer-count="specs"><b>{catalogue.specs}</b> specs</span>
-                <span data-explorer-count="scenarios"><b>{catalogue.scenarios}</b> scenarios</span>
-              </p>
-            </div>
-            <div className="w-explorer-classes">
-              {classLinks.map((entry) => (
-                <Link
-                  key={entry.key}
-                  className="w-explorer-class"
-                  to={`/codex?tab=creatures&cClass=${entry.name}`}
-                  style={paletteVars(entry.palette)}
-                  data-explorer-class={entry.key}
-                >
-                  <img src={assetUrl(entry.icon) ?? undefined} alt="" width={24} height={24} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
-                  <b>{entry.name}</b>
-                </Link>
-              ))}
-            </div>
-            <Link className="w-explorer-next" to="/codex?tab=specs" data-explorer-next>
-              <em>Next unlock</em>
-              <b>Spec constellation</b>
-              <span>Explore specs →</span>
-            </Link>
-          </div>
 
           <div className="w-quick" aria-label="Quick actions">
             <Link className="w-quick-tile is-primary" to="/builds?new=1" data-quick-action="new">
-              <span className="w-quick-ico" aria-hidden="true"><Plus size={15} /></span>
-              <span className="w-quick-text">
-                <span className="w-quick-label">New build</span>
-                <span className="w-quick-sub">Start fresh</span>
-              </span>
+              <span className="w-quick-ico" aria-hidden="true"><Plus size={14} /></span>
+              <span className="w-quick-label">New build</span>
             </Link>
             <Link className="w-quick-tile" to="/builds?import=1" data-quick-action="import">
-              <span className="w-quick-ico" aria-hidden="true"><Upload size={15} /></span>
-              <span className="w-quick-text">
-                <span className="w-quick-label">Import</span>
-                <span className="w-quick-sub">Link or export</span>
-              </span>
-              <img className="w-quick-art" src={assetUrl('sprites/spr_crits_battle_3601.png') ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
+              <span className="w-quick-ico" aria-hidden="true"><Upload size={14} /></span>
+              <span className="w-quick-label">Import</span>
             </Link>
             <Link className="w-quick-tile" to="/codex" data-quick-action="codex">
-              <span className="w-quick-ico" aria-hidden="true"><BookOpen size={15} /></span>
-              <span className="w-quick-text">
-                <span className="w-quick-label">Codex</span>
-                <span className="w-quick-sub">Open archive</span>
-              </span>
-              <img className="w-quick-art" src={assetUrl('sprites/spr_crits_battle_2708.png') ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
+              <span className="w-quick-ico" aria-hidden="true"><BookOpen size={14} /></span>
+              <span className="w-quick-label">Codex</span>
             </Link>
             <Link className="w-quick-tile" to="/builds?tab=shared" data-quick-action="shared">
-              <span className="w-quick-ico" aria-hidden="true"><Share2 size={15} /></span>
-              <span className="w-quick-text">
-                <span className="w-quick-label">Shared</span>
-                <span className="w-quick-sub">Approved builds</span>
-              </span>
-              <img className="w-quick-art" src={assetUrl('sprites/spr_crits_battle_1868.png') ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
+              <span className="w-quick-ico" aria-hidden="true"><Share2 size={14} /></span>
+              <span className="w-quick-label">Shared</span>
             </Link>
           </div>
         </div>
@@ -347,7 +319,7 @@ const SHOWCASE_CLASS_LINKS = [
 ] as const;
 
 /* --------------------------------------------------------------------------
-   Recommended · Starter deck — five curated builds
+   Recommended · Starter deck — five curated builds, compact rail
    -------------------------------------------------------------------------- */
 
 function cardSprites(slide: ShowcaseSlide, count: number): string[] {
@@ -355,27 +327,19 @@ function cardSprites(slide: ShowcaseSlide, count: number): string[] {
   return list.slice(0, count);
 }
 
-export function RecommendedDeck({
-  slides, metricsByKey, scenariosReady,
-}: {
-  slides: ShowcaseSlide[];
-  metricsByKey: Record<string, ShowcaseMetrics>;
-  scenariosReady: boolean;
-}) {
+export function RecommendedDeck({ slides }: { slides: ShowcaseSlide[] }) {
   return (
     <section className="w-section" id="recommended" aria-labelledby="w-rec-title" data-recommended>
       <div className="w-wrap">
         <SectionHead
-          kicker="Recommended · Curated"
-          title="Choose your legend."
+          title="Recommended"
           titleId="w-rec-title"
           to="/builds"
           linkLabel="All builds"
         />
         <div className="w-rec-grid">
           {slides.map((slide) => {
-            const art = cardSprites(slide, 4);
-            const metrics = metricsByKey[slide.key] ?? null;
+            const art = cardSprites(slide, 3);
             return (
               <Link
                 key={slide.key}
@@ -385,9 +349,8 @@ export function RecommendedDeck({
                 data-rec-card={slide.slug ?? slide.key}
               >
                 <span className="w-card-art" aria-hidden="true">
-                  {art[3] ? <img className="d" src={assetUrl(art[3]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
-                  {art[1] ? <img className="b" src={assetUrl(art[1]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
                   {art[2] ? <img className="c" src={assetUrl(art[2]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
+                  {art[1] ? <img className="b" src={assetUrl(art[1]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
                   {art[0] ? <img className="a" src={assetUrl(art[0]) ?? undefined} alt="" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
                 </span>
                 <span className="w-card-body">
@@ -399,12 +362,10 @@ export function RecommendedDeck({
                     {slide.className} · {slide.specName}
                   </span>
                   <span className="w-card-title">{slide.title}</span>
-                  <span className="w-card-tagline">{slide.tagline}</span>
-                  <span className="w-card-sim">
-                    <b>Simulated</b>
-                    {simSummary(metrics, scenariosReady)}
+                  <span className="w-rec-foot">
+                    <span className="w-sim-chip"><b>Simulated</b></span>
+                    <ArrowRight size={12} aria-hidden="true" />
                   </span>
-                  <span className="w-card-open">Open build <ArrowRight size={12} aria-hidden="true" /></span>
                 </span>
               </Link>
             );
@@ -420,11 +381,10 @@ export function RecommendedDeck({
    -------------------------------------------------------------------------- */
 
 export function MoreLikeRail({
-  matches, metricsByKey, scenariosReady, savedCount,
+  matches, metricsByKey, savedCount,
 }: {
   matches: MoreLikeMatch[];
   metricsByKey: Record<string, ShowcaseMetrics>;
-  scenariosReady: boolean;
   savedCount: number;
 }) {
   if (savedCount <= 0 || matches.length === 0) return null;
@@ -433,10 +393,7 @@ export function MoreLikeRail({
       <div className="w-wrap">
         <div className="w-panel w-like-block">
           <div className="w-like-head">
-            <div>
-              <h2 className="w-like-title" id="w-like-title">More like your builds</h2>
-              <p className="w-like-sub">Matched from your saved builds</p>
-            </div>
+            <h2 className="w-like-title" id="w-like-title">More like your builds</h2>
             <Link className="w-panel-link" to="/builds">All saved builds <ArrowRight size={12} aria-hidden="true" /></Link>
           </div>
           <div className="w-like-grid">
@@ -465,7 +422,6 @@ export function MoreLikeRail({
                         ? `Community${match.owner ? ` · by ${match.owner}` : ''}`
                         : `Curated · Simulated ${metrics ? formatDamage(metrics.damage) : '—'}`}
                     </span>
-                    <i className="w-like-open">Open build →</i>
                   </span>
                 </Link>
               );
@@ -481,14 +437,9 @@ export function MoreLikeRail({
    Community — approved Shared builds, or honest curated fallback
    -------------------------------------------------------------------------- */
 
-export function CommunityRail({
-  model, metricsByKey, scenariosReady,
-}: {
-  model: CommunityModel;
-  metricsByKey: Record<string, ShowcaseMetrics>;
-  scenariosReady: boolean;
-}) {
+export function CommunityRail({ model }: { model: CommunityModel }) {
   const approved = model.mode === 'approved';
+  const single = approved && model.cards.length === 1;
   return (
     <section
       className="w-section"
@@ -500,20 +451,18 @@ export function CommunityRail({
     >
       <div className="w-wrap">
         <SectionHead
-          kicker={approved ? 'Community · Shared' : 'Community · Curated fallback'}
-          title="Built by players."
+          title="Community builds"
           titleId="w-comm-title"
           to="/builds?tab=shared"
           linkLabel="Open Shared"
         />
-        <div className="w-comm-grid">
+        <div className={`w-comm-grid${single ? ' is-single' : ''}`}>
           {model.cards.map((card) => {
             const art = card.sprites.slice(0, 3);
-            const metrics = card.slideKey ? metricsByKey[card.slideKey] ?? null : null;
             return (
               <Link
                 key={card.key}
-                className="w-card w-comm-card"
+                className={`w-card w-comm-card${single ? ' is-wide' : ''}`}
                 to={card.href}
                 style={paletteVars(card.palette)}
                 data-community-card={card.kind}
@@ -523,7 +472,7 @@ export function CommunityRail({
                 <span className="w-card-art is-comm" aria-hidden="true">
                   {art[1] ? <img className="b" src={assetUrl(art[1]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
                   {art[2] ? <img className="c" src={assetUrl(art[2]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
-                  {art[0] ? <img className="a" src={assetUrl(art[0]) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
+                  {art[0] ? <img className="a" src={assetUrl(art[0]) ?? undefined} alt="" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
                 </span>
                 <span className="w-card-body">
                   <span className="w-card-meta">
@@ -534,26 +483,29 @@ export function CommunityRail({
                     {card.className} · {card.specName}
                   </span>
                   <span className="w-card-title">{card.title}</span>
-                  <span className="w-card-foot">
-                    {approved ? (
+                  {approved ? (
+                    <span className="w-card-foot">
                       <span className="w-comm-author">by {card.owner}</span>
-                    ) : (
-                      <span className="w-card-sim">
-                        <b>Simulated</b>
-                        {simSummary(metrics, scenariosReady)}
-                      </span>
-                    )}
-                    <span className="w-card-open">Open build <ArrowRight size={12} aria-hidden="true" /></span>
-                  </span>
+                      <span className="w-comm-open">Open build →</span>
+                    </span>
+                  ) : null}
                 </span>
               </Link>
             );
           })}
+          <Link className="w-comm-share" to="/builds?tab=shared" data-community-share>
+            <span className="w-comm-share-plus" aria-hidden="true"><Plus size={14} /></span>
+            <span className="w-comm-share-copy">
+              <span className="w-comm-share-title">Share yours</span>
+              <span className="w-comm-share-sub">Submit a build →</span>
+            </span>
+          </Link>
         </div>
-        <div className="w-comm-foot">
-          <p className="w-rail-note" data-community-note>{model.note}</p>
-          <Link className="w-rail-note-link" to="/builds?tab=shared">Submit a build from Shared →</Link>
-        </div>
+        {!approved ? (
+          <div className="w-comm-foot">
+            <p className="w-rail-note" data-community-note>{model.note}</p>
+          </div>
+        ) : null}
       </div>
     </section>
   );
@@ -567,7 +519,7 @@ export function HomeVideosSection({ feed }: { feed: VideosFeedState }) {
   const { status, videos, source } = feed;
   const sorted = sortVideosNewest(videos);
   const featured = featuredVideo(sorted);
-  const shelves = homeVideoShelves(sorted);
+  const shelves = homeVideoShelves(sorted, featured?.id ?? null);
   const loading = status === 'loading';
   return (
     <section
@@ -580,8 +532,7 @@ export function HomeVideosSection({ feed }: { feed: VideosFeedState }) {
     >
       <div className="w-wrap">
         <SectionHead
-          kicker="Videos"
-          title="Community videos"
+          title="Videos"
           titleId="w-videos-title"
           to="/videos"
           linkLabel="All videos"
@@ -610,16 +561,12 @@ export function HomeVideosSection({ feed }: { feed: VideosFeedState }) {
               </div>
             ) : null}
             <div className="w-videos-featured" data-home-video-featured data-featured-video={featured.id}>
-              <p className="obs-kicker w-videos-featured-kicker">Featured · Newest</p>
               <VideoCard video={featured} variant="featured" headingLevel={3} />
             </div>
             {shelves.map((shelf) => (
               <div key={shelf.category} className="w-videos-shelf" data-home-video-shelf={shelf.category}>
                 <div className="w-videos-shelf-head">
-                  <div>
-                    <h3 className="w-videos-shelf-title">{shelf.label}</h3>
-                    <p className="w-rail-note">{shelf.description}</p>
-                  </div>
+                  <h3 className="w-videos-shelf-title">{shelf.label}</h3>
                   <Link
                     className="w-panel-link"
                     to={`/videos?category=${shelf.category}`}
@@ -628,18 +575,19 @@ export function HomeVideosSection({ feed }: { feed: VideosFeedState }) {
                     All {shelf.total} <ArrowRight size={12} aria-hidden="true" />
                   </Link>
                 </div>
-                <div className="w-videos-grid">
-                  {shelf.videos.map((video) => (
-                    <VideoCard key={video.id} video={video} headingLevel={4} />
-                  ))}
-                </div>
+                {shelf.videos.length > 0 ? (
+                  <div className={`w-videos-grid${shelf.videos.length <= 3 ? ' is-three' : ''}`}>
+                    {shelf.videos.map((video) => (
+                      <VideoCard key={video.id} video={video} headingLevel={4} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="w-videos-shelf-empty" data-home-video-shelf-empty={shelf.category}>
+                    No videos in this category yet.
+                  </p>
+                )}
               </div>
             ))}
-            <div className="w-videos-foot">
-              <p className="w-rail-note" data-videos-note>
-                Curated from the Siralim Ultimate community on YouTube.
-              </p>
-            </div>
           </>
         )}
       </div>
@@ -664,46 +612,51 @@ export function CodexGallery({
   const realms = codexRealmItems();
   const relics = codexRelicItems(index);
   const statuses = codexStatusItems();
+  const specTotal = formatNumber(index.specById.size || specs.length);
   return (
-    <section className="w-section" id="codex" aria-labelledby="w-codex-title" data-codex-gallery>
+    <section className="w-section w-codex" id="codex" aria-labelledby="w-codex-title" data-codex-gallery>
       <div className="w-wrap">
         <SectionHead
-          kicker="The Codex"
-          title="Five classes. One living codex."
+          title="Codex"
           titleId="w-codex-title"
           to="/codex"
           linkLabel="Open Codex"
         />
-        <div className="w-class-grid">
-          {classes.map((entry) => (
-            <Link
-              key={entry.key}
-              className="w-class-tile"
-              to={entry.href}
-              style={paletteVars(SHOWCASE_CLASS_LINKS.find((c) => c.key === entry.key)?.palette ?? SHOWCASE_CLASS_LINKS[0].palette)}
-              data-codex-class={entry.key}
-            >
-              <span className="w-class-mark" aria-hidden="true">
-                {entry.iconUrl ? <img src={entry.iconUrl} alt="" width={26} height={26} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
-              </span>
-              <span className="w-class-art" aria-hidden="true">
-                {entry.sprites.map((sprite, i) => (
-                  <img key={sprite} className={i === 0 ? 'a' : 'b'} src={assetUrl(sprite) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
-                ))}
-              </span>
-              <span className="w-class-body">
-                <span className="w-class-name">{entry.name}</span>
-                <span className="w-class-go">Explore <ArrowRight size={12} aria-hidden="true" /></span>
-              </span>
-            </Link>
-          ))}
-        </div>
+        <div className="w-codex-panels">
+          <div className="w-panel w-cdx-panel" data-codex-panel="classes">
+            <div className="w-curio-head">
+              <h3 className="w-panel-title">Classes</h3>
+              <Link className="w-panel-link" to="/codex?tab=creatures">All classes <ArrowRight size={12} aria-hidden="true" /></Link>
+            </div>
+            <div className="w-class-grid">
+              {classes.map((entry) => (
+                <Link
+                  key={entry.key}
+                  className="w-class-tile"
+                  to={entry.href}
+                  style={paletteVars(SHOWCASE_CLASS_LINKS.find((c) => c.key === entry.key)?.palette ?? SHOWCASE_CLASS_LINKS[0].palette)}
+                  data-codex-class={entry.key}
+                >
+                  <span className="w-class-top">
+                    <span className="w-class-mark" aria-hidden="true">
+                      {entry.iconUrl ? <img src={entry.iconUrl} alt="" width={16} height={16} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}
+                    </span>
+                    <span className="w-class-name">{entry.name}</span>
+                  </span>
+                  <span className="w-class-art" aria-hidden="true">
+                    {entry.sprites.map((sprite, i) => (
+                      <img key={sprite} className={i === 0 ? 'a' : 'b'} src={assetUrl(sprite) ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
+                    ))}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
 
-        <div className="w-ribbon">
-          <div className="w-panel w-curio">
+          <div className="w-panel w-cdx-panel" data-codex-panel="specs">
             <div className="w-curio-head">
               <h3 className="w-panel-title">Specializations</h3>
-              <Link className="w-panel-link" to="/codex?tab=specs">All specs <ArrowRight size={12} aria-hidden="true" /></Link>
+              <Link className="w-panel-link" to="/codex?tab=specs">All {specTotal} <ArrowRight size={12} aria-hidden="true" /></Link>
             </div>
             <div className="w-spec-row">
               {specs.map((spec) => (
@@ -714,76 +667,83 @@ export function CodexGallery({
               ))}
             </div>
           </div>
-          <div className="w-panel w-curio">
+
+          <div className="w-codex-2col">
+            <div className="w-panel w-cdx-panel" data-codex-panel="spells">
+              <div className="w-curio-head">
+                <h3 className="w-panel-title">Spells</h3>
+                <Link className="w-panel-link" to="/codex?tab=spells">All <ArrowRight size={12} aria-hidden="true" /></Link>
+              </div>
+              <div className="w-spell-row">
+                {spells.map((spell) => (
+                  <Link key={spell.id} className="w-fx-link" to={spell.href} data-codex-spell={spell.id}>
+                    <span className="w-fx-orb"><FxCanvas fx={spell.fx} offset={spell.offset} reduced={reducedMotion} className="w-fx-canvas" /></span>
+                    <b>{spell.name}</b>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            <div className="w-panel w-cdx-panel" data-codex-panel="relics">
+              <div className="w-curio-head">
+                <h3 className="w-panel-title">Relics</h3>
+                <Link className="w-panel-link" to="/codex?tab=relics">All <ArrowRight size={12} aria-hidden="true" /></Link>
+              </div>
+              <div className="w-relic-row">
+                {relics.map((relic) => (
+                  <Link key={relic.id} className="w-fx-link" to={relic.href} data-codex-relic={relic.id}>
+                    <span className="w-fx-orb is-relic">
+                      {relic.fx
+                        ? <FxCanvas fx={relic.fx} offset={relic.offset} reduced={reducedMotion} className="w-fx-canvas" />
+                        : relic.iconUrl
+                          ? <img src={relic.iconUrl} alt="" width={30} height={30} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
+                          : <span className="w-seal-mono">{relic.name.slice(0, 1)}</span>}
+                    </span>
+                    <b>{relic.name}</b>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="w-panel w-cdx-panel" data-codex-panel="creatures">
             <div className="w-curio-head">
-              <h3 className="w-panel-title">Spells in motion</h3>
-              <Link className="w-panel-link" to="/codex?tab=spells">All spells <ArrowRight size={12} aria-hidden="true" /></Link>
+              <h3 className="w-panel-title">Creatures</h3>
+              <Link className="w-panel-link" to="/codex?tab=creatures">All <ArrowRight size={12} aria-hidden="true" /></Link>
             </div>
-            <div className="w-spell-row">
-              {spells.map((spell) => (
-                <Link key={spell.id} className="w-fx-link" to={spell.href} data-codex-spell={spell.id}>
-                  <span className="w-fx-orb"><FxCanvas fx={spell.fx} offset={spell.offset} reduced={reducedMotion} className="w-fx-canvas" /></span>
-                  <b>{spell.name}</b>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="w-crit-row" aria-label="Featured creatures">
-          {creatures.map((creature) => (
-            <Link key={creature.id} className="w-crit-link" to={creature.href} data-codex-creature={creature.id}>
-              {creature.sprite ? (
-                <span className="w-crit-art"><img src={assetUrl(creature.sprite) ?? undefined} alt="" width={44} height={44} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /></span>
-              ) : null}
-              <span className="w-crit-text">
-                <b>{creature.name}</b>
-                <em>{creature.meta}</em>
-              </span>
-            </Link>
-          ))}
-        </div>
-
-        <div className="w-panel w-realm-block">
-          <div className="w-curio-head">
-            <h3 className="w-panel-title">Realm gates</h3>
-            <Link className="w-panel-link" to="/codex?tab=scenarios">Open realms <ArrowRight size={12} aria-hidden="true" /></Link>
-          </div>
-          <div className="w-realm-strip">
-            {realms.map((realm) => (
-              <Link key={realm.entry} className="w-realm-link" to={realm.href} data-codex-realm={realm.entry}>
-                <span className="w-icon-well is-round">{realm.iconUrl ? <img src={realm.iconUrl} alt="" width={28} height={28} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}</span>
-                <b>{realm.label}</b>
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        <div className="w-mini-row">
-          <div className="w-panel w-curio">
-            <div className="w-curio-head">
-              <h3 className="w-panel-title">Relics in motion</h3>
-              <Link className="w-panel-link" to="/codex?tab=relics">All relics <ArrowRight size={12} aria-hidden="true" /></Link>
-            </div>
-            <div className="w-relic-row">
-              {relics.map((relic) => (
-                <Link key={relic.id} className="w-fx-link" to={relic.href} data-codex-relic={relic.id}>
-                  <span className="w-fx-orb is-relic">
-                    {relic.fx
-                      ? <FxCanvas fx={relic.fx} offset={relic.offset} reduced={reducedMotion} className="w-fx-canvas" />
-                      : relic.iconUrl
-                        ? <img src={relic.iconUrl} alt="" width={30} height={30} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} />
-                        : <span className="w-seal-mono">{relic.name.slice(0, 1)}</span>}
+            <div className="w-crit-row" aria-label="Featured creatures">
+              {creatures.map((creature) => (
+                <Link key={creature.id} className="w-crit-link" to={creature.href} data-codex-creature={creature.id}>
+                  {creature.sprite ? (
+                    <span className="w-crit-art"><img src={assetUrl(creature.sprite) ?? undefined} alt="" width={44} height={44} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /></span>
+                  ) : null}
+                  <span className="w-crit-text">
+                    <b>{creature.name}</b>
                   </span>
-                  <b>{relic.name}</b>
                 </Link>
               ))}
             </div>
           </div>
-          <div className="w-panel w-curio">
+
+          <div className="w-panel w-cdx-panel" data-codex-panel="realms">
             <div className="w-curio-head">
-              <h3 className="w-panel-title">Status constellation</h3>
-              <Link className="w-panel-link" to="/codex?tab=reference">All statuses <ArrowRight size={12} aria-hidden="true" /></Link>
+              <h3 className="w-panel-title">Realms</h3>
+              <Link className="w-panel-link" to="/codex?tab=scenarios">All <ArrowRight size={12} aria-hidden="true" /></Link>
+            </div>
+            <div className="w-realm-strip">
+              {realms.map((realm) => (
+                <Link key={realm.entry} className="w-realm-link" to={realm.href} data-codex-realm={realm.entry}>
+                  <span className="w-icon-well is-round">{realm.iconUrl ? <img src={realm.iconUrl} alt="" width={28} height={28} loading="lazy" decoding="async" draggable={false} onError={hideBrokenImage} /> : null}</span>
+                  <b>{realm.label}</b>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          <div className="w-panel w-cdx-panel" data-codex-panel="statuses">
+            <div className="w-curio-head">
+              <h3 className="w-panel-title">Statuses</h3>
+              <Link className="w-panel-link" to="/codex?tab=reference">All <ArrowRight size={12} aria-hidden="true" /></Link>
             </div>
             <div className="w-status-row">
               {statuses.map((status) => (
@@ -801,4 +761,3 @@ export function CodexGallery({
     </section>
   );
 }
-

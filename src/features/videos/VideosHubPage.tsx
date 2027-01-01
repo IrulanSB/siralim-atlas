@@ -27,8 +27,8 @@ export function VideosHubView({
 }: VideosHubViewProps) {
   const sorted = useMemo(() => sortVideosNewest(videos), [videos]);
   const counts = useMemo(() => videoCategoryCounts(sorted), [sorted]);
-  const shelves = useMemo(() => hubVideoShelves(sorted), [sorted]);
   const featured = useMemo(() => featuredVideo(sorted), [sorted]);
+  const shelves = useMemo(() => hubVideoShelves(sorted, featured?.id ?? null), [sorted, featured]);
   const activeMeta = activeCategory ? VIDEO_CATEGORIES.find((cat) => cat.id === activeCategory) ?? null : null;
   const filtered = useMemo(() => filterVideosByCategory(sorted, activeCategory), [sorted, activeCategory]);
   const ready = status === 'ready';
@@ -44,16 +44,7 @@ export function VideosHubView({
     >
       <div className="videos-wrap">
         <header className="videos-hero">
-          <div className="videos-hero-copy">
-            <p className="obs-kicker">Community videos</p>
-            <h1 className="videos-hero-title">Videos</h1>
-            <p className="videos-hero-desc">
-              Guides, build showcases, runs, news and community picks for Siralim Ultimate.
-            </p>
-            <p className="videos-hero-note" data-videos-curator-note>
-              Curated from the Siralim Ultimate community on YouTube.
-            </p>
-          </div>
+          <h1 className="videos-hero-title">Videos</h1>
           {source === 'fallback' ? (
             <span className="videos-fallback-badge" data-videos-fallback-badge>Curated fallback</span>
           ) : null}
@@ -123,13 +114,7 @@ export function VideosHubView({
         {ready && sorted.length > 0 && activeCategory ? (
           <section className="videos-shelf" data-video-shelf={activeCategory}>
             <div className="videos-shelf-head">
-              <div>
-                <p className="obs-kicker">Category</p>
-                <h2 className="videos-shelf-title" id="videos-category-title">{activeLabel}</h2>
-                {activeMeta?.description ? (
-                  <p className="videos-shelf-desc">{activeMeta.description}</p>
-                ) : null}
-              </div>
+              <h2 className="videos-shelf-title" id="videos-category-title">{activeLabel}</h2>
               <Link className="videos-shelf-all" to="/videos" data-videos-show-all>
                 All videos <ArrowRight size={12} aria-hidden="true" />
               </Link>
@@ -153,10 +138,7 @@ export function VideosHubView({
             {featured ? (
               <section className="videos-featured" data-videos-featured aria-labelledby="videos-featured-title">
                 <div className="videos-block-head">
-                  <div>
-                    <p className="obs-kicker">Featured · Newest</p>
-                    <h2 className="videos-block-title" id="videos-featured-title">Latest video</h2>
-                  </div>
+                  <h2 className="videos-block-title" id="videos-featured-title">Featured</h2>
                 </div>
                 <VideoCard video={featured} variant="featured" headingLevel={3} />
               </section>
@@ -169,10 +151,7 @@ export function VideosHubView({
                 aria-labelledby={`videos-shelf-${shelf.category}`}
               >
                 <div className="videos-shelf-head">
-                  <div>
-                    <h2 className="videos-shelf-title" id={`videos-shelf-${shelf.category}`}>{shelf.label}</h2>
-                    <p className="videos-shelf-desc">{shelf.description}</p>
-                  </div>
+                  <h2 className="videos-shelf-title" id={`videos-shelf-${shelf.category}`}>{shelf.label}</h2>
                   <Link
                     className="videos-shelf-all"
                     to={`/videos?category=${shelf.category}`}
@@ -181,7 +160,7 @@ export function VideosHubView({
                     All {shelf.total} <ArrowRight size={12} aria-hidden="true" />
                   </Link>
                 </div>
-                <div className="videos-grid">
+                <div className={`videos-grid${shelf.videos.length <= 3 ? ' videos-grid--few' : ''}`}>
                   {shelf.videos.map((video) => <VideoCard key={video.id} video={video} />)}
                 </div>
               </section>

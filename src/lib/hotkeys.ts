@@ -216,8 +216,20 @@ function resolveDoc(doc?: Document | null): Document | null {
 }
 
 function isVisibleOverlayElement(el: Element): boolean {
-  if (!(el instanceof HTMLElement)) return false;
+  if (!el || typeof el.getClientRects !== 'function' || typeof el.closest !== 'function') return false;
   if (el.closest('.is-closing')) return false;
+  // Closed <details> content (e.g. the collapsed mobile tabs menu) still reports layout boxes in
+  // Chromium, so a hidden menu inside it must never count as open.
+  if (el.closest('details:not([open])')) return false;
+  // Render-tree check: excludes display:none / content-visibility:hidden subtrees and (with
+  // visibilityProperty) visibility:hidden overlays while still accepting positioned portals.
+  const probe = el as Element & { checkVisibility?: (options?: { visibilityProperty?: boolean }) => boolean };
+  if (typeof probe.checkVisibility === 'function') {
+    if (!probe.checkVisibility({ visibilityProperty: true })) return false;
+  } else if (typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+  }
   return el.getClientRects().length > 0;
 }
 

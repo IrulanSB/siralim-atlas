@@ -6,7 +6,7 @@ import { createEmptyBuild, createEmptySlot } from './build';
 import { contextMenuEdgeIndex, contextMenuEnabledIndexes, contextMenuNextIndex, menuItem, menuSeparator, menuSubmenu, spatialNeighbor } from './contextMenu';
 import type { BoxRect, ContextMenuEntry } from './contextMenu';
 import {
-  GLOBAL_SHORTCUT_DEFS, detectModKey, formatShortcut, isContextMenuKey, isEscapeKeyEvent,
+  GLOBAL_SHORTCUT_DEFS, detectModKey, formatShortcut, hasOpenMenu, isContextMenuKey, isEscapeKeyEvent,
   isTypingDescriptor, matchGlobalHotkey,
 } from './hotkeys';
 import type { HotkeyContext, HotkeyEventLike } from './hotkeys';
@@ -301,6 +301,31 @@ describe('hotkeys, typing targets, context menu and spatial grid', () => {
     ]) {
       expect(isTypingDescriptor(notTyping)).toBe(false);
     }
+  });
+
+  it('ignores hidden or closed-details role=menu elements when probing open menus', () => {
+    const menuEl = (opts: { rects?: number; closedDetails?: boolean; closing?: boolean; visible?: boolean }) => ({
+      closest(selector: string) {
+        if (selector === '.is-closing') return opts.closing ? {} : null;
+        if (selector === 'details:not([open])') return opts.closedDetails ? {} : null;
+        return null;
+      },
+      getClientRects: () => ({ length: opts.rects ?? 0 }),
+      checkVisibility: () => opts.visible ?? true,
+    });
+    const docOf = (els: unknown[]) => ({ querySelectorAll: () => els }) as unknown as Document;
+    expect(hasOpenMenu(docOf([]))).toBe(false);
+    // Closed mobile tabs <details> still lays out its role="menu" box in Chromium; it is not open.
+    expect(hasOpenMenu(docOf([menuEl({ rects: 1, closedDetails: true, visible: false })]))).toBe(false);
+    expect(hasOpenMenu(docOf([menuEl({ rects: 1, closedDetails: true, visible: true })]))).toBe(false);
+    expect(hasOpenMenu(docOf([menuEl({ rects: 1, visible: false })]))).toBe(false);
+    expect(hasOpenMenu(docOf([menuEl({ rects: 1, closing: true })]))).toBe(false);
+    expect(hasOpenMenu(docOf([menuEl({ rects: 0 })]))).toBe(false);
+    // A real open menu is still detected so menu keyboard guards keep working.
+    expect(hasOpenMenu(docOf([menuEl({ rects: 1, visible: true })]))).toBe(true);
+    const menuContext = ctx({ menuOpen: hasOpenMenu(docOf([menuEl({ rects: 1, closedDetails: true, visible: false })])) });
+    expect(matchGlobalHotkey(ev({ key: '?', shiftKey: true }), menuContext)).toBe('shortcuts');
+    expect(matchGlobalHotkey(ev({ key: '?', shiftKey: true }), ctx({ menuOpen: true }))).toBeNull();
   });
 
   it('navigates context menus with wrap, edges and disabled entries, and moves spatially in a box grid', () => {

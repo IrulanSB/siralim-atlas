@@ -86,8 +86,20 @@ const watchProps = (overrides: Partial<Parameters<typeof VideoWatchView>[0]> = {
    ========================================================================== */
 
 describe('video model (newest sort, shelves, deep links, related)', () => {
-  it('features the newest video by recordedOn, otherwise addedAt, with stable tie-breaks', () => {
+  it('features the most recently added video (addedAt desc, recordedOn tie-break) with stable tie-breaks', () => {
     expect(featuredVideo(VIDEOS)?.id).toBe('buildAA0004');
+    // A later addedAt wins even when its recorded date is older.
+    const addedLater = [
+      vid({ id: 'addedAA0001', title: 'Added Newer', recordedOn: '2023-01-01', addedAt: T(2025, 7, 1) }),
+      vid({ id: 'recorded001', title: 'Recorded Newer', recordedOn: '2025-06-30', addedAt: T(2025, 1, 1) }),
+    ];
+    expect(featuredVideo(addedLater)?.id).toBe('addedAA0001');
+    // Same addedAt falls back to recordedOn desc.
+    const recordedTie = [
+      vid({ id: 'recordedA01', title: 'Old Recording', recordedOn: '2024-01-01', addedAt: T(2025, 5, 5) }),
+      vid({ id: 'recordedB01', title: 'New Recording', recordedOn: '2025-09-09', addedAt: T(2025, 5, 5) }),
+    ];
+    expect(featuredVideo(recordedTie)?.id).toBe('recordedB01');
     const addedOnly = [
       vid({ id: 'addedAA0001', title: 'Added Newer', recordedOn: null, addedAt: T(2025, 7, 1) }),
       vid({ id: 'recorded001', title: 'Recorded Older', recordedOn: '2025-06-30', addedAt: T(2025, 1, 1) }),
@@ -104,6 +116,23 @@ describe('video model (newest sort, shelves, deep links, related)', () => {
     expect(VIDEOS[0].id).toBe('guideAA0001');
   });
 
+  it('promotes a newly added video (later addedAt) to Featured and keeps it in shelves once it is not Featured', () => {
+    const newer = vid({ id: 'newestAA001', title: 'Brand New Run', category: 'runs', recordedOn: '2024-01-01', addedAt: T(2026, 1, 1) });
+    const withNew = [...VIDEOS, newer];
+    expect(featuredVideo(withNew)?.id).toBe('newestAA001');
+    const home = homeVideoShelves(withNew);
+    expect(home.find((shelf) => shelf.category === 'runs')?.total).toBe(2);
+    expect(home.find((shelf) => shelf.category === 'runs')?.videos.some((video) => video.id === 'newestAA001')).toBe(false);
+    // Once an even newer video is Featured, the previous addition shows in its category shelf first.
+    const evenNewer = vid({ id: 'newestBB002', title: 'Even Newer Guide', category: 'guides', recordedOn: '2024-02-01', addedAt: T(2026, 2, 1) });
+    const withTwo = [...withNew, evenNewer];
+    expect(featuredVideo(withTwo)?.id).toBe('newestBB002');
+    const runsShelf = homeVideoShelves(withTwo).find((shelf) => shelf.category === 'runs');
+    expect(runsShelf?.videos[0]?.id).toBe('newestAA001');
+    // Category-filtered results include the newest added video too.
+    expect(filterVideosByCategory(withTwo, 'runs')[0].id).toBe('newestAA001');
+  });
+
   it('parses ?category= deep links strictly and falls back to All', () => {
     expect(VIDEO_CATEGORIES.map((category) => category.id)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
     expect(parseVideoCategory('builds')).toBe('builds');
@@ -115,30 +144,54 @@ describe('video model (newest sort, shelves, deep links, related)', () => {
     expect(parseVideoCategory(undefined)).toBeNull();
   });
 
-  it('builds canonical category shelves capped at 3/4 on the homepage and all/4 on the hub', () => {
+  it('builds all 5 homepage shelves (featured excluded, empty kept) and hub shelves (featured excluded, no descriptions)', () => {
     const counts = videoCategoryCounts(VIDEOS);
     expect(counts).toEqual({ guides: 3, builds: 2, runs: 1, news: 1, community: 1 });
 
     const home = homeVideoShelves(VIDEOS);
-    expect(home.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs']);
-    expect(home.map((shelf) => shelf.total)).toEqual([3, 2, 1]);
+    expect(home.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
+    expect(home.map((shelf) => shelf.total)).toEqual([3, 2, 1, 1, 1]);
     expect(home[0].videos.map((video) => video.id)).toEqual(['guideCC0003', 'guideBB0002', 'guideAA0001']);
     expect(home[0].label).toBe('Guides');
+    expect(home.every((shelf) => !('description' in shelf))).toBe(true);
+    // Featured (buildAA0004) is excluded from its builds shelf; total still reports the category count.
+    const homeBuilds = home.find((shelf) => shelf.category === 'builds')!;
+    expect(homeBuilds.total).toBe(2);
+    expect(homeBuilds.videos.map((video) => video.id)).toEqual(['buildBB0005']);
+    const homeCardIds = [featuredVideo(VIDEOS)!.id, ...home.flatMap((shelf) => shelf.videos.map((video) => video.id))];
+    expect(new Set(homeCardIds).size).toBe(VIDEOS.length);
+
+    // Empty categories stay present on the homepage with an empty list.
+    const onlyGuides = VIDEOS.filter((video) => video.category === 'guides');
+    const emptyShelves = homeVideoShelves(onlyGuides);
+    expect(emptyShelves).toHaveLength(5);
+    expect(emptyShelves.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
+    expect(featuredVideo(onlyGuides)?.id).toBe('guideCC0003');
+    expect(emptyShelves[0].videos.map((video) => video.id)).toEqual(['guideBB0002', 'guideAA0001']);
+    expect(emptyShelves.slice(1).every((shelf) => shelf.videos.length === 0 && shelf.total === 0)).toBe(true);
 
     const manyGuides = Array.from({ length: 6 }, (_, i) => vid({
       id: `guideZZ000${i}`, title: `Guide ${i}`, category: 'guides', recordedOn: `2025-01-0${i + 1}`,
     }));
     const capped = homeVideoShelves(manyGuides);
-    expect(capped).toHaveLength(1);
+    expect(capped).toHaveLength(5);
     expect(capped[0].total).toBe(6);
+    // One of the six is Featured (guideZZ0005 by recordedOn tie-break), leaving four shelf cards + one featured.
     expect(capped[0].videos).toHaveLength(4);
     expect(capped[0].videos.map((video) => video.id)).toEqual([
-      'guideZZ0005', 'guideZZ0004', 'guideZZ0003', 'guideZZ0002',
+      'guideZZ0004', 'guideZZ0003', 'guideZZ0002', 'guideZZ0001',
     ]);
+    expect(featuredVideo(manyGuides)?.id).toBe('guideZZ0005');
 
     const hub = hubVideoShelves(VIDEOS);
     expect(hub.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
+    expect(hub.every((shelf) => !('description' in shelf))).toBe(true);
+    const hubBuilds = hub.find((shelf) => shelf.category === 'builds')!;
+    expect(hubBuilds.videos.map((video) => video.id)).toEqual(['buildBB0005']);
     expect(categoryShelves([], {})).toEqual([]);
+    // Hub skips categories that only contained the Featured video.
+    expect(hubVideoShelves(onlyGuides).map((shelf) => shelf.category)).toEqual(['guides']);
+    expect(hubVideoShelves(onlyGuides)[0].videos.map((video) => video.id)).toEqual(['guideBB0002', 'guideAA0001']);
   });
 
   it('filters by category and keeps related same-category videos excluding the current one', () => {
@@ -202,13 +255,16 @@ describe('inline video player (thumbnail → youtube-nocookie iframe after click
     expect(html).toContain('Builds &amp; Combos');
     expect(html).toContain('href="/videos/watch/buildAA0004"');
     expect(html).toContain('data-video-title-link');
-    expect(html).toContain('data-video-details');
-    expect(html).toContain('Watch page');
+    expect(html).toContain('data-video-featured-chip');
+    expect(html).toContain('Featured');
+    expect(html).not.toContain('data-video-details');
+    expect(html).not.toContain('Watch page');
+    expect(html).not.toContain('data-video-desc');
+    expect(html).not.toContain('A practical Siralim Ultimate walkthrough for testing.');
     expect(html).toContain('data-video-creator');
     expect(html).toContain('Atlas Tester');
     expect(html).toContain('data-video-date');
     expect(html).toContain('Jun 20, 2025');
-    expect(html).toContain('data-video-desc');
     expect(html).not.toContain('<iframe');
     expect(html).not.toContain('youtube-nocookie.com');
     expect(html).not.toMatch(/\stitle=/);
@@ -297,15 +353,20 @@ describe('inline video player (thumbnail → youtube-nocookie iframe after click
    ========================================================================== */
 
 describe('Videos hub (filters, deep link, featured newest, shelves, honest states)', () => {
-  it('renders the hero, curator note, counted filter chips, featured newest and all category shelves', () => {
+  it('renders a quiet hero, counted filter chips, featured newest (excluded from shelves) and all category shelves without descriptions', () => {
     const html = render(createElement(VideosHubView, hubProps()));
     expect(html).toContain('data-videos-hub');
     expect(html).toContain('data-videos-status="ready"');
     expect(html).toContain('data-videos-source="live"');
     expect(html).toContain('data-videos-filter="all"');
     expect(html).toContain('<h1 class="videos-hero-title">Videos</h1>');
-    expect(html).toContain('Curated from the Siralim Ultimate community on YouTube.');
-    expect(html).toContain('data-videos-curator-note');
+    // Editorial kicker/description/curator note are removed.
+    expect(html).not.toContain('data-videos-curator-note');
+    expect(html).not.toContain('Curated from the Siralim Ultimate community on YouTube.');
+    expect(html).not.toContain('Guides, build showcases, runs, news and community picks for Siralim Ultimate.');
+    expect(html).not.toContain('videos-hero-desc');
+    expect(html).not.toContain('Community videos');
+    expect(html).not.toContain('obs-kicker');
     expect(html).not.toContain('Curated fallback');
     // Filter chips: All + canonical category order with honest counts + deep links.
     expect(html).toContain('data-video-filter="all"');
@@ -325,7 +386,7 @@ describe('Videos hub (filters, deep link, featured newest, shelves, honest state
     expect(buildsChip).toContain('Builds &amp; Combos');
     expect(buildsChip).toContain('>2<');
 
-    // Featured newest card (Builds Newest) before shelves, never duplicated shelves excluded.
+    // Featured newest-added card (Builds Newest) before shelves, never duplicated in its shelf.
     expect(html).toContain('data-videos-featured');
     const featuredStart = html.indexOf('data-videos-featured');
     const firstShelf = html.indexOf('data-video-shelf="guides"');
@@ -334,21 +395,38 @@ describe('Videos hub (filters, deep link, featured newest, shelves, honest state
     const featuredHtml = html.slice(featuredStart, firstShelf);
     expect(featuredHtml).toContain('data-video-card="buildAA0004"');
     expect(featuredHtml).toContain('Builds Newest');
-    expect(featuredHtml).toContain('Featured · Newest');
+    expect(featuredHtml).toContain('<h2 class="videos-block-title" id="videos-featured-title">Featured</h2>');
+    expect(featuredHtml).toContain('data-video-featured-chip');
+    expect(featuredHtml).not.toContain('Featured · Newest');
     expect(featuredHtml).not.toContain('<iframe');
+    expect(featuredHtml).not.toContain('data-video-desc');
+    expect(featuredHtml).not.toContain('Watch page');
 
-    // All five non-empty shelves in canonical order with All N links; cards capped at 4.
+    // All five shelves in canonical order with All N links; cards capped at 4; no descriptions.
     const shelfOrder = [...html.matchAll(/data-video-shelf="([a-z]+)"/g)].map((m) => m[1]);
     expect(shelfOrder).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
     for (const category of VIDEO_CATEGORIES) {
       expect(html).toContain(`data-video-shelf-all="${category.id}"`);
     }
+    expect(html).not.toContain('videos-shelf-desc');
+    expect(html).not.toContain('Build showcases, team compositions and combos.');
+    expect(html).not.toContain('Challenge runs, boss fights and deep realm dives.');
+    expect(html).not.toContain('Walkthroughs, mechanics explainers and practical tips.');
     expect(html).toContain('All 3');
+    expect(html).toContain('All 2');
     const guidesShelf = html.slice(html.indexOf('data-video-shelf="guides"'), html.indexOf('data-video-shelf="builds"'));
     expect((guidesShelf.match(/data-video-card="/g) ?? []).length).toBe(3);
     expect(guidesShelf).toContain('data-video-card="guideCC0003"');
     const buildsShelf = html.slice(html.indexOf('data-video-shelf="builds"'), html.indexOf('data-video-shelf="runs"'));
-    expect((buildsShelf.match(/data-video-card="/g) ?? []).length).toBe(2);
+    expect((buildsShelf.match(/data-video-card="/g) ?? []).length).toBe(1);
+    expect(buildsShelf).toContain('data-video-card="buildBB0005"');
+    expect(buildsShelf).not.toContain('data-video-card="buildAA0004"');
+    // Every video appears once: featured + one shelf card each for the other seven videos.
+    const cardIds = [...html.matchAll(/data-video-card="([^"]+)"/g)].map((m) => m[1]);
+    expect(cardIds).toHaveLength(8);
+    expect(new Set(cardIds).size).toBe(8);
+    expect(html).not.toContain('Watch page');
+    expect(html).not.toContain('data-video-details');
     expect(html).not.toMatch(/\stitle=/);
     expect(html).not.toContain('<form');
     expect(html).not.toContain('<iframe');
@@ -362,7 +440,9 @@ describe('Videos hub (filters, deep link, featured newest, shelves, honest state
     expect(builds).toContain('data-videos-results');
     expect(builds).toContain('data-video-shelf="builds"');
     expect(builds).toContain('Builds &amp; Combos');
-    expect(builds).toContain('Build showcases, team compositions and combos.');
+    expect(builds).not.toContain('Build showcases, team compositions and combos.');
+    expect(builds).not.toContain('videos-shelf-desc');
+    expect(builds).not.toContain('obs-kicker');
     const activeChip = /<a[^>]*data-video-filter="builds"[^>]*>[\s\S]*?<\/a>/.exec(builds)?.[0] ?? '';
     expect(activeChip).toContain('is-active');
     expect(activeChip).toContain('aria-current="true"');
@@ -427,6 +507,16 @@ describe('Videos hub (filters, deep link, featured newest, shelves, honest state
     expect(empty).toContain('href="/"');
     expect(empty).not.toContain('data-videos-featured');
     expect(empty).not.toContain('data-video-shelf=');
+
+    // A successful empty live feed stays live/empty (no fallback resurrection, no fallback badge).
+    const liveEmpty = render(createElement(VideosHubView, hubProps({ videos: [], source: 'live' })));
+    expect(liveEmpty).toContain('data-videos-source="live"');
+    expect(liveEmpty).toContain('data-videos-empty');
+    expect(liveEmpty).toContain('No videos yet');
+    expect(liveEmpty).not.toContain('data-videos-fallback-badge');
+    expect(liveEmpty).not.toContain('data-videos-fallback-note');
+    expect(liveEmpty).not.toContain('Curated fallback');
+    expect(liveEmpty).not.toContain('data-video-card=');
   });
 
   it('reads ?category= deep links through useSearchParams with invalid values falling back to All', () => {

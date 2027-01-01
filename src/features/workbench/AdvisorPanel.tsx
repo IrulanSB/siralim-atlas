@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Info, RotateCcw, ShieldCheck, Sparkles, Wrench, X,
 } from 'lucide-react';
@@ -30,6 +30,9 @@ import { applyAdviceFix } from '../../lib/advisor/fixes';
 import {
   adviceCoverage, adviceFactChips, adviceMetrics, advicePrimaryAction, type AdviceMetricChip,
 } from '../../lib/advisor/insights';
+import {
+  adviceRowMetric, briefAdviceReason, buildAdvisorTriage, type AdvisorTriageGroup,
+} from '../../lib/advisor/triage';
 import {
   adviceScopeCounts, clearDismissedAdvice, dismissAdviceHash, filterAdviceItems, loadAdvisorPrefs,
   loadDismissedAdvice, pruneDismissedAdvice, undismissAdviceHash,
@@ -457,9 +460,14 @@ const CONFIDENCE_LABEL: Record<AdviceItem['confidence'], string> = {
   measured: 'Measured',
 };
 
+const CATEGORY_SHORT: Record<AdvisorCategory, string> = {
+  fix: 'Fix',
+  improve: 'Improve',
+  verify: 'Verify',
+};
+
 function scopeLabel(item: AdviceItem): string {
   if (item.scope === 'slot' && item.slotIndex != null) return `Slot ${String(item.slotIndex + 1).padStart(2, '0')}`;
-  if (item.scope === 'team') return 'Build';
   return 'Build';
 }
 
@@ -473,6 +481,11 @@ function pickerLabel(action: Extract<AdviceAction, { kind: 'picker' }>): string 
   if (p.kind === 'gemProp') return `Gem ${p.gemIndex != null ? p.gemIndex + 1 : '?'} property`;
   if (p.kind === 'creature') return `Slot ${p.slotIndex + 1}`;
   return p.kind;
+}
+
+function CategoryIcon({ category, size = 13 }: { category: AdvisorCategory; size?: number }) {
+  const Icon = category === 'fix' ? Wrench : category === 'improve' ? Sparkles : AlertTriangle;
+  return <Icon size={size} aria-hidden="true" />;
 }
 
 function MetricBar({ metric }: { metric: AdviceMetricChip }) {
@@ -505,6 +518,364 @@ function CoverageBar({ item }: { item: AdviceItem }) {
       </span>
       <span className="adv-cov-value">{bar.exactPct + bar.approxPct}% modeled</span>
     </div>
+  );
+}
+
+function actionButtonClass(action: AdviceAction, isPrimary: boolean): string {
+  if (action.kind === 'apply-fix') {
+    return `btn btn-sm ${isPrimary || action.primary ? 'btn-primary' : 'btn-secondary'}`;
+  }
+  if (action.kind === 'picker') {
+    return `btn btn-sm ${isPrimary || action.primary ? 'btn-gold' : 'btn-secondary'}`;
+  }
+  return `btn btn-sm btn-ghost${isPrimary || action.primary ? ' adv-action-primary' : ''}`;
+}
+
+function ActionButton({ item, action, isPrimary, onAction }: {
+  item: AdviceItem;
+  action: AdviceAction;
+  isPrimary: boolean;
+  onAction: (item: AdviceItem, action: AdviceAction) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`${actionButtonClass(action, isPrimary)} adv-action`}
+      data-action-kind={action.kind}
+      data-action-primary={isPrimary ? 'true' : undefined}
+      onClick={() => onAction(item, action)}
+    >
+      {action.label}
+      {action.kind === 'picker' ? <span className="sr-only"> — open picker: {pickerLabel(action)}</span> : null}
+      {action.kind === 'picker' && <ArrowRight size={12} aria-hidden="true" />}
+    </button>
+  );
+}
+
+function AdviceEvidenceBody({ item }: { item: AdviceItem }) {
+  const bench = item.evidence.benchmark;
+  const costs = item.evidence.costs ?? [];
+  const facts = item.evidence.facts ?? [];
+  const rules = item.evidence.rules ?? [];
+  const picks = item.evidence.pickIds ?? [];
+  return (
+    <>
+      {bench && (
+        <div className="adv-why-bench">
+          <strong>{bench.name}</strong>
+          {bench.settings && <span>{bench.settings}</span>}
+          {bench.summary && <span>{bench.summary}</span>}
+          {bench.stale && <em>Settings differ from this result — rerun for current settings.</em>}
+        </div>
+      )}
+      {item.evidence.coverage && (
+        <p className="adv-why-line">
+          <span className="adv-why-label">Coverage</span> {coverageText(item.evidence.coverage)}
+        </p>
+      )}
+      {costs.length > 0 && (
+        <ul className="adv-why-list">
+          {costs.map((c, i) => (
+            <li key={`cost-${i}`}>
+              <span className="adv-why-label">Cost</span> {c.label}
+              {c.amount != null ? ` — ${c.amount.toLocaleString('en-US')} ${c.currency ?? ''}`.trimEnd() : ''}
+            </li>
+          ))}
+        </ul>
+      )}
+      {facts.length > 0 && (
+        <ul className="adv-why-list">
+          {facts.slice(0, 12).map((f, i) => <li key={`fact-${i}`}>{f}</li>)}
+        </ul>
+      )}
+      {rules.length > 0 && (
+        <ul className="adv-why-list adv-why-rules">
+          {rules.map((r, i) => <li key={`rule-${i}`}>{r}</li>)}
+        </ul>
+      )}
+      {item.evidence.assumptionIds && item.evidence.assumptionIds.length > 0 && (
+        <div className="adv-why-assumptions">
+          <span className="adv-why-label">Assumptions</span>
+          <ul>
+            {item.evidence.assumptionIds.map((id) => {
+              const entry = assumptionById(id);
+              return (
+                <li key={id}>
+                  <code>{id}</code>
+                  <span>{entry?.headline ?? entry?.text ?? 'Unregistered assumption id'}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {picks.length > 0 && (
+        <p className="adv-why-line adv-why-picks">
+          <span className="adv-why-label">Picks</span> {picks.join(' · ')}
+        </p>
+      )}
+    </>
+  );
+}
+
+function AdviceDetailsBody({ item, isStale, actions, primary, onAction, actionsKicker, showTitle = false }: {
+  item: AdviceItem;
+  isStale: boolean;
+  actions: AdviceAction[];
+  primary: AdviceAction | null;
+  onAction: (item: AdviceItem, action: AdviceAction) => void;
+  actionsKicker?: string;
+  showTitle?: boolean;
+}) {
+  const kicker = actionsKicker ?? (item.category === 'verify' ? 'Next step' : 'Fix');
+  return (
+    <>
+      {showTitle && <div className="adv-details-title">{item.title}</div>}
+      <div className="adv-why-visible">
+        <span className="adv-kicker">Why</span>
+        <p className="adv-reason">{item.reason}</p>
+      </div>
+      {isStale && (
+        <p className="adv-why-line">
+          <span className="adv-why-label">Stale</span> Settings differ from this result — rerun for current settings.
+        </p>
+      )}
+      <CoverageBar item={item} />
+      <AdviceEvidenceBody item={item} />
+      {actions.length > 0 && (
+        <div className="adv-fix">
+          <span className="adv-kicker">{kicker}</span>
+          <div className="adv-actions">
+            {actions.map((action) => (
+              <ActionButton
+                key={action.id}
+                item={item}
+                action={action}
+                isPrimary={primary?.id === action.id}
+                onAction={onAction}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function TopAdviceCard({ item, available, primary, stale, onAction, onDismiss }: {
+  item: AdviceItem;
+  available: AdviceAction[];
+  primary: AdviceAction | null;
+  stale: boolean;
+  onAction: (item: AdviceItem, action: AdviceAction) => void;
+  onDismiss: (item: AdviceItem) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const metrics = adviceMetrics(item).slice(0, 2);
+  const factChips = metrics.length > 0 ? [] : adviceFactChips(item).slice(0, 3);
+  const extraActions = available.filter((action) => action.id !== primary?.id);
+  return (
+    <li
+      className={`adv-card is-${item.category} is-priority-${item.priority}`}
+      data-advice-id={item.id}
+      data-advice-category={item.category}
+      data-advice-confidence={item.confidence}
+      data-advice-priority={item.priority}
+      data-evidence-hash={item.evidenceHash}
+      data-advisor-top="true"
+    >
+      <span className={`adv-card-icon is-${item.category}`} aria-hidden="true">
+        <CategoryIcon category={item.category} size={14} />
+      </span>
+      <div className="adv-card-main">
+        <div className="adv-card-head">
+          <span className={`adv-sev-dot is-${item.priority}`} aria-hidden="true" />
+          <span className={`adv-cat-tag is-${item.category}`}>{CATEGORY_SHORT[item.category]}</span>
+          <span className="adv-scope-tag">{scopeLabel(item)}</span>
+          <span className={`adv-conf is-${item.confidence}`}>{CONFIDENCE_LABEL[item.confidence]}</span>
+          {stale && <span className="adv-stale">Stale</span>}
+          <span className={`adv-sev-text is-${item.priority}`}>{ADVICE_PRIORITY_LABELS[item.priority]}</span>
+        </div>
+        <div className="adv-title">{item.title}</div>
+        <p className="adv-card-summary">{briefAdviceReason(item.reason)}</p>
+        {(metrics.length > 0 || factChips.length > 0) && (
+          <div className="adv-metrics" aria-label="Key evidence">
+            {metrics.map((m) => <MetricBar key={m.key} metric={m} />)}
+            {factChips.length > 0 && (
+              <div className="adv-fact-chips">
+                {factChips.map((chip) => (
+                  <span className={`adv-fact-chip${chip.tone === 'bad' ? ' is-bad' : ''}`} key={chip.key}>
+                    <em>{chip.label}</em><strong>{chip.value}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="adv-card-actions">
+          {primary && <ActionButton item={item} action={primary} isPrimary onAction={onAction} />}
+          <button
+            type="button"
+            className="adv-details-toggle"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <ChevronRight size={12} className="adv-chev" aria-hidden="true" />
+            {open ? 'Hide details' : 'Expand details'}
+          </button>
+        </div>
+        <div id={panelId} className="adv-details-panel" hidden={!open}>
+          <AdviceDetailsBody
+            item={item}
+            isStale={stale}
+            actions={extraActions}
+            primary={primary}
+            onAction={onAction}
+            actionsKicker="More actions"
+          />
+        </div>
+      </div>
+      <button
+        type="button"
+        className="adv-dismiss"
+        aria-label={`Dismiss advice: ${item.title}`}
+        onClick={() => onDismiss(item)}
+      >
+        <X size={13} aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+function CompactAdviceRow({ item, available, primary, stale, onAction, onDismiss }: {
+  item: AdviceItem;
+  available: AdviceAction[];
+  primary: AdviceAction | null;
+  stale: boolean;
+  onAction: (item: AdviceItem, action: AdviceAction) => void;
+  onDismiss: (item: AdviceItem) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const metric = adviceRowMetric(item);
+  return (
+    <li
+      className={`adv-row is-${item.category} is-priority-${item.priority}`}
+      data-advice-id={item.id}
+      data-advice-category={item.category}
+      data-advice-confidence={item.confidence}
+      data-advice-priority={item.priority}
+      data-evidence-hash={item.evidenceHash}
+      data-advisor-row="true"
+    >
+      <div className="adv-row-line">
+        <span className={`adv-sev-dot is-${item.priority}`} aria-hidden="true" />
+        <button
+          type="button"
+          className="adv-row-main"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`${item.title} — ${open ? 'hide' : 'show'} details`}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className={`adv-row-ico is-${item.category}`} aria-hidden="true">
+            <CategoryIcon category={item.category} size={12} />
+          </span>
+          <span className="adv-row-title">{item.title}</span>
+          <span className="adv-scope-tag">{scopeLabel(item)}</span>
+          {metric && (
+            <span className="adv-row-metric">
+              <em>{metric.label}</em><strong>{metric.value}</strong>
+            </span>
+          )}
+          {stale && <span className="adv-stale">Stale</span>}
+          <ChevronRight size={12} className="adv-chev" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="adv-dismiss adv-row-dismiss"
+          aria-label={`Dismiss advice: ${item.title}`}
+          onClick={() => onDismiss(item)}
+        >
+          <X size={12} aria-hidden="true" />
+        </button>
+      </div>
+      <div id={panelId} className="adv-row-details" hidden={!open}>
+        <AdviceDetailsBody
+          item={item}
+          isStale={stale}
+          actions={available}
+          primary={primary}
+          onAction={onAction}
+          showTitle
+        />
+      </div>
+    </li>
+  );
+}
+
+function AdviceGroupEntry({ group, actionAvailable, onAction, onDismiss, fingerprint }: {
+  group: AdvisorTriageGroup;
+  actionAvailable: (action: AdviceAction) => boolean;
+  onAction: (item: AdviceItem, action: AdviceAction) => void;
+  onDismiss: (item: AdviceItem) => void;
+  fingerprint: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <li
+      className={`adv-group-card is-${group.category} is-priority-${group.priority}`}
+      data-advisor-group="true"
+      data-advice-template={group.templateId}
+      data-advice-category={group.category}
+      data-advice-priority={group.priority}
+      data-advice-confidence={group.confidence}
+      data-advisor-group-count={group.items.length}
+    >
+      <div className="adv-group-line">
+        <span className={`adv-sev-dot is-${group.priority}`} aria-hidden="true" />
+        <button
+          type="button"
+          className="adv-group-toggle"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`${group.label} — ${group.items.length} item${group.items.length === 1 ? '' : 's'}, ${ADVICE_PRIORITY_LABELS[group.priority]} priority; ${open ? 'hide' : 'show'}`}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className={`adv-group-ico is-${group.category}`} aria-hidden="true">
+            <CategoryIcon category={group.category} size={13} />
+          </span>
+          <span className="adv-group-label">{group.label}</span>
+          <span className="adv-group-count">×{group.items.length}</span>
+          <span className="adv-group-conf">{CONFIDENCE_LABEL[group.confidence]}</span>
+          <ChevronRight size={13} className="adv-chev" aria-hidden="true" />
+        </button>
+      </div>
+      <div id={panelId} className="adv-group-panel" hidden={!open}>
+        <ul className="adv-list adv-group-items" data-advisor-group-items="true">
+          {group.items.map((item) => {
+            const available = item.actions.filter(actionAvailable);
+            const primary = advicePrimaryAction(item, actionAvailable);
+            const stale = item.confidence === 'measured'
+              && measuredAdviceIsStale(item, { buildFingerprint: fingerprint });
+            return (
+              <CompactAdviceRow
+                key={item.id}
+                item={item}
+                available={available}
+                primary={primary}
+                stale={stale}
+                onAction={onAction}
+                onDismiss={onDismiss}
+              />
+            );
+          })}
+        </ul>
+      </div>
+    </li>
   );
 }
 
@@ -619,7 +990,11 @@ export function AdvisorPanelView({
     return null;
   }, [items]);
 
-  const priorityTotal = Math.max(1, counts.high + counts.medium + counts.low);
+  const triage = useMemo(() => buildAdvisorTriage(shown), [shown]);
+  const moreCount = useMemo(
+    () => triage.entries.reduce((sum, entry) => sum + (entry.kind === 'group' ? entry.items.length : 1), 0),
+    [triage],
+  );
 
   const handleDismiss = (item: AdviceItem) => {
     dismiss(item.id);
@@ -676,18 +1051,18 @@ export function AdvisorPanelView({
     setHighOnly(false);
   };
 
-  const visibleCategories = ADVICE_CATEGORY_ORDER.filter((cat) => !hiddenCategories.includes(cat));
   const filledSlots = build.party.filter((s) => !!s.creatureId).length;
   const partySize = report.profile?.partySize ?? 6;
   const specName = report.profile?.spec?.name ?? 'No specialization';
   const profileCoveragePct = report.profile?.coverage?.modeledPct ?? 0;
+  const modeledCount = counts.byConfidence.rules + counts.byConfidence.modeled + counts.byConfidence.measured;
 
   if (hook.pending) {
     return (
       <div className={`advisor-panel ${className}`.trim()} data-advisor-pending="true">
         <div className="adv-head">
           <div className="adv-head-top">
-            <span className="eyebrow">Advisor · plan review</span>
+            <span className="eyebrow">Advisor · triage</span>
           </div>
           <p className="adv-lede" role="status">Analyzing build…</p>
         </div>
@@ -699,11 +1074,31 @@ export function AdvisorPanelView({
     <div className={`advisor-panel ${className}`.trim()} data-advisor-fingerprint={report.fingerprint}>
       <div className="adv-head">
         <div className="adv-head-top">
-          <span className="eyebrow">Advisor · plan review</span>
+          <span className="eyebrow">Advisor · triage</span>
           <span className="adv-count-total" aria-label={`${counts.total} advisor items`}>
             {counts.total}
           </span>
           <InfoTip label="About coverage" content="Coverage is diagnostic, not strength." />
+        </div>
+        <div className="adv-stat-chips" role="group" aria-label="Advisor item counts by category">
+          {ADVICE_CATEGORY_ORDER.map((cat) => {
+            const count = counts.byCategory[cat];
+            const off = hiddenCategories.includes(cat);
+            return (
+              <button
+                key={cat}
+                type="button"
+                className={`adv-stat-chip is-${cat}${off ? ' is-off' : ''}${count === 0 ? ' is-zero' : ''}`}
+                aria-pressed={!off}
+                aria-label={`${ADVICE_CATEGORY_LABELS[cat]}: ${count} item${count === 1 ? '' : 's'} — toggle visibility`}
+                onClick={() => toggleCategory(cat)}
+              >
+                <CategoryIcon category={cat} size={12} />
+                <strong>{count}</strong>
+                <span>{CATEGORY_SHORT[cat]}</span>
+              </button>
+            );
+          })}
         </div>
         <div className="adv-context" aria-label="Build and scenario context">
           <span className="adv-context-chip"><em>Party</em><strong>{filledSlots}/{partySize}</strong></span>
@@ -731,41 +1126,7 @@ export function AdvisorPanelView({
         </div>
       </div>
 
-      <div className="adv-stats" aria-label="Advisor item counts by category">
-        {ADVICE_CATEGORY_ORDER.map((cat) => {
-          const count = counts.byCategory[cat];
-          const width = counts.total > 0 ? Math.round((count / counts.total) * 100) : 0;
-          return (
-            <button
-              key={cat}
-              type="button"
-              className={`adv-stat is-${cat}${hiddenCategories.includes(cat) ? ' is-off' : ''}${count > 0 ? '' : ' is-zero'}`}
-              aria-pressed={!hiddenCategories.includes(cat)}
-              aria-label={`${ADVICE_CATEGORY_LABELS[cat]}: ${count} item${count === 1 ? '' : 's'} — toggle visibility`}
-              onClick={() => toggleCategory(cat)}
-            >
-              <strong>{count}</strong>
-              <span>{ADVICE_CATEGORY_LABELS[cat]}</span>
-              <span className="adv-stat-bar" aria-hidden="true"><i style={{ width: `${width}%` }} /></span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="adv-priority" aria-label="Priority distribution">
-        <div className="adv-priority-bar" role="img" aria-label={`Priority: ${counts.high} high, ${counts.medium} medium, ${counts.low} low`}>
-          <span className="is-high" style={{ width: `${(counts.high / priorityTotal) * 100}%` }} />
-          <span className="is-medium" style={{ width: `${(counts.medium / priorityTotal) * 100}%` }} />
-          <span className="is-low" style={{ width: `${(counts.low / priorityTotal) * 100}%` }} />
-        </div>
-        <div className="adv-priority-legend">
-          <span className="is-high"><i aria-hidden="true" /> High {counts.high}</span>
-          <span className="is-medium"><i aria-hidden="true" /> Medium {counts.medium}</span>
-          <span className="is-low"><i aria-hidden="true" /> Low {counts.low}</span>
-        </div>
-      </div>
-
-      <div className="chip-row adv-filters" role="group" aria-label="Filter advisor by scope">
+      <div className="chip-row adv-filters" role="group" aria-label="Filter advisor">
         <button type="button" className={`chip${scope === 'all' ? ' is-active' : ''}`} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
           All <span className="chip-count">{scopeCounts.all}</span>
         </button>
@@ -790,22 +1151,16 @@ export function AdvisorPanelView({
           aria-label={`High priority only: ${highCount} item${highCount === 1 ? '' : 's'}`}
           onClick={() => setHighOnly((v) => !v)}
         >
-          High priority <span className="chip-count">{highCount}</span>
-        </button>
-      </div>
-
-      <div className="chip-row adv-filters" role="group" aria-label="Filter advisor by confidence">
-        <button type="button" className={`chip${!modeledOnly ? ' is-active' : ''}`} aria-pressed={!modeledOnly} onClick={() => setModeledOnly(false)}>
-          All {counts.total}
+          High <span className="chip-count">{highCount}</span>
         </button>
         <button
           type="button"
           className={`chip${modeledOnly ? ' is-active' : ''}`}
           aria-pressed={modeledOnly}
-          onClick={() => setModeledOnly(true)}
+          aria-label={`Modeled and measured only: ${modeledCount} items — hide heuristic advice`}
+          onClick={() => setModeledOnly((v) => !v)}
         >
-          Modeled &amp; measured {counts.byConfidence.rules + counts.byConfidence.modeled + counts.byConfidence.measured}
-          <span className="sr-only"> — hide heuristic advice; keep rules, modeled coverage and measured items</span>
+          Modeled <span className="chip-count">{modeledCount}</span>
         </button>
       </div>
 
@@ -835,175 +1190,75 @@ export function AdvisorPanelView({
             <button type="button" className="link-btn" onClick={resetFilters}>Reset filters</button>
           </div>
         ) : (
-          visibleCategories.map((cat) => {
-            const list = shown.filter((i) => i.category === cat);
-            if (list.length === 0) return null;
-            const Icon = cat === 'fix' ? Wrench : cat === 'improve' ? Sparkles : AlertTriangle;
-            return (
-              <section key={cat} className={`adv-group is-${cat}`} aria-label={ADVICE_CATEGORY_LABELS[cat]}>
-                <div className="adv-group-head">
-                  <h3><Icon size={13} aria-hidden="true" /> {ADVICE_CATEGORY_LABELS[cat]} <span className="adv-group-count">{list.length}</span></h3>
+          <>
+            {triage.top.length > 0 && (
+              <section className="adv-section" aria-label="Top priorities" data-advisor-section="top">
+                <div className="adv-sec-head">
+                  <h3>Top priorities</h3>
+                  <span className="adv-sec-count">{triage.top.length}</span>
                 </div>
-                <ul className="adv-list">
-                  {list.map((item) => {
+                <ul className="adv-top-list">
+                  {triage.top.map((item) => {
                     const available = item.actions.filter(actionAvailable);
-                    const isStale = item.confidence === 'measured'
-                      && measuredAdviceIsStale(item, { buildFingerprint: report.fingerprint });
-                    const metrics = adviceMetrics(item);
-                    const factChips = adviceFactChips(item);
                     const primary = advicePrimaryAction(item, actionAvailable);
-                    const bench = item.evidence.benchmark;
+                    const stale = item.confidence === 'measured'
+                      && measuredAdviceIsStale(item, { buildFingerprint: report.fingerprint });
                     return (
-                      <li
+                      <TopAdviceCard
                         key={item.id}
-                        className={`adv-card is-${item.category} is-priority-${item.priority}`}
-                        data-advice-id={item.id}
-                        data-advice-category={item.category}
-                        data-advice-confidence={item.confidence}
-                        data-advice-priority={item.priority}
-                        data-evidence-hash={item.evidenceHash}
-                      >
-                        <div className="adv-card-top">
-                          <span className={`adv-priority is-${item.priority}`}>
-                            {ADVICE_PRIORITY_LABELS[item.priority]}
-                            <span className="sr-only"> (priority {item.priority}, tier {item.tier})</span>
-                          </span>
-                          <span className="adv-scope-tag">{scopeLabel(item)}</span>
-                          <span className={`adv-conf is-${item.confidence}`}>{CONFIDENCE_LABEL[item.confidence]}</span>
-                          {isStale && <span className="adv-stale">Stale measurement</span>}
-                        </div>
-                        <div className="adv-title">{item.title}</div>
-                        <div className="adv-why-visible">
-                          <span className="adv-kicker">Why</span>
-                          <p className="adv-reason">{item.reason}</p>
-                        </div>
-                        {bench && (
-                          <div className={`adv-bench-chip${bench.stale ? ' is-stale' : ''}`} aria-label={`Benchmark ${bench.name}${bench.settings ? `, ${bench.settings}` : ''}`}>
-                            <strong>{bench.name}</strong>
-                            {bench.settings && <span>{bench.settings}</span>}
-                            {bench.stale && <em>Settings differ — rerun</em>}
-                          </div>
-                        )}
-                        {(metrics.length > 0 || factChips.length > 0) && (
-                          <div className="adv-metrics" aria-label="Key evidence">
-                            {metrics.map((m) => <MetricBar key={m.key} metric={m} />)}
-                            {factChips.length > 0 && (
-                              <div className="adv-fact-chips">
-                                {factChips.map((chip) => (
-                                  <span className={`adv-fact-chip${chip.tone === 'bad' ? ' is-bad' : ''}`} key={chip.key}>
-                                    <em>{chip.label}</em><strong>{chip.value}</strong>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        <CoverageBar item={item} />
-                        {available.length > 0 && (
-                          <div className="adv-fix">
-                            <span className="adv-kicker">{item.category === 'verify' ? 'Next step' : 'Fix'}</span>
-                            <div className="adv-actions">
-                              {available.map((action) => {
-                                const isPrimary = primary?.id === action.id;
-                                const cls = action.kind === 'apply-fix'
-                                  ? `btn btn-sm ${isPrimary || action.primary ? 'btn-primary' : 'btn-secondary'}`
-                                  : action.kind === 'picker'
-                                    ? `btn btn-sm ${isPrimary || action.primary ? 'btn-gold' : 'btn-secondary'}`
-                                    : `btn btn-sm btn-ghost${isPrimary || action.primary ? ' adv-action-primary' : ''}`;
-                                return (
-                                  <button
-                                    key={action.id}
-                                    type="button"
-                                    className={`${cls} adv-action`}
-                                    data-action-kind={action.kind}
-                                    data-action-primary={isPrimary ? 'true' : undefined}
-                                    onClick={() => handleAction(item, action)}
-                                  >
-                                    {action.label}
-                                    {action.kind === 'picker' ? <span className="sr-only"> — open picker: {pickerLabel(action)}</span> : null}
-                                    {action.kind === 'picker' && <ArrowRight size={12} aria-hidden="true" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                        <details className="adv-why">
-                          <summary>
-                            <ChevronRight size={12} aria-hidden="true" /> Evidence &amp; assumptions
-                          </summary>
-                          <div className="adv-why-body">
-                            {item.evidence.benchmark && (
-                              <div className="adv-why-bench">
-                                <strong>{item.evidence.benchmark.name}</strong>
-                                {item.evidence.benchmark.settings && <span>{item.evidence.benchmark.settings}</span>}
-                                {item.evidence.benchmark.summary && <span>{item.evidence.benchmark.summary}</span>}
-                                {item.evidence.benchmark.stale && <em>Settings differ from this result — rerun for current settings.</em>}
-                              </div>
-                            )}
-                            {item.evidence.coverage && (
-                              <p className="adv-why-line">
-                                <span className="adv-why-label">Coverage</span> {coverageText(item.evidence.coverage)}
-                              </p>
-                            )}
-                            {item.evidence.costs && item.evidence.costs.length > 0 && (
-                              <ul className="adv-why-list">
-                                {item.evidence.costs.map((c, i) => (
-                                  <li key={`cost-${i}`}>
-                                    <span className="adv-why-label">Cost</span> {c.label}
-                                    {c.amount != null ? ` — ${c.amount.toLocaleString('en-US')} ${c.currency ?? ''}`.trimEnd() : ''}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                            {item.evidence.facts && item.evidence.facts.length > 0 && (
-                              <ul className="adv-why-list">
-                                {item.evidence.facts.slice(0, 12).map((f, i) => <li key={`fact-${i}`}>{f}</li>)}
-                              </ul>
-                            )}
-                            {item.evidence.rules && item.evidence.rules.length > 0 && (
-                              <ul className="adv-why-list adv-why-rules">
-                                {item.evidence.rules.map((r, i) => <li key={`rule-${i}`}>{r}</li>)}
-                              </ul>
-                            )}
-                            {item.evidence.assumptionIds && item.evidence.assumptionIds.length > 0 && (
-                              <div className="adv-why-assumptions">
-                                <span className="adv-why-label">Assumptions</span>
-                                <ul>
-                                  {item.evidence.assumptionIds.map((id) => {
-                                    const entry = assumptionById(id);
-                                    return (
-                                      <li key={id}>
-                                        <code>{id}</code>
-                                        <span>{entry?.headline ?? entry?.text ?? 'Unregistered assumption id'}</span>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              </div>
-                            )}
-                            {item.evidence.pickIds && item.evidence.pickIds.length > 0 && (
-                              <p className="adv-why-line adv-why-picks">
-                                <span className="adv-why-label">Picks</span> {item.evidence.pickIds.join(' · ')}
-                              </p>
-                            )}
-                          </div>
-                        </details>
-                        <button
-                          type="button"
-                          className="adv-dismiss"
-                          aria-label={`Dismiss advice: ${item.title}`}
-                          onClick={() => handleDismiss(item)}
-                        >
-                          <X size={13} aria-hidden="true" />
-                        </button>
-                      </li>
+                        item={item}
+                        available={available}
+                        primary={primary}
+                        stale={stale}
+                        onAction={handleAction}
+                        onDismiss={handleDismiss}
+                      />
                     );
                   })}
                 </ul>
               </section>
-            );
-          })
+            )}
+            {triage.entries.length > 0 && (
+              <section className="adv-section" aria-label="More findings" data-advisor-section="more">
+                <div className="adv-sec-head">
+                  <h3>More findings</h3>
+                  <span className="adv-sec-count">{moreCount}</span>
+                </div>
+                <ul className="adv-feed">
+                  {triage.entries.map((entry) => {
+                    if (entry.kind === 'group') {
+                      return (
+                        <AdviceGroupEntry
+                          key={entry.key}
+                          group={entry}
+                          actionAvailable={actionAvailable}
+                          onAction={handleAction}
+                          onDismiss={handleDismiss}
+                          fingerprint={report.fingerprint}
+                        />
+                      );
+                    }
+                    const item = entry.item;
+                    const available = item.actions.filter(actionAvailable);
+                    const primary = advicePrimaryAction(item, actionAvailable);
+                    const stale = item.confidence === 'measured'
+                      && measuredAdviceIsStale(item, { buildFingerprint: report.fingerprint });
+                    return (
+                      <CompactAdviceRow
+                        key={entry.key}
+                        item={item}
+                        available={available}
+                        primary={primary}
+                        stale={stale}
+                        onAction={handleAction}
+                        onDismiss={handleDismiss}
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </>
         )}
 
         {dismissedAmongReport > 0 && (
@@ -1012,12 +1267,6 @@ export function AdvisorPanelView({
             <button type="button" className="link-btn" onClick={() => hook.clearDismissed()}>Show dismissed</button>
           </div>
         )}
-      </div>
-      <div className="adv-foot">
-        <Info size={13} aria-hidden="true" />
-        <p>
-          <strong>{filledSlots}</strong> slot{filledSlots === 1 ? '' : 's'} evaluated
-        </p>
       </div>
     </div>
   );

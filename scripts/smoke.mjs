@@ -1,8 +1,15 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas (v5.0.0):
-// Welcome homepage at `/` (Director's Cut Living Portal: curated-only 5-slide hero with 3 atlas FX canvases,
-// 6.6s auto-advance paused on hover/focus/hidden, icon-only dots/arrows, no hero labels/source chip, film band,
-// Your Atlas bento, Recommended deck, More like your builds, Community approved Shared/curated fallback, Codex gallery,
-// no Atlas totals; reduced-motion static, /showcase/:slug copy, brand→/, /builds?new=1 one-shot),
+// End-to-end smoke checks and screenshots for Siralim Atlas (v5.0.0 live + v5.1.0 Wave A UI):
+// v5.1.0 Wave A: Option D roster (no slot index, single primary-class rail, clean sprite, inline class icon
+// before name, family/RD meta with 2×2 gear micro-rail, stat-pair personality InfoTip), PersonalityPicker 5×5
+// matrix popover (Inspector trigger, Esc/outside close, persisted row stat pair), guided Spec & Perks stack
+// (chooser → compact chosen header, Anointments above collapsed Perks, Change spec, Perks toggle, live draft
+// Sheet box preview 0→1/5 cap before Save, zero fractions hidden), Advisor triage feed (stat chips, 3 top cards,
+// groups/rows, details/actions/dismiss), Save chip save-status popover dialog (5 rows + Storage Health link).
+// Welcome homepage at `/` (v5.1.0 Concept A Lean Director's Cut: unchanged curated-only 5-slide hero + 3 atlas FX
+// canvases, 6.6s auto-advance paused on hover/focus/hidden, icon-only dots/arrows, no hero labels/source chip,
+// film band, quiet Your Atlas/Recommended/Community builds (Share yours tile)/Videos (all 5 shelves, featured
+// newest-added excluded from shelf)/Codex sections with no "in motion"/editorial copy/kickers/shelf descriptions/
+// Watch page repeats, no Atlas totals; reduced-motion static, /showcase/:slug copy, brand→/, /builds?new=1 one-shot),
 // Builds landing at `/builds` (Builds active only there, legacy /tutorial + /guides -> /builds, /shared alias),
 // Numbers Observatory Rail (one continuous page, NO section nav/jump rail/scrollspy/tablist/presets/native select;
 // main column real battle replay arena + ReplayControls + BattleTimeline lanes + event filters/key events/jump,
@@ -948,8 +955,10 @@ async function serveMockApi(route, api) {
     });
   }
   if (u.pathname === '/v1/videos' && method === 'GET') {
-    // Empty catalog (200) keeps offline smoke console clean and exercises the static fallback.
-    return json({ ok: true, videos: Array.isArray(api.videos) ? api.videos : [] });
+    // Configured array (including []) = valid live catalog (empty stays live-empty); unconfigured = invalid
+    // payload so the app shows the honest static fallback without a network console error.
+    if (Array.isArray(api.videos)) return json({ ok: true, videos: api.videos });
+    return json({ ok: false, error: 'videos_unavailable' });
   }
   if (u.pathname === '/v1/atlas/votes' && method === 'GET') {
     const idsParam = u.searchParams.get('ids');
@@ -1466,6 +1475,20 @@ async function openSavedBuildFromHome(page, name) {
   await page.waitForSelector('.wb-head');
   await waitSaved(page);
 }
+/**
+ * Click a roster row on the neutral padding just inside the left edge (x=2 avoids the drag grip
+ * at x=3+, the class rail is pointer-events:none, and no child button is hit) so the row's own
+ * click/context-menu handler fires without opening a picker or starting a drag. Option D removed
+ * the old `.wb-row-idx` slot index, so smoke uses this for slot selection + row ContextMenu.
+ */
+async function rosterRowClick(page, slotIndex, options = {}) {
+  const row = page.locator(`.wb-row[data-slot-index="${slotIndex}"]`);
+  await row.scrollIntoViewIfNeeded();
+  await row.click({ position: { x: 2, y: 28 }, ...options });
+}
+async function rosterRowContextMenu(page, slotIndex) {
+  await rosterRowClick(page, slotIndex, { button: 'right' });
+}
 async function assertNoOverflow(page, label) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflow <= 1, `${label}: horizontal overflow ${overflow}px`);
@@ -1606,7 +1629,7 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '5.0.0' && META.version === '5.0.0', `package.json + meta.json report version 5.0.0: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '5.1.0' && META.version === '5.1.0', `package.json + meta.json report version 5.1.0: package=${PACKAGE.version} meta=${META.version}`);
 
     // Welcome homepage at `/` (zero-saved state): Director's Cut Living Portal hero + Your Atlas bento.
     assert(page.url().includes('#/') && !page.url().includes('#/builds'), `root route renders the welcome homepage: ${page.url()}`);
@@ -1655,33 +1678,41 @@ try {
     // Film band + Your Atlas zero-saved dashboard.
     assert((await page.locator('[data-film-band]').count()) === 1 && (await page.locator('[data-film-band] img').count()) >= 20, 'welcome renders the sprite film band');
     const atlas = page.locator('[data-your-atlas]');
-    assert((await atlas.count()) === 1 && /Your Atlas/i.test(norm(await atlas.innerText())), 'welcome renders the Your Atlas bento');
+    assert((await atlas.count()) === 1 && /Your Atlas/i.test(norm(await atlas.innerText())) && !/in motion/i.test(norm(await atlas.innerText())), 'welcome renders the quiet Your Atlas section (no "in motion" copy)');
+    assert((await page.locator('.welcome-page .w-sec-kicker').count()) === 0, 'homepage sections have no editorial kickers');
+    const secTitles = await page.locator('.welcome-page .w-sec-title').evaluateAll((els) => els.map((el) => (el.textContent || '').trim()));
+    assert(secTitles.join('|') === 'Your Atlas|Recommended|Community builds|Videos|Codex', `homepage headings are quiet plain labels in order: ${secTitles.join(' | ')}`);
     assert((await page.locator('[data-continue-card="empty"]').count()) === 1 && (await page.locator('[data-empty-new]').count()) === 1 && (await page.locator('[data-empty-new]').getAttribute('href')) === '#/builds?new=1' && (await page.locator('[data-empty-import]').getAttribute('href')) === '#/builds?import=1', 'zero-saved welcome state offers Start your first build + New build (/builds?new=1)/Import');
-    assert((await page.locator('[data-recent-empty]').count()) === 1 && (await page.locator('[data-recent-card]').count()) === 0, 'zero-saved dashboard shows the empty Recent builds state');
-    assert((await page.locator('[data-daily-featured]').count()) === 1 && /simulated/i.test(norm(await page.locator('[data-daily-featured]').innerText())), 'Your Atlas renders the local-date Daily featured tile labelled Simulated');
+    assert((await page.locator('[data-recent-empty]').count()) === 1 && /Recent builds/.test(await page.locator('[data-recent-empty]').innerText()) && (await page.locator('[data-recent-card]').count()) === 0 && (await page.locator('[data-recent-builds]').count()) === 0, 'zero-saved dashboard keeps a compact Recent builds · none yet line (no empty panel)');
+    assert((await page.locator('[data-daily-featured]').count()) === 1 && /simulated/i.test(norm(await page.locator('[data-daily-featured]').innerText())) && !/Open pick/i.test(norm(await page.locator('[data-daily-featured]').innerText())), 'Your Atlas renders the local-date Daily featured tile labelled Simulated (no Open pick text)');
     const quickActions = await page.locator('[data-quick-action]').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-quick-action'), href: el.getAttribute('href'), tag: el.tagName })));
     assert(quickActions.map((a) => a.id).join('|') === 'new|import|codex|shared' && quickActions.find((a) => a.id === 'new')?.href === '#/builds?new=1' && quickActions.find((a) => a.id === 'new')?.tag === 'A' && quickActions.find((a) => a.id === 'import')?.href === '#/builds?import=1' && quickActions.find((a) => a.id === 'codex')?.href === '#/codex' && quickActions.find((a) => a.id === 'shared')?.href === '#/builds?tab=shared', `welcome quick actions new/import/codex/shared anchors (shared → #/builds?tab=shared): ${JSON.stringify(quickActions)}`);
+    assert(!/Start fresh|Link or export|Open archive|Approved builds/.test(norm(await page.locator('.w-quick').innerText())), 'quick actions are compact labels without filler sub-labels');
     const explorerCounts = await page.locator('[data-explorer-count]').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute('data-explorer-count'), (el.querySelector('b')?.textContent || '').trim()])));
-    assert(explorerCounts.creatures === '1,362' && explorerCounts.specs === '43' && explorerCounts.scenarios === '1,003' && /5\/5/.test(norm(await page.locator('[data-atlas-explorer]').innerText())), `Atlas Explorer shows 5/5 classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios: ${JSON.stringify(explorerCounts)}`);
+    const explorerText = norm(await page.locator('[data-atlas-explorer]').innerText());
+    assert(explorerCounts.creatures === '1,362' && explorerCounts.specs === '43' && explorerCounts.scenarios === '1,003' && /5\/5/.test(explorerText) && /Next unlock/.test(explorerText) && !/constellation|Explore specs/i.test(explorerText), `Atlas Explorer shows 5/5 classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios + Next unlock (no constellation/Explore copy): ${JSON.stringify(explorerCounts)}`);
+    assert((await page.locator('[data-explorer-next]').getAttribute('href')) === '#/codex?tab=specs', 'Explorer Next unlock links to /codex?tab=specs');
     assert((await page.locator('[data-atlas-total]').count()) === 0 && !/6,609|records/i.test(norm(await page.locator('[data-your-atlas]').innerText())), 'Atlas totals panel is removed (no [data-atlas-total], no records total)');
-    assert((await page.locator('[data-recommended] [data-rec-card]').count()) === 5 && /simulated/i.test(norm(await page.locator('[data-recommended]').innerText())), 'Recommended starter deck renders 5 curated builds with Simulated metrics');
+    const recText = norm(await page.locator('[data-recommended]').innerText());
+    assert((await page.locator('[data-recommended] [data-rec-card]').count()) === 5 && (await page.locator('[data-recommended] .w-sim-chip').count()) === 5 && /simulated/i.test(recText) && !/Open build|Caustic Reactor|RD 415|5\.52k|7\.24k/i.test(recText) && (await page.locator('[data-recommended] .w-card-tagline').count()) === 0, `Recommended renders 5 compact curated cards with one Simulated chip each and no taglines/Sim stats/Open build repeats: ${recText.slice(0, 180)}`);
     assert((await page.locator('[data-more-like]').count()) === 0 && (await page.locator('[data-like-card]').count()) === 0, 'More like your builds is hidden with zero saved builds');
     const communityInfo = await page.evaluate(() => ({
       mode: document.querySelector('[data-community]')?.getAttribute('data-community-mode'),
       cards: Array.from(document.querySelectorAll('[data-community-card]')).map((el) => el.getAttribute('data-community-card')),
       badges: Array.from(document.querySelectorAll('[data-community] .w-badge')).map((el) => (el.textContent || '').trim()),
       note: (document.querySelector('[data-community-note]')?.textContent || '').trim(),
+      shareHref: document.querySelector('[data-community-share]')?.getAttribute('href') ?? null,
+      shareText: (document.querySelector('[data-community-share]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      title: (document.querySelector('#community .w-sec-title')?.textContent || '').trim(),
+      openShared: (document.querySelector('#community .w-sec-link')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      openSharedHref: document.querySelector('#community .w-sec-link')?.getAttribute('href') ?? null,
     }));
-    assert(communityInfo.mode === 'fallback' && communityInfo.cards.length >= 1 && communityInfo.cards.every((k) => k === 'fallback') && communityInfo.badges.every((b) => b === 'Curated fallback') && /curated fallback shown/i.test(communityInfo.note), `Community rail shows honest curated fallback when no approved Shared builds exist: ${JSON.stringify(communityInfo)}`);
-    // Homepage Videos section between Community and Codex (curated static fallback, click-to-play, no iframes on load).
+    assert(communityInfo.mode === 'fallback' && communityInfo.title === 'Community builds' && communityInfo.openShared === 'Open Shared' && communityInfo.openSharedHref === '#/builds?tab=shared' && communityInfo.cards.length === 4 && communityInfo.cards.every((k) => k === 'fallback') && communityInfo.badges.every((b) => b === 'Curated fallback') && /curated fallback shown/i.test(communityInfo.note) && communityInfo.shareHref === '#/builds?tab=shared' && /Share yours/.test(communityInfo.shareText) && /Submit a build/.test(communityInfo.shareText), `Community builds shows honest curated fallback badges/note + dashed Share yours tile: ${JSON.stringify(communityInfo)}`);
+    // Homepage Videos section between Community and Codex (curated static fallback, 5 shelves, click-to-play, no iframes on load).
     await page.waitForSelector('[data-home-videos][data-videos-state="ready"]', { timeout: 15000 });
     const homeVideos = await page.evaluate(() => {
       const section = document.querySelector('[data-home-videos]');
       if (!section) return null;
-      const order = (sel) => {
-        const el = document.querySelector(sel);
-        return el ? Array.from(document.querySelectorAll('.welcome-page section, .welcome-page #videos')).indexOf(el) : -2;
-      };
       const community = document.querySelector('[data-community]');
       const videos = document.querySelector('[data-home-videos]');
       const codex = document.querySelector('[data-codex-gallery]');
@@ -1698,32 +1729,48 @@ try {
         featured: section.querySelector('[data-home-video-featured]')?.getAttribute('data-featured-video') ?? null,
         featuredCard: section.querySelector('[data-home-video-featured] [data-video-card]')?.getAttribute('data-video-card') ?? null,
         featuredLink: section.querySelector('[data-home-video-featured] [data-video-title-link]')?.getAttribute('href') ?? null,
+        featuredChip: (section.querySelector('[data-home-video-featured] [data-video-featured-chip]')?.textContent || '').trim(),
         shelves: q('[data-home-video-shelf]').map((s) => ({
           id: s.getAttribute('data-home-video-shelf'),
           cards: s.querySelectorAll('[data-video-card]').length,
+          cardIds: Array.from(s.querySelectorAll('[data-video-card]')).map((c) => c.getAttribute('data-video-card')),
+          empty: (s.querySelector('[data-home-video-shelf-empty]')?.textContent || '').trim(),
           allHref: s.querySelector('[data-home-video-shelf-all]')?.getAttribute('href') ?? null,
+          allText: (s.querySelector('[data-home-video-shelf-all]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+          desc: s.querySelectorAll('.w-rail-note, .w-videos-shelf-desc').length,
+          title: (s.querySelector('.w-videos-shelf-title')?.textContent || '').trim(),
         })),
         cards: q('[data-video-card]').length,
+        cardIds: q('[data-video-card]').map((c) => c.getAttribute('data-video-card')),
         playersIdle: q('[data-video-player][data-playing="false"]').length,
         iframes: q('[data-video-iframe]').length,
+        details: q('[data-video-details]').length,
+        watchPageText: /Watch page/i.test(section.textContent || ''),
         note: (section.querySelector('[data-videos-note]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        text: (section.textContent || '').replace(/\s+/g, ' ').trim(),
         orderOk: pos(community, videos) && pos(videos, codex),
       };
     });
-    const expectedHomeShelves = ['guides', 'builds', 'runs'];
-    const expectedHomeShelfCounts = expectedHomeShelves.map((cat) => Math.min(4, VIDEOS.filter((v) => v.category === cat).length));
+    const expectedHomeShelves = ['guides', 'builds', 'runs', 'news', 'community'];
+    const featuredExpected = [...VIDEOS].sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)) || String(b.recordedOn || '').localeCompare(String(a.recordedOn || '')) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)))[0];
+    const expectedHomeShelfCounts = expectedHomeShelves.map((cat) => Math.min(4, VIDEOS.filter((v) => v.category === cat && v.id !== featuredExpected.id).length));
     const expectedHomeCards = 1 + expectedHomeShelfCounts.reduce((a, b) => a + b, 0);
-    assert(homeVideos && homeVideos.state === 'ready' && homeVideos.source === 'fallback' && homeVideos.kicker === 'Videos' && homeVideos.title === 'Community videos' && homeVideos.allLink?.text === 'All videos' && homeVideos.allLink?.href === '#/videos', `Homepage Videos section loads between Community and Codex with Videos kicker, Community videos headline and All videos → #/videos: ${JSON.stringify(homeVideos && { state: homeVideos.state, source: homeVideos.source, kicker: homeVideos.kicker, title: homeVideos.title, allLink: homeVideos.allLink })}`);
+    assert(homeVideos && homeVideos.state === 'ready' && homeVideos.source === 'fallback' && homeVideos.kicker === '' && homeVideos.title === 'Videos' && homeVideos.allLink?.text === 'All videos' && homeVideos.allLink?.href === '#/videos' && homeVideos.note === '' && !/Community videos|Curated from the Siralim/.test(homeVideos.text), `Homepage Videos section loads between Community and Codex with quiet Videos heading and All videos → #/videos (no kicker/Community videos/curator foot): ${JSON.stringify(homeVideos && { state: homeVideos.state, source: homeVideos.source, kicker: homeVideos.kicker, title: homeVideos.title, allLink: homeVideos.allLink, note: homeVideos.note })}`);
     assert(homeVideos.orderOk, 'Homepage Videos section sits after Community and before Codex in DOM order');
-    assert(homeVideos.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(homeVideos.fallbackNote) && /live video feed unavailable/.test(homeVideos.fallbackNote) && /Curated from the Siralim Ultimate community on YouTube/.test(homeVideos.note), `Homepage Videos section shows honest Curated fallback badge/note + curator note: ${JSON.stringify({ badge: homeVideos.fallbackBadge, note: homeVideos.fallbackNote, foot: homeVideos.note })}`);
-    assert(homeVideos.featured === '_gx5SrYApG8' && homeVideos.featuredCard === '_gx5SrYApG8' && homeVideos.featuredLink === '#/videos/watch/_gx5SrYApG8', `Homepage Videos featured card is newest Stealthygolem video _gx5SrYApG8 with watch link: ${JSON.stringify({ featured: homeVideos.featured, card: homeVideos.featuredCard, link: homeVideos.featuredLink })}`);
-    assert(homeVideos.shelves.length === 3 && homeVideos.shelves.map((s) => s.id).join('|') === expectedHomeShelves.join('|') && homeVideos.shelves.every((s, i) => s.cards === expectedHomeShelfCounts[i] && s.allHref === `#/videos?category=${s.id}`) && homeVideos.cards === expectedHomeCards, `Homepage Videos renders up to 3 category shelves (${expectedHomeShelves.join(', ')}) with ≤4 cards each + All shelf links: ${JSON.stringify(homeVideos.shelves)} (${homeVideos.cards} cards)`);
+    assert(homeVideos.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(homeVideos.fallbackNote) && /live video feed unavailable/.test(homeVideos.fallbackNote), `Homepage Videos section shows honest Curated fallback badge/note when the mock feed is unavailable: ${JSON.stringify({ badge: homeVideos.fallbackBadge, note: homeVideos.fallbackNote })}`);
+    assert(homeVideos.featured === '_gx5SrYApG8' && homeVideos.featuredCard === '_gx5SrYApG8' && homeVideos.featuredLink === '#/videos/watch/_gx5SrYApG8' && homeVideos.featuredChip === 'Featured', `Homepage Videos featured card is newest-added Stealthygolem video _gx5SrYApG8 with Featured chip + watch link: ${JSON.stringify({ featured: homeVideos.featured, card: homeVideos.featuredCard, link: homeVideos.featuredLink, chip: homeVideos.featuredChip })}`);
+    assert(homeVideos.shelves.length === 5 && homeVideos.shelves.map((s) => s.id).join('|') === expectedHomeShelves.join('|') && homeVideos.shelves.every((s, i) => s.cards === expectedHomeShelfCounts[i] && s.allHref === `#/videos?category=${s.id}` && s.allText.startsWith('All ') && s.desc === 0) && homeVideos.shelves.every((s) => !s.cardIds.includes(homeVideos.featured)) && homeVideos.cards === expectedHomeCards && new Set(homeVideos.cardIds).size === expectedHomeCards, `Homepage Videos renders all 5 shelves (${expectedHomeShelves.join(', ')}) with ≤4 cards each, no descriptions, featured excluded (no duplicate) + All shelf links: ${JSON.stringify(homeVideos.shelves)} (${homeVideos.cards} cards)`);
+    for (const phrase of ['Walkthroughs, mechanics explainers', 'Build showcases, team compositions', 'Challenge runs, boss fights', 'Patch news, updates', 'Community events, spotlights']) {
+      assert(!homeVideos.text.includes(phrase), `Homepage Videos has no category shelf description text: ${phrase}`);
+    }
+    assert(homeVideos.details === 0 && homeVideos.watchPageText === false, 'Homepage video cards remove repeated "Watch page →" links');
     assert(homeVideos.iframes === 0 && homeVideos.playersIdle === homeVideos.cards, `Homepage video cards are click-to-play with NO iframe before click: ${JSON.stringify({ iframes: homeVideos.iframes, idle: homeVideos.playersIdle, cards: homeVideos.cards })}`);
     await page.locator('[data-home-video-featured] [data-video-play]').click();
     await page.waitForSelector('[data-home-video-featured] [data-video-iframe]', { timeout: 4000 });
     const homePlaySrc = await page.locator('[data-home-video-featured] [data-video-iframe]').getAttribute('src');
     assert((await page.locator('[data-home-video-featured] [data-video-player]').getAttribute('data-playing')) === 'true' && /^https:\/\/www\.youtube-nocookie\.com\/embed\/_gx5SrYApG8/.test(homePlaySrc || '') && (await page.locator('[data-home-videos] [data-video-iframe]').count()) === 1, `Homepage featured video swaps in a youtube-nocookie iframe inline on play: ${homePlaySrc}`);
     const codexGallery = await page.evaluate(() => {
+      const root = document.querySelector('[data-codex-gallery]');
       const count = (sel) => document.querySelectorAll(`[data-codex-gallery] ${sel}`).length;
       const hrefs = (sel) => Array.from(document.querySelectorAll(`[data-codex-gallery] ${sel}`)).map((a) => a.getAttribute('href') || '');
       const allHrefs = Array.from(document.querySelectorAll('[data-codex-gallery] a')).map((a) => a.getAttribute('href') || '');
@@ -1734,9 +1781,22 @@ try {
         entryLinks: allHrefs.filter((h) => /#\/codex\?entry=/.test(h)).length,
         specLinks: hrefs('[data-codex-spec]'), creatureLinks: hrefs('[data-codex-creature]'),
         videos: document.querySelectorAll('[data-codex-gallery] canvas').length,
+        panels: Array.from(root?.querySelectorAll('[data-codex-panel]') ?? []).map((el) => el.getAttribute('data-codex-panel')),
+        labels: Array.from(root?.querySelectorAll('.w-panel-title') ?? []).map((el) => (el.textContent || '').trim()),
+        title: (root?.querySelector('.w-sec-title')?.textContent || '').trim(),
+        openCodex: (root?.querySelector('.w-sec-link')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        allLinks: Array.from(root?.querySelectorAll('.w-panel-link') ?? []).map((a) => ({ text: (a.textContent || '').replace(/\s+/g, ' ').trim(), href: a.getAttribute('href') || '' })),
+        text: (root?.textContent || '').replace(/\s+/g, ' ').trim(),
       };
     });
     assert(codexGallery.classes === 5 && codexGallery.specs === 10 && codexGallery.spells === 4 && codexGallery.creatures === 6 && codexGallery.realms === 8 && codexGallery.relics === 6 && codexGallery.statuses === 8 && codexGallery.videos >= 4 && codexGallery.entryLinks >= 34 && codexGallery.specLinks.every((h) => /^#\/codex\?entry=spec:/.test(h)) && codexGallery.creatureLinks.every((h) => /^#\/codex\?entry=creature:/.test(h)), `Codex gallery renders 5 classes / 10 specs / 4 spell FX / 6 creatures / 8 realms / 6 relics / 8 statuses with real codex entry links: ${JSON.stringify(codexGallery)}`);
+    assert(codexGallery.title === 'Codex' && codexGallery.openCodex === 'Open Codex' && codexGallery.panels.join('|') === 'classes|specs|spells|relics|creatures|realms|statuses' && codexGallery.labels.join('|') === 'Classes|Specializations|Spells|Relics|Creatures|Realms|Statuses', `Codex gallery has plain Codex heading + 7 clean subsection panels in order: ${JSON.stringify({ title: codexGallery.title, panel: codexGallery.panels })}`);
+    assert(codexGallery.allLinks.length === 7 && codexGallery.allLinks.some((a) => a.text.startsWith('All 43') && a.href === '#/codex?tab=specs') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=spells') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=relics') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=creatures') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=scenarios') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=reference'), `Codex gallery panels each have an All link (incl. All 43 → specs): ${JSON.stringify(codexGallery.allLinks)}`);
+    assert(!/Explore|Open realms|Explore specs|in motion|constellation|Realm gates|Five classes/i.test(codexGallery.text), `Codex gallery removes Explore/constellation/motion/editorial copy: ${codexGallery.text.slice(0, 160)}`);
+    const welcomeRemovedCopy = await page.locator('[data-welcome-home]').innerText();
+    for (const banned of ['in motion', 'Choose your legend', 'Built by players', 'Community videos', 'Five classes', 'constellation', '\\bExplore\\b', 'Watch page', 'Featured · Newest', 'Open pick']) {
+      assert(!new RegExp(banned, 'i').test(welcomeRemovedCopy), `Welcome home removes editorial/motion copy: ${banned}`);
+    }
     await assertNoOverflow(page, 'Welcome home desktop');
     await assertFontFloor(page, 'Welcome home');
     await assertNoNativeTitles(page, 'Welcome home');
@@ -1793,9 +1853,12 @@ try {
         dot: dot ? { w: Math.round(dotRect.width * 10) / 10, h: Math.round(dotRect.height * 10) / 10, bg: getComputedStyle(dot).backgroundColor } : null,
         labelEl: document.querySelectorAll('.topbar-save-chip-label').length,
         svg: el.querySelectorAll('svg').length,
+        haspopup: el.getAttribute('aria-haspopup'),
+        expanded: el.getAttribute('aria-expanded'),
+        controls: el.getAttribute('aria-controls'),
       };
     });
-    assert(saveChipInfo.kind === 'saved' && /^Save status: Saved\./.test(saveChipInfo.label || '') && saveChipInfo.text === '' && saveChipInfo.cls.includes('topbar-save-chip') && !saveChipInfo.cls.includes('topbar-tool') && saveChipInfo.width === 28 && saveChipInfo.height === 28 && saveChipInfo.labelEl === 0 && saveChipInfo.svg === 1 && saveChipInfo.dot && saveChipInfo.dot.w === 6 && saveChipInfo.dot.h === 6 && saveChipInfo.dot.bg !== 'rgba(0, 0, 0, 0)', `single topbar Saved chip is a 28px icon-only status button with a 6px state dot (no visible label, status in aria/InfoTip; not a tool): ${JSON.stringify(saveChipInfo)}`);
+    assert(saveChipInfo.kind === 'saved' && saveChipInfo.label === 'Save status: Saved. Open save status details.' && saveChipInfo.haspopup === 'dialog' && saveChipInfo.expanded === 'false' && saveChipInfo.controls === null && saveChipInfo.text === '' && saveChipInfo.cls.includes('topbar-save-chip') && !saveChipInfo.cls.includes('topbar-tool') && saveChipInfo.width === 28 && saveChipInfo.height === 28 && saveChipInfo.labelEl === 0 && saveChipInfo.svg === 1 && saveChipInfo.dot && saveChipInfo.dot.w === 6 && saveChipInfo.dot.h === 6 && saveChipInfo.dot.bg !== 'rgba(0, 0, 0, 0)', `single topbar Saved chip is a 28px icon-only status dialog button with a 6px state dot (no visible label, status in aria, opens save status popover; not a tool): ${JSON.stringify(saveChipInfo)}`);
     const topbarIconInfo = await page.locator('.topbar-tool svg, .topbar-save-chip svg, .mobile-nav-link svg').evaluateAll((els) => els.map((el) => ({
       stroke: el.getAttribute('stroke-width'),
       w: el.getAttribute('width'),
@@ -1911,7 +1974,7 @@ try {
     await page.evaluate(() => window.history.back());
     await page.waitForTimeout(450);
     assert(!/new=1/.test(page.url()) && (await readStoredBuilds(page)).length === 1, `browser Back after ?new=1 does not duplicate the build or return to the one-shot param: ${page.url()}`);
-    ok('Welcome homepage at / + fresh Builds landing at /builds: canonical title/brand→/, api-config live wiring, Director\'s Cut Living Portal (curated-only 5-slide hero, 3 atlas FX canvases, real sprites, Simulated metrics, Open build→/showcase, Browse builds→/builds, icon-only dots/arrows, 6.6s auto-advance paused on hover then resumes, no source chip/text labels), film band, Your Atlas (zero-saved Start + New build→/builds?new=1/Import, empty recent, Daily featured Simulated, Explorer 5/5 + 1,362/43/1,003 counts, quick action anchors new/import/codex/shared→#/builds?tab=shared, NO Atlas totals), Recommended 5 curated cards, More-like hidden at zero saves, Community curated fallback badges/note, Codex gallery 5 classes/10 specs/4 spell FX/6 creatures/8 realms/6 relics/8 statuses with real #/codex?entry links, /builds?new=1 one-shot handler (1 build, reload/back no duplicate), 36px icon-only topbar (Builds/Codex left; pure Search icon + Riddle left; right order Saved chip → Shortcuts → Account → Settings, no Jobs, 28px icon-only Saved chip + 6px state dot + aria/InfoTip status, standardized lucide TopbarIcon stroke 1.75; no snapshot pill; Search InfoTip keeps Ctrl+K), Builds active only on /builds, Builds|Shared|Compare tabs, Import/New build only (no Tutorial), approved-only Shared + Submissions toolbar (legacy status stripped), compact empty panel, minimal footer GitHub+Owner only + pinned shell, 11px floor, no stale/onboarding copy');
+    ok('Welcome homepage at / + fresh Builds landing at /builds: canonical title/brand->/, api-config live wiring, Concept A Lean Director\'s Cut (hero + film band unchanged, quiet headings Your Atlas/Recommended/Community builds/Videos/Codex with zero kickers and no in-motion/editorial copy, Your Atlas zero-saved Start + New build -> /builds?new=1/Import + compact Recent builds - none yet line, Daily featured Simulated, Explorer 5/5 + 1,362/43/1,003 counts + Next unlock, compact quick actions, NO Atlas totals, Recommended 5 compact curated cards with one Simulated chip each and no tagline/Sim stats/Open build repeats, More-like hidden at zero saves, Community curated fallback 4 cards + badges/note + Share yours/Submit a build tile, Videos 5 shelves guides/builds/runs/news/community with featured _gx5SrYApG8 excluded + no descriptions/Watch page text + fallback badge/note, Codex 7 quiet panels with plain labels/All 43 specs/All links and real #/codex?entry links), /builds?new=1 one-shot handler (1 build, reload/back no duplicate), 36px icon-only topbar (Builds/Codex left; pure Search icon + Riddle left; right order Saved chip -> Shortcuts -> Account -> Settings, no Jobs, 28px icon-only Saved chip + 6px state dot + aria/InfoTip status, standardized lucide TopbarIcon stroke 1.75; no snapshot pill; Search InfoTip keeps Ctrl+K), Builds active only on /builds, Builds|Shared|Compare tabs, Import/New build only (no Tutorial), approved-only Shared + Submissions toolbar (legacy status stripped), compact empty panel, minimal footer GitHub+Owner only + pinned shell, 11px floor, no stale/onboarding copy');
     await context.close();
 
     // Static fallback when apiBaseUrl is empty: no network calls, approved-only empty copy.
@@ -1984,8 +2047,9 @@ try {
     assert((await savedHeroCta.getAttribute('data-hero-cta')) === 'curated' && (await savedHeroCta.innerText()).trim() === 'Open build' && /^#\/showcase\//.test(await savedHeroCta.getAttribute('href') || ''), `curated hero CTA stays Open build → showcase route: ${await savedHeroCta.getAttribute('data-hero-cta')} / ${await savedHeroCta.getAttribute('href')}`);
     const atlasContinue = await page.locator('[data-continue-card]').first().getAttribute('data-continue-card');
     assert(atlasContinue === MAIN_BUILD.id && (await page.locator('[data-continue-open]').getAttribute('href')) === `#/build/${MAIN_BUILD.id}`, `Your Atlas continue card targets the newest saved build: ${atlasContinue}`);
-    assert((await page.locator('[data-recent-card]').count()) === 3 && (await page.locator('[data-recent-empty]').count()) === 0, 'Your Atlas recent builds lists all three saved builds');
-    assert((await page.locator('[data-more-like]').count()) === 1 && (await page.locator('[data-like-card]').count()) >= 1 && /More like your builds/i.test(norm(await page.locator('[data-more-like]').innerText())), 'More like your builds appears with saved-build matches');
+    assert((await page.locator('[data-recent-builds]').count()) === 1 && (await page.locator('[data-recent-card]').count()) === 3 && (await page.locator('[data-recent-empty]').count()) === 0, 'Your Atlas recent builds panel lists all three saved builds when present');
+    assert((await page.locator('.welcome-page .w-sec-kicker').count()) === 0 && !/in motion/i.test(norm(await page.locator('[data-welcome-home]').innerText())), 'saved welcome home keeps quiet headings with no in-motion copy');
+    assert((await page.locator('[data-more-like]').count()) === 1 && (await page.locator('[data-like-card]').count()) >= 1 && /More like your builds/i.test(norm(await page.locator('[data-more-like]').innerText())) && !/Open build|Matched from your saved builds/i.test(norm(await page.locator('[data-more-like]').innerText())), 'More like your builds appears with compact saved-build matches');
     const likeKinds = await page.locator('[data-like-card]').evaluateAll((els) => els.map((el) => ({ kind: el.getAttribute('data-like-kind'), reason: el.getAttribute('data-like-reason') })));
     assert(likeKinds.every((k) => (k.kind === 'curated' || k.kind === 'community') && ['spec', 'class', 'theme'].includes(k.reason || '')), `More like cards carry real match kind/reason: ${JSON.stringify(likeKinds)}`);
     const savedHeroImgs = await welcomeHeroImagesLoaded(page, '[data-welcome-hero]');
@@ -2815,7 +2879,7 @@ try {
     assert(editTopNav.map((l) => l.label).join('|') === 'Builds|Codex' && editTopNav.every((l) => l.text === '') && editTopNav[0].href === '#/builds' && editTopNav[1].href === '#/codex' && editTopNav[0].active && !editTopNav[1].active, `top nav is icon-only Builds/Codex with Builds active on build routes: ${JSON.stringify(editTopNav)}`);
     assert((await page.locator('.wb-name-input').inputValue()) === MAIN_BUILD.name, 'saved build name loaded');
     assert((await page.locator('.wb-spec-chip-label').innerText()) === 'Evoker' && /Evoker .* open Spec & Perks/.test(await page.locator('.wb-spec-chip').getAttribute('aria-label') || ''), 'header spec chip shows Evoker + opens Spec & Perks');
-    assert((await page.locator('[data-save-chip="saved"]').count()) === 1 && /^Save status: Saved\./.test(await page.locator('[data-save-chip]').getAttribute('aria-label') || '') && (await page.locator('[data-save-chip]').innerText()).trim() === '', 'saved status lives in the single icon-only topbar Saved chip (state + aria, no visible text)');
+    assert((await page.locator('[data-save-chip="saved"]').count()) === 1 && (await page.locator('[data-save-chip]').getAttribute('aria-label')) === 'Save status: Saved. Open save status details.' && (await page.locator('[data-save-chip]').getAttribute('aria-haspopup')) === 'dialog' && (await page.locator('[data-save-chip]').getAttribute('aria-expanded')) === 'false' && (await page.locator('[data-save-chip]').innerText()).trim() === '', 'saved status lives in the single icon-only topbar Saved chip (state + aria opens save status details, no visible text)');
     assert((await page.locator('.wb-head-more-btn').count()) === 1 && (await page.locator('.wb-head-maximize, .wb-head-undo').count()) === 0, 'header uses Build actions menu and drops legacy Maximize/Undo chrome');
     await page.locator('.wb-head-more-btn').click();
     await page.waitForSelector('.wb-head-more-pop');
@@ -2837,53 +2901,86 @@ try {
     assert((await page.locator('.wb-row').count()) === 6, 'roster renders six slot rows');
     const row0 = page.locator('.wb-row').first();
     assert(norm(await row0.innerText()).includes('Aegis Angel') && (await row0.locator('.wb-tslot').count()) === 3, 'row 0 shows Aegis Angel + three trait slots');
-    // v5 Option C roster: no right markers column; per-slot badges overlaid on the sprite's left edge as InfoTips only.
+    // v5.1 Option D roster: no slot index/right markers, single primary-class rail, clean sprite,
+    // inline class GameIcon before the name, family/RD meta (no class word), 2×2 gear micro-rail.
     const mainGemCount = MAIN_BUILD.party[0].gems.filter((g) => !!g.spellId).length;
-    const optionCMain = await page.evaluate(() => {
+    const optionDMain = await page.evaluate(() => {
       const roster = document.querySelector('.wb-roster');
       const row = document.querySelector('.wb-row[data-slot-index="0"]');
+      const main = row?.querySelector('.wb-row-main');
+      const creatureWrap = row?.querySelector('.wb-row-creature-wrap');
+      const gearEl = row?.querySelector('.wb-row-gear');
       const sprite = row?.querySelector('.wb-row-sprite-wrap')?.getBoundingClientRect();
-      const badges = Array.from(row?.querySelectorAll('.c-badge-slot') ?? []).map((slot) => {
-        const btn = slot.querySelector('button.c-badge');
-        const rect = slot.getBoundingClientRect();
-        const img = slot.querySelector('.c-badge.is-relic img.gi-img');
+      const gearRect = gearEl?.getBoundingClientRect();
+      const wrapRect = creatureWrap?.getBoundingClientRect();
+      const gearCells = Array.from(gearEl?.querySelectorAll('.wb-gear-cell') ?? []).map((cell) => {
+        const btn = cell.querySelector('button.wb-gear-badge');
+        const img = cell.querySelector('.gi-relic img.gi-img');
         return {
-          slot: Array.from(slot.classList).find((c) => /^b\d$/.test(c)) || '',
           cls: btn ? Array.from(btn.classList).filter((c) => /^is-(relic|artifact|nether-on|nether-off|gems)$/.test(c)).join(' ') : '',
           label: btn?.getAttribute('aria-label') || '',
-          count: (slot.querySelector('.c-badge-count')?.textContent || '').trim(),
-          iconKind: slot.querySelector('.gi')?.getAttribute('data-icon-kind') || '',
+          count: (cell.querySelector('.wb-gear-count')?.textContent || '').trim(),
+          iconKind: cell.querySelector('.gi')?.getAttribute('data-icon-kind') || '',
           iconSrc: img?.getAttribute('src') || '',
-          dx: sprite ? Math.round(rect.left - sprite.left) : 0,
-          dy: sprite ? Math.round(rect.top - sprite.top) : 0,
-          titleAttr: !!slot.querySelector('[title]'),
+          titleAttr: !!cell.querySelector('[title]') || !!btn?.hasAttribute('title'),
+          nestedBtn: !!cell.querySelector('button button'),
         };
       });
-      const main = row?.querySelector('.wb-row-main');
+      const nameIcon = row?.querySelector('.wb-row-name > .gi-class');
+      const nameTextEl = row?.querySelector('.wb-row-name-text');
       const meta = row?.querySelector('.wb-row-meta');
+      const rail = row?.querySelector('.wb-row-classrail');
+      const railRect = rail?.getBoundingClientRect();
+      const railCs = rail ? getComputedStyle(rail) : null;
       return {
         markers: document.querySelectorAll('.wb-row-markers, .wb-marker').length,
+        idxCount: document.querySelectorAll('.wb-row-idx').length,
+        badgeCount: document.querySelectorAll('.wb-roster .c-badge, .wb-roster .c-badge-slot, .wb-roster .c-badge-count').length,
         nativeTitles: roster ? roster.querySelectorAll('[title]').length : -1,
         rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
-        creatureW: row?.querySelector('.wb-row-creature-wrap') ? Math.round(row.querySelector('.wb-row-creature-wrap').getBoundingClientRect().width) : 0,
+        creatureW: wrapRect ? Math.round(wrapRect.width) : 0,
         cols: main ? getComputedStyle(main).gridTemplateColumns : '',
+        tileCols: main ? getComputedStyle(row.querySelector('.wb-row-traits')).gridTemplateColumns.split(' ').length : 0,
         nested: row ? row.querySelectorAll('.wb-row-creature button, .wb-row-creature .info-tip').length : -1,
         inspectBtnEmpty: row?.querySelector('button.wb-row-creature')?.childElementCount === 0,
-        badges,
+        spriteControls: row ? row.querySelectorAll('.wb-row-sprite-wrap button, .wb-row-sprite-wrap .info-tip, .wb-row-sprite-wrap .c-badge, .wb-row-sprite-wrap .wb-gear-badge').length : -1,
+        railCount: row?.querySelectorAll('.wb-row-classrail').length ?? -1,
+        railSegs: row?.querySelectorAll('.wb-row-classrail-seg').length ?? -1,
+        railStyle: rail?.getAttribute('style') || '',
+        railBg: railCs?.backgroundColor || '',
+        railW: railRect ? Math.round(railRect.width) : 0,
+        nameText: (nameTextEl?.textContent || '').trim(),
+        nameIconKind: nameIcon?.getAttribute('data-icon-kind') || '',
+        nameIconId: nameIcon?.getAttribute('data-icon-id') || '',
+        nameIconLabel: nameIcon?.getAttribute('aria-label') || '',
+        nameIconSrc: nameIcon?.querySelector('img.gi-img')?.getAttribute('src') || '',
+        nameIconBeforeText: !!(nameIcon && nameTextEl && (nameIcon.compareDocumentPosition(nameTextEl) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        nameTextHasClass: /\bLife\b/.test(nameTextEl?.textContent || ''),
+        metaText: (row?.querySelector('.wb-row-meta-text')?.textContent || '').trim(),
+        metaHasClass: /\bLife\b/.test(row?.querySelector('.wb-row-meta-text')?.textContent || ''),
+        gearCount: gearEl?.querySelectorAll('.wb-gear-cell').length ?? 0,
+        gearRole: gearEl?.getAttribute('role') || '',
+        gearAria: gearEl?.getAttribute('aria-label') || '',
+        gearCols: gearEl ? getComputedStyle(gearEl).gridTemplateColumns.split(' ').length : 0,
+        gearW: gearRect ? Math.round(gearRect.width) : 0,
+        gearH: gearRect ? Math.round(gearRect.height) : 0,
+        gearAtRightEdge: !!(gearRect && wrapRect && Math.abs(gearRect.right - wrapRect.right) <= 4 && gearRect.left > sprite.right),
+        cells: gearCells,
         metaLastCls: meta && meta.children.length ? meta.children[meta.children.length - 1].className : '',
-        tileCols: main ? getComputedStyle(row.querySelector('.wb-row-traits')).gridTemplateColumns.split(' ').length : 0,
+        persChip: !!row?.querySelector('.wb-row-personality'),
       };
     });
-    const expectedMainBadges = [
-      { slot: 'b1', cls: 'is-relic', label: `Relic bearer — ${RELICS[0].name}`, count: '', dx: -5, dy: -4 },
-      { slot: 'b3', cls: 'is-artifact', label: 'Artifact planned', count: '', dx: -5, dy: 8 },
-      ...(mainGemCount > 0 ? [{ slot: 'b2', cls: 'is-gems', label: `${mainGemCount} Spell Gem${mainGemCount > 1 ? 's' : ''} socketed`, count: String(mainGemCount), dx: -5, dy: 21 }] : []),
+    const expectedMainGear = [
+      { cls: 'is-relic', label: `Relic bearer — ${RELICS[0].name}`, count: '', iconKind: 'relic' },
+      { cls: 'is-artifact', label: 'Artifact planned', count: '', iconKind: '' },
+      ...(mainGemCount > 0 ? [{ cls: 'is-gems', label: `${mainGemCount} Spell Gem${mainGemCount > 1 ? 's' : ''} socketed`, count: String(mainGemCount), iconKind: '' }] : []),
     ];
-    assert(optionCMain.markers === 0 && optionCMain.nativeTitles === 0 && optionCMain.rowH === 58 && Math.abs(optionCMain.creatureW - 245) <= 1 && optionCMain.cols.startsWith('12px 18px 245px ') && optionCMain.nested === 0 && optionCMain.inspectBtnEmpty && optionCMain.tileCols === 3, `Option C roster removes the right markers column (58px rows, 245px creature cell, 3-column trait grid, overlay inspect button empty, zero native titles): ${JSON.stringify({ ...optionCMain, badges: undefined })}`);
-    assert(optionCMain.badges.length === expectedMainBadges.length && expectedMainBadges.every((exp, i) => {
-      const got = optionCMain.badges[i];
-      return got && got.slot === exp.slot && got.cls === exp.cls && got.label === exp.label && got.count === exp.count && Math.abs(got.dx - exp.dx) <= 1 && Math.abs(got.dy - exp.dy) <= 1 && !got.titleAttr;
-    }) && optionCMain.badges[0].iconKind === 'relic' && /sprites\/icons\/relics\/[^/]+\.png$/.test(optionCMain.badges[0].iconSrc) && optionCMain.metaLastCls.includes('wb-row-meta-note') === false, `Option C row 0 badges overlay the sprite LEFT edge in kind order (relic b1 → artifact b3 → gems b2) with real relic icon + InfoTip labels only: ${JSON.stringify(optionCMain.badges)}`);
+    assert(optionDMain.markers === 0 && optionDMain.idxCount === 0 && optionDMain.badgeCount === 0 && optionDMain.nativeTitles === 0 && optionDMain.rowH === 58 && optionDMain.creatureW >= 230 && optionDMain.creatureW <= 272 && optionDMain.cols.split(' ').length === 3 && optionDMain.cols.startsWith('12px ') && optionDMain.tileCols === 3 && optionDMain.nested === 0 && optionDMain.inspectBtnEmpty && optionDMain.spriteControls === 0 && optionDMain.railCount === 1 && optionDMain.railSegs === 0 && optionDMain.railStyle.includes('--class-life') && optionDMain.railBg !== 'rgba(0, 0, 0, 0)' && optionDMain.railW === 2, `Option D roster drops slot index/sprite badges/right markers (58px rows, 230-272px creature cell, single 2px primary-class rail, clean sprite, 3-column trait grid, zero titles): ${JSON.stringify({ ...optionDMain, cells: undefined })}`);
+    assert(optionDMain.nameText === 'Aegis Angel' && optionDMain.nameIconKind === 'class' && optionDMain.nameIconId === 'life' && optionDMain.nameIconLabel === 'Life' && /sprites\/icons\/classes\/life\.png$/.test(optionDMain.nameIconSrc) && optionDMain.nameIconBeforeText && !optionDMain.nameTextHasClass && optionDMain.metaText === 'Angel · RD 25' && !optionDMain.metaHasClass && optionDMain.metaLastCls.includes('wb-row-meta-note') === false && optionDMain.persChip === false, `Option D row names use inline class icon before the name + clean family/RD meta with no duplicated class word: ${JSON.stringify({ nameText: optionDMain.nameText, nameIconId: optionDMain.nameIconId, metaText: optionDMain.metaText })}`);
+    assert(optionDMain.gearRole === 'group' && optionDMain.gearAria === 'Slot 01 gear' && optionDMain.gearCount === expectedMainGear.length && optionDMain.gearCols === 2 && optionDMain.gearAtRightEdge && optionDMain.gearW > 0 && optionDMain.gearH >= 24 && optionDMain.cells.length === expectedMainGear.length && expectedMainGear.every((exp, i) => {
+      const got = optionDMain.cells[i];
+      return got && got.cls === exp.cls && got.label === exp.label && got.count === exp.count && got.iconKind === exp.iconKind && !got.titleAttr && !got.nestedBtn;
+    }) && optionDMain.cells[0].iconKind === 'relic' && /sprites\/icons\/relics\/[^/]+\.png$/.test(optionDMain.cells[0].iconSrc), `Option D row 0 gear rail is a 2×2 grid at the creature cell right edge in kind order (relic → artifact → gems) with real relic icon + InfoTip labels only: ${JSON.stringify(optionDMain.cells)}`);
     assert((await page.locator('.wb-synergy, .wb-syn-matrix, .wb-syn-row').count()) === 0 && !/party synergy/i.test(norm(await page.locator('.wb-sheet').innerText())), 'Party synergy matrix is removed from the Sheet');
     const teamChrome = await page.evaluate(() => {
       const pick = [...document.querySelectorAll('.wb-head, .teamw-tabs, .wb-dock-tabs, .wb-gear-ctx')];
@@ -2947,7 +3044,7 @@ try {
     const mainAnMeter = mainSpecMeters.find((m) => m.cls.includes('is-violet'));
     const mainAscMeter = mainSpecMeters.find((m) => m.cls.includes('is-gold'));
     assert(!!mainAnMeter && /Anointments/i.test(mainAnMeter.text) && /^\d+\/\d+ cap$/.test(mainAnMeter.v) && mainAnMeter.on === 1 && mainAnMeter.segs >= 5, `Spec box shows violet Anointments meter capped at 1/N: ${JSON.stringify(mainAnMeter)}`);
-    assert(!!mainAscMeter && /Ascension/i.test(mainAscMeter.text) && /^\d+\/\d+$/.test(mainAscMeter.v), `Spec box shows gold Ascension meter: ${JSON.stringify(mainAscMeter)}`);
+    assert(mainAscMeter === undefined && mainSpecMeters.length === 1 && !/0\/1|0\/\d+ cap/.test(mainSpecText), `Spec box hides the zero-value Ascension meter/fractions (only the 1/5 Anointments meter shows): ${JSON.stringify(mainSpecMeters)}`);
     const mainSpecRows = await mainSpecBox.locator('[data-perk-id]').evaluateAll((rows) => rows.map((row) => ({
       id: row.getAttribute('data-perk-id'),
       marks: row.querySelectorAll('.wb-spec-an-mark').length,
@@ -3051,7 +3148,7 @@ try {
     await page.waitForTimeout(200);
     assert((await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'nether' && (await page.evaluate(() => localStorage.getItem('siralim.atlas.wb.teamTab'))) === 'nether', 'box selection persists to localStorage');
     const row1 = page.locator('.wb-row[data-slot-index="1"]');
-    await row1.locator('.wb-row-idx').click();
+    await rosterRowClick(page, 1);
     await page.waitForTimeout(250);
     const inspKicker02 = norm(await page.locator('.wb-insp-kicker').innerText());
     assert((await row1.getAttribute('class') || '').includes('is-selected') && /Slot 02/i.test(inspKicker02) && (await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon/i.test(norm(await page.locator('.wb-insp-title').innerText())), `Selecting slot 02 updates the creature Inspector (no box header context bar): ${inspKicker02}`);
@@ -3072,7 +3169,7 @@ try {
     assert((await page.locator('.wb-insp-focus [role="tablist"], .wb-insp-focus [data-gear-tab]').count()) === 0, 'flattened Artifact inspector has no inner gear sub-tab bar');
     assert((await page.locator('.teamw-box-head-main, .teamw-box-actions, .wb-slot-menu-btn, .wb-slot-menu').count()) === 0, 'box grid removes title bars and inline slot action buttons (actions live in Inspector + ContextMenu)');
     // Slot/gear actions live in the roster row ContextMenu (Copy/Paste gear keep Alt+C/Alt+V).
-    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click({ button: 'right' });
+    await rosterRowContextMenu(page, 0);
     await page.waitForSelector('.ctx-menu');
     const gearMenu = page.locator('.ctx-menu').first();
     const gearMenuText = norm(await gearMenu.innerText());
@@ -3083,7 +3180,7 @@ try {
     await gearMenu.locator('.ctx-menu-item', { hasText: /^Copy gear/ }).click();
     await page.waitForTimeout(250);
     assert(/Copied Artifact, Nether blueprint and 3 Spell Gems from Slot 01/.test(norm(await page.locator('.wb-toast').innerText())), `row ContextMenu Copy gear copies gear: ${norm(await page.locator('.wb-toast').innerText())}`);
-    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click({ button: 'right' });
+    await rosterRowContextMenu(page, 1);
     await page.waitForSelector('.ctx-menu');
     const pasteGearItem = page.locator('.ctx-menu').first().locator('.ctx-menu-item', { hasText: /^Paste gear/ });
     assert(!(await pasteGearItem.getAttribute('class') || '').includes('is-disabled'), 'row ContextMenu Paste gear enables after Copy gear');
@@ -3097,7 +3194,7 @@ try {
     assert(/Copied Artifact, Nether blueprint and 3 Spell Gems/.test(norm(await page.locator('.wb-toast').innerText())), 'Alt+C still copies gear for the active slot');
 
     // Select slot 2, open primary creature picker: Enter applies highlighted row, click previews only, Use applies.
-    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+    await rosterRowClick(page, 1);
     await page.waitForTimeout(250);
     assert(/Diamond Paragon/i.test(norm(await page.locator('.wb-insp-title').innerText())), 'selecting slot 2 updates Inspector');
     await row1.locator('.wb-tslot[data-trait-slot="innate"] .wb-tslot-change').click();
@@ -3269,10 +3366,85 @@ try {
     await page.waitForSelector('[data-setup-anointments]');
     await page.waitForTimeout(200);
     assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'spec' && (await page.evaluate(() => localStorage.getItem('siralim.atlas.wb.teamTab'))) === 'spec', 'spec chip opens Spec & Perks box in Inspector without leaving /build/:id');
-    assert((await page.locator('.setup-row').count()) >= 10, 'Spec & Perks editor renders specialization list');
-    const setupText = norm(await page.locator('.setup').innerText());
-    assert(/Max normal/.test(setupText) && /Include Ascension/.test(setupText) && /Anointment/i.test(setupText), 'Spec & Perks editor shows Max normal / Include Ascension / Anointments');
-    assert(!/Recommended picks/i.test(setupText) && (await page.locator('.setup').getByText(/Recommended picks/i).count()) === 0, 'Setup perks no longer show Recommended picks');
+    // v5.1 guided Spec & Perks stack: saved build with ranked perks opens on a compact chosen-spec
+    // header with Anointments promoted above a collapsed one-line Perks section, chooser hidden.
+    const guidedInitial = await page.evaluate(() => {
+      const root = document.querySelector('.setup');
+      const chosen = root?.querySelector('[data-setup-chosen]');
+      const desc = root?.querySelector('.setup-chosen-desc');
+      const codex = root?.querySelector('.setup-codex-link');
+      const anoints = root?.querySelector('[data-setup-anointments]');
+      const perks = root?.querySelector('[data-setup-section="perks"]');
+      const perksToggle = root?.querySelector('[data-setup-perks-toggle]');
+      const changeSpec = root?.querySelector('[data-setup-change-spec]');
+      const order = Array.from(root?.querySelectorAll('[data-setup-section]') ?? []).map((s) => s.getAttribute('data-setup-section'));
+      return {
+        stage: root?.getAttribute('data-setup-stage'),
+        bodyCls: root?.querySelector('.setup-body')?.className || '',
+        chosenText: (chosen?.innerText || '').replace(/\s+/g, ' ').trim(),
+        pts: (chosen?.querySelector('.setup-chosen-pts')?.textContent || '').trim(),
+        codexHref: codex?.getAttribute('href') || '',
+        codexLabel: codex?.getAttribute('aria-label') || '',
+        descOpen: !!desc,
+        descSummary: (desc?.querySelector('summary')?.textContent || '').trim(),
+        descText: (desc?.querySelector('.setup-desc')?.textContent || '').trim(),
+        order,
+        leftCount: root?.querySelectorAll('.setup-left, [data-spec-id]').length ?? -1,
+        perksExpanded: perksToggle?.getAttribute('aria-expanded'),
+        perksText: (perks?.innerText || '').replace(/\s+/g, ' ').trim(),
+        perkRows: root?.querySelectorAll('[data-perk-id]').length ?? -1,
+        anointExpanded: anoints?.querySelector('[data-anoint-toggle]')?.getAttribute('aria-expanded'),
+        anointFirst: !!(anoints && perks && (anoints.compareDocumentPosition(perks) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        changeAfterBoth: !!(changeSpec && perks && anoints && (perks.compareDocumentPosition(changeSpec) & Node.DOCUMENT_POSITION_FOLLOWING) && (anoints.compareDocumentPosition(changeSpec) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        text: (root?.innerText || '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    assert(guidedInitial.stage === 'perks' && guidedInitial.bodyCls.includes('is-guided') && guidedInitial.chosenText.includes('Evoker') && /^\d+ pts$/.test(guidedInitial.pts) && guidedInitial.codexHref === '#/codex?entry=spec%3Aevoker' && guidedInitial.codexLabel === 'Evoker in Codex' && guidedInitial.descOpen && guidedInitial.descSummary === 'Description' && guidedInitial.descText.length > 20, `Guided Spec & Perks editor opens on compact chosen-spec header (seal/name/points/Codex link/Description details): ${JSON.stringify({ ...guidedInitial, text: undefined })}`);
+    assert(guidedInitial.order.join('|') === 'anointments|perks' && guidedInitial.anointFirst && guidedInitial.changeAfterBoth && guidedInitial.leftCount === 0 && guidedInitial.perksExpanded === 'false' && guidedInitial.perkRows === 0 && /Edit$/.test(guidedInitial.perksText) && /\d+ pts · 1\/\d+ ranked/.test(guidedInitial.perksText) && guidedInitial.anointExpanded === 'true', `Saved build with ranked perks promotes Anointments above collapsed one-line Perks (Edit) + pinned Change spec, chooser hidden: ${JSON.stringify({ ...guidedInitial, text: undefined })}`);
+    assert(!/Recommended picks/i.test(guidedInitial.text) && (await page.locator('.setup').getByText(/Recommended picks/i).count()) === 0, 'Setup perks no longer show Recommended picks');
+    // Change spec reopens the chooser (43 spec rows + detail pane); Back to perks returns to the guided stack.
+    await page.locator('[data-setup-change-spec]').click();
+    await page.waitForSelector('.setup[data-setup-stage="chooser"]', { timeout: 3000 });
+    await page.waitForTimeout(150);
+    const chooserInfo = await page.evaluate(() => {
+      const root = document.querySelector('.setup');
+      const detail = root?.querySelector('.setup-detail');
+      return {
+        stage: root?.getAttribute('data-setup-stage'),
+        bodyCls: root?.querySelector('.setup-body')?.className || '',
+        rows: root?.querySelectorAll('[data-spec-id]').length ?? -1,
+        listRows: root?.querySelectorAll('.setup-row').length ?? -1,
+        search: root?.querySelectorAll('input[aria-label="Search specializations"]').length ?? 0,
+        filters: Array.from(root?.querySelectorAll('.setup-filter') ?? []).map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()),
+        detailText: (detail?.innerText || '').replace(/\s+/g, ' ').trim(),
+        backBtn: !!root?.querySelector('[data-setup-back-to-perks]'),
+        anoints: root?.querySelectorAll('[data-setup-anointments]').length ?? 0,
+        perkRows: root?.querySelectorAll('[data-perk-id]').length ?? 0,
+      };
+    });
+    assert(chooserInfo.stage === 'chooser' && chooserInfo.bodyCls.includes('is-choosing') && chooserInfo.rows === SPECS.length && chooserInfo.rows === 43 && chooserInfo.listRows === 43 && chooserInfo.search === 1 && chooserInfo.filters.length >= 4 && chooserInfo.filters[0].startsWith('All') && /Evoker/.test(chooserInfo.detailText) && /Current/.test(chooserInfo.detailText) && /DESCRIPTION/i.test(chooserInfo.detailText) && chooserInfo.backBtn && chooserInfo.anoints === 0 && chooserInfo.perkRows === 0, `Change spec reopens the 43-row chooser with search/filters/detail and hides guided sections: ${JSON.stringify(chooserInfo)}`);
+    await page.locator('[data-setup-back-to-perks]').click();
+    await page.waitForSelector('.setup[data-setup-stage="perks"]', { timeout: 3000 });
+    await page.waitForTimeout(150);
+    // Expanding Perks shows Max normal / Clear / Include Ascension / rank inputs; collapsing restores the promoted order.
+    await page.locator('[data-setup-perks-toggle]').click();
+    await page.waitForFunction(() => document.querySelector('[data-setup-perks-toggle]')?.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('[data-perk-id]').length > 5, null, { timeout: 3000 });
+    const expandedPerks = await page.evaluate(() => {
+      const root = document.querySelector('.setup');
+      const perks = root?.querySelector('[data-setup-section="perks"]');
+      const text = (perks?.innerText || '').replace(/\s+/g, ' ').trim();
+      return {
+        order: Array.from(root?.querySelectorAll('[data-setup-section]') ?? []).map((s) => s.getAttribute('data-setup-section')),
+        toggleText: (root?.querySelector('[data-setup-perks-toggle]')?.innerText || '').replace(/\s+/g, ' ').trim(),
+        hasMax: /Max normal/.test(text) && /Include Ascension/.test(text) && /Clear/.test(text),
+        rankInputs: root?.querySelectorAll('.setup-rank-input').length ?? 0,
+        perkRows: root?.querySelectorAll('[data-perk-id]').length ?? 0,
+        quickActions: root?.querySelectorAll('.setup-perks-actions button').length ?? 0,
+      };
+    });
+    assert(expandedPerks.order.join('|') === 'perks|anointments' && /Collapse$/.test(expandedPerks.toggleText) && expandedPerks.hasMax && expandedPerks.rankInputs >= 5 && expandedPerks.perkRows >= 5 && expandedPerks.quickActions === 2, `Expanding Perks reveals Max normal / Clear / Include Ascension / rank inputs and leads the guided stack: ${JSON.stringify(expandedPerks)}`);
+    await page.locator('[data-setup-perks-toggle]').click();
+    await page.waitForFunction(() => document.querySelector('[data-setup-perks-toggle]')?.getAttribute('aria-expanded') === 'false' && document.querySelectorAll('.setup [data-perk-id]').length === 0, null, { timeout: 3000 });
 
     // Anointments v5: dedicated section above Perks, meter/pips, removable chips, cross-spec
     // searchable multi-add combobox (excludes dupes/ineligible, disables at cap), Back guard + Save.
@@ -3443,8 +3615,104 @@ try {
     assert((await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon|Aegis Angel/.test(norm(await page.locator('.wb-insp-title').innerText())), 'Back returns from box editor to creature Inspector');
 
     // Grouped boxes open their editors in the right-rail Inspector item-focus surfaces.
-    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+    await rosterRowClick(page, 0);
     await page.waitForTimeout(250);
+
+    // v5.1 personality picker: Inspector trigger opens the 5×5 matrix popover (no native select),
+    // Esc/outside close, choosing persists + row stat-pair chip InfoTip, unset clears the chip.
+    const persPre = await page.evaluate(() => ({
+      selectCount: document.querySelectorAll('.wb-insp-personality select, #wb-personality-0, .wb-insp-personality-select').length,
+      trigger: document.querySelector('.wb-pers-trigger')?.getAttribute('aria-label') || '',
+      popup: document.querySelectorAll('[data-personality-matrix]').length,
+      how: document.querySelector('.wb-insp-personality .wb-how-link')?.getAttribute('href') || '',
+      rowChip: document.querySelectorAll('.wb-row[data-slot-index="0"] .wb-row-personality').length,
+    }));
+    assert(persPre.selectCount === 0 && persPre.trigger === 'Personality: Unset / Global baseline. Change personality.' && persPre.popup === 0 && /entry=formula%3Astat-level-growth/.test(persPre.how) && persPre.rowChip === 0, `Inspector renders the personality picker trigger (no native select) with unset state + How? Codex link: ${JSON.stringify(persPre)}`);
+    await page.locator('.wb-pers-trigger').click();
+    await page.waitForSelector('[data-personality-matrix]');
+    const matrixOpen = await page.evaluate(() => {
+      const pop = document.querySelector('[data-personality-matrix]');
+      const trigger = document.querySelector('.wb-pers-trigger');
+      const link = pop?.querySelector('a.wb-pers-link');
+      return {
+        role: pop?.getAttribute('role'),
+        label: pop?.getAttribute('aria-label'),
+        options: pop?.querySelectorAll('[data-personality-id]').length ?? -1,
+        diagonalDisabled: pop?.querySelectorAll('.wb-pers-cell.is-diagonal[disabled]').length ?? -1,
+        disabled: pop?.querySelectorAll('.wb-pers-cell[disabled]').length ?? -1,
+        unset: pop?.querySelectorAll('[data-personality-unset]').length ?? -1,
+        unsetSelected: pop?.querySelector('[data-personality-unset]')?.getAttribute('aria-pressed'),
+        preview: (pop?.querySelector('.wb-pers-preview')?.textContent || '').trim(),
+        linkText: (link?.textContent || '').trim(),
+        linkHref: link?.getAttribute('href') || '',
+        expanded: trigger?.getAttribute('aria-expanded'),
+        controls: trigger?.getAttribute('aria-controls') || '',
+        popId: pop?.id || '',
+        focusedInside: !!pop && pop.contains(document.activeElement),
+      };
+    });
+    assert(matrixOpen.role === 'dialog' && matrixOpen.label === 'Personality matrix — Slot 01' && matrixOpen.options === 20 && matrixOpen.diagonalDisabled === 5 && matrixOpen.disabled === 5 && matrixOpen.unset === 1 && matrixOpen.unsetSelected === 'true' && matrixOpen.preview === 'Unset / Global baseline — no personality growth change.' && matrixOpen.linkText === 'Personality glossary → Codex' && /entry=formula%3Astat-level-growth/.test(matrixOpen.linkHref) && matrixOpen.expanded === 'true' && matrixOpen.controls === matrixOpen.popId && matrixOpen.popId, `Personality matrix popover renders 20 option cells + 5 disabled neutral diagonal cells + Unset + Codex link and wires trigger aria: ${JSON.stringify(matrixOpen)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-personality-matrix]', { state: 'detached', timeout: 3000 });
+    assert(await page.locator('.wb-pers-trigger').evaluate((el) => document.activeElement === el) && (await page.locator('.wb-pers-trigger').getAttribute('aria-expanded')) === 'false', 'Escape closes the personality matrix and restores focus to the trigger');
+    // Outside click closes too.
+    await page.locator('.wb-pers-trigger').click();
+    await page.waitForSelector('[data-personality-matrix]');
+    await page.locator('.wb-insp-title').click();
+    await page.waitForSelector('[data-personality-matrix]', { state: 'detached', timeout: 3000 });
+    // Choose Brave (Attack +, Defense −) and verify persistence + row stat-pair chip InfoTip.
+    await page.locator('.wb-pers-trigger').click();
+    await page.waitForSelector('[data-personality-matrix]');
+    const braveCell = page.locator('[data-personality-id="personality:brave"]');
+    assert((await braveCell.count()) === 1 && (await braveCell.getAttribute('aria-label')) === 'Brave: +40% Attack growth / 20% Defense growth', `Personality matrix labels Brave cell with its growth effect: ${await braveCell.getAttribute('aria-label')}`);
+    await braveCell.click();
+    await page.waitForSelector('[data-personality-matrix]', { state: 'detached', timeout: 3000 });
+    await waitStored(page, buildId, 'b.party[0].personality === "personality:brave"');
+    await page.waitForTimeout(300);
+    const persAfter = await page.evaluate(() => {
+      const trigger = document.querySelector('.wb-pers-trigger');
+      const row = document.querySelector('.wb-row[data-slot-index="0"]');
+      const chip = row?.querySelector('.wb-row-meta .wb-row-personality');
+      const pair = chip?.querySelector('.wb-pers-pair');
+      const up = pair?.querySelector('.wb-pers-stat.is-up');
+      const down = pair?.querySelector('.wb-pers-stat.is-down');
+      return {
+        triggerLabel: trigger?.getAttribute('aria-label'),
+        triggerText: (trigger?.innerText || '').replace(/\s+/g, ' ').trim(),
+        expanded: trigger?.getAttribute('aria-expanded'),
+        focusedTrigger: document.activeElement === trigger,
+        chipLabel: chip?.getAttribute('aria-label') || '',
+        chipText: (chip?.innerText || '').replace(/\s+/g, ' ').trim(),
+        hasPair: !!pair,
+        upId: up?.querySelector('.gi')?.getAttribute('data-icon-id') || '',
+        downId: down?.querySelector('.gi')?.getAttribute('data-icon-id') || '',
+        upSign: (up?.querySelector('.wb-pers-sign')?.textContent || '').trim(),
+        downSign: (down?.querySelector('.wb-pers-sign')?.textContent || '').trim(),
+        chipInMeta: !!chip && !!row?.querySelector('.wb-row-meta')?.contains(chip),
+        chipAfterMetaText: !!(chip && row?.querySelector('.wb-row-meta-text') && (row.querySelector('.wb-row-meta-text').compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      };
+    });
+    assert(persAfter.triggerLabel === 'Personality: Brave (+40% Attack growth / 20% Defense growth). Change personality.' && /Brave/.test(persAfter.triggerText) && persAfter.expanded === 'false' && persAfter.focusedTrigger && persAfter.chipLabel === 'Personality: Brave (+40% Attack growth / 20% Defense growth)' && !/Brave/.test(persAfter.chipText) && persAfter.hasPair && persAfter.upId === 'attack' && persAfter.downId === 'defense' && persAfter.upSign === '+' && persAfter.downSign === '−' && persAfter.chipInMeta && persAfter.chipAfterMetaText, `Choosing Brave persists to the build, updates the Inspector trigger and the roster meta stat-pair chip (no name text; InfoTip aria): ${JSON.stringify(persAfter)}`);
+    await page.locator('.wb-row[data-slot-index="0"] .wb-row-personality').click();
+    await page.waitForSelector('.info-tip-pop', { timeout: 4000 });
+    const persTip = norm(await page.locator('.info-tip-pop').last().innerText());
+    assert(persTip === 'Brave: +40% Attack growth / 20% Defense growth', `Roster personality stat-pair InfoTip explains the effect: ${persTip}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.info-tip-pop', { state: 'detached', timeout: 3000 });
+    await page.mouse.move(700, 500);
+    await page.waitForTimeout(120);
+    // Unset clears the row chip and returns the trigger/matrix to the global baseline.
+    await page.locator('.wb-pers-trigger').click();
+    await page.waitForSelector('[data-personality-matrix]');
+    await page.locator('[data-personality-unset]').click();
+    await page.waitForSelector('[data-personality-matrix]', { state: 'detached', timeout: 3000 });
+    await waitStored(page, buildId, 'b.party[0].personality == null');
+    await page.waitForTimeout(250);
+    const persUnset = await page.evaluate(() => ({
+      trigger: document.querySelector('.wb-pers-trigger')?.getAttribute('aria-label'),
+      chip: document.querySelectorAll('.wb-row[data-slot-index="0"] .wb-row-personality').length,
+    }));
+    assert(persUnset.trigger === 'Personality: Unset / Global baseline. Change personality.' && persUnset.chip === 0, `Unset clears the roster personality chip and restores the baseline trigger: ${JSON.stringify(persUnset)}`);
 
     // Whole visual box summary area opens Inspector (clicking the summary body, not a dedicated button).
     await page.locator('.wb-box[data-box="artifact"] .wb-box-body').click();
@@ -3499,7 +3767,7 @@ try {
     await waitStored(page, buildId, `b.party[0].gems[0].spellId === ${JSON.stringify(gemSpellBefore)}`);
     await page.waitForTimeout(150);
 
-    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+    await rosterRowClick(page, 1);
     await page.waitForTimeout(200);
     await page.locator('.wb-box[data-box="relics"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
@@ -3646,7 +3914,7 @@ try {
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]', { timeout: 4000 });
     // Add a second Relic via Use so both bearer selects annotate/disable occupied slots.
-    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+    await rosterRowClick(page, 1);
     await page.waitForTimeout(200);
     await page.locator('.wb-box[data-box="relics"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
@@ -3680,7 +3948,7 @@ try {
     await waitStored(page, buildId, 'Array.isArray(b.relics) && b.relics.length === 1 && b.relics[0].relicId === "relic:5740-ng" && b.relics[0].bearer === 0');
     await page.waitForTimeout(200);
     assert((await page.locator('.wb-insp-focus .teamw-relic').count()) === 1, 'Removing the second Relic restores the baseline relic plan');
-    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+    await rosterRowClick(page, 0);
     await page.waitForTimeout(200);
 
     await page.locator('.wb-box[data-box="cards"] .wb-box-main').click();
@@ -4018,36 +4286,41 @@ try {
     await gotoRoute(page, `/build/${GEM_BUILD.id}`);
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(400);
-    // v5 Option C badges on GEM_BUILD: slot 0 has all four kinds (relic → artifact → nether on → 7 gems), slot 1 has artifact + 3 gems.
-    const optionCGems = await page.evaluate(() => {
+    // v5.1 Option D gear micro-rail on GEM_BUILD: slot 0 has all four kinds (relic → artifact → nether on → 7 gems), slot 1 has artifact + 3 gems.
+    const optionDGems = await page.evaluate(() => {
       const collect = (idx) => {
         const row = document.querySelector(`.wb-row[data-slot-index="${idx}"]`);
+        const gear = row?.querySelector('.wb-row-gear');
         return {
-          slots: Array.from(row?.querySelectorAll('.c-badge-slot') ?? []).map((slot) => Array.from(slot.classList).find((c) => /^b\d$/.test(c)) || ''),
-          labels: Array.from(row?.querySelectorAll('button.c-badge') ?? []).map((btn) => btn.getAttribute('aria-label') || ''),
-          classes: Array.from(row?.querySelectorAll('button.c-badge') ?? []).map((btn) => Array.from(btn.classList).filter((c) => /^is-(relic|artifact|nether-on|nether-off|gems)$/.test(c)).join(' ')),
-          counts: Array.from(row?.querySelectorAll('.c-badge-count') ?? []).map((el) => (el.textContent || '').trim()),
+          hasGear: !!gear,
+          labels: Array.from(gear?.querySelectorAll('button.wb-gear-badge') ?? []).map((btn) => btn.getAttribute('aria-label') || ''),
+          classes: Array.from(gear?.querySelectorAll('button.wb-gear-badge') ?? []).map((btn) => Array.from(btn.classList).filter((c) => /^is-(relic|artifact|nether-on|nether-off|gems)$/.test(c)).join(' ')),
+          counts: Array.from(gear?.querySelectorAll('.wb-gear-count') ?? []).map((el) => (el.textContent || '').trim()),
         };
       };
+      const row0 = document.querySelector('.wb-row[data-slot-index="0"]');
       return {
         markers: document.querySelectorAll('.wb-row-markers, .wb-marker').length,
+        idx: document.querySelectorAll('.wb-row-idx').length,
+        badges: document.querySelectorAll('.wb-roster .c-badge, .wb-roster .c-badge-slot, .wb-roster .c-badge-count').length,
         nativeTitles: document.querySelectorAll('.wb-roster [title]').length,
+        row0GearNested: row0?.querySelectorAll('.wb-row-creature button, .wb-row-creature .info-tip').length ?? -1,
+        spriteClean: row0?.querySelectorAll('.wb-row-sprite-wrap .info-tip, .wb-row-sprite-wrap button, .wb-row-sprite-wrap .c-badge').length ?? -1,
         row0: collect(0),
         row1: collect(1),
       };
     });
     const gemRow1Gems = GEM_BUILD.party[1].gems.filter((g) => !!g.spellId).length;
-    assert(optionCGems.markers === 0 && optionCGems.nativeTitles === 0, `Option C roster removes right markers column + native titles on GEM_BUILD: ${JSON.stringify({ markers: optionCGems.markers, titles: optionCGems.nativeTitles })}`);
-    assert(optionCGems.row0.slots.join(',') === 'b1,b3,b2,b4' && optionCGems.row0.labels.join('|') === `Relic bearer — ${RELICS[0].name}|Artifact planned|Nether blueprint on — entries planned|7 Spell Gems socketed` && optionCGems.row0.classes.join('|') === 'is-relic|is-artifact|is-nether-on|is-gems' && optionCGems.row0.counts.join(',') === '7', `Option C slot 1 renders four badges in kind order (b1 relic, b3 artifact, b2 nether on, b4 gems count 7): ${JSON.stringify(optionCGems.row0)}`);
-    const expectedRow1Slots = gemRow1Gems > 0 ? 'b1,b2' : 'b1';
+    assert(optionDGems.markers === 0 && optionDGems.idx === 0 && optionDGems.badges === 0 && optionDGems.nativeTitles === 0 && optionDGems.row0GearNested === 0 && optionDGems.spriteClean === 0 && optionDGems.row0.hasGear && optionDGems.row1.hasGear, `Option D roster removes slot index/right markers/sprite badges + keeps gear InfoTips as siblings on GEM_BUILD: ${JSON.stringify({ ...optionDGems, row0: undefined, row1: undefined })}`);
+    assert(optionDGems.row0.labels.join('|') === `Relic bearer — ${RELICS[0].name}|Artifact planned|Nether blueprint on — entries planned|7 Spell Gems socketed` && optionDGems.row0.classes.join('|') === 'is-relic|is-artifact|is-nether-on|is-gems' && optionDGems.row0.counts.join(',') === '7', `Option D slot 1 renders four gear-rail cells in kind order (relic, artifact, nether on, gems count 7): ${JSON.stringify(optionDGems.row0)}`);
     const expectedRow1Labels = gemRow1Gems > 0 ? `Artifact planned|${gemRow1Gems} Spell Gem${gemRow1Gems > 1 ? 's' : ''} socketed` : 'Artifact planned';
     const expectedRow1Counts = gemRow1Gems > 0 ? String(gemRow1Gems) : '';
-    assert(optionCGems.row1.slots.join(',') === expectedRow1Slots && optionCGems.row1.labels.join('|') === expectedRow1Labels && optionCGems.row1.counts.join(',') === expectedRow1Counts, `Option C slot 2 renders artifact + gem count badges without a nether badge: ${JSON.stringify(optionCGems.row1)}`);
-    const netherBadge = page.locator('.wb-row[data-slot-index="0"] .c-badge.is-nether-on');
+    assert(optionDGems.row1.labels.join('|') === expectedRow1Labels && optionDGems.row1.counts.join(',') === expectedRow1Counts, `Option D slot 2 renders artifact + gem count cells without a nether cell: ${JSON.stringify(optionDGems.row1)}`);
+    const netherBadge = page.locator('.wb-row[data-slot-index="0"] .wb-gear-badge.is-nether-on');
     await netherBadge.click();
     await page.waitForSelector('.info-tip-pop[data-variant="tooltip"]', { timeout: 4000 });
     const badgeTipText = norm(await page.locator('.info-tip-pop[data-variant="tooltip"]').last().innerText());
-    assert(badgeTipText === 'Nether blueprint on — entries planned' && (await page.locator('.wb-dock-picker').count()) === 0 && (await page.locator('.wb-row.is-selected[data-slot-index="0"]').count()) === 1, `Option C badge is a real InfoTip tap target (no picker opened, row selection unchanged): ${badgeTipText}`);
+    assert(badgeTipText === 'Nether blueprint on — entries planned' && (await page.locator('.wb-dock-picker').count()) === 0 && (await page.locator('.wb-row.is-selected[data-slot-index="0"]').count()) === 1, `Option D gear cell is a real InfoTip tap target (no picker opened, row selection unchanged): ${badgeTipText}`);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.info-tip-pop', { state: 'detached' });
     await page.mouse.move(700, 500);
@@ -4129,11 +4402,111 @@ try {
     const checksClean = norm(await page.locator('.wb-dock-body').innerText());
     assert(!/Spell Gems listed, but only/.test(checksClean) && !/choose.*fusion partner/i.test(checksClean) && !/fusion partner/i.test(checksClean), `GEM_BUILD Checks has no gem overflow or bogus fusion-partner warning: ${checksClean.slice(0, 200)}`);
     await page.locator('.wb-dock-tab', { hasText: 'Advisor' }).click();
-    await page.waitForTimeout(300);
+    await page.waitForSelector('.wb-dock-body [data-advisor-fingerprint]', { timeout: 8000 });
+    await page.waitForTimeout(250);
     const advScopes = norm(await page.locator('.adv-filters').first().innerText());
     assert(/Build/.test(advScopes) && !/\bTeam\b/.test(advScopes), `Advisor scope filter reads Build (no Team): ${advScopes}`);
     const advClean = norm(await page.locator('.wb-dock-body').innerText());
     assert(!/choose.*fusion partner/i.test(advClean) && !/Fix fusion setup/i.test(advClean) && !/\bTeam\b/.test(advClean), 'Animatus/Endowment gets no bogus choose-fusion warning in Advisor');
+    // v5.1 Advisor triage feed: stat chips, 3 top cards, grouped/compact rows, expandable details,
+    // category toggle, dismiss/restore; old flat dashboard chrome is gone.
+    const advTriage = await page.evaluate(() => {
+      const body = document.querySelector('.wb-dock-body');
+      const q = (s) => Array.from(body?.querySelectorAll(s) ?? []);
+      const topCards = q('[data-advisor-top="true"]');
+      const group = body?.querySelector('[data-advisor-group="true"]');
+      const groupToggle = group?.querySelector('.adv-group-toggle');
+      return {
+        chips: q('.adv-stat-chip').map((el) => ({
+          cls: el.className, text: (el.innerText || '').replace(/\s+/g, ' ').trim(), aria: el.getAttribute('aria-label') || '', pressed: el.getAttribute('aria-pressed'),
+        })),
+        topCards: topCards.length,
+        topTitles: topCards.map((c) => (c.querySelector('.adv-title')?.textContent || '').trim()),
+        topHasPrimary: topCards.every((c) => !!c.querySelector('.adv-action')),
+        topHasDismiss: topCards.every((c) => !!c.querySelector('.adv-dismiss')),
+        topHasToggle: topCards.every((c) => !!c.querySelector('.adv-details-toggle')),
+        topPanelsHidden: topCards.every((c) => c.querySelector('.adv-details-panel')?.hidden === true),
+        topSection: !!body?.querySelector('[data-advisor-section="top"]'),
+        moreSection: !!body?.querySelector('[data-advisor-section="more"]'),
+        groups: q('[data-advisor-group="true"]').length,
+        rows: q('[data-advisor-row="true"]').length,
+        groupToggleExpanded: groupToggle?.getAttribute('aria-expanded'),
+        groupPanelHidden: group?.querySelector('.adv-group-panel')?.hidden,
+        oldChrome: q('.adv-stats, .adv-stat, .adv-priority, .adv-foot, .adv-why').length,
+        filters: (body?.querySelector('.adv-filters')?.innerText || '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    assert(advTriage.chips.length === 3 && advTriage.chips.every((c) => /\badv-stat-chip\b/.test(c.cls) && /^\d+ (FIX|IMPROVE|VERIFY)$/.test(c.text) && /toggle visibility$/i.test(c.aria) && c.pressed === 'true') && advTriage.filters.includes('All') && advTriage.filters.includes('This slot') && advTriage.filters.includes('Build') && advTriage.filters.includes('High') && advTriage.filters.includes('Modeled'), `Advisor triage shows 3 find/fix/improve stat chips + filters: ${JSON.stringify(advTriage.chips)}`);
+    assert(advTriage.topSection && advTriage.moreSection && advTriage.topCards === 3 && advTriage.topTitles.every((t) => t.length > 0) && advTriage.topHasPrimary && advTriage.topHasDismiss && advTriage.topHasToggle && advTriage.topPanelsHidden && advTriage.groups >= 1 && advTriage.rows >= 1 && advTriage.groupToggleExpanded === 'false' && advTriage.groupPanelHidden === true && advTriage.oldChrome === 0, `Advisor triage renders 3 top-priority cards (collapsed details) + grouped compact rows and removes old adv-stats/priority/foot/why chrome: ${JSON.stringify({ ...advTriage, chips: undefined })}`);
+    // Category chip toggles visibility (verify rows/group hide + restore).
+    const verifyChip = page.locator('.adv-stat-chip.is-verify');
+    assert((await verifyChip.getAttribute('aria-pressed')) === 'true', 'Verify category chip starts pressed/visible');
+    await verifyChip.click();
+    await page.waitForTimeout(250);
+    const verifyOff = await page.evaluate(() => ({
+      pressed: document.querySelector('.adv-stat-chip.is-verify')?.getAttribute('aria-pressed'),
+      off: !!document.querySelector('.adv-stat-chip.is-verify.is-off'),
+      more: (document.querySelector('[data-advisor-section="more"]')?.innerText || '').replace(/\s+/g, ' '),
+      rows: document.querySelectorAll('[data-advisor-row="true"]').length,
+    }));
+    assert(verifyOff.pressed === 'false' && verifyOff.off && !/Approx coverage/.test(verifyOff.more) && verifyOff.rows < advTriage.rows, `Advisor verify stat chip toggles verify items off: ${JSON.stringify({ ...verifyOff, more: verifyOff.more.slice(0, 120) })}`);
+    await verifyChip.click();
+    await page.waitForTimeout(250);
+    assert((await verifyChip.getAttribute('aria-pressed')) === 'true' && !(await verifyChip.evaluate((el) => el.classList.contains('is-off'))) && (await page.locator('[data-advisor-row="true"]').count()) === advTriage.rows, 'Advisor verify stat chip restores verify items');
+    // Top card details toggle expands WHY/evidence panel.
+    const topCard = page.locator('[data-advisor-top="true"]').first();
+    const topToggle = topCard.locator('.adv-details-toggle');
+    await topToggle.click();
+    await page.waitForTimeout(200);
+    const topDetail = await topCard.evaluate((el) => ({
+      expanded: el.querySelector('.adv-details-toggle')?.getAttribute('aria-expanded'),
+      toggle: (el.querySelector('.adv-details-toggle')?.innerText || '').replace(/\s+/g, ' ').trim(),
+      hidden: el.querySelector('.adv-details-panel')?.hidden,
+      text: (el.querySelector('.adv-details-panel')?.innerText || '').replace(/\s+/g, ' ').slice(0, 320),
+    }));
+    assert(topDetail.expanded === 'true' && /Hide details/.test(topDetail.toggle) && topDetail.hidden === false && /WHY/i.test(topDetail.text), `Advisor top card details toggle expands the WHY/evidence panel: ${JSON.stringify(topDetail)}`);
+    await topToggle.click();
+    await page.waitForTimeout(150);
+    // Group row expands to show its compact rows; row main expands details.
+    const group = page.locator('[data-advisor-group="true"]').first();
+    const groupCount = Number(await group.getAttribute('data-advisor-group-count'));
+    await group.locator('.adv-group-toggle').click();
+    await page.waitForTimeout(250);
+    const groupOpen = await group.evaluate((el) => ({
+      expanded: el.querySelector('.adv-group-toggle')?.getAttribute('aria-expanded'),
+      hidden: el.querySelector('.adv-group-panel')?.hidden,
+      h: Math.round(el.querySelector('.adv-group-panel')?.getBoundingClientRect().height || 0),
+      rows: el.querySelectorAll('[data-advisor-row="true"]').length,
+    }));
+    assert(groupOpen.expanded === 'true' && groupOpen.hidden === false && groupOpen.h > 0 && groupOpen.rows === groupCount, `Advisor grouped rows expand to show ${groupCount} compact items: ${JSON.stringify(groupOpen)}`);
+    const groupRow = group.locator('[data-advisor-row="true"]').first();
+    await groupRow.locator('.adv-row-main').click();
+    await page.waitForTimeout(200);
+    const rowOpen = await groupRow.evaluate((el) => ({
+      expanded: el.querySelector('.adv-row-main')?.getAttribute('aria-expanded'),
+      hidden: el.querySelector('.adv-row-details')?.hidden,
+      text: (el.querySelector('.adv-row-details')?.innerText || '').replace(/\s+/g, ' ').slice(0, 300),
+      dismiss: !!el.querySelector('.adv-row-dismiss'),
+    }));
+    assert(rowOpen.expanded === 'true' && rowOpen.hidden === false && /WHY/i.test(rowOpen.text) && rowOpen.dismiss, `Advisor compact row expands inline details + dismiss action: ${JSON.stringify(rowOpen)}`);
+    // Dismiss a direct row (persisted hash) and Show dismissed restores it.
+    const directRow = page.locator('[data-advisor-section="more"] .adv-feed > li[data-advisor-row="true"]').first();
+    const dismissedId = await directRow.getAttribute('data-advice-id');
+    const dismissedHash = await directRow.getAttribute('data-evidence-hash');
+    assert(!!dismissedId && !!dismissedHash, 'Advisor direct compact row identifies advice id + evidence hash');
+    const rowsBeforeDismiss = await page.locator('[data-advisor-row="true"]').count();
+    await directRow.locator('.adv-dismiss').click();
+    await page.waitForFunction((id) => !document.querySelector(`[data-advice-id="${CSS.escape(id)}"]`), dismissedId, { timeout: 3000 });
+    const dismissedKey = `atlas.advisor.dismissed.v1.${GEM_BUILD.id}`;
+    const dismissedInfo = await page.evaluate((key) => ({
+      note: (document.querySelector('.adv-dismissed-note')?.innerText || '').replace(/\s+/g, ' ').trim(),
+      rows: document.querySelectorAll('[data-advisor-row="true"]').length,
+      stored: localStorage.getItem(key),
+    }), dismissedKey);
+    assert(/1 dismissed\./.test(dismissedInfo.note) && /Show dismissed/.test(dismissedInfo.note) && dismissedInfo.rows === rowsBeforeDismiss - 1 && !!dismissedInfo.stored && dismissedInfo.stored.includes(dismissedHash), `Advisor dismiss removes the row, persists its evidence hash and shows the dismissed note: ${JSON.stringify({ ...dismissedInfo, stored: dismissedInfo.stored?.slice(0, 120) })}`);
+    await page.locator('.adv-dismissed-note button').click();
+    await page.waitForFunction((id) => !!document.querySelector(`[data-advice-id="${CSS.escape(id)}"]`) && !document.querySelector('.adv-dismissed-note'), dismissedId, { timeout: 3000 });
+    assert((await page.locator('[data-advisor-row="true"]').count()) === rowsBeforeDismiss && (await readStorageJson(page, dismissedKey)) == null, 'Advisor Show dismissed restores the dismissed row and clears persisted dismissal');
     // Sources live on tooltips: full-slot hover card groups follow Artifact order stats → tricks → trait → spell → nether → gems.
     await page.mouse.move(700, 500);
     await page.waitForTimeout(200);
@@ -4206,37 +4579,64 @@ try {
     const badChecks = norm(await page.locator('.wb-dock-body').innerText());
     assert(/Slot 2: a creature cannot be fused with itself/.test(badChecks) && /Choose fusion partner/.test(badChecks), 'Other creature self-fusion error still appears in Checks with Choose fusion partner');
     await page.locator('.wb-dock-tab', { hasText: 'Advisor' }).click();
-    await page.waitForTimeout(300);
-    const badAdvice = norm(await page.locator('.wb-dock-body').innerText());
-    assert(/Fix fusion setup in Slot 2/.test(badAdvice) && /Choose fusion partner/.test(badAdvice), 'Advisor still offers a fusion fix for another creature real fusion error');
+    await page.waitForSelector('.wb-dock-body [data-advisor-fingerprint]', { timeout: 8000 });
+    await page.waitForTimeout(250);
+    const badAdvice = await page.evaluate(() => {
+      const body = document.querySelector('.wb-dock-body');
+      const top = body?.querySelector('[data-advisor-top="true"]');
+      const pickerAction = top?.querySelector('.adv-action[data-action-kind="picker"]');
+      return {
+        topTitle: (top?.querySelector('.adv-title')?.textContent || '').trim(),
+        topAction: (pickerAction?.textContent || '').replace(/—.*$/, '').trim(),
+        pickerAction: !!pickerAction,
+        text: (body?.innerText || '').replace(/\s+/g, ' '),
+      };
+    });
+    assert(/Fix fusion setup in Slot 2/.test(badAdvice.topTitle) && /Choose fusion partner/.test(badAdvice.topAction) && badAdvice.pickerAction && /Slot 2: a creature cannot be fused with itself/.test(badAdvice.text), `Advisor triage top card still offers the fusion fix for another creature real fusion error: ${JSON.stringify({ topTitle: badAdvice.topTitle, topAction: badAdvice.topAction })}`);
+    // Picker action opens the docked fusion picker; Back closes it without changing the build.
+    await page.locator('[data-advisor-top="true"] .adv-action[data-action-kind="picker"]').first().click();
+    await page.waitForSelector('.dp.wb-dock-picker');
+    const badFusionPickerTitle = norm(await page.locator('.dp-title').innerText());
+    assert(/Fusion partner/i.test(badFusionPickerTitle), `Advisor picker action opens the fusion picker: ${badFusionPickerTitle}`);
+    await page.locator('.dp-back').click();
+    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
 
     // Trait no-stack warnings live in Inspector/Checks (not Synergy); trait context menu swaps cross-slot with Undo.
     await gotoRoute(page, `/build/${WARN_BUILD.id}`);
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(300);
-    // v5 Option C: slot note FileText InfoTip sits at the END of the meta line (11px icon); sprite click still inspects.
+    // v5.1 Option D: slot note FileText InfoTip sits at the END of the meta line (11px icon),
+    // single primary-class rail, no slot index/old badges; sprite click still inspects.
     const warnRoster = await page.evaluate(() => {
       const row = document.querySelector('.wb-row[data-slot-index="0"]');
       const meta = row?.querySelector('.wb-row-meta');
       const noteBtn = meta?.querySelector('button.c-meta-note');
       const svg = noteBtn?.querySelector('svg');
+      const rail = row?.querySelector('.wb-row-classrail');
       return {
         markers: document.querySelectorAll('.wb-row-markers, .wb-marker').length,
+        idx: document.querySelectorAll('.wb-row-idx').length,
+        badges: document.querySelectorAll('.wb-roster .c-badge, .wb-roster .c-badge-slot').length,
         titles: row ? row.querySelectorAll('[title]').length : -1,
         metaLastCls: meta && meta.children.length ? meta.children[meta.children.length - 1].className : '',
         noteLabel: noteBtn?.getAttribute('aria-label') || '',
         noteSvgW: svg?.getAttribute('width') || '',
         noteSvgH: svg?.getAttribute('height') || '',
         noteInMeta: !!noteBtn && !!meta && meta.contains(noteBtn),
+        railCount: row?.querySelectorAll('.wb-row-classrail').length ?? -1,
+        railSegs: row?.querySelectorAll('.wb-row-classrail-seg, .wb-row-classrail .is-fusion').length ?? -1,
+        railStyle: rail?.getAttribute('style') || '',
+        gearCells: row?.querySelectorAll('.wb-row-gear .wb-gear-cell').length ?? 0,
+        metaText: (meta?.querySelector('.wb-row-meta-text')?.textContent || '').trim(),
       };
     });
-    assert(warnRoster.markers === 0 && warnRoster.titles === 0 && warnRoster.noteInMeta && /wb-row-meta-note/.test(warnRoster.metaLastCls) && warnRoster.noteLabel === 'Slot note exists' && warnRoster.noteSvgW === '11' && warnRoster.noteSvgH === '11', `Option C roster moves the slot-note icon to the end of the meta line as an 11px InfoTip trigger (no markers column/titles): ${JSON.stringify(warnRoster)}`);
+    assert(warnRoster.markers === 0 && warnRoster.idx === 0 && warnRoster.badges === 0 && warnRoster.titles === 0 && warnRoster.noteInMeta && /wb-row-meta-note/.test(warnRoster.metaLastCls) && warnRoster.noteLabel === 'Slot note exists' && warnRoster.noteSvgW === '11' && warnRoster.noteSvgH === '11' && warnRoster.railCount === 1 && warnRoster.railSegs === 0 && /--class-/.test(warnRoster.railStyle) && warnRoster.gearCells >= 2 && /· RD \d+$/.test(warnRoster.metaText) && !/\b(?:Life|Chaos|Death)\b/.test(warnRoster.metaText), `Option D fused row keeps one primary-class rail (no fusion segment), gear rail, clean meta ending in an 11px slot-note InfoTip trigger (no idx/markers/badges/titles): ${JSON.stringify(warnRoster)}`);
     const warnSpriteBox = await page.locator('.wb-row[data-slot-index="2"] .wb-row-sprite-wrap').boundingBox();
-    assert(!!warnSpriteBox, 'Option C row 2 sprite box is present');
+    assert(!!warnSpriteBox, 'Option D row 2 sprite box is present');
     await page.mouse.click(warnSpriteBox.x + warnSpriteBox.width / 2, warnSpriteBox.y + warnSpriteBox.height / 2);
     await page.waitForTimeout(200);
-    assert((await page.locator('.wb-row.is-selected[data-slot-index="2"]').count()) === 1 && /Abomination Brute/.test(norm(await page.locator('.wb-insp').innerText())), 'Option C overlay keeps the sprite/row click-inspect target working');
-    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+    assert((await page.locator('.wb-row.is-selected[data-slot-index="2"]').count()) === 1 && /Abomination Brute/.test(norm(await page.locator('.wb-insp').innerText())), 'Option D clean-sprite overlay keeps the sprite/row click-inspect target working');
+    await rosterRowClick(page, 0);
     await page.waitForTimeout(250);
     assert((await page.locator('.wb-synergy, .wb-syn-matrix').count()) === 0 && !/party synergy/i.test(norm(await page.locator('.wb-sheet').innerText())), 'Sheet has no Party synergy matrix on warning build');
     const warnInsp = norm(await page.locator('.wb-insp').innerText());
@@ -4391,6 +4791,39 @@ try {
       const expectedEmptyLabels = ['No Artifact planned', 'Netherstone off', 'No Spell Gems socketed', 'No Relics planned', 'No card sets targeted', 'No Guild targets', 'No macros saved', 'No build notes', 'No specialization'];
       assert(emptyPlaceholders.length === 9 && emptyPlaceholders.map((e) => e.box).join('|') === 'artifact|nether|gems|relics|cards|guilds|macros|notes|spec' && emptyPlaceholders.map((e) => e.text).join('|') === expectedEmptyLabels.join('|') && emptyPlaceholders.every((e) => e.ico === 1 && e.border === 'dashed' && e.flexGrow === '1'), `empty boxes render dashed full-bleed placeholder tile + icon + 9 existing labels: ${emptyPlaceholders.map((e) => e.text).join(' | ')}`);
       assert((await ep.locator('.wb-box-main').count()) === 9 && (await ep.locator('.wb-box button:not(.wb-box-main)').count()) === 0, 'empty boxes remain whole-box read-only buttons');
+      // v5.1 zero-value fractions/counts stay hidden on empty Sheet boxes + empty box editors.
+      const emptyTeamText = norm(await ep.locator('.teamw').innerText());
+      assert(!/\b0\s*\/\s*\d+/.test(emptyTeamText) && !/\b0\s+(?:traits?|spells?|sets? targeted|planned|unlocked)\b/i.test(emptyTeamText) && !/·\s*0 Piety/.test(emptyTeamText) && !/\bSlots\b/i.test(emptyTeamText), `empty Sheet boxes hide zero-value fractions/counts (no 0/N, 0 traits/spells/sets, 0 planned/Piety, Slots): ${emptyTeamText.slice(0, 240)}`);
+      // Initial Spec & Perks chooser on a spec-less build: 43 spec rows, CTA disabled, no perks/anointments yet.
+      await ep.locator('.wb-box[data-box="spec"] .wb-box-main').click();
+      await ep.waitForSelector('.wb-insp-focus[data-box-focus="spec"] .setup');
+      await ep.waitForTimeout(150);
+      const initialChooser = await ep.evaluate(() => {
+        const root = document.querySelector('.setup');
+        return {
+          stage: root?.getAttribute('data-setup-stage'),
+          rows: root?.querySelectorAll('[data-spec-id]').length ?? -1,
+          sub: (root?.querySelector('.setup-head-sub')?.textContent || '').trim(),
+          skip: !!root?.querySelector('.setup-skip'),
+          ctaDisabled: root?.querySelector('.setup-cta')?.disabled === true,
+          anoints: root?.querySelectorAll('[data-setup-anointments]').length ?? 0,
+          perks: root?.querySelectorAll('[data-perk-id]').length ?? 0,
+          detailText: (root?.querySelector('.setup-detail')?.innerText || '').replace(/\s+/g, ' ').trim(),
+        };
+      });
+      assert(initialChooser.stage === 'chooser' && initialChooser.rows === SPECS.length && initialChooser.rows === 43 && /Choose a specialization/.test(initialChooser.sub) && initialChooser.skip && initialChooser.ctaDisabled && initialChooser.anoints === 0 && initialChooser.perks === 0 && /Select a specialization/.test(initialChooser.detailText) && /Perks and Anointments open after you choose/.test(initialChooser.detailText), `Spec-less build opens the guided Spec & Perks chooser first (43 rows, disabled CTA, no perks/anointments): ${JSON.stringify(initialChooser)}`);
+      await ep.locator('.wb-insp-back').click();
+      await ep.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+      const emptyEditors = {};
+      for (const box of ['relics', 'cards', 'guilds']) {
+        await ep.locator(`.wb-box[data-box="${box}"] .wb-box-main`).click();
+        await ep.waitForSelector(`.wb-insp-focus[data-box-focus="${box}"]`);
+        await ep.waitForTimeout(150);
+        emptyEditors[box] = norm(await ep.locator('.wb-insp-focus').innerText());
+        await ep.locator('.wb-insp-back').click();
+        await ep.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+      }
+      assert(/awaken/.test(emptyEditors.relics) && !/0 planned|·\s*0 Piety|0\s*\/\s*\d+\s*unlocked/i.test(emptyEditors.relics) && /No Relics planned/.test(emptyEditors.relics) && !/0 sets targeted/i.test(emptyEditors.cards) && /No card sets targeted/.test(emptyEditors.cards) && !/\b0\s*\/\s*\d+\s+targeted/i.test(emptyEditors.guilds) && /rank 0[–-]50/i.test(emptyEditors.guilds), `empty Relic/Card/Guild editors hide zero fractions/counts: ${JSON.stringify({ relics: emptyEditors.relics.slice(0, 140), cards: emptyEditors.cards.slice(0, 120), guilds: emptyEditors.guilds.slice(0, 140) })}`);
       // Spec & Perks rich summary: Hell Knight (691 pts, 8/16 ranked, 5/5 anointment cap, 1/1 ascension).
       await gotoRoute(ep, `/build/${HELL_KNIGHT_BUILD.id}`);
       await ep.waitForSelector('.wb-row');
@@ -4452,7 +4885,86 @@ try {
         empty: el.querySelectorAll('.wb-box-empty').length,
         seal: el.querySelectorAll('.wb-box-spec-seal [data-icon-kind="spec"]').length,
       }));
-      assert(noPerksSpec.lead === 'Evoker' && /^0 pts · 0\/\d+ perks ranked · /.test(noPerksSpec.sub) && noPerksSpec.chip === 'No perks ranked' && noPerksSpec.meters === 0 && noPerksSpec.rows === 0 && noPerksSpec.marks === 0 && noPerksSpec.empty === 0 && noPerksSpec.seal === 1, `Spec without ranked perks shows 'No perks ranked' chip with meters hidden: ${JSON.stringify(noPerksSpec)}`);
+      assert(noPerksSpec.lead === 'Evoker' && noPerksSpec.sub === '0 pts · Spell' && !/\b0\s*\/\s*\d+/.test(noPerksSpec.sub) && noPerksSpec.chip === 'No perks ranked' && noPerksSpec.meters === 0 && noPerksSpec.rows === 0 && noPerksSpec.marks === 0 && noPerksSpec.empty === 0 && noPerksSpec.seal === 1, `Spec without ranked perks hides zero fractions and shows 'No perks ranked' chip with meters hidden: ${JSON.stringify(noPerksSpec)}`);
+      // v5.1 regression: open Spec & Perks on a 0-anointment build, add a cross-spec Anointment and
+      // verify the Sheet Spec & Perks box previews it live BEFORE Save (0→1 cap meter, no 0/N);
+      // Discard reverts, Save persists.
+      assert(((await readStoredBuild(ep, NO_PERKS_BUILD.id))?.anointments ?? []).length === 0, 'NO_PERKS fixture starts with 0 Anointments');
+      const crossPerk2 = PERKS.find((p) => p.anointmentEligible && !p.anointmentExcludedBy2_0 && p.specId !== 'spec:evoker');
+      assert(!!crossPerk2, 'fixture has a cross-spec eligible Anointment perk');
+      const openSpecEditor = async () => {
+        await ep.locator('.wb-box[data-box="spec"] .wb-box-main').click();
+        await ep.waitForSelector('.wb-insp-focus[data-box-focus="spec"] .setup');
+        await ep.waitForSelector('[data-setup-anointments]');
+        await ep.waitForTimeout(150);
+      };
+      const addCrossAnoint = async (perk) => {
+        await ep.locator('[data-anoint-add]').click();
+        await ep.waitForSelector('[data-anoint-panel]');
+        await ep.locator('[data-anoint-panel] input[type="search"]').fill(perk.name);
+        const opt = ep.locator(`[data-anoint-panel] [data-anoint-id=${JSON.stringify(perk.id)}]`);
+        await opt.waitFor({ timeout: 4000 });
+        await opt.click();
+        await ep.waitForSelector(`[data-setup-anointments] .setup-anoint-chip[data-anoint-id=${JSON.stringify(perk.id)}]`, { timeout: 3000 });
+        await ep.keyboard.press('Escape');
+        await ep.waitForSelector('[data-anoint-panel]', { state: 'detached', timeout: 3000 });
+      };
+      const boxPreview = async () => ep.evaluate(() => {
+        const box = document.querySelector('.wb-box[data-box="spec"]');
+        return {
+          text: (box?.innerText || '').replace(/\s+/g, ' ').trim(),
+          meter: (box?.querySelector('.wb-spec-meter.is-violet .wb-spec-meter-v')?.textContent || '').trim(),
+          meters: box?.querySelectorAll('.wb-spec-meters').length ?? 0,
+          chip: (box?.querySelector('.wb-box-chip.is-muted')?.textContent || '').trim(),
+        };
+      });
+      await openSpecEditor();
+      const zeroEditor = await ep.evaluate(() => {
+        const root = document.querySelector('.setup');
+        const order = Array.from(root?.querySelectorAll('[data-setup-section]') ?? []).map((s) => s.getAttribute('data-setup-section'));
+        return {
+          stage: root?.getAttribute('data-setup-stage'),
+          order,
+          perksExpanded: root?.querySelector('[data-setup-perks-toggle]')?.getAttribute('aria-expanded'),
+          perkRows: root?.querySelectorAll('[data-perk-id]').length ?? 0,
+          maxNormal: /Max normal/.test(root?.innerText || ''),
+          anMeter: (root?.querySelector('[data-anoint-meter]')?.textContent || '').trim(),
+          headerSub: (root?.querySelector('.setup-head-sub')?.textContent || '').trim(),
+        };
+      });
+      assert(zeroEditor.stage === 'perks' && zeroEditor.order.join('|') === 'perks|anointments' && zeroEditor.perksExpanded === 'true' && zeroEditor.perkRows > 5 && zeroEditor.maxNormal && zeroEditor.anMeter === '0/5' && zeroEditor.headerSub === 'Evoker · 0 pts', `Spec & Perks with zero ranked perks opens Perks expanded first + Anointments 0/5 and hides 0/5 from the header summary: ${JSON.stringify(zeroEditor)}`);
+      const boxBeforeDraft = await boxPreview();
+      assert(boxBeforeDraft.meters === 0 && boxBeforeDraft.chip === 'No perks ranked' && boxBeforeDraft.text.includes('Evoker') && /0 pts · Spell/.test(boxBeforeDraft.text), `Sheet Spec box starts with no meters / no zero fractions: ${JSON.stringify(boxBeforeDraft)}`);
+      await addCrossAnoint(crossPerk2);
+      const boxLive = await boxPreview();
+      assert(boxLive.meters === 1 && boxLive.meter === '1/5 cap' && /Anointments/i.test(boxLive.text) && boxLive.chip === 'No perks ranked' && !/0\/5 cap|0\/1/.test(boxLive.text), `Live draft preview updates the Sheet Spec box meter to 1/5 cap BEFORE Save (fixed 0/5 bug): ${JSON.stringify(boxLive)}`);
+      assert(((await readStoredBuild(ep, NO_PERKS_BUILD.id))?.anointments ?? []).length === 0, 'Live preview does not persist the draft to the build before Save');
+      // Discard reverts the preview + restores the zero state.
+      await ep.locator('.wb-insp-back').click();
+      await ep.waitForSelector('.modal-card', { timeout: 4000 });
+      assert((await ep.locator('.modal-card .modal-title').innerText()).trim() === 'Save changes before leaving?', 'Back with unsaved spec draft opens the leave guard');
+      await ep.locator('.modal-card .modal-foot button', { hasText: /^Discard & close$/ }).click();
+      await ep.waitForSelector('.modal-card', { state: 'detached', timeout: 3000 });
+      await ep.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+      await ep.waitForTimeout(200);
+      const boxAfterDiscard = await boxPreview();
+      assert(boxAfterDiscard.meters === 0 && !/1\/5 cap|0\/5 cap/.test(boxAfterDiscard.text) && boxAfterDiscard.chip === 'No perks ranked' && ((await readStoredBuild(ep, NO_PERKS_BUILD.id))?.anointments ?? []).length === 0, `Discard & close reverts the live preview to the saved zero-anointment box: ${JSON.stringify(boxAfterDiscard)}`);
+      // Reopen, add again, Save & close persists the Anointment and leaves the box at 1/5 cap.
+      await openSpecEditor();
+      await addCrossAnoint(crossPerk2);
+      const boxLive2 = await boxPreview();
+      assert(boxLive2.meter === '1/5 cap' && boxLive2.meters === 1, `Second open previews 1/5 cap again before Save: ${JSON.stringify(boxLive2)}`);
+      await ep.locator('.wb-insp-back').click();
+      await ep.waitForSelector('.modal-card', { timeout: 4000 });
+      await ep.locator('.modal-card .modal-foot button', { hasText: /^Save & close$/ }).click();
+      await ep.waitForSelector('.modal-card', { state: 'detached', timeout: 4000 });
+      await ep.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+      await waitStored(ep, NO_PERKS_BUILD.id, `Array.isArray(b.anointments) && b.anointments.length === 1 && b.anointments[0] === ${JSON.stringify(crossPerk2.id)}`);
+      await ep.waitForTimeout(250);
+      const boxSaved = await boxPreview();
+      assert(boxSaved.meters === 1 && boxSaved.meter === '1/5 cap' && boxSaved.chip === 'No perks ranked' && !/0\/5 cap|0\/1/.test(boxSaved.text) && (await ep.locator('.wb-insp-focus').count()) === 0, `Save & close persists the Anointment into the Sheet Spec box (1/5 cap, no zero fractions): ${JSON.stringify(boxSaved)}`);
+      // Clear the remembered Spec box so the spec-less UNKNOWN build does not auto-open its setup editor.
+      await ep.evaluate(() => localStorage.removeItem('siralim.atlas.wb.teamTab'));
       await gotoRoute(ep, `/build/${UNKNOWN_SRC_BUILD.id}`);
       await ep.waitForSelector('.wb-row');
       await ep.waitForTimeout(400);
@@ -4475,7 +4987,7 @@ try {
     }
     // Workbench motion pack (v4.10.0): state-change-only motion — sprite chute on pick/swap/undo,
     // brass active-slot rail glider, stat count-up + changed-field flash, trait collapse/stamp, Checks badge
-    // roll + summary roll, primary/fusion class-color rails; reduced motion lands end states instantly.
+    // roll + summary roll, single primary-class rails; reduced motion lands end states instantly.
     {
       const { context: mctx, page: mp } = await newPage(
         { width: 1440, height: 1000 },
@@ -4578,22 +5090,23 @@ try {
       assert(railInit.instantDur.split(',').every((d) => parseFloat(d) === 0), `Workbench motion: first rail placement has no transition: ${JSON.stringify(railInit)}`);
 
       const classRails = await mp.locator('.wb-row').evaluateAll((rows) => rows.map((row) => {
-        const prim = row.querySelector('.wb-row-classrail-seg.is-primary');
         const rail = row.querySelector('.wb-row-classrail');
         return {
           slot: row.getAttribute('data-slot-index'),
-          primStyle: prim?.getAttribute('style') || '',
-          primBg: prim ? getComputedStyle(prim).backgroundColor : '',
-          fusCount: row.querySelectorAll('.wb-row-classrail-seg.is-fusion').length,
           railStyle: rail ? `${getComputedStyle(rail).position}/${getComputedStyle(rail).width}` : '',
+          railCount: row.querySelectorAll('.wb-row-classrail').length,
+          segCount: row.querySelectorAll('.wb-row-classrail-seg').length,
+          railStyleAttr: rail?.getAttribute('style') || '',
+          railBg: rail ? getComputedStyle(rail).backgroundColor : '',
+          idxCount: row.querySelectorAll('.wb-row-idx').length,
         };
       }));
-      assert(classRails.length === 6 && classRails.every((r) => r.railStyle === 'absolute/2px' && r.primStyle.includes('--class-') && r.fusCount === 0 && r.primBg && r.primBg !== 'rgba(0, 0, 0, 0)'), `Workbench motion: every roster row carries a 2px primary class-color rail (no fusion segment while unfused): ${JSON.stringify(classRails)}`);
-      assert(classRails[0].primStyle.includes('--class-life') && classRails[2].primStyle.includes('--class-chaos') && classRails[0].primBg !== classRails[2].primBg, `Workbench motion: class rails resolve distinct --class-* tokens (Life vs Chaos): ${classRails[0].primBg} vs ${classRails[2].primBg}`);
+      assert(classRails.length === 6 && classRails.every((r) => r.railStyle === 'absolute/2px' && r.railCount === 1 && r.segCount === 0 && r.idxCount === 0 && r.railStyleAttr.includes('--class-') && r.railBg && r.railBg !== 'rgba(0, 0, 0, 0)'), `Workbench motion: every roster row carries a single 2px primary class-color rail (Option D, no split segments/slot idx): ${JSON.stringify(classRails)}`);
+      assert(classRails[0].railStyleAttr.includes('--class-life') && classRails[2].railStyleAttr.includes('--class-chaos') && classRails[0].railBg !== classRails[2].railBg, `Workbench motion: class rails resolve distinct --class-* tokens (Life vs Chaos): ${classRails[0].railBg} vs ${classRails[2].railBg}`);
 
       // Active-slot rail glides on selection and preserves selected/aria-current semantics.
       await startMotionProbe();
-      await mp.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+      await rosterRowClick(mp, 1);
       await mp.waitForTimeout(450);
       const railSeen = await stopMotionProbe();
       const selState = await mp.evaluate(() => Array.from(document.querySelectorAll('.wb-row')).map((r) => ({
@@ -4644,7 +5157,7 @@ try {
       await mp.waitForTimeout(350);
 
       // Fusion picker: fusion sprite chutes into its own socket + fused row gains a fusion class-color segment.
-      await mp.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+      await rosterRowClick(mp, 0);
       await mp.waitForTimeout(350);
       await startMotionProbe();
       await mp.locator('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="fused"] .wb-tslot-change').click();
@@ -4659,13 +5172,14 @@ try {
       await mp.waitForTimeout(900);
       const fusSeen = await stopMotionProbe();
       const row0Rail = await mp.locator('.wb-row[data-slot-index="0"] .wb-row-classrail').evaluate((rail) => ({
+        railCount: rail.closest('.wb-row')?.querySelectorAll('.wb-row-classrail').length ?? -1,
         segs: rail.querySelectorAll('.wb-row-classrail-seg').length,
-        primary: rail.querySelector('.wb-row-classrail-seg.is-primary')?.getAttribute('style') || '',
-        fusion: rail.querySelector('.wb-row-classrail-seg.is-fusion')?.getAttribute('style') || '',
-        fusionBg: rail.querySelector('.wb-row-classrail-seg.is-fusion') ? getComputedStyle(rail.querySelector('.wb-row-classrail-seg.is-fusion')).backgroundColor : '',
+        children: rail.children.length,
+        style: rail.getAttribute('style') || '',
+        bg: getComputedStyle(rail).backgroundColor,
       }));
       assert(fusSeen.fusionChuteEnter > 0 && fusSeen.chuteEnter > 0, `Workbench motion: fusion apply chutes the fusion sprite inside its socket: ${JSON.stringify({ fusionEnter: fusSeen.fusionChuteEnter, enter: fusSeen.chuteEnter })}`);
-      assert(row0Rail.segs === 2 && row0Rail.primary.includes('--class-life') && row0Rail.fusion.includes('--class-death') && row0Rail.fusionBg && row0Rail.fusionBg !== 'rgba(0, 0, 0, 0)', `Workbench motion: fused row paints primary + fusion 2px class-color rails from --class-* tokens: ${JSON.stringify(row0Rail)}`);
+      assert(row0Rail.railCount === 1 && row0Rail.segs === 0 && row0Rail.children === 0 && row0Rail.style.includes('--class-life') && row0Rail.bg && row0Rail.bg !== 'rgba(0, 0, 0, 0)', `Workbench motion: fused row keeps a single primary-class 2px rail (Option D, no fused segment): ${JSON.stringify(row0Rail)}`);
       await mp.keyboard.press('Control+z');
       await waitStored(mp, MAIN_BUILD.id, 'b.party[0].fusionId === null');
       await mp.waitForTimeout(350);
@@ -4717,24 +5231,24 @@ try {
         document.body.appendChild(stat);
         const statAnim = getComputedStyle(stat).animationName;
         stat.remove();
-        const seg = document.querySelector('.wb-row-classrail-seg');
+        const classrail = document.querySelector('.wb-row-classrail');
         return {
           matches: matchMedia('(prefers-reduced-motion: reduce)').matches,
           leaveAnim, stampAnim, statAnim,
-          railDur: railCs?.transitionDuration || '', segDur: seg ? getComputedStyle(seg).transitionDuration : '',
+          railDur: railCs?.transitionDuration || '', classrailDur: classrail ? getComputedStyle(classrail).transitionDuration : '',
         };
       });
-      assert(rmCss.matches && rmCss.leaveAnim === 'none' && rmCss.stampAnim === 'none' && rmCss.statAnim === 'none' && rmCss.railDur.split(',').every((d) => parseFloat(d) === 0) && parseFloat(rmCss.segDur) === 0, `Workbench motion: reduced-motion CSS forces end states (no animation/transition): ${JSON.stringify(rmCss)}`);
+      assert(rmCss.matches && rmCss.leaveAnim === 'none' && rmCss.stampAnim === 'none' && rmCss.statAnim === 'none' && rmCss.railDur.split(',').every((d) => parseFloat(d) === 0) && rmCss.classrailDur.split(',').every((d) => parseFloat(d) === 0), `Workbench motion: reduced-motion CSS forces end states (no animation/transition): ${JSON.stringify(rmCss)}`);
       await gotoRoute(mp, `/build/${MAIN_BUILD.id}`);
       await mp.waitForSelector('.wb-row');
       await mp.waitForTimeout(400);
       await mp.locator('.wb-dock-tab', { hasText: 'Inspector' }).click();
       await mp.waitForTimeout(150);
-      await mp.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+      await rosterRowClick(mp, 1);
       await mp.waitForTimeout(100);
       const rmRail = await mp.locator('.wb-roster-rail').evaluate((rail) => ({ slot: rail.getAttribute('data-rail-slot'), transform: rail.style.transform, dur: getComputedStyle(rail).transitionDuration }));
       assert(rmRail.slot === '1' && /translateY\(/.test(rmRail.transform) && rmRail.dur.split(',').every((d) => parseFloat(d) === 0), `Workbench motion: reduced motion moves the rail instantly with no transition: ${JSON.stringify(rmRail)}`);
-      await mp.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+      await rosterRowClick(mp, 0);
       await mp.waitForTimeout(100);
       await startMotionProbe();
       await mp.locator('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-main').focus();
@@ -4747,7 +5261,7 @@ try {
       await mp.emulateMedia({ reducedMotion: 'no-preference' });
       await mctx.close();
     }
-    ok('Workbench v4.9/main: 4-tab workspace rail Sheet/Numbers/Playbook/Acquisition (icon-only Builds/Codex topbar, single topbar Saved chip with no .wb-saved, contextual picker/macro keyword lookup only, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), helper-free roster 6 rows + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, Spec & Perks box real seal + points line + Anointments/Ascension meters + rank pips/bars + anointment markers + N more ranked + No specialization/No perks ranked states + Enter/ContextMenu Open only, whole-box buttons open Inspector from blank corners, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only, dashed empty placeholder tile + icon + 9 labels), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge, roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only) carrying scoped SourcesBlock (full/innate/fused/artifact order stats→tricks→trait→spell→nether→gems, nether only when enabled, no cross-scope leakage), 3-tab dock Inspector/Advisor/Checks with zero Sources tab/buttons, SourceChip InfoTip popovers (trait row, gear-line grouped slot, Gem/Artifact/Nether editors), picker hover peek + pinned preview SourceChip + PreviewTrait dialog sources, honest Unknown + "No sources recorded for this item." empty claims, no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (Farm board default: summary strip, route-stage/budget/category sidebar, source-route cards, dashed Unknown card + Copy unknown, full-width full-build shopping list not tick-adjusted, Copy menu → Copy remaining locked format, route bulk Mark done + Let-last completion + Show done + exact previous-tick Undo, search/state/category/source/stage filters, view persists; Route command toggle: route-map nodes + phase sections, Next up + route-order queue, Unknown group, Where-to-find rail filter, phase collapse memory, per-phase Mark done/Clear + single-step Undo, state chips + category/source selects, Copy remaining + Playbook; copy prompt Cancel/Reset progress/Keep progress on duplicate, confirm Reset + Undo, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles, Workbench motion pack (one-shot sprite chute on pick/Alt+Arrow swap/Undo/fusion socket with old exit + new enter sprites, 2px brass active-slot rail glider with transform change + preserved is-selected/aria-current and no first-placement transition, stat count-up ending at exact final values + changed-field flash, trait chip + Inspector collapse/stamp with temporary aria-hidden leaving element and no duplicate info, Checks badge roll + pulse and summary roll on issue count change, 2px primary/fusion class-color rails from --class-* tokens, reduced-motion CSS + hooks landing end states instantly with zero motion classes)');
+    ok('Workbench v4.9/main: 4-tab workspace rail Sheet/Numbers/Playbook/Acquisition (icon-only Builds/Codex topbar, single topbar Saved chip with no .wb-saved, contextual picker/macro keyword lookup only, ?mode=team canonicalizes to Sheet, 4-item Build actions menu Share…/Duplicate/Submit…/Delete…), Option D helper-free roster 6 rows (no slot idx/right markers/sprite badges, single 2px primary-class rail with no fusion segment, clean sprite, inline class icon before larger name, family/RD meta without duplicated class word, 2×2 gear micro-rail InfoTips at creature cell right edge, stat-pair personality chip + note InfoTip at meta end) + header-free 9-box grid (Loadout Artifact/Netherstone/Spell Gems then Build-wide Relics/Cards/Guilds/Macros/Build notes/Spec & Perks, Zero fractions hidden on empty boxes + Relic/Card/Guild editors, Spec & Perks box real seal + points line + Anointments/Ascension meters + rank pips/bars + anointment markers + N more ranked + No specialization/No perks ranked states + live draft preview 0→1/5 cap before Save (Discard reverts, Save persists) + Enter/ContextMenu Open only, whole-box buttons open Inspector from blank corners, no title bars/inline notes/inline actions/acquisition mirrors, visual summaries only, dashed empty placeholder tile + icon + 9 labels), Inspector hosts Slot note + box notes editors + Add macro + 6 item-note chips + scoped acquisition badge + PersonalityPicker trigger/5×5 matrix (20 options + 5 disabled diagonal + Unset + Codex glossary link, Esc/outside close, persisted Brave + row stat-pair InfoTip, unset clears), guided Spec & Perks stacked editor (chooser first on spec-less build / 43-row Change spec chooser, compact chosen header + Codex link + Description details, Anointments promoted above collapsed Perks when ranked incl. Edit toggle/Max normal/Clear/Include Ascension/rank inputs, Save & close guard), roster row ContextMenu slot/gear actions (Copy/Paste gear Alt+C/Alt+V + paste/undo), scoped hover cards (full slot vs innate/fused/artifact only) carrying scoped SourcesBlock (full/innate/fused/artifact order stats→tricks→trait→spell→nether→gems, nether only when enabled, no cross-scope leakage), 3-tab dock Inspector/Advisor/Checks with zero Sources tab/buttons, Advisor triage feed (3 stat chips toggle category visibility, 3 top cards w/ primary actions + expandable details, grouped rows w/ expandable compact row details, dismiss hash + Show dismissed restore, picker action opens fusion picker), SourceChip InfoTip popovers (trait row, gear-line grouped slot, Gem/Artifact/Nether editors), picker hover peek + pinned preview SourceChip + PreviewTrait dialog sources, honest Unknown + "No sources recorded for this item." empty claims, no legacy tabs/Synergy matrix/Team labels, remembered box + legacy gear→Artifact + ?tab=acquisition redirect + Inspector dock collapse/expand (icon-only Open inspector), item-focus Inspector editors with Back bar, inline searchable family-grouped gem-property combobox (28 options, verbatim effects, Search/focus, Enter multi-add, duplicates disabled, P1 chips, Change, Esc restore focus, one Undo per pick), docked picker Enter/Alt+Enter Use & next/click preview/hover peek/filters Esc + Alt+Arrow swap, top-rail Acquisition page (Farm board default: summary strip, route-stage/budget/category sidebar, source-route cards, dashed Unknown card + Copy unknown, full-width full-build shopping list not tick-adjusted, Copy menu → Copy remaining locked format, route bulk Mark done + Let-last completion + Show done + exact previous-tick Undo, search/state/category/source/stage filters, view persists; Route command toggle: route-map nodes + phase sections, Next up + route-order queue, Unknown group, Where-to-find rail filter, phase collapse memory, per-phase Mark done/Clear + single-step Undo, state chips + category/source selects, Copy remaining + Playbook; copy prompt Cancel/Reset progress/Keep progress on duplicate, confirm Reset + Undo, persistence), 7-slot Animatus capacity + overflow Checks breakdown + quick remove/Undo, no bogus fusion warning with Endowment while self-fusion still gets advice, context-menu Swap with slot + Undo, no-stack warnings, glossary hover persistence + Open in Codex deep link, 11px floor + 0 native titles, Workbench motion pack (one-shot sprite chute on pick/Alt+Arrow swap/Undo/fusion socket with old exit + new enter sprites, 2px brass active-slot rail glider with transform change + preserved is-selected/aria-current and no first-placement transition, stat count-up ending at exact final values + changed-field flash, trait chip + Inspector collapse/stamp with temporary aria-hidden leaving element and no duplicate info, Checks badge roll + pulse and summary roll on issue count change, single 2px primary-class rails from --class-* tokens (Option D no fusion segment), reduced-motion CSS + hooks landing end states instantly with zero motion classes)');
   }
 
   // ---------------------------------------------------------------- Numbers Observatory Rail (one continuous page, no section nav/presets, real replay + tick benches)
@@ -6054,7 +6568,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '5.0.0', `backup format/version/appVersion 5.0.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '5.1.0', `backup format/version/appVersion 5.1.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     const backupPrefKeys = Object.keys(backupJson.prefs || {});
     assert(!Object.keys(backupJson).some((k) => /snapshot/i.test(k)) && !backupPrefKeys.some((k) => /snapshot/i.test(k)), 'slim backup excludes build snapshots (separate from builds/prefs)');
@@ -6256,7 +6770,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 5\.0\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v5.0.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 5\.1\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v5.1.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -6395,7 +6909,7 @@ try {
       await impCtx.close();
     }
 
-    ok('Settings v4.7/v4.12+ storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup numbered flow (Storage Health 7 tiles overview → 1 On this device → 2 Backup & restore → 3 Browser storage & cleanup → 4 Install as an app → Danger zone) with advanced storage details collapsed until opened, 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + honest Protected status/explanation + no Protect toggle, Build snapshots list (N of 3 kept + rows + Restore) + Export now/reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v5.0.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v5.0.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.7/v4.12+ storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup numbered flow (Storage Health 7 tiles overview → 1 On this device → 2 Backup & restore → 3 Browser storage & cleanup → 4 Install as an app → Danger zone) with advanced storage details collapsed until opened, 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + honest Protected status/explanation + no Protect toggle, Build snapshots list (N of 3 kept + rows + Restore) + Export now/reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v5.1.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v5.1.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -7100,7 +7614,8 @@ try {
       await page.waitForFunction(() => /Installed/.test(document.querySelector('[data-install-app]')?.textContent || ''), null, { timeout: 5000 });
       const installAfter = await page.evaluate(() => ({ calls: window.__installPromptCalls, text: document.querySelector('[data-install-app]')?.innerText || '', note: document.querySelector('.settings-install-note')?.textContent || '' }));
       assert(installAfter.calls === 1 && /Back up or sync builds/.test(installAfter.note) && /installed and running as an app/.test(installAfter.text), `Install app triggers captured prompt once and reports Installed: ${JSON.stringify(installAfter)}`);
-      // Save chip states: Saved -> click opens Storage Health; tool counts stay 2 left / 3 right (no Jobs).
+      // Save chip states: Saved -> click opens the save-status popover dialog (never navigates);
+      // tool counts stay 2 left / 3 right (no Jobs).
       await gotoRoute(page, '/builds');
       await page.waitForSelector('.build-card');
       assert((await page.locator('.topbar-tools-left .topbar-tool').count()) === 2 && (await page.locator('.topbar-tools-right .topbar-tool').count()) === 3 && (await page.locator('.topbar-save-chip').count()) === 1, 'single save chip does not change icon-only topbar tool counts (2 left / 3 right, no Jobs)');
@@ -7116,12 +7631,69 @@ try {
           color: getComputedStyle(el).color,
           labelEls: document.querySelectorAll('.topbar-save-chip-label').length,
           icon: el.querySelectorAll('svg').length,
+          haspopup: el.getAttribute('aria-haspopup'),
+          expanded: el.getAttribute('aria-expanded'),
+          controls: el.getAttribute('aria-controls'),
         };
       });
-      assert((await chip.count()) === 1 && (await chip.getAttribute('data-save-chip')) === 'saved' && chipSavedInfo.text === '' && (await chip.getAttribute('aria-label')) === 'Save status: Saved. Open Storage Health in Settings.' && !(await chip.getAttribute('class')).includes('topbar-tool') && chipSavedInfo.w === 28 && chipSavedInfo.h === 28 && chipSavedInfo.labelEls === 0 && chipSavedInfo.icon === 1 && chipSavedInfo.dot && chipSavedInfo.dot.w === 6 && chipSavedInfo.dot.h === 6 && chipSavedInfo.dot.bg === chipSavedInfo.color, `Save chip default Saved is 28px icon-only with a 6px state-colored dot, empty text, InfoTip/aria, not .topbar-tool: ${JSON.stringify(chipSavedInfo)}`);
+      assert((await chip.count()) === 1 && (await chip.getAttribute('data-save-chip')) === 'saved' && chipSavedInfo.text === '' && (await chip.getAttribute('aria-label')) === 'Save status: Saved. Open save status details.' && !(await chip.getAttribute('class')).includes('topbar-tool') && chipSavedInfo.w === 28 && chipSavedInfo.h === 28 && chipSavedInfo.labelEls === 0 && chipSavedInfo.icon === 1 && chipSavedInfo.dot && chipSavedInfo.dot.w === 6 && chipSavedInfo.dot.h === 6 && chipSavedInfo.dot.bg === chipSavedInfo.color && chipSavedInfo.haspopup === 'dialog' && chipSavedInfo.expanded === 'false' && chipSavedInfo.controls === null, `Save chip default Saved is 28px icon-only with a 6px state-colored dot, empty text, aria opens the save-status dialog, not .topbar-tool: ${JSON.stringify(chipSavedInfo)}`);
+      // Chip click opens the anchored save-status dialog without navigating.
+      const buildsUrlBeforePopover = page.url();
       await chip.click();
-      await page.waitForSelector('#settings-sec-storage');
-      assert(/\/settings\?section=storage$/.test(page.url()), `Save chip click opens Settings Storage Health: ${page.url()}`);
+      await page.waitForSelector('[data-save-status-popover="true"]');
+      await page.waitForFunction(() => /1 build .* snapshots/.test(document.querySelector('[data-save-status-row="localBuilds"]')?.textContent || ''), null, { timeout: 4000 });
+      await page.waitForFunction(() => document.activeElement?.matches?.('[data-save-status-popover="true"]'), null, { timeout: 2000 }).catch(() => {});
+      const popoverInfo = await page.evaluate(() => {
+        const pop = document.querySelector('[data-save-status-popover="true"]');
+        const chipEl = document.querySelector('.topbar-save-chip');
+        const pr = pop?.getBoundingClientRect();
+        return {
+          url: location.href,
+          role: pop?.getAttribute('role'),
+          modal: pop?.getAttribute('aria-modal'),
+          label: pop?.getAttribute('aria-label'),
+          id: pop?.id || '',
+          state: pop?.querySelector('[data-save-status-state]')?.getAttribute('data-save-status-state') || '',
+          head: (pop?.querySelector('.save-status-head')?.innerText || '').replace(/\s+/g, ' ').trim(),
+          rows: Array.from(pop?.querySelectorAll('[data-save-status-row]') ?? []).map((row) => {
+            const r = row.getBoundingClientRect();
+            return { id: row.getAttribute('data-save-status-row'), text: (row.innerText || '').replace(/\s+/g, ' ').trim(), visible: r.width > 0 && r.height > 0 };
+          }),
+          linkText: (pop?.querySelector('[data-save-status-open-storage="true"]')?.textContent || '').trim(),
+          linkTag: pop?.querySelector('[data-save-status-open-storage="true"]')?.tagName || '',
+          chipExpanded: chipEl?.getAttribute('aria-expanded'),
+          chipControls: chipEl?.getAttribute('aria-controls') || '',
+          focused: document.activeElement === pop,
+          rect: pr ? { w: Math.round(pr.width), h: Math.round(pr.height) } : null,
+        };
+      });
+      assert(popoverInfo.url === buildsUrlBeforePopover && /#\/builds$/.test(popoverInfo.url) && popoverInfo.role === 'dialog' && popoverInfo.modal === 'true' && popoverInfo.label === 'Save status' && popoverInfo.id && popoverInfo.chipExpanded === 'true' && popoverInfo.chipControls === popoverInfo.id && popoverInfo.state === 'saved' && /^Saved\b/.test(popoverInfo.head) && /All changes are saved locally/.test(popoverInfo.head) && popoverInfo.rect && popoverInfo.rect.w <= 320 && popoverInfo.rect.h > 100, `Save chip click opens the save-status dialog without navigating, chip aria-expanded/controls wired: ${JSON.stringify({ ...popoverInfo, rows: undefined })}`);
+      assert(popoverInfo.rows.map((r) => r.id).join(',') === 'lastCommit,journalOps,localBuilds,export,cloud' && popoverInfo.rows.every((r) => r.visible && r.text.length > 0) && /^Last local commit \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(popoverInfo.rows[0].text) && popoverInfo.rows[1].text === 'Pending journal ops 0' && /^Local builds 1 build · \d\/3 snapshots$/.test(popoverInfo.rows[2].text) && /^Export reminder (?:Overdue|Never) — export a backup$/.test(popoverInfo.rows[3].text) && popoverInfo.rows[4].text === 'Cloud backup Off — local-only' && popoverInfo.linkTag === 'BUTTON' && popoverInfo.linkText === 'Open Storage Health →' && popoverInfo.focused, `Save-status popover shows 5 live rows (last commit/journal/local builds/export/cloud) + Storage Health link and moves focus into the dialog: ${JSON.stringify(popoverInfo)}`);
+      // Esc closes without navigating and returns focus to the chip.
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[data-save-status-popover="true"]', { state: 'detached', timeout: 3000 });
+      const afterPopoverEsc = await page.evaluate(() => ({
+        url: location.href,
+        expanded: document.querySelector('.topbar-save-chip')?.getAttribute('aria-expanded'),
+        controls: document.querySelector('.topbar-save-chip')?.getAttribute('aria-controls'),
+        focusChip: document.activeElement === document.querySelector('.topbar-save-chip'),
+      }));
+      assert(afterPopoverEsc.url === buildsUrlBeforePopover && afterPopoverEsc.expanded === 'false' && afterPopoverEsc.controls === null && afterPopoverEsc.focusChip, `Escape closes the save-status popover without navigation and returns focus to the chip: ${JSON.stringify(afterPopoverEsc)}`);
+      // Outside click closes without navigating.
+      await chip.click();
+      await page.waitForSelector('[data-save-status-popover="true"]');
+      await page.waitForFunction(() => document.activeElement?.matches?.('[data-save-status-popover="true"]'), null, { timeout: 2000 }).catch(() => {});
+      await page.mouse.click(720, 18);
+      await page.waitForSelector('[data-save-status-popover="true"]', { state: 'detached', timeout: 3000 });
+      assert(page.url() === buildsUrlBeforePopover && (await chip.getAttribute('aria-expanded')) === 'false', 'Outside click closes the save-status popover without navigating');
+      // Footer link closes the popover and navigates to Settings → Storage Health.
+      await chip.click();
+      await page.waitForSelector('[data-save-status-popover="true"]');
+      await page.waitForFunction(() => document.activeElement?.matches?.('[data-save-status-popover="true"]'), null, { timeout: 2000 }).catch(() => {});
+      await page.locator('[data-save-status-open-storage="true"]').click();
+      await page.waitForSelector('#settings-sec-storage', { timeout: 5000 });
+      await page.waitForSelector('[data-save-status-popover="true"]', { state: 'detached', timeout: 3000 });
+      assert(/\/settings\?section=storage$/.test(page.url()) && (await page.locator('#settings-sec-storage [data-storage-health]').count()) === 1 && (await chip.getAttribute('aria-expanded')) === 'false' && (await page.locator('[data-save-status-popover="true"]').count()) === 0, `Open Storage Health → closes the popover and navigates to Settings Storage Health: ${page.url()}`);
       await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
       await page.waitForSelector('.wb-head');
       await waitSaved(page);
@@ -7321,7 +7893,7 @@ try {
           rightTools: document.querySelectorAll('.topbar-tools-right .topbar-tool').length,
         };
       });
-      assert(chip390.width === 40 && chip390.height === 40 && chip390.iconW === 18 && chip390.dotW === 6 && chip390.dotH === 6 && chip390.text === '' && chip390.labelCount === 0 && /^Save status: /.test(chip390.aria) && chip390.overflow <= 1 && chip390.tiles === 7 && chip390.leftTools === 2 && chip390.rightTools === 3, `390px topbar Save chip is a 40px icon-only button (18px icon + 6px dot, no visible label) with no overflow + tools 2/3 (no Jobs) + Storage Health tiles: ${JSON.stringify(chip390)}`);
+      assert(chip390.width === 40 && chip390.height === 40 && chip390.iconW === 18 && chip390.dotW === 6 && chip390.dotH === 6 && chip390.text === '' && chip390.labelCount === 0 && chip390.aria === 'Save status: Saved. Open save status details.' && chip390.overflow <= 1 && chip390.tiles === 7 && chip390.leftTools === 2 && chip390.rightTools === 3, `390px topbar Save chip is a 40px icon-only button (18px icon + 6px dot, no visible label, aria opens save-status dialog) with no overflow + tools 2/3 (no Jobs) + Storage Health tiles: ${JSON.stringify(chip390)}`);
       assert((await installCard.getAttribute('data-install-platform')) === 'ios-safari' && /Install steps hidden on this device/.test(norm(await installCard.innerText())) && (await installCard.locator('.settings-install-show').count()) === 1, `dismissed Safari hint can be shown again from Storage Health: ${norm(await installCard.innerText()).slice(0, 200)}`);
       await installCard.locator('.settings-install-show').click();
       await page.waitForSelector('[data-install-app] .settings-install-steps');
@@ -7331,7 +7903,7 @@ try {
       await context.close();
     }
 
-    ok('Storage Health v4.8+: 7 tiles (Local save Saved, Storage protection, IndexedDB persistence, Last local commit, Local builds 1/1-of-3 snapshots, export Never->Overdue/Export now clears, cloud local-only) + save pipeline, old summary strip removed; topbar .topbar-save-chip is icon-only at all widths (28px desktop / 40px 390px, 6px state-colored dot, no visible label, status text in aria-label/InfoTip, empty innerText) with Saved/Saving (spinning icon)/Journal 1/Not saved states, not .topbar-tool, click opens Storage Health, no overflow, tool counts 2/3 (no Jobs); auto-persist boots automatically once per app load (granted -> Protected: Yes, reload adds no call, legacy marker diagnostic only), deny -> Protected: No + honest explanation + interaction/save retries capped at 3 with no Protect toggle/button; Chrome beforeinstallprompt capture -> Ready to install -> Install app -> Installed; Safari/iOS one-time dismissible install hint banner with backup-first warning + dismissed memory + Storage Health manual steps + overflow/no-title guards');
+    ok('Storage Health v4.8+: 7 tiles (Local save Saved, Storage protection, IndexedDB persistence, Last local commit, Local builds 1/1-of-3 snapshots, export Never->Overdue/Export now clears, cloud local-only) + save pipeline, old summary strip removed; topbar .topbar-save-chip is icon-only at all widths (28px desktop / 40px 390px, 6px state-colored dot, no visible label, status text in aria-label/InfoTip, empty innerText) with Saved/Saving (spinning icon)/Journal 1/Not saved states, not .topbar-tool, click opens the save-status popover dialog without navigating (role=dialog aria-modal, chip aria-expanded/controls, 5 live rows lastCommit/journalOps/localBuilds/export/cloud, Open Storage Health → navigates to Settings Storage Health + closes, Esc/outside close without navigation with Esc returning focus to chip), no overflow, tool counts 2/3 (no Jobs); auto-persist boots automatically once per app load (granted -> Protected: Yes, reload adds no call, legacy marker diagnostic only), deny -> Protected: No + honest explanation + interaction/save retries capped at 3 with no Protect toggle/button; Chrome beforeinstallprompt capture -> Ready to install -> Install app -> Installed; Safari/iOS one-time dismissible install hint banner with backup-first warning + dismissed memory + Storage Health manual steps + overflow/no-title guards');
   }
 
   // ---------------------------------------------------------------- v4.8 cloud backup: opt-in, batched outbox, 429/503 paused local-first, Account versions/trash
@@ -7723,7 +8295,10 @@ try {
       community: 'Community',
     };
     const categoryCounts = Object.fromEntries(CATEGORY_ORDER.map((cat) => [cat, VIDEOS.filter((v) => v.category === cat).length]));
-    const expectedHubCards = 1 + CATEGORY_ORDER.reduce((sum, cat) => sum + Math.min(4, categoryCounts[cat]), 0);
+    const newestFirst = [...VIDEOS].sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)) || String(b.recordedOn || '').localeCompare(String(a.recordedOn || '')) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)));
+    const featuredHub = newestFirst[0];
+    const expectedHubShelfCounts = Object.fromEntries(CATEGORY_ORDER.map((cat) => [cat, Math.min(4, VIDEOS.filter((v) => v.category === cat && v.id !== featuredHub.id).length)]));
+    const expectedHubCards = 1 + CATEGORY_ORDER.reduce((sum, cat) => sum + expectedHubShelfCounts[cat], 0);
     const waitHubReady = async (p) => {
       await p.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 15000 });
     };
@@ -7762,6 +8337,8 @@ try {
       const shelves = Array.from(hub.querySelectorAll('[data-video-shelf]')).map((s) => ({
         id: s.getAttribute('data-video-shelf'),
         cards: s.querySelectorAll('[data-video-card]').length,
+        cardIds: Array.from(s.querySelectorAll('[data-video-card]')).map((c) => c.getAttribute('data-video-card')),
+        desc: s.querySelectorAll('.videos-shelf-desc').length,
         allHref: s.querySelector(`[data-video-shelf-all="${s.getAttribute('data-video-shelf')}"]`)?.getAttribute('href') ?? null,
       }));
       const featuredCard = hub.querySelector('[data-videos-featured] [data-video-card]');
@@ -7771,13 +8348,23 @@ try {
         h1: txt('.videos-hero-title'),
         kicker: txt('.videos-hero .obs-kicker'),
         curator: txt('[data-videos-curator-note]'),
+        heroDesc: hub.querySelectorAll('.videos-hero-desc').length,
+        heroNote: hub.querySelectorAll('[data-videos-curator-note]').length,
+        shelfDesc: hub.querySelectorAll('.videos-shelf-desc').length,
+        obsKickers: hub.querySelectorAll('.obs-kicker').length,
         fallbackBadge: txt('[data-videos-fallback-badge]'),
         fallbackNote: txt('[data-videos-fallback-note]'),
         chips,
+        featuredTitle: txt('[data-videos-featured] .videos-block-title'),
         featuredCard: featuredCard?.getAttribute('data-video-card') ?? null,
         featuredLink: featuredCard?.querySelector('[data-video-title-link]')?.getAttribute('href') ?? null,
+        featuredChip: txt('[data-videos-featured] [data-video-featured-chip]'),
         shelves,
         cards: hub.querySelectorAll('[data-video-card]').length,
+        cardIds: Array.from(hub.querySelectorAll('[data-video-card]')).map((c) => c.getAttribute('data-video-card')),
+        details: hub.querySelectorAll('[data-video-details], [data-video-desc]').length,
+        watchPageText: /Watch page/i.test(hub.textContent || ''),
+        text: (hub.textContent || '').replace(/\s+/g, ' ').trim(),
         idlePlayers: hub.querySelectorAll('[data-video-player][data-playing="false"]').length,
         iframes: hub.querySelectorAll('[data-video-iframe]').length,
         official: Array.from(hub.querySelectorAll('[data-video-official]')).map((el) => ({
@@ -7789,11 +8376,15 @@ try {
       };
     });
     const expectedChipTotal = VIDEOS.length;
-    assert(hubInfo && hubInfo.source === 'fallback' && hubInfo.filter === 'all' && hubInfo.h1 === 'Videos' && hubInfo.kicker === 'Community videos' && /Curated from the Siralim Ultimate community on YouTube/.test(hubInfo.curator), `Videos hub fallback renders hero + curator note: ${JSON.stringify(hubInfo && { source: hubInfo.source, h1: hubInfo.h1, kicker: hubInfo.kicker, curator: hubInfo.curator })}`);
+    assert(hubInfo && hubInfo.source === 'fallback' && hubInfo.filter === 'all' && hubInfo.h1 === 'Videos' && hubInfo.kicker === '' && hubInfo.curator === '' && hubInfo.heroDesc === 0 && hubInfo.heroNote === 0 && hubInfo.shelfDesc === 0 && hubInfo.obsKickers === 0 && !/Community videos|Curated from the Siralim/.test(hubInfo.text), `Videos hub fallback renders quiet hero (no kicker/description/curator note) and description-free shelves: ${JSON.stringify(hubInfo && { source: hubInfo.source, h1: hubInfo.h1, kicker: hubInfo.kicker, curator: hubInfo.curator, desc: hubInfo.shelfDesc })}`);
     assert(hubInfo.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(hubInfo.fallbackNote) && /live video feed unavailable/.test(hubInfo.fallbackNote) && /bundled with Atlas/.test(hubInfo.fallbackNote), `Videos hub shows honest Curated fallback badge/note when live feed 404s: ${JSON.stringify({ badge: hubInfo.fallbackBadge, note: hubInfo.fallbackNote })}`);
     assert(expectedChipTotal === 18 && hubInfo.chips.length === 6 && hubInfo.chips[0].id === 'all' && hubInfo.chips[0].text === `All ${expectedChipTotal}` && hubInfo.chips[0].href === '#/videos' && hubInfo.chips[0].current === 'true' && hubInfo.chips.slice(1).every((c, i) => c.id === CATEGORY_ORDER[i] && c.text === `${CATEGORY_LABELS[CATEGORY_ORDER[i]]} ${categoryCounts[CATEGORY_ORDER[i]]}` && c.href === `#/videos?category=${CATEGORY_ORDER[i]}` && c.current == null), `Videos hub renders All + 5 category chips with ?category= deep links and real counts: ${JSON.stringify(hubInfo.chips)}`);
-    assert(hubInfo.featuredCard === '_gx5SrYApG8' && hubInfo.featuredLink === '#/videos/watch/_gx5SrYApG8', `Videos hub featured card is newest Stealthygolem video _gx5SrYApG8: ${JSON.stringify({ id: hubInfo.featuredCard, link: hubInfo.featuredLink })}`);
-    assert(hubInfo.shelves.length === 5 && hubInfo.shelves.map((s) => s.id).join('|') === CATEGORY_ORDER.join('|') && hubInfo.shelves.every((s) => s.cards === Math.min(4, categoryCounts[s.id]) && s.allHref === `#/videos?category=${s.id}`) && hubInfo.cards === expectedHubCards, `Videos hub renders 5 category shelves (≤4 cards each) with All shelf links + ${expectedHubCards} cards: ${JSON.stringify(hubInfo.shelves)}`);
+    assert(hubInfo.featuredTitle === 'Featured' && hubInfo.featuredChip === 'Featured' && hubInfo.featuredCard === '_gx5SrYApG8' && hubInfo.featuredLink === '#/videos/watch/_gx5SrYApG8', `Videos hub featured card is newest-added Stealthygolem video _gx5SrYApG8 with subtle Featured chip: ${JSON.stringify({ id: hubInfo.featuredCard, link: hubInfo.featuredLink, title: hubInfo.featuredTitle, chip: hubInfo.featuredChip })}`);
+    assert(hubInfo.shelves.length === 5 && hubInfo.shelves.map((s) => s.id).join('|') === CATEGORY_ORDER.join('|') && hubInfo.shelves.every((s) => s.cards === expectedHubShelfCounts[s.id] && s.desc === 0 && s.allHref === `#/videos?category=${s.id}`) && hubInfo.shelves.every((s) => !s.cardIds.includes(hubInfo.featuredCard)) && hubInfo.cards === expectedHubCards && new Set(hubInfo.cardIds).size === expectedHubCards, `Videos hub renders 5 description-free shelves (≤4 cards each, featured excluded/no duplicate) with All shelf links + ${expectedHubCards} cards: ${JSON.stringify(hubInfo.shelves)}`);
+    for (const phrase of ['Walkthroughs, mechanics explainers', 'Build showcases, team compositions', 'Challenge runs, boss fights', 'Patch news, updates', 'Community events, spotlights']) {
+      assert(!hubInfo.text.includes(phrase), `Videos hub has no category description text: ${phrase}`);
+    }
+    assert(hubInfo.details === 0 && hubInfo.watchPageText === false, 'Videos hub cards remove repeated "Watch page →" links and descriptions');
     assert(hubInfo.official.length === 1 && hubInfo.official[0].id === '-z_JTU3t0Ws' && hubInfo.official[0].text === 'Official', `Official trailer card carries the Official badge: ${JSON.stringify(hubInfo.official)}`);
     assert(hubInfo.iframes === 0 && hubInfo.idlePlayers === hubInfo.cards && hubInfo.scrollW <= hubInfo.clientW + 1, `Videos hub starts with click-to-play posters (no iframes) and no horizontal overflow: ${JSON.stringify({ iframes: hubInfo.iframes, idle: hubInfo.idlePlayers, cards: hubInfo.cards })}`);
     await assertNoOverflow(page, 'Videos hub desktop');
@@ -7983,10 +8574,12 @@ try {
       await mctx.close();
     }
 
-    // Live catalog mock: GET /v1/videos populates hub with source=live and no fallback badge.
+    // Live catalog mock: GET /v1/videos populates hub with source=live and no fallback badge
+    // (newest-added Featured excluded from its shelf; older video shows in the shelf).
     {
       const liveVideo = VIDEOS[0];
-      const liveApi = { videos: [liveVideo] };
+      const olderVideo = VIDEOS[1];
+      const liveApi = { videos: [liveVideo, olderVideo] };
       const { context: lctx, page: lp } = await newPage({ width: 1440, height: 1000 }, { apiMock: liveApi });
       await gotoRoute(lp, '/videos');
       await lp.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 10000 });
@@ -7997,13 +8590,37 @@ try {
           fallback: hub?.querySelectorAll('[data-videos-fallback-badge], [data-videos-fallback-note]').length || 0,
           cards: hub?.querySelectorAll('[data-video-card]').length || 0,
           featured: hub?.querySelector('[data-videos-featured] [data-video-card]')?.getAttribute('data-video-card') ?? null,
+          shelves: Array.from(hub?.querySelectorAll('[data-video-shelf]') ?? []).map((s) => ({
+            id: s.getAttribute('data-video-shelf'),
+            cards: Array.from(s.querySelectorAll('[data-video-card]')).map((c) => c.getAttribute('data-video-card')),
+          })),
         };
       });
-      assert(liveHub.source === 'live' && liveHub.fallback === 0 && liveHub.cards === 2 && liveHub.featured === liveVideo.id && liveApi.calls.includes('GET /v1/videos'), `Mock /v1/videos live catalog renders source=live without fallback badges (featured + shelf card): ${JSON.stringify({ ...liveHub, calls: liveApi.calls })}`);
+      assert(liveHub.source === 'live' && liveHub.fallback === 0 && liveHub.cards === 2 && liveHub.featured === liveVideo.id && liveHub.shelves.length === 1 && liveHub.shelves[0].id === 'guides' && liveHub.shelves[0].cards.join('|') === olderVideo.id && liveApi.calls.includes('GET /v1/videos'), `Mock /v1/videos live catalog renders source=live without fallback badges (featured newest + older shelf card, no duplicate): ${JSON.stringify({ ...liveHub, calls: liveApi.calls })}`);
       await lctx.close();
     }
 
-    ok(`Videos v5: homepage Videos section between Community and Codex (Videos kicker / Community videos / All videos → #/videos, honest Curated fallback badge+note, curated note, featured newest _gx5SrYApG8, 3 shelves guides/builds/runs with ≤4 cards, click-to-play youtube-nocookie iframe only after play), #/videos hub (hero/curator note, All + 5 category chips with counts + ?category= deep links, featured newest, 5 shelves / 18 videos, Official trailer badge, click-to-play card, category filter guides + deep link news, no iframes on load, fallback source), watch page #/videos/watch/:id (player click-to-play youtube-nocookie, metadata/date/duration/tags, Official badge, creator + Open on YouTube links, related same-category, Back link, signed-out disabled Flag + InfoTip, not-found state, unknown subroute redirect), 390px hub no overflow/wrapped chips/fits cards, live /v1/videos mock source=live; screenshots in ${SHOTS_DIR}`);
+    // Live empty catalog mock: 200 { ok: true, videos: [] } stays live-empty (no fallback resurrection/badge).
+    {
+      const emptyApi = { videos: [] };
+      const { context: ectx, page: ep } = await newPage({ width: 1440, height: 1000 }, { apiMock: emptyApi });
+      await gotoRoute(ep, '/videos');
+      await ep.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 10000 });
+      const emptyHub = await ep.evaluate(() => {
+        const hub = document.querySelector('[data-videos-hub]');
+        return {
+          source: hub?.getAttribute('data-videos-source'),
+          empty: !!hub?.querySelector('[data-videos-empty]'),
+          emptyText: (hub?.querySelector('[data-videos-empty]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+          fallback: hub?.querySelectorAll('[data-videos-fallback-badge], [data-videos-fallback-note], [data-video-card]').length || 0,
+          chips: hub?.querySelectorAll('[data-video-filter]').length || 0,
+        };
+      });
+      assert(emptyHub.source === 'live' && emptyHub.empty && /No videos yet/.test(emptyHub.emptyText) && emptyHub.fallback === 0 && emptyHub.chips === 6, `Mock /v1/videos empty 200 stays live-empty ("No videos yet", no fallback badge/cards, chips kept): ${JSON.stringify({ ...emptyHub, calls: emptyApi.calls })}`);
+      await ectx.close();
+    }
+
+    ok(`Videos v5.1 Concept A: homepage Videos section between Community and Codex (quiet Videos / All videos -> #/videos, no kicker/curator foot, honest Curated fallback badge+note on fallback mock, featured newest-added _gx5SrYApG8 + Featured chip, all 5 shelves guides/builds/runs/news/community with <=4 cards, featured excluded + no duplicates, no shelf descriptions, no Watch page text, click-to-play youtube-nocookie iframe only after play), #/videos hub (quiet hero, All + 5 category chips with counts + ?category= deep links, featured newest-added, 5 description-free shelves / 18 unique cards, Official trailer badge, click-to-play card, category filter guides + deep link news, no iframes on load, fallback source), watch page #/videos/watch/:id (player click-to-play youtube-nocookie, metadata/date/duration/tags, Official badge, creator + Open on YouTube links, related same-category, Back link, signed-out disabled Flag + InfoTip, not-found state, unknown subroute redirect), 390px hub no overflow/wrapped chips/fits cards, live /v1/videos mock source=live (featured + older shelf card), live empty catalog mock stays live-empty; screenshots in ${SHOTS_DIR}`);
   }
 
   // ---------------------------------------------------------------- Shell: palette tabs/counts/settings jumps, redirects, workspace bar, footer pinned

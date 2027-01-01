@@ -11,14 +11,13 @@ export type VideoSource = 'live' | 'fallback' | 'none';
 export type VideosFeedStatus = 'loading' | 'ready' | 'error';
 export type VideoWatchState = 'loading' | 'error' | 'not-found' | 'ready';
 
-export const HOME_VIDEO_SHELF_LIMIT = 3;
+export const HOME_VIDEO_SHELF_LIMIT = 5;
 export const VIDEO_SHELF_CARD_LIMIT = 4;
 export const RELATED_VIDEO_LIMIT = 6;
 
 export interface VideoShelf {
   category: VideoCategory;
   label: string;
-  description: string;
   total: number;
   videos: CommunityVideo[];
 }
@@ -33,17 +32,17 @@ function addedAtMs(video: CommunityVideo): number {
   return typeof video.addedAt === 'number' && Number.isFinite(video.addedAt) ? video.addedAt : 0;
 }
 
-/** Newest-first key: recorded date when known, otherwise the added timestamp. */
+/** Newest-added key: added timestamp (used for Featured and shelf order). */
 export function videoSortTime(video: CommunityVideo): number {
-  const recorded = parseTimeMs(video.recordedOn);
-  return recorded > 0 ? recorded : addedAtMs(video);
+  return addedAtMs(video);
 }
 
+/** Newest-added first: `addedAt` desc, tie-break `recordedOn` desc, then title/id. */
 export function compareVideosNewest(a: CommunityVideo, b: CommunityVideo): number {
-  const byDate = videoSortTime(b) - videoSortTime(a);
-  if (byDate !== 0) return byDate;
   const byAdded = addedAtMs(b) - addedAtMs(a);
   if (byAdded !== 0) return byAdded;
+  const byRecorded = parseTimeMs(b.recordedOn) - parseTimeMs(a.recordedOn);
+  if (byRecorded !== 0) return byRecorded;
   const byTitle = a.title.localeCompare(b.title);
   if (byTitle !== 0) return byTitle;
   return a.id.localeCompare(b.id);
@@ -53,6 +52,7 @@ export function sortVideosNewest(videos: readonly CommunityVideo[]): CommunityVi
   return [...videos].sort(compareVideosNewest);
 }
 
+/** Most recently added video (tie-break newest recordedOn, then title/id). */
 export function featuredVideo(videos: readonly CommunityVideo[]): CommunityVideo | null {
   return sortVideosNewest(videos)[0] ?? null;
 }
@@ -72,37 +72,68 @@ export function videoCategoryCounts(videos: readonly CommunityVideo[]): Record<V
   return counts;
 }
 
+export interface CategoryShelfOptions {
+  maxShelves?: number;
+  maxCards?: number;
+  /** Keep categories even when they have no cards (homepage shows an honest empty line). */
+  includeEmpty?: boolean;
+  /** Video id excluded from every shelf (Featured stays out of its category shelf). */
+  excludeId?: string | null;
+}
+
 export function categoryShelves(
   videos: readonly CommunityVideo[],
-  options: { maxShelves?: number; maxCards?: number } = {},
+  options: CategoryShelfOptions = {},
 ): VideoShelf[] {
   const maxShelves = options.maxShelves ?? VIDEO_CATEGORIES.length;
   const maxCards = options.maxCards ?? VIDEO_SHELF_CARD_LIMIT;
+  const excludeId = options.excludeId ?? null;
   const sorted = sortVideosNewest(videos);
   const shelves: VideoShelf[] = [];
   for (const category of VIDEO_CATEGORIES) {
     if (shelves.length >= maxShelves) break;
-    const items = sorted.filter((video) => video.category === category.id);
-    if (items.length === 0) continue;
+    const all = sorted.filter((video) => video.category === category.id);
+    const items = excludeId ? all.filter((video) => video.id !== excludeId) : all;
+    if (items.length === 0 && !options.includeEmpty) continue;
     shelves.push({
       category: category.id,
       label: category.label,
-      description: category.description,
-      total: items.length,
+      total: all.length,
       videos: items.slice(0, Math.max(0, maxCards)),
     });
   }
   return shelves;
 }
 
-/** First three non-empty categories in canonical order, up to four cards each. */
-export function homeVideoShelves(videos: readonly CommunityVideo[]): VideoShelf[] {
-  return categoryShelves(videos, { maxShelves: HOME_VIDEO_SHELF_LIMIT, maxCards: VIDEO_SHELF_CARD_LIMIT });
+/**
+ * All five categories in canonical order, up to four cards each, with Featured excluded
+ * (no duplicate card). Empty categories stay present with an empty `videos` list.
+ */
+export function homeVideoShelves(
+  videos: readonly CommunityVideo[],
+  featuredId?: string | null,
+): VideoShelf[] {
+  const exclude = featuredId === undefined ? featuredVideo(videos)?.id ?? null : featuredId;
+  return categoryShelves(videos, {
+    maxShelves: HOME_VIDEO_SHELF_LIMIT,
+    maxCards: VIDEO_SHELF_CARD_LIMIT,
+    includeEmpty: true,
+    excludeId: exclude,
+  });
 }
 
-/** Every non-empty category in canonical order, up to four cards each (hub shelves). */
-export function hubVideoShelves(videos: readonly CommunityVideo[]): VideoShelf[] {
-  return categoryShelves(videos, { maxShelves: VIDEO_CATEGORIES.length, maxCards: VIDEO_SHELF_CARD_LIMIT });
+/** Every non-empty category in canonical order, up to four cards each, Featured excluded. */
+export function hubVideoShelves(
+  videos: readonly CommunityVideo[],
+  featuredId?: string | null,
+): VideoShelf[] {
+  const exclude = featuredId === undefined ? featuredVideo(videos)?.id ?? null : featuredId;
+  return categoryShelves(videos, {
+    maxShelves: VIDEO_CATEGORIES.length,
+    maxCards: VIDEO_SHELF_CARD_LIMIT,
+    includeEmpty: false,
+    excludeId: exclude,
+  });
 }
 
 export function filterVideosByCategory(

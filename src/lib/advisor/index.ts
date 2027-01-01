@@ -11,3 +11,4 @@ export * from './fixes';
 export * from './prefs';
 export * from './insights';
 export * from './util';
+export * from './triage';

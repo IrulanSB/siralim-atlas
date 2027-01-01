@@ -520,7 +520,7 @@ describe('community videos helpers and fetchers', () => {
     expect(VIDEO_CATEGORIES.map((entry) => entry.label)).toEqual([
       'Guides', 'Builds & Combos', 'Runs & Boss Fights', 'News & Trailers', 'Community',
     ]);
-    expect(VIDEO_CATEGORIES.every((entry) => entry.description.trim().length > 0)).toBe(true);
+    expect(VIDEO_CATEGORIES.every((entry) => !('description' in entry))).toBe(true);
     expect(VIDEO_CATEGORY_LABEL).toMatchObject({
       guides: 'Guides', builds: 'Builds & Combos', runs: 'Runs & Boss Fights', news: 'News & Trailers', community: 'Community',
     });
@@ -613,6 +613,18 @@ describe('community videos helpers and fetchers', () => {
     expect(await fetchLiveVideos({
       apiBaseUrl: 'https://api.example',
       fetchImpl: (async () => videoJsonResponse({ ok: true, videos: [] })) as unknown as typeof fetch,
+    })).toEqual([]);
+    expect(await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: (async () => videoJsonResponse({ ok: true, videos: [{ id: 'bad' }] })) as unknown as typeof fetch,
+    })).toEqual([]);
+    expect(await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: (async () => videoJsonResponse({ ok: true })) as unknown as typeof fetch,
+    })).toBeNull();
+    expect(await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: (async () => videoJsonResponse({ ok: true, videos: 'nope' })) as unknown as typeof fetch,
     })).toBeNull();
     expect(await fetchLiveVideos({
       apiBaseUrl: 'https://api.example',
@@ -621,10 +633,6 @@ describe('community videos helpers and fetchers', () => {
     expect(await fetchLiveVideos({
       apiBaseUrl: 'https://api.example',
       fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch,
-    })).toBeNull();
-    expect(await fetchLiveVideos({
-      apiBaseUrl: 'https://api.example',
-      fetchImpl: (async () => ({ ok: true, status: 200, json: async () => ({ ok: true, videos: [{ id: 'bad' }] }) })) as unknown as typeof fetch,
     })).toBeNull();
 
     const fallbackCalls: string[] = [];
@@ -652,6 +660,18 @@ describe('community videos helpers and fetchers', () => {
     });
     expect(liveFirst.source).toBe('live');
     expect(liveFirst.videos[0].title).toBe('Live');
+
+    // A successful empty live catalog stays live/empty and never resurrects fallback videos.
+    const liveEmpty = await fetchVideosWithFallback({
+      apiBaseUrl: 'https://api.example',
+      baseUrl: 'https://site.test/',
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/v1/videos')) return videoJsonResponse({ ok: true, videos: [] });
+        throw new Error('fallback should not be fetched for a live-empty catalog');
+      }) as unknown as typeof fetch,
+    });
+    expect(liveEmpty).toEqual({ videos: [], source: 'live' });
 
     const fallbackSecond = await fetchVideosWithFallback({
       apiBaseUrl: 'https://api.example',

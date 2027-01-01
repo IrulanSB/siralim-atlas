@@ -21,7 +21,7 @@ import { SourcesBlock } from '../../components/SourceCard';
 import { SourceChip } from './Card';
 import {
   addDraftAnointment, anointmentChoices, applySetupDraft, applySignatureCreature, cacheSetupDraft,
-  clearCachedSetupDraft, clearDraftPerks, createSetupDraft, draftPerkRank, fillDraftPerks, filterAnointmentGroups,
+  clearCachedSetupDraft, clearDraftPerks, createSetupDraft, draftPerkRank, draftToBuild, fillDraftPerks, filterAnointmentGroups,
   isAnointmentEligiblePerk, lowerDraftAnointmentsToCap, readCachedSetupDraft, removeDraftAnointment,
   resolveDraftAnointments, setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints,
   signatureCreatureForSpec, signatureCreatureNotice, switchDraftSpec, toggleDraftAnointment,
@@ -31,7 +31,12 @@ import {
   specFilterCounts, specIsAdvanced, specMatchesFilter, specMatchesQuery, specMeta, specMetaSlugs, specPerksFor,
   specSearchHaystack, specTags,
 } from './specChooserHelpers';
-import { Roster, rosterArtifactPlanned, rosterBadgeKinds, rosterBadgeSlotClasses } from './Roster';
+import { Roster, rosterArtifactPlanned, rosterBadgeKinds } from './Roster';
+import {
+  PERSONALITY_GLOSSARY_HREF, PERSONALITY_PICKER_INITIAL, PersonalityPicker, personalityMatrixCells,
+  personalityPickerReducer, personalityPreviewText,
+} from './PersonalityPicker';
+import { formulaCodexHref } from '../../lib/formulaCodex';
 import {
   CHECK_ROLL_MS, CHUTE_TOTAL_MS, RAIL_GLIDE_MS, STAT_COUNT_MS, STAT_FLASH_MS, TRAIT_COLLAPSE_MS, TRAIT_STAMP_MS,
   classRailColors, countUpValue, railStyle, shouldAnimateSwap, shouldCountUp,
@@ -1029,6 +1034,12 @@ describe('Roster SSR flows', () => {
     })));
     expect(clickHtml).toContain('class="wb-row-creature"');
     expect(clickHtml).toContain('aria-label="Inspect Slot 01 creature Aegis Angel fused with Smoke Devil"');
+    // Option D: class icon inline before the name (no duplicated class word), meta line = family/race + RD.
+    // Effective class follows the fusion partner (Aegis Angel + Smoke Devil = Chaos).
+    expect(clickHtml).toMatch(/<span class="wb-row-name"><span class="gi gi-class"[^>]*aria-label="Chaos"[\s\S]*?<span class="wb-row-name-text">Aegis Angel<\/span><\/span>/);
+    expect(clickHtml).toContain('<span class="wb-row-meta-text">Angel · RD 25</span>');
+    expect(clickHtml).not.toContain('>Chaos ·');
+    expect(clickHtml).not.toContain('>Chaos<');
     expect(clickHtml).not.toContain('Replace creature');
     expect(clickHtml).not.toContain('click to pick');
     expect(clickHtml).toContain('class="wb-tslot-main"');
@@ -1043,9 +1054,14 @@ describe('Roster SSR flows', () => {
     expect(clickHtml).toContain('class="wb-tslot-move"');
     expect(clickHtml).toContain('class="wb-row-reorder"');
     expect(clickHtml).toContain('aria-label="Move Slot 01 down"');
+    expect(html).not.toContain('wb-row-idx');
+    expect(clickHtml).not.toContain('wb-row-idx');
+    expect(html).not.toContain('c-badge');
+    expect(clickHtml).not.toContain('wb-row-gear');
     expect(html).toContain('wb-row-personality');
-    expect(html).toContain('>Lazy<');
-    expect(html).toMatch(/wb-row-personality[^>]*aria-label="Personality: Lazy/);
+    expect(html).toMatch(/wb-row-personality[^>]*aria-label="Personality: Lazy \(\+40% Health growth \/ 20% Attack growth\)"/);
+    expect(html).toContain('wb-pers-pair');
+    expect(html).not.toContain('>Lazy<');
     expect(html).not.toMatch(/wb-row-personality[^>]*title=/);
 
     expect(html).not.toContain('wb-row-more-btn');
@@ -1066,7 +1082,7 @@ describe('Roster SSR flows', () => {
     expect(html).not.toContain('data-gear-panel');
   });
 
-  it('shows fused/artifact cues and Option C sprite badges without a right markers column or legality dots', () => {
+  it('shows fused/artifact cues and Option D gear micro-rail without a right markers column or legality dots', () => {
     const artTrait = data.traits[0]!.id;
     const fusedBuild = createEmptyBuild(data.meta.snapshot, 'Cue Test');
     fusedBuild.party = fusedBuild.party.map((s, i) => slotWith(AEGIS.id, i === 3 ? null : SMOKE.id, { artifactTraitId: i === 3 ? null : artTrait }));
@@ -1103,24 +1119,24 @@ describe('Roster SSR flows', () => {
     expect(marked).not.toContain('wb-row-markers');
     expect(marked).not.toContain('wb-marker is-');
     expect(marked).not.toContain('Spell Gem slots. Open');
-    expect(marked).toContain('c-badge is-nether-on');
+    expect(marked).not.toContain('c-badge');
+    expect(marked).toContain('wb-row-gear');
+    expect(marked).toContain('wb-gear-badge is-nether-on');
     expect(marked).toContain('aria-label="Nether blueprint on"');
-    expect(marked).toContain('c-badge is-gems');
+    expect(marked).toContain('wb-gear-badge is-gems');
     expect(marked).toContain('aria-label="1 Spell Gem socketed"');
-    expect(marked).toContain('<span class="c-badge-count">1</span>');
-    expect(marked).toContain('c-badge-slot b1');
-    expect(marked).toContain('c-badge-slot b2');
+    expect(marked).toContain('<span class="wb-gear-count">1</span>');
     expect(marked).toContain('wb-row-meta-note');
     expect(marked).toContain('aria-label="Slot note exists"');
   });
 
-  it('renders Option C badges (relic bearer, artifact, nether on/off, gems) with slot order, labels, icons and sibling InfoTips only', () => {
-    const build = createEmptyBuild(data.meta.snapshot, 'Option C badges');
+  it('renders Option D gear-rail cells (relic bearer, artifact, nether on/off, gems) in order with labels, icons, counts and sibling InfoTips only', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Option D gear rail');
     build.relics = [
       { id: 'relic_plan_0', relicId: RELIC.id, bearer: 0, rank: 50 },
       { id: 'relic_plan_unbound', relicId: ARBITER.id, bearer: null, rank: 10 },
     ];
-    // Row 0: all four kinds (relic b1 → artifact b3 → nether b2, 4th gems falls to mirrored b4) + personality + note.
+    // Row 0: all four kinds (relic → artifact → nether → gems in the 2×2 rail) + personality + note.
     build.party[0] = slotWith(AEGIS.id, null, {
       artifact: { typeId: ART_TYPE.id, tier: 50, extraUpgrade: true, statSlots: [ART_STAT.id, null, null], trickSlots: [ART_TRICK.id, null], spellSlotId: FIREBALL.id },
       nether: { enabled: true, rarity: 600, traitIds: [TRAIT_1.id, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
@@ -1132,21 +1148,21 @@ describe('Roster SSR flows', () => {
       notes: 'Remember this slot',
       personality: data.rules.personalities?.[0]?.id ?? null,
     });
-    // Row 1: artifact via artifactTraitId only (empty artifact plan) + nether OFF with entries + 1 gem → b1,b3,b2.
+    // Row 1: artifact via artifactTraitId only (empty artifact plan) + nether OFF with entries + 1 gem.
     build.party[1] = slotWith(SMOKE.id, null, {
       artifactTraitId: TRAIT_1.id,
       nether: { enabled: false, rarity: 0, traitIds: [null, TRAIT_2.id, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
       gems: [{ spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] }],
     });
-    // Row 2: single nether-on badge without entries (b1, label without '— entries planned').
+    // Row 2: single nether-on cell without entries (label without '— entries planned').
     build.party[2] = slotWith(SMOKE.id, null, {
       nether: { enabled: true, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
     });
-    // Row 3: single artifact-planned badge from the artifact type only (b1).
+    // Row 3: single artifact-planned cell from the artifact type only.
     build.party[3] = slotWith(AEGIS.id, null, {
       artifact: { typeId: ART_TYPE.id, tier: 1, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
     });
-    // Row 4: single gems badge with 2 socketed gems (b1, plural label + count digit).
+    // Row 4: single gems cell with 2 socketed gems (plural label + count digit).
     build.party[4] = slotWith(AEGIS.id, null, {
       gems: [
         { spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] },
@@ -1167,32 +1183,33 @@ describe('Roster SSR flows', () => {
     const row2 = rowHtml(2);
     const row3 = rowHtml(3);
     const row4 = rowHtml(4);
-    const badgeSlots = (row: string) => Array.from(row.matchAll(/class="c-badge-slot (b\d+)"[^>]*><span class="info-tip is-plain"><button[^>]*class="[^"]*c-badge ([^"]+)"/g)).map((m) => ({ slot: m[1], cls: m[2] }));
-    const badgeLabels = (row: string) => Array.from(row.matchAll(/class="[^"]*c-badge [^"]*"[^>]*aria-label="([^"]+)"/g)).map((m) => m[1]);
+    const gearCells = (row: string) => Array.from(
+      row.matchAll(/<button[^>]*class="[^"]*wb-gear-badge ([^"]+)"[^>]*aria-label="([^"]+)"/g),
+    ).map((m) => ({ cls: m[1], label: m[2] }));
+    const gearLabels = (row: string) => gearCells(row).map((cell) => cell.label);
 
-    // No right markers column; no legacy marker markup; no native title attributes anywhere in the roster.
+    // No right markers column, no legacy sprite badges, no native title attributes anywhere in the roster.
     expect(html).not.toContain('wb-row-markers');
     expect(html).not.toContain('wb-marker is-');
+    expect(html).not.toContain('wb-row-idx');
+    expect(html).not.toContain('c-badge');
     expect(html).not.toContain(' title="');
     expect(html).not.toMatch(/ title=/);
-    // The inspect button is an empty sibling overlay — badge/note InfoTip buttons are never nested inside it.
+    // Only slots with gear render the rail (rows 0–4; row 5 is empty).
+    expect((html.match(/class="wb-row-gear"/g) ?? []).length).toBe(5);
+    // The inspect button is an empty sibling overlay — gear/note InfoTip buttons are never nested inside it.
     for (const row of [row0, row1, row2, row3, row4]) {
       expect(row).toMatch(/<button type="button" class="wb-row-creature" aria-label="Inspect Slot \d+ creature [^"]+"><\/button>/);
       expect(row).not.toMatch(/<button[^>]*class="wb-row-creature"[^>]*>(?:(?!<\/button>)[^])*<button/);
+      expect(row).not.toMatch(/<button[^>]*wb-gear-badge[^>]*>(?:(?!<\/button>)[\s\S])*<button/);
     }
 
-    // Row 0: four badges in kind order with Option C slot allocation + relic/artifact/nether/gems classes & labels.
-    expect(badgeSlots(row0)).toEqual([
-      { slot: 'b1', cls: 'is-relic' },
-      { slot: 'b3', cls: 'is-artifact' },
-      { slot: 'b2', cls: 'is-nether-on' },
-      { slot: 'b4', cls: 'is-gems' },
-    ]);
-    expect(badgeLabels(row0)).toEqual([
-      `Relic bearer — ${RELIC.name}`,
-      'Artifact planned',
-      'Nether blueprint on — entries planned',
-      '2 Spell Gems socketed',
+    // Row 0: four cells in kind order + relic/artifact/nether/gems classes & labels.
+    expect(gearCells(row0)).toEqual([
+      { cls: 'is-relic', label: `Relic bearer — ${RELIC.name}` },
+      { cls: 'is-artifact', label: 'Artifact planned' },
+      { cls: 'is-nether-on', label: 'Nether blueprint on — entries planned' },
+      { cls: 'is-gems', label: '2 Spell Gems socketed' },
     ]);
     expect(row0).not.toContain(ARBITER.name);
     expect(row0).toContain('gi-relic');
@@ -1200,51 +1217,61 @@ describe('Roster SSR flows', () => {
     expect(row0).toContain('lucide-hammer');
     expect(row0).toContain('lucide-sparkles');
     expect(row0).toContain('lucide-gem');
-    expect(row0).toContain('<span class="c-badge-count">2</span>');
-    // Slot note icon sits at the END of the .wb-row-meta line (after class icon, meta text and personality), 11px FileText.
+    expect(row0).toContain('<span class="wb-gear-count">2</span>');
+    // Sprite stays clean: only the fusion mini-sprite / equip motion / empty placeholder, no badges.
+    const spriteSlice = row0.slice(row0.indexOf('wb-row-sprite-wrap'), row0.indexOf('wb-row-creature-text'));
+    expect(spriteSlice).not.toContain('info-tip');
+    expect(spriteSlice).not.toContain('wb-gear');
+    expect(spriteSlice).not.toContain('<button');
+    // Gear rail sits at the right edge of the creature cell (after meta line, before trait tiles).
     const metaStart = row0.indexOf('class="wb-row-meta"');
-    const metaSlice = row0.slice(metaStart, row0.indexOf('wb-row-traits'));
+    const gearStart = row0.indexOf('wb-row-gear');
+    const traitsStart = row0.indexOf('wb-row-traits');
+    expect(gearStart).toBeGreaterThan(metaStart);
+    expect(gearStart).toBeLessThan(traitsStart);
+    // Slot note icon sits at the END of the .wb-row-meta line (after meta text and personality), 11px FileText.
+    const metaSlice = row0.slice(metaStart, gearStart);
     const metaTextAt = metaSlice.indexOf('wb-row-meta-text');
     const personalityAt = metaSlice.indexOf('wb-row-personality');
     const noteAt = metaSlice.indexOf('wb-row-meta-note');
     expect(metaTextAt).toBeGreaterThan(-1);
     expect(personalityAt).toBeGreaterThan(metaTextAt);
     expect(noteAt).toBeGreaterThan(personalityAt);
+    expect(metaSlice).toContain('<span class="wb-row-meta-text">Angel · RD 25</span>');
     expect(metaSlice).toMatch(/class="info-tip is-plain wb-row-meta-note"><button[^>]*class="[^"]*c-meta-note"[^>]*aria-label="Slot note exists"/);
     expect(metaSlice).toMatch(/lucide-file-text[^>]*>|<svg[^>]*width="11"[^>]*height="11"[^>]*class="lucide lucide-file-text"/);
+    // Personality is a compact +/- stat icon chip (no gold name text), InfoTip sibling content/aria includes name+effect.
+    const persSlice = metaSlice.slice(personalityAt, noteAt);
+    expect(persSlice).toContain('wb-pers-pair');
+    expect(persSlice).toContain('wb-pers-stat is-up');
+    expect(persSlice).toContain('wb-pers-stat is-down');
+    expect(persSlice).toContain('data-icon-id="health"');
+    expect(persSlice).toContain('data-icon-id="attack"');
+    expect(persSlice).toContain('>+</span>');
+    expect(persSlice).toContain('>−</span>');
+    expect(persSlice).not.toContain('>Lazy<');
     expect(row0.slice(0, metaStart)).not.toContain('c-meta-note');
 
-    // Row 1: 3 badges → b1,b3,b2; artifact from artifactTraitId; nether-off label/class; singular gem label/count.
-    expect(badgeSlots(row1)).toEqual([
-      { slot: 'b1', cls: 'is-artifact' },
-      { slot: 'b3', cls: 'is-nether-off' },
-      { slot: 'b2', cls: 'is-gems' },
+    // Row 1: 3 cells; artifact from artifactTraitId; nether-off label/class; singular gem label/count.
+    expect(gearCells(row1)).toEqual([
+      { cls: 'is-artifact', label: 'Artifact planned' },
+      { cls: 'is-nether-off', label: 'Nether blueprint off — entries kept' },
+      { cls: 'is-gems', label: '1 Spell Gem socketed' },
     ]);
-    expect(badgeLabels(row1)).toEqual([
-      'Artifact planned',
-      'Nether blueprint off — entries kept',
-      '1 Spell Gem socketed',
-    ]);
-    expect(row1).toContain('<span class="c-badge-count">1</span>');
+    expect(row1).toContain('<span class="wb-gear-count">1</span>');
     expect(row1).not.toContain('c-meta-note');
 
-    // Row 2: single nether-on badge (b1) without entries.
-    expect(badgeSlots(row2)).toEqual([{ slot: 'b1', cls: 'is-nether-on' }]);
-    expect(badgeLabels(row2)).toEqual(['Nether blueprint on']);
+    // Row 2: single nether-on cell without entries.
+    expect(gearCells(row2)).toEqual([{ cls: 'is-nether-on', label: 'Nether blueprint on' }]);
 
-    // Row 3: single artifact-planned badge (b1).
-    expect(badgeSlots(row3)).toEqual([{ slot: 'b1', cls: 'is-artifact' }]);
-    expect(badgeLabels(row3)).toEqual(['Artifact planned']);
+    // Row 3: single artifact-planned cell.
+    expect(gearCells(row3)).toEqual([{ cls: 'is-artifact', label: 'Artifact planned' }]);
 
-    // Row 4: single gems badge (b1) with plural label + count.
-    expect(badgeSlots(row4)).toEqual([{ slot: 'b1', cls: 'is-gems' }]);
-    expect(badgeLabels(row4)).toEqual(['2 Spell Gems socketed']);
-    expect(row4).toContain('<span class="c-badge-count">2</span>');
+    // Row 4: single gems cell with plural label + count.
+    expect(gearCells(row4)).toEqual([{ cls: 'is-gems', label: '2 Spell Gems socketed' }]);
+    expect(row4).toContain('<span class="wb-gear-count">2</span>');
 
-    // Pure helpers back the DOM allocation and artifact-planned condition.
-    expect([0, 1, 2, 3, 4].map((n) => rosterBadgeSlotClasses(n))).toEqual([
-      [], ['b1'], ['b1', 'b2'], ['b1', 'b3', 'b2'], ['b1', 'b3', 'b2', 'b4'],
-    ]);
+    // Pure helpers back the DOM order and artifact-planned condition.
     expect(rosterArtifactPlanned(build.party[0])).toBe(true);
     expect(rosterArtifactPlanned(build.party[1])).toBe(true);
     expect(rosterArtifactPlanned(build.party[2])).toBe(false);
@@ -1252,24 +1279,34 @@ describe('Roster SSR flows', () => {
     expect(rosterBadgeKinds(build.party[2], 2, build.relics)).toEqual(['nether']);
   });
 
-  it('keeps Option C roster CSS (245px creature cell, sprite badges, no markers column, touch-only reorder)', () => {
+  it('keeps Option D roster CSS (no slot index, wider name-first cell, 2×2 gear rail, single class rail, touch-only reorder)', () => {
     const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     expect(css).not.toContain('.wb-row-markers');
     expect(css).not.toContain('.wb-marker');
-    expect(css).toMatch(/\.wb-row-main \{\n  position: relative;\n  display: grid;\n  \/\* v5 Option C: no right markers column; 245px creature cell \+ 3×6 trait grid\. \*\/\n  grid-template-columns: 12px 18px 245px minmax\(0, 1fr\);/);
+    expect(css).not.toContain('.wb-row-idx');
+    expect(css).not.toContain('.wb-row-classrail-seg');
+    expect(css).not.toContain('.c-badge');
+    expect(css).not.toContain('.wb-insp-personality-select');
+    expect(css).not.toContain('.wb-insp-personality-note');
+    expect(css).toContain('/* v5.1 Option D: grip | name-first creature cell (with 2×2 gear rail) | 3×6 trait grid. */');
+    expect(css).toMatch(/\.wb-row-main \{[^}]*grid-template-columns: 12px minmax\(230px, 272px\) minmax\(0, 1fr\);/);
     expect(css).toContain('.wb-row-creature-wrap {');
     expect(css).toContain('.wb-row-creature-view {');
-    expect(css).toMatch(/@media \(max-width: 1120px\) \{\n  \.wb-row-main \{ grid-template-columns: 12px 18px 245px minmax\(0, 1fr\); gap: 3px; \}/);
-    expect(css).toMatch(/@media \(min-width: 1024px\) and \(max-width: 1179px\) \{\n  \.wb-row-main \{ grid-template-columns: 12px 17px 245px minmax\(0, 1fr\); gap: 3px; \}/);
+    expect(css).toContain('  .wb-row-main { grid-template-columns: 12px minmax(230px, 272px) minmax(0, 1fr); gap: 3px; }');
+    expect(css).toContain('  .wb-row-main { grid-template-columns: 12px minmax(220px, 250px) minmax(0, 1fr); gap: 3px; }');
     for (const selector of [
-      '.c-badge-slot.b1', '.c-badge-slot.b2', '.c-badge-slot.b3', '.c-badge-slot.b4',
-      '.c-badge.is-relic', '.c-badge.is-artifact', '.c-badge.is-nether-on', '.c-badge.is-nether-off',
-      '.c-badge.is-gems', '.c-badge-count', '.wb-row-meta-note', '.c-meta-note',
+      '.wb-row-classrail', '.wb-row-gear', '.wb-gear-badge.is-relic', '.wb-gear-badge.is-artifact',
+      '.wb-gear-badge.is-nether-on', '.wb-gear-badge.is-nether-off', '.wb-gear-badge.is-gems', '.wb-gear-count',
+      '.wb-row-personality', '.wb-pers-pair', '.wb-pers-pop', '.wb-pers-matrix', '.wb-row-meta-note', '.c-meta-note',
     ]) expect(css, selector).toContain(selector);
+    expect(css).toContain('grid-template-columns: repeat(2, max-content);');
+    expect(css).toContain('width: min(320px, calc(100vw - 24px));');
+    expect(css).toContain('grid-template-columns: 34px repeat(5, minmax(0, 1fr));');
     expect(css).toMatch(/\.wb-row-reorder \{ display: none; align-items: center; gap: 2px; align-self: center; justify-self: end; \}/);
     expect(css).toMatch(/@media \(pointer: coarse\), \(max-width: 1023px\) \{\n  \.wb-row-reorder \{ display: inline-flex; \}/);
-    expect(css).toContain('.wb-row-main > .wb-row-creature-wrap { grid-column: 2; grid-row: 1; }');
-    expect(css).toContain('.wb-row-main > .wb-row-reorder { grid-column: 3; grid-row: 1; }');
+    expect(css).toContain('.wb-row-main > .wb-row-creature-wrap { grid-column: 1; grid-row: 1; }');
+    expect(css).toContain('.wb-row-main > .wb-row-reorder { grid-column: 2; grid-row: 1; }');
+    expect(css).toContain('.wb-row-main > .wb-row-traits { grid-column: 1 / -1; grid-row: 2; }');
     expect(css).not.toContain('.wb-row-main > .wb-row-creature {');
     expect(css).toMatch(/\.wb-row-creature-view \.wb-row-name\.is-empty \{ white-space: normal; \}/);
     // Tiles stay the unchanged 3-column repeat grid.
@@ -1363,12 +1400,17 @@ describe('Workbench motion pack', () => {
     expect(html).toMatch(/class="wb-roster-rail is-instant"[^>]*aria-hidden="true"[^>]*data-rail-slot="1"/);
     expect(html).not.toContain('data-rail-slot="0"');
     expect((html.match(/class="wb-row-classrail"/g) ?? []).length).toBe(2);
+    // Option D: single primary-class rail only (no split primary/fusion segments).
     const fusedRail = classRailColors(AEGIS.klass, SMOKE.klass, true);
-    expect(html).toContain(`background-color:${fusedRail.primary}`);
-    expect(html).toContain(`background-color:${fusedRail.fusion}`);
     const singleRail = classRailColors(SMOKE.klass, null, false);
-    expect(html).toContain(`background-color:${singleRail.primary}`);
-    expect((html.match(/wb-row-classrail-seg is-fusion/g) ?? []).length).toBe(1);
+    expect(fusedRail.fusion).not.toBeNull();
+    expect(html).toContain(`style="background-color:${fusedRail.primary}"`);
+    expect(html).toContain(`style="background-color:${singleRail.primary}"`);
+    // Row 0 (fused with another class) still contributes only its single primary-class rail.
+    expect(html.split(`style="background-color:${singleRail.primary}"`).length - 1).toBe(1);
+    expect(html.split(`style="background-color:${fusedRail.primary}"`).length - 1).toBe(1);
+    expect(html).not.toContain('wb-row-classrail-seg');
+    expect(html).not.toContain('wb-row-idx');
     expect((html.match(/wb-row-sprite-sock/g) ?? []).length).toBe(2);
     expect((html.match(/wb-tslot-body/g) ?? []).length).toBe(18);
     for (const hook of ['is-enter', 'is-exit', 'is-leaving', 'is-stamp', 'is-flash', 'is-roll', 'is-pop']) {
@@ -1421,7 +1463,7 @@ describe('Workbench motion pack', () => {
       '.wb-row-chute-sprite.is-enter', '.wb-row-chute-sprite.is-exit', '.wb-tslot-body.is-leaving',
       '.wb-tslot-body.is-stamp', '.wb-insp-trait.is-leaving', '.wb-insp-trait.is-stamp',
       '.wb-insp-stat-v.is-flash', '.wb-tab-count.is-roll', '.wb-tab-count.is-pop',
-      '.wb-check-stat strong.is-roll', '.wb-roster-rail', '.wb-row-classrail-seg',
+      '.wb-check-stat strong.is-roll', '.wb-roster-rail', '.wb-row-classrail',
     ]) expect(reduced, selector).toContain(selector);
     expect(reduced).toContain('animation: none !important');
     expect(reduced).toContain('transition: none !important');
@@ -1504,11 +1546,14 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     specsBuild.specializationId = SPEC.id;
     const specBox = render(inRouter(createElement(TeamWorkspace, teamProps(specsBuild))));
     expect(specBox).toContain(SPEC.name);
-    expect(specBox).toContain('0 pts · 0/');
-    expect(specBox).toContain('perks ranked');
+    expect(specBox).toContain('0 pts · Anointment');
+    expect(specBox).not.toContain('0 pts · 0/');
+    expect(specBox).not.toMatch(/\d+\/\d+ perks ranked/);
     expect(specBox).toContain('wb-box-chip is-muted');
     expect(specBox).toContain('No perks ranked');
     expect(specBox).not.toContain('wb-spec-meters');
+    expect(specBox).not.toContain('0/5 cap');
+    expect(specBox).not.toContain('>0/1<');
     expect(specBox).not.toContain('setup-body');
     expect(specBox).not.toContain('Max normal');
     expect(specBox).not.toContain('Include Ascension');
@@ -1570,8 +1615,9 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     hkNoAsc.perkRanks = { [hkPerk('death-sentence').id]: 15 };
     const hkNoAscHtml = render(inRouter(createElement(TeamWorkspace, teamProps(hkNoAsc))));
     expect(hkNoAscHtml).toContain('45 pts · 1/16 perks ranked · Fury');
-    expect(hkNoAscHtml).toContain('wb-spec-meter-v">0/5 cap</span>');
-    expect(hkNoAscHtml).toContain('wb-spec-meter-v">0/1</span>');
+    expect(hkNoAscHtml).not.toContain('0/5 cap');
+    expect(hkNoAscHtml).not.toContain('>0/1<');
+    expect(hkNoAscHtml).not.toContain('wb-spec-meters');
     expect(hkNoAscHtml).toMatch(/width:50%/);
     expect(hkNoAscHtml).not.toContain('wb-spec-foot');
     expect(hkNoAscHtml).not.toContain('more ranked');
@@ -1647,6 +1693,25 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect((emptyHtml.match(/class="wb-box-empty"/g) ?? []).length).toBe(9);
     expect((emptyHtml.match(/class="wb-box-empty-ico"/g) ?? []).length).toBe(9);
     expect(emptyHtml).toMatch(/wb-box-empty-ico[^>]*><svg/);
+    // Zero-value fractions stay hidden on empty Sheet boxes.
+    for (const zeroFraction of ['0 / 3', '0 / 8', '0/5 cap', '>0/1<', 'SLOTS', 'Slots']) {
+      expect(emptyHtml, zeroFraction).not.toContain(zeroFraction);
+    }
+    expect(emptyHtml).not.toContain('wb-box-pips-row');
+
+    // Enabled Nether with no traits/spells/extra slots hides zero fractions and still stands alone.
+    const emptyNether = createEmptyBuild(data.meta.snapshot, 'Empty Nether');
+    emptyNether.party[0] = slotWith(null, null, {
+      nether: { enabled: true, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+    });
+    const emptyNetherHtml = render(inRouter(createElement(TeamWorkspace, teamProps(emptyNether))));
+    for (const zero of ['0 / 8', '0 traits', '0 spells']) expect(emptyNetherHtml, zero).not.toContain(zero);
+    expect(emptyNetherHtml).toContain('No traits, spells or extra slots');
+    emptyNether.party[0].nether = { ...emptyNether.party[0].nether, traitIds: [TRAIT_1.id, null, null], extraGemSlots: 2 };
+    const partialNetherHtml = render(inRouter(createElement(TeamWorkspace, teamProps(emptyNether))));
+    expect(partialNetherHtml).toContain('1 trait');
+    expect(partialNetherHtml).not.toContain('0 spells');
+    expect(partialNetherHtml).toContain('2 / 8');
 
     const rich = richBuild();
     const richHtml = render(inRouter(createElement(TeamWorkspace, teamProps(rich))));
@@ -1665,6 +1730,8 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
     expect(richHtml).not.toContain('Add macro');
     expect(richHtml).toContain('Build notes strategy');
     expect(richHtml).not.toContain('class="wb-box-empty"');
+    expect(richHtml).toMatch(/wb-box-pip-count">2 \/ \d+</);
+    expect(richHtml).toContain('4 / 8');
 
     const css = fs.readFileSync(new URL('./teamWorkspace.css', import.meta.url), 'utf8');
     const mainRule = /\.wb-box-main\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
@@ -1679,7 +1746,7 @@ describe('TeamWorkspace boxes + BoxInspector', () => {
   it('maps every box focus to Inspector content, headers and nether/relic detail states', () => {
     const build = richBuild();
     const cases: { box: BoxKind; text: string[] }[] = [
-      { box: 'spec', text: ['setup-body', 'Spec &amp; Perks', 'Max normal', 'Include Ascension'] },
+      { box: 'spec', text: ['setup-body', 'Spec &amp; Perks', 'Cleric', 'Anointments', 'Perks', 'Change spec', 'data-setup-chosen'] },
       { box: 'artifact', text: ['Artifact type', 'Artifact tier', 'Artifact note text', ART_STAT.name] },
       { box: 'nether', text: ['Nether Stone', 'Rarity budget', 'Trait 1', 'Spell 1', 'Extra Spell Gem slots', 'Nether note text'] },
       { box: 'gems', text: ['Spell Gems', 'All gems → T15', 'Manual slots', 'Gems note text', FIREBALL.name] },
@@ -2188,7 +2255,7 @@ describe('trimmed workbench prose', () => {
 });
 
 describe('InspectorPanel + Checks + source blocks', () => {
-  it('shows dock tabs, stacked traits, fusion pair, personality selector and no warning surfaces', () => {
+  it('shows dock tabs, stacked traits, fusion pair, personality picker trigger and no warning surfaces', () => {
     const html = render(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'fused', onCollapse: () => {}, patchSlot: () => {} }))));
     for (const needle of [
       'wb-dock-tabs', 'wb-tab-inspector', 'wb-tab-advisor', 'wb-tab-checks', 'role="tablist"',
@@ -2228,19 +2295,93 @@ describe('InspectorPanel + Checks + source blocks', () => {
     lazy.party[0] = slotWith(AEGIS.id, null, { personality: 'personality:lazy' });
     const lazyHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: lazy, patchSlot: () => {} }))));
     for (const needle of [
-      'wb-insp-personality', '<option value="personality:lazy" selected="">Lazy</option>',
-      'Lazy: +40% Health growth / 20% Attack growth', 'How?',
+      'wb-insp-personality', 'wb-pers-trigger', 'aria-haspopup="dialog"', 'aria-expanded="false"',
+      'aria-label="Personality: Lazy (+40% Health growth / 20% Attack growth). Change personality."',
+      '>Lazy</span>', 'wb-pers-pair', 'data-icon-id="health"', 'data-icon-id="attack"', 'How?',
     ]) expect(lazyHtml, needle).toContain(needle);
-    expect((lazyHtml.match(/<option /g) ?? []).length).toBe(21);
+    expect(lazyHtml).not.toContain('<select');
+    expect(lazyHtml).not.toContain('wb-insp-personality-select');
+    expect(lazyHtml).not.toContain('<option');
+    expect(lazyHtml).not.toContain('wb-insp-personality-note');
+    expect(lazyHtml).not.toContain('data-personality-matrix');
     expect(lazyHtml).not.toContain('title="');
     expect(lazyHtml).not.toContain('About personality');
     expect(lazyHtml).not.toContain('Game Codex (overrides baseline toggle');
     const unset = createEmptyBuild(data.meta.snapshot, 'Personality unset');
     unset.party[0] = slotWith(AEGIS.id, null);
     const unsetHtml = render(inRouter(createElement(InspectorPanel, inspectorProps({ build: unset, patchSlot: () => {} }))));
-    expect(unsetHtml).toMatch(/<option value="" selected="">Unset \(sim baseline\)<\/option>/);
+    expect(unsetHtml).toContain('aria-label="Personality: Unset / Global baseline. Change personality."');
+    expect(unsetHtml).toContain('>Unset / Global baseline</span>');
     expect(unsetHtml).not.toContain('keeps the simulator Personality baseline toggle');
     expect(unsetHtml).not.toContain('No explicit personality');
+  });
+
+  it('renders the 5×5 personality matrix popover, set/unset/Esc/outside transitions and Codex glossary link', () => {
+    const lazyRule = data.rules.personalities?.find((p) => p.id === 'personality:lazy')!;
+    expect(lazyRule).toBeTruthy();
+    // Matrix helper: 25 cells (20 personalities + 5 neutral diagonal cells), rows = boost, cols = penalty.
+    const cells = personalityMatrixCells(data);
+    expect(cells).toHaveLength(25);
+    expect(cells.filter((c) => c.diagonal)).toHaveLength(5);
+    expect(cells.filter((c) => c.disabled)).toHaveLength(5);
+    expect(cells.filter((c) => c.rule)).toHaveLength(20);
+    expect(Array.from(new Set(cells.map((c) => c.boostStat)))).toEqual(['health', 'attack', 'intelligence', 'defense', 'speed']);
+    expect(cells.slice(0, 5).map((c) => c.penaltyStat)).toEqual(['health', 'attack', 'intelligence', 'defense', 'speed']);
+    expect(cells[0]).toMatchObject({ boostStat: 'health', penaltyStat: 'health', diagonal: true, rule: null, value: null });
+    const lazyCell = cells.find((c) => c.boostStat === 'health' && c.penaltyStat === 'attack');
+    expect(lazyCell?.rule?.id).toBe('personality:lazy');
+    expect(lazyCell?.value).toBe('personality:lazy');
+    expect(lazyCell?.preview).toBe('Lazy: +40% Health growth / 20% Attack growth');
+    expect(lazyCell?.ariaLabel).toBe(lazyCell?.preview);
+    expect(personalityPreviewText(lazyRule)).toBe('Lazy: +40% Health growth / 20% Attack growth');
+    const braveCell = cells.find((c) => c.boostStat === 'attack' && c.penaltyStat === 'defense');
+    expect(braveCell?.preview).toBe('Brave: +40% Attack growth / 20% Defense growth');
+    // Pure picker state machine: open/toggle, set/select close + focus return, Esc close + focus return, outside close.
+    expect(PERSONALITY_PICKER_INITIAL).toEqual({ open: false, restoreFocus: false });
+    const opened = personalityPickerReducer(PERSONALITY_PICKER_INITIAL, { type: 'toggle' });
+    expect(opened).toEqual({ open: true, restoreFocus: false });
+    expect(personalityPickerReducer(opened, { type: 'toggle' })).toEqual({ open: false, restoreFocus: false });
+    expect(personalityPickerReducer(opened, { type: 'select' })).toEqual({ open: false, restoreFocus: true });
+    expect(personalityPickerReducer(opened, { type: 'escape' })).toEqual({ open: false, restoreFocus: true });
+    expect(personalityPickerReducer(opened, { type: 'outside' })).toEqual({ open: false, restoreFocus: false });
+    const restore = personalityPickerReducer(opened, { type: 'escape' });
+    expect(personalityPickerReducer(restore, { type: 'focus-restored' })).toEqual({ open: false, restoreFocus: false });
+    expect(personalityPickerReducer(PERSONALITY_PICKER_INITIAL, { type: 'escape' })).toEqual(PERSONALITY_PICKER_INITIAL);
+
+    // Open matrix markup (SSR with defaultOpen): dialog, 20 option cells, 5 disabled diagonal cells, unset + Codex link.
+    const open = renderToStaticMarkup(createElement(PersonalityPicker, {
+      data, value: 'personality:lazy', onChange: () => {}, slotIndex: 0, defaultOpen: true,
+    }));
+    expect(open).toContain('aria-haspopup="dialog"');
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain('class="wb-pers-pop"');
+    expect(open).toContain('role="dialog"');
+    expect(open).toContain('aria-label="Personality matrix — Slot 01"');
+    expect(open).toContain('data-personality-matrix');
+    expect((open.match(/class="wb-pers-cell is-option/g) ?? []).length).toBe(20);
+    expect((open.match(/class="wb-pers-cell is-diagonal"/g) ?? []).length).toBe(5);
+    expect((open.match(/class="wb-pers-cell[^"]*"[^>]*disabled/g) ?? []).length).toBe(5);
+    expect(open).toContain('data-personality-id="personality:lazy"');
+    expect(open).toMatch(/class="wb-pers-cell is-option is-selected" aria-pressed="true" aria-label="Lazy: \+40% Health growth \/ 20% Attack growth" data-personality-id="personality:lazy"/);
+    expect(open).toContain('aria-label="Brave: +40% Attack growth / 20% Defense growth"');
+    expect(open).toContain('role="status"');
+    expect(open).toContain('>Lazy: +40% Health growth / 20% Attack growth</p>');
+    expect(open).toContain('data-personality-unset');
+    expect(open).toContain('>Unset / Global baseline</button>');
+    expect(open).toContain(`href="${formulaCodexHref('stat-level-growth').replace(/&/g, '&amp;')}"`);
+    expect(open).toContain('>Personality glossary → Codex</a>');
+    expect(PERSONALITY_GLOSSARY_HREF).toBe(formulaCodexHref('stat-level-growth'));
+    expect(open).not.toContain('title="');
+    expect(open).not.toMatch(/ title=/);
+    expect(open).not.toContain('<select');
+    expect(open).not.toContain('<option');
+    // Unset value shows the baseline option selected and the unset preview.
+    const openUnset = renderToStaticMarkup(createElement(PersonalityPicker, {
+      data, value: null, onChange: () => {}, slotIndex: 0, defaultOpen: true,
+    }));
+    expect(openUnset).toMatch(/class="wb-pers-unset is-selected" aria-pressed="true"/);
+    expect(openUnset).toContain('Unset / Global baseline — no personality growth change.');
+    expect((openUnset.match(/is-option is-selected/g) ?? []).length).toBe(0);
   });
 
   it('previews hovered traits and renders empty-slot/artifact CTAs', () => {
@@ -2379,9 +2520,22 @@ describe('InspectorPanel + Checks + source blocks', () => {
     const cardsDetail = renderInspectorWithBox(emptyBuild, { box: 'cards', slotIndex: 0 });
     expect(cardsDetail).toContain('No card sets targeted.');
     expect(cardsDetail).not.toContain('Add a family to choose its tier');
+    expect(cardsDetail).not.toContain('0 sets targeted');
     const relicsDetail = renderInspectorWithBox(emptyBuild, { box: 'relics', slotIndex: 0 });
     expect(relicsDetail).toContain('Add Relic');
     expect(relicsDetail).toContain('No Relics planned.');
+    expect(relicsDetail).toContain('awaken');
+    expect(relicsDetail).not.toContain('0 planned');
+    expect(relicsDetail).not.toContain('· 0 Piety');
+    const guildsDetail = renderInspectorWithBox(emptyBuild, { box: 'guilds', slotIndex: 0 });
+    expect(guildsDetail).toContain('rank 0–50');
+    expect(guildsDetail).not.toMatch(/0 \/ \d+ targeted/);
+    // A relic below its first effect threshold hides the zero unlocked fraction.
+    const lowRelic = createEmptyBuild(data.meta.snapshot, 'Low Relic');
+    lowRelic.relics = [{ id: 'relic_plan_0', relicId: RELIC.id, bearer: 0, rank: 1 }];
+    const lowRelicHtml = renderInspectorWithBox(lowRelic, { box: 'relics', slotIndex: 0 });
+    expect(lowRelicHtml).not.toMatch(/0\/\d+ unlocked at rank 1/);
+    expect(lowRelicHtml).toContain('rank 1');
     const cardsAdd = renderInspectorWithBox(emptyBuild, { box: 'cards', slotIndex: 0 });
     expect(cardsAdd).toContain('Add Card');
     const macrosAdd = renderInspectorWithBox(emptyBuild, { box: 'macros', slotIndex: 0 });
@@ -2538,20 +2692,79 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     expect(orphan).toContain('Missing primary creature');
   });
 
-  it('SetupWorkspace renders saved-spec chooser/perk editor and first-run select prompt', () => {
+  it('SetupWorkspace guided stack focuses the chooser first, then compact spec header + guided sections', () => {
+    // First run: focused 2-column chooser only — no perks/anointments flood.
+    const noSpec = richBuild();
+    noSpec.specializationId = null;
+    const firstRun = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build: noSpec, data, index, firstRun: true, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    for (const needle of [
+      'class="setup"', 'data-setup-stage="chooser"', 'setup-body is-choosing', 'setup-left', 'setup-detail',
+      'Select a specialization', 'Skip for now', 'Save &amp; add creatures', 'All', 'Starter', 'Advanced', 'Challenge',
+      '43 of 43 specializations', 'data-icon-kind="spec"',
+    ]) expect(firstRun, needle).toContain(needle);
+    expect(firstRun).not.toContain('Discard changes');
+    expect(firstRun).not.toContain('Choose &amp; add creatures');
+    expect(firstRun).not.toContain('data-perk-id=');
+    expect(firstRun).not.toContain('data-setup-anointments');
+    expect(firstRun).not.toContain('setup-perks');
+    expect(firstRun).not.toContain('Current</span>');
+    expect(firstRun).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
+    expect((firstRun.match(/data-spec-id="/g) ?? []).length).toBe(data.specs.length);
+    const firstRowIdx = firstRun.indexOf('data-spec-id="');
+    expect(firstRun.indexOf(filterSpecs(data.specs, '', 'all')[0].name, firstRowIdx)).toBeGreaterThan(firstRowIdx);
+    expect(data.specs.length).toBe(43);
+
+    // Chosen spec with zero ranked perks: compact header, Perks expanded first, Anointments next.
+    const fresh = createEmptyBuild(data.meta.snapshot, 'Fresh Spec');
+    fresh.specializationId = CLERIC.id;
+    const freshHtml = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build: fresh, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    for (const needle of [
+      'data-setup-stage="perks"', 'setup-body is-guided', 'data-setup-chosen', 'Cleric', '0 pts',
+      '#/codex?entry=spec%3Acleric', 'Cleric in Codex', 'Change spec', 'data-setup-section="perks"',
+      'data-setup-perks-toggle', 'aria-expanded="true"', 'Max normal', 'Clear', 'Include Ascension',
+      'setup-rank-input', 'data-setup-anointments', 'data-anoint-meter="true">0/', '+ Add anointment',
+      'No Anointments selected.', 'Save &amp; add creatures', 'setup-chosen-desc', 'Description',
+    ]) expect(freshHtml, needle).toContain(needle);
+    expect(freshHtml).not.toContain('Anointments 0/5');
+    expect(freshHtml).not.toContain('setup-left');
+    expect(freshHtml).not.toContain('class="setup-detail"');
+    expect(freshHtml).not.toContain('data-spec-id=');
+    expect((freshHtml.match(/data-perk-id="/g) ?? []).length).toBeGreaterThan(5);
+    expect(freshHtml.indexOf('data-setup-section="perks"')).toBeLessThan(freshHtml.indexOf('data-setup-section="anointments"'));
+    expect(freshHtml.indexOf('data-setup-change-spec')).toBeGreaterThan(freshHtml.indexOf('data-setup-section="anointments"'));
+    expect(freshHtml).not.toContain(' title="');
+    expect(freshHtml).not.toContain('role="dialog"');
+    expect(freshHtml).not.toContain('Recommended picks');
+
+    // Saved build with ranked perks: compact header, Perks collapsed to one-line summary below,
+    // Anointments promoted above with live meter/pips/chips/combobox and Change spec pinned last.
     const build = richBuild();
+    const draft = createSetupDraft(build);
+    const pts = setupPerkPoints(build, draft, data);
+    const cap = setupAnointmentCap(build, draft, data);
+    const perkCount = specPerksFor(CLERIC, data.perks).length;
     const html = renderToStaticMarkup(createElement(SetupWorkspace, { build, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {} }));
     for (const needle of [
-      'class="setup"', 'setup-body', 'setup-left', 'setup-detail', 'setup-perks', 'Save &amp; add creatures',
-      'Discard changes', 'All', 'Starter', 'Advanced', 'Challenge', '43 of 43 specializations',
-      'data-icon-kind="spec"', 'Cleric', 'Current', 'Healing', 'Support', 'Key mechanics', 'Spec &amp; Perks',
-      'Max normal', 'Clear', 'Include Ascension', '+ Add anointment', 'Add anointment', 'setup-rank-input',
-      'setup-pips', 'data-setup-anointments', 'Anointments 1/5', 'data-anoint-meter="true">1/5<',
-      `Remove ${SPEC_PERK.name} from Anointments`,
+      'class="setup"', 'data-setup-stage="perks"', 'setup-body is-guided', 'data-setup-chosen', 'Cleric',
+      `${pts} pts`, '#/codex?entry=spec%3Acleric', 'Cleric in Codex', 'Change spec', 'Save &amp; add creatures',
+      'Discard changes', 'Healing', 'Support', 'Spec &amp; Perks', 'Anointments 1/5',
+      'data-anoint-meter="true">1/5<', 'data-setup-anointments', 'setup-pips', 'setup-pip is-on',
+      `Remove ${SPEC_PERK.name} from Anointments`, `aria-label="1 of ${cap} Anointments equipped"`,
+      'data-setup-section="perks"', `${pts} pts · 1/${perkCount} ranked`, 'aria-expanded="false"',
     ]) expect(html, needle).toContain(needle);
     expect((html.match(/data-setup-anointments/g) ?? []).length).toBe(1);
-    expect(html).toContain('aria-label="1 of 5 Anointments equipped"');
-    expect(html).toContain('setup-pip is-on');
+    expect((html.match(/data-perk-id="/g) ?? []).length).toBe(0);
+    expect(html).not.toContain('setup-rank-input');
+    expect(html).not.toContain('Max normal');
+    expect(html).not.toContain('Include Ascension');
+    expect(html).not.toContain('setup-left');
+    expect(html).not.toContain('data-spec-id=');
+    expect(html.indexOf('data-setup-anointments')).toBeLessThan(html.indexOf('data-setup-section="perks"'));
+    expect(html.indexOf('data-setup-change-spec')).toBeGreaterThan(html.indexOf('data-setup-section="perks"'));
     expect(html).not.toContain('setup-anoint-btn');
     expect(html).not.toContain('+ Anoint');
     expect(html).not.toContain('− Anoint');
@@ -2565,24 +2778,68 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
       'Existing saved perk ranks', 'Pick from the list to read its roles',
       'Royal Highborn counts all specs as ascended', 'Each rank costs',
     ]) expect(html, banned).not.toContain(banned);
-    expect(data.specs.length).toBe(43);
-    expect((html.match(/data-spec-id="/g) ?? []).length).toBe(data.specs.length);
-    expect((html.match(/data-perk-id="/g) ?? []).length).toBeGreaterThan(5);
     expect(html).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
+  });
 
-    const noSpec = richBuild();
-    noSpec.specializationId = null;
-    const firstRun = renderToStaticMarkup(createElement(SetupWorkspace, {
-      build: noSpec, data, index, firstRun: true, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
-    }));
-    for (const needle of ['Select a specialization', 'Skip for now', 'Save &amp; add creatures']) expect(firstRun).toContain(needle);
-    expect(firstRun).not.toContain('Discard changes');
-    expect(firstRun).not.toContain('Choose &amp; add creatures');
-    expect(firstRun).not.toContain('data-perk-id=');
-    expect(firstRun).not.toContain('Current</span>');
-    expect(firstRun).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
-    const firstRowIdx = firstRun.indexOf('data-spec-id="');
-    expect(firstRun.indexOf(filterSpecs(data.specs, '', 'all')[0].name, firstRowIdx)).toBeGreaterThan(firstRowIdx);
+  it('Spec & Perks box previews 0→5 Anointments from the open draft, persists on save and reverts on discard', () => {
+    const saved = createEmptyBuild(data.meta.snapshot, 'Live Preview');
+    saved.specializationId = CLERIC.id;
+    const baseBox = render(inRouter(createElement(TeamWorkspace, teamProps(saved))));
+    expect(baseBox).toContain('Cleric');
+    expect(baseBox).not.toContain('wb-spec-meters');
+    expect(baseBox).not.toContain('5/5 cap');
+    expect(baseBox).not.toContain('0/5 cap');
+    expect(baseBox).not.toContain('>0/1<');
+
+    const baseDraft = createSetupDraft(saved);
+    const cap = setupAnointmentCap(saved, baseDraft, data);
+    expect(cap).toBeGreaterThan(0);
+    let draft = baseDraft;
+    for (const choice of anointmentChoices(data).filter((c) => c.specId === CLERIC.id).slice(0, cap)) {
+      draft = addDraftAnointment(draft, choice.perk, cap);
+    }
+    for (const choice of anointmentChoices(data)) {
+      if (draft.anointments.length >= cap) break;
+      draft = addDraftAnointment(draft, choice.perk, cap);
+    }
+    expect(draft.anointments.length).toBe(cap);
+    expect(saved.anointments).toEqual([]); // drafts never mutate the persisted build
+    const preview = draftToBuild(saved, draft);
+    expect(preview.anointments).toEqual(draft.anointments);
+    expect(saved.anointments).toEqual([]);
+
+    // Live preview: Spec & Perks box shows the draft meter/ranks before Save.
+    const liveBox = render(inRouter(createElement(TeamWorkspace, teamProps(saved, { specPreview: preview }))));
+    expect(liveBox).toContain('wb-spec-meters');
+    expect(liveBox).toContain('wb-spec-meter is-violet');
+    expect(liveBox).toContain(`wb-spec-meter-v">${cap}/${cap} cap</span>`);
+    expect(liveBox).toContain('No perks ranked');
+    expect(liveBox).not.toContain(`0/${cap} cap`);
+    expect(liveBox).not.toContain('>0/1<');
+
+    const specPerk = specPerksFor(CLERIC, data.perks)[0];
+    draft = setDraftPerkRank(draft, specPerk, 2);
+    const rankedPreview = draftToBuild(saved, draft);
+    const rankedBox = render(inRouter(createElement(TeamWorkspace, teamProps(saved, { specPreview: rankedPreview }))));
+    expect(rankedBox).toContain(`data-perk-id="${specPerk.id}"`);
+    expect(rankedBox).toContain(`wb-spec-meter-v">${cap}/${cap} cap</span>`);
+    expect(rankedBox).toContain(`${setupPerkPoints(saved, draft, data)} pts`);
+
+    // Save persists valid picks; the original build stays untouched until then.
+    const persisted = saveSetupDraft(saved, draft, data, index);
+    expect(persisted.anointments.length).toBe(cap);
+    expect(persisted.perkRanks[specPerk.id]).toBe(2);
+    expect(saved.anointments).toEqual([]);
+    expect(saved.perkRanks).toEqual({});
+    const savedBox = render(inRouter(createElement(TeamWorkspace, teamProps(persisted))));
+    expect(savedBox).toContain(`wb-spec-meter-v">${cap}/${cap} cap</span>`);
+    expect(savedBox).toContain(`data-perk-id="${specPerk.id}"`);
+
+    // Discard/close clears the preview, reverting the box to the saved (empty) state.
+    const revertedBox = render(inRouter(createElement(TeamWorkspace, teamProps(saved, { specPreview: null }))));
+    expect(revertedBox).not.toContain('wb-spec-meters');
+    expect(revertedBox).not.toContain(`${cap}/${cap} cap`);
+    expect(revertedBox).toContain('No perks ranked');
   });
 
   it('SetupWorkspace Anointments section shows meter/pips/chips, cross-spec picker options and cap blocking without duplicate controls', () => {

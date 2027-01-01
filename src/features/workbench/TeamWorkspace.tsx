@@ -38,6 +38,11 @@ export interface TeamWorkspaceProps {
   tools: SlotTools;
   /** Currently selected roster slot; its gear boxes render in the grouped panel. */
   activeSlot: number;
+  /**
+   * Live read-only preview of the unsaved Spec & Perks draft. Used only by the Spec & Perks box
+   * so its meters/ranked rows/Anointments reflect the open editor before Save; never persisted.
+   */
+  specPreview?: Build | null;
   /** Selected visual box (highlighted in the grid; its detail is open in the Inspector). */
   selectedBox?: BoxFocus | null;
   /** Open a box's detail/editor in the right-rail Inspector (never defaults to Spec & Perks). */
@@ -108,24 +113,30 @@ function BoxEmpty({ icon, label }: { icon: ReactNode; label: string }) {
 
 const SPEC_SHOWN_PERKS = 4;
 
-function SpecBox({ build, data, index, selected, onFocus }: {
-  build: Build; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
+function SpecBox({ build, previewBuild, data, index, selected, onFocus }: {
+  build: Build; previewBuild?: Build | null; data: AppData; index: DataIndexes; selected: boolean; onFocus?: () => void;
 }) {
-  const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
+  const shownBuild = previewBuild ?? build;
+  const spec = shownBuild.specializationId ? index.specById.get(shownBuild.specializationId) ?? null : null;
   const meta = spec ? specMeta(spec.id) : null;
-  const perks = useMemo(() => specPerks(build, data), [build, data]);
-  const points = useMemo(() => activePerkPoints(build, data), [build, data]);
-  const ranked = useMemo(() => selectedPerksInOrder(build, data), [build, data]);
-  const cap = anointmentCap(build, data);
-  const anointed = Array.isArray(build.anointments) ? build.anointments.length : 0;
+  const perks = useMemo(() => specPerks(shownBuild, data), [shownBuild, data]);
+  const points = useMemo(() => activePerkPoints(shownBuild, data), [shownBuild, data]);
+  const ranked = useMemo(() => selectedPerksInOrder(shownBuild, data), [shownBuild, data]);
+  const cap = anointmentCap(shownBuild, data);
+  const anointed = Array.isArray(shownBuild.anointments) ? shownBuild.anointments.length : 0;
   const capSegments = Math.max(cap, anointed, 1);
   const ascensionPerks = useMemo(() => perks.filter((p) => p.ascension), [perks]);
   const ascensionMax = ascensionPerks.reduce((n, p) => n + Math.max(1, Math.round(p.ranks)), 0);
   const ascensionRank = ascensionPerks.reduce((n, p) => n + (points.ranks[p.id] ?? 0), 0);
   const shown = ranked.slice(0, SPEC_SHOWN_PERKS);
   const moreRanked = ranked.length - shown.length;
+  // Hide zero-value counters until non-zero; the Anointments meter still appears when Anointments
+  // are equipped even if no perks are ranked yet (e.g. live draft preview).
+  const showAnointMeter = anointed > 0;
+  const showAscensionMeter = ascensionMax > 0 && ascensionRank > 0;
+  const hasMeters = showAnointMeter || showAscensionMeter;
   const subline = spec
-    ? `${points.spent} pts · ${ranked.length}/${perks.length} perks ranked${meta ? ` · ${meta.tags[0]}` : ''}`
+    ? `${points.spent} pts${ranked.length > 0 ? ` · ${ranked.length}/${perks.length} perks ranked` : ''}${meta ? ` · ${meta.tags[0]}` : ''}`
     : '';
 
   return (
@@ -145,9 +156,9 @@ function SpecBox({ build, data, index, selected, onFocus }: {
               <span className="wb-box-sub">{subline}</span>
             </span>
           </span>
-          {ranked.length > 0 ? (
-            <>
-              <span className="wb-spec-meters">
+          {hasMeters ? (
+            <span className="wb-spec-meters">
+              {showAnointMeter ? (
                 <span className="wb-spec-meter is-violet">
                   <span className="wb-spec-meter-k">Anointments</span>
                   <span className="wb-spec-meter-bar" aria-hidden="true">
@@ -157,21 +168,25 @@ function SpecBox({ build, data, index, selected, onFocus }: {
                   </span>
                   <span className="wb-spec-meter-v">{anointed}/{cap} cap</span>
                 </span>
-                {ascensionMax > 0 ? (
-                  <span className="wb-spec-meter is-gold">
-                    <span className="wb-spec-meter-k">Ascension</span>
-                    <span className="wb-spec-meter-bar" aria-hidden="true">
-                      {Array.from({ length: ascensionMax }, (_, i) => (
-                        <i key={i} className={i < ascensionRank ? 'is-on' : ''} />
-                      ))}
-                    </span>
-                    <span className="wb-spec-meter-v">{ascensionRank}/{ascensionMax}</span>
+              ) : null}
+              {showAscensionMeter ? (
+                <span className="wb-spec-meter is-gold">
+                  <span className="wb-spec-meter-k">Ascension</span>
+                  <span className="wb-spec-meter-bar" aria-hidden="true">
+                    {Array.from({ length: ascensionMax }, (_, i) => (
+                      <i key={i} className={i < ascensionRank ? 'is-on' : ''} />
+                    ))}
                   </span>
-                ) : null}
-              </span>
+                  <span className="wb-spec-meter-v">{ascensionRank}/{ascensionMax}</span>
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          {ranked.length > 0 ? (
+            <>
               <span className="wb-spec-rows">
                 {shown.map(({ perk, rank }) => {
-                  const isAnointed = build.anointments.includes(perk.id);
+                  const isAnointed = shownBuild.anointments.includes(perk.id);
                   const max = Math.max(1, Math.round(perk.ranks));
                   const pct = Math.max(0, Math.min(100, Math.round((rank / max) * 100)));
                   return (
@@ -334,6 +349,10 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus }: {
   const spells = (nether?.spellIds ?? []).map((id) => (id ? index.spellById.get(id) ?? null : null)).filter(Boolean);
   const extra = Math.max(0, Math.min(maxExtra, nether?.extraGemSlots ?? 0));
   const on = !!nether?.enabled;
+  const countParts = [
+    traits.length > 0 ? `${traits.length} trait${traits.length === 1 ? '' : 's'}` : null,
+    spells.length > 0 ? `${spells.length} spell${spells.length === 1 ? '' : 's'}` : null,
+  ].filter(Boolean);
 
   return (
     <BoxShell
@@ -343,9 +362,9 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus }: {
       onOpen={onFocus}
       summary={on ? (
         <>
-          <span className="wb-box-lead">
-            {traits.length} trait{traits.length === 1 ? '' : 's'} · {spells.length} spell{spells.length === 1 ? '' : 's'}
-          </span>
+          {countParts.length > 0 ? (
+            <span className="wb-box-lead">{countParts.join(' · ')}</span>
+          ) : null}
           {traits.length > 0 ? (
             <span className="wb-box-list">
               {traits.slice(0, 3).map((t, i) => (
@@ -368,11 +387,17 @@ function NetherBox({ build, index, data, slotIndex, selected, onFocus }: {
               ))}
             </span>
           ) : null}
-          <span className="wb-box-pips-row">
-            <span className="wb-box-kicker">Extra</span>
-            <SlotPips count={extra} max={maxExtra} />
-            <span className="wb-box-pip-count">{extra} / {maxExtra}</span>
-          </span>
+          {extra > 0 ? (
+            <span className="wb-box-pips-row">
+              <span className="wb-box-kicker">Extra</span>
+              <SlotPips count={extra} max={maxExtra} />
+              <span className="wb-box-pip-count">{extra} / {maxExtra}</span>
+            </span>
+          ) : countParts.length === 0 ? (
+            <span className="wb-box-chips">
+              <span className="wb-box-chip is-muted">No traits, spells or extra slots</span>
+            </span>
+          ) : null}
         </>
       ) : (
         <BoxEmpty icon={<Sparkles size={18} />} label="Netherstone off" />
@@ -422,11 +447,13 @@ function GemsBox({ build, index, data, slotIndex, selected, onFocus }: {
           ) : (
             <BoxEmpty icon={<Gem size={18} />} label="No Spell Gems socketed" />
           )}
-          <span className="wb-box-pips-row">
-            <span className="wb-box-kicker">Slots</span>
-            <SlotPips count={filled} max={Math.max(total, filled)} />
-            <span className="wb-box-pip-count">{filled} / {total}</span>
-          </span>
+          {filled > 0 ? (
+            <span className="wb-box-pips-row">
+              <span className="wb-box-kicker">Slots</span>
+              <SlotPips count={filled} max={Math.max(total, filled)} />
+              <span className="wb-box-pip-count">{filled} / {total}</span>
+            </span>
+          ) : null}
         </>
       )}
     />
@@ -677,6 +704,7 @@ function sameMaxPulse(a?: MaxPulse | null, b?: MaxPulse | null): boolean {
 
 function areTeamWorkspacePropsEqual(prev: TeamWorkspaceProps, next: TeamWorkspaceProps): boolean {
   if (!sameBuildForWorkbench(prev.build, next.build)) return false;
+  if ((prev.specPreview ?? null) !== (next.specPreview ?? null)) return false;
   if (prev.data !== next.data || prev.index !== next.index) return false;
   if (prev.activeSlot !== next.activeSlot) return false;
   if (!sameBoxFocus(prev.selectedBox, next.selectedBox)) return false;
@@ -689,7 +717,7 @@ function areTeamWorkspacePropsEqual(prev: TeamWorkspaceProps, next: TeamWorkspac
 
 function TeamWorkspaceComponent({
   build, data, index, issues, onUpdate, onOpenPicker, tools, activeSlot,
-  selectedBox, onFocusBox, onRunMax,
+  specPreview, selectedBox, onFocusBox, onRunMax,
 }: TeamWorkspaceProps) {
   void issues;
   const selectedSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
@@ -891,6 +919,7 @@ function TeamWorkspaceComponent({
             />
             <SpecBox
               build={build}
+              previewBuild={specPreview}
               data={data}
               index={index}
               selected={isSelected('spec')}
