@@ -427,7 +427,8 @@
 .wb-row-main {
   position: relative;
   display: grid;
-  grid-template-columns: 12px 18px minmax(112px, 1.05fr) minmax(0, 3fr) auto;
+  /* v5 Option C: no right markers column; 245px creature cell + 3×6 trait grid. */
+  grid-template-columns: 12px 18px 245px minmax(0, 1fr);
   align-items: stretch;
   gap: 4px;
   padding: 4px 5px 4px 3px;
@@ -452,22 +453,43 @@
   text-align: center;
 }
 .wb-row.is-selected .wb-row-idx { color: var(--gold-bright); }
+/* Creature cell: visual body + full-cell overlay button (keeps badges/note InfoTips as siblings, never nested buttons). */
+.wb-row-creature-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  align-self: center;
+}
 .wb-row-creature {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: transparent;
+  font-size: 0;
+  line-height: 0;
+  cursor: pointer;
+}
+.wb-row-creature:hover { background: rgba(192, 162, 92, 0.06); }
+.wb-row-creature:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+.wb-row-creature-view {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 2px 3px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  align-self: center;
+  width: 100%;
+  padding: 2px 3px 2px 5px;
+  pointer-events: none;
 }
-.wb-row-creature:hover { background: rgba(192, 162, 92, 0.06); }
-.wb-row-creature:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 .wb-row-sprite-wrap {
   flex: none;
   width: 31px;
@@ -524,7 +546,7 @@
 }
 .wb-row-name.is-empty { color: var(--gold-bright); font-size: 12px; }
 .wb-row.is-empty .wb-row-name.is-empty { color: var(--gold-bright); }
-.wb-row-creature .wb-row-name.is-empty { white-space: normal; }
+.wb-row-creature-view .wb-row-name.is-empty { white-space: normal; }
 .wb-row-meta { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; line-height: 1.3; }
 .wb-row-meta svg { flex: none; }
 .wb-row-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -694,23 +716,67 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wb-row-markers { display: inline-flex; align-items: center; align-self: center; gap: 3px; flex-wrap: wrap; justify-content: flex-end; max-width: 52px; }
-.wb-marker {
+/* v5 Option C: per-slot stuff badges overlaid on the sprite's LEFT edge (real InfoTip buttons as siblings). */
+.c-badge-slot {
+  position: absolute;
+  display: inline-flex;
+  z-index: 3;
+  line-height: 0;
+  pointer-events: auto;
+}
+.c-badge-slot.b1 { left: -5px; top: -4px; }
+.c-badge-slot.b2 { left: -5px; bottom: -4px; z-index: 4; }
+.c-badge-slot.b3 { left: -5px; top: 8px; z-index: 5; }
+.c-badge-slot.b4 { right: -5px; top: -4px; z-index: 4; }
+.c-badge-slot > .info-tip { display: inline-flex; }
+.c-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 1px;
-  height: 16px;
-  padding: 0 2px;
-  border-radius: 1px;
-  font: 650 11px/1 var(--font-mono);
-  color: var(--muted);
-  background: rgba(180, 160, 100, 0.08);
-  white-space: nowrap;
+  height: 14px;
+  min-width: 14px;
+  padding: 0 1px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: #121612;
+  line-height: 0;
+  box-shadow: 0 0 0 1px rgba(10, 13, 10, 0.8);
 }
-.wb-marker.is-nether { color: #c2b8e6; background: rgba(159, 146, 207, 0.12); }
-.wb-marker.is-nether.is-off { opacity: 0.55; }
-.wb-marker.is-notes { color: var(--muted); padding: 0 3px; }
-.wb-row-reorder { display: none; align-items: center; gap: 2px; }
+.c-badge svg { display: block; flex: none; }
+.c-badge.is-relic { border-color: #8a7a45; background: #12150f; padding: 0; }
+.c-badge.is-relic .gi { width: 12px; height: 12px; }
+.c-badge.is-relic .gi-well { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.c-badge.is-relic .gi-img { width: 12px; height: 12px; image-rendering: pixelated; }
+.c-badge.is-artifact { color: #c9b8f0; border-color: rgba(159, 146, 207, 0.55); background: #171522; }
+.c-badge.is-nether-on { color: #cfc6ee; border-color: rgba(159, 146, 207, 0.62); background: #1d1b2e; }
+.c-badge.is-nether-off { color: #98a08f; border: 1px dashed rgba(176, 170, 140, 0.42); background: rgba(13, 16, 13, 0.86); opacity: 0.68; }
+.c-badge.is-gems { color: #a7cfd8; border-color: rgba(127, 168, 176, 0.5); background: #101c1e; padding: 0 1px; }
+.c-badge-count { color: #d6e6ea; margin-left: 0; font: 700 11px/1 var(--font-mono); }
+/* Slot-note icon at the end of the .wb-row-meta line (real InfoTip button, 11px icon). */
+.wb-row-meta-note {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: 1px;
+  line-height: 0;
+  pointer-events: auto;
+}
+.c-meta-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  color: var(--muted);
+  line-height: 0;
+}
+.c-meta-note:hover, .c-meta-note[aria-expanded="true"] { color: var(--gold-bright); }
+.c-meta-note svg { display: block; flex: none; }
+.wb-row .info-tip-trigger.c-badge[aria-expanded="true"],
+.wb-row .info-tip-trigger.c-meta-note[aria-expanded="true"] { text-decoration: none; }
+.wb-row-reorder { display: none; align-items: center; gap: 2px; align-self: center; justify-self: end; }
 .wb-row-reorder-btn {
   display: inline-flex;
   align-items: center;
@@ -759,19 +825,19 @@
 .wb-roster-foot-meta { flex: none; font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
 
 @media (max-width: 1120px) {
-  .wb-row-main { grid-template-columns: 12px 18px minmax(104px, 1.05fr) minmax(0, 3fr) auto; gap: 3px; }
+  .wb-row-main { grid-template-columns: 12px 18px 245px minmax(0, 1fr); gap: 3px; }
 }
 @media (max-width: 700px) {
   .wb-row-main {
-    grid-template-columns: 12px 18px minmax(0, 1fr) auto;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
     row-gap: 4px;
     padding: 5px 5px 6px 3px;
   }
-  .wb-row-main > .wb-row-grip { grid-column: 1; grid-row: 1; }
-  .wb-row-main > .wb-row-idx { grid-column: 2; grid-row: 1; }
-  .wb-row-main > .wb-row-creature { grid-column: 3; grid-row: 1; }
-  .wb-row-main > .wb-row-markers { grid-column: 4; grid-row: 1; max-width: none; }
-  .wb-row-traits { grid-column: 1 / -1; grid-row: 2; }
+  .wb-row-main > .wb-row-grip { display: none; }
+  .wb-row-main > .wb-row-idx { grid-column: 1; grid-row: 1; }
+  .wb-row-main > .wb-row-creature-wrap { grid-column: 2; grid-row: 1; }
+  .wb-row-main > .wb-row-reorder { grid-column: 3; grid-row: 1; }
+  .wb-row-main > .wb-row-traits { grid-column: 1 / -1; grid-row: 2; }
   .wb-tslot { min-height: 42px; }
   .wb-roster-foot-meta { display: none; }
 }
@@ -1808,8 +1874,8 @@
 .wb-roster-foot { padding: 5px 8px; font-size: 11px; color: var(--faint, #7a8172); }
 .wb-roster-foot-note { font-size: 11px; line-height: 1.3; }
 @media (min-width: 1024px) and (max-width: 1179px) {
-  .wb-row-main { grid-template-columns: 12px 17px minmax(142px, 1.25fr) minmax(0, 2.55fr) auto; gap: 3px; }
-  .wb-row-creature { align-items: center; gap: 5px; }
+  .wb-row-main { grid-template-columns: 12px 17px 245px minmax(0, 1fr); gap: 3px; }
+  .wb-row-creature-view { align-items: center; gap: 5px; }
   .wb-row-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wb-row-meta-text {
     white-space: normal;
@@ -2286,10 +2352,10 @@
   .wb-row-grip { display: none; }
   .wb-row-main { grid-template-columns: 18px minmax(0, 1fr) auto; }
   .wb-row-main > .wb-row-grip { display: none; }
-  .wb-row-main > .wb-row-idx { grid-column: 1; }
-  .wb-row-main > .wb-row-creature { grid-column: 2; }
-  .wb-row-main > .wb-row-markers { grid-column: 3; }
-  .wb-row-main > .wb-row-traits { grid-column: 1 / -1; }
+  .wb-row-main > .wb-row-idx { grid-column: 1; grid-row: 1; }
+  .wb-row-main > .wb-row-creature-wrap { grid-column: 2; grid-row: 1; }
+  .wb-row-main > .wb-row-reorder { grid-column: 3; grid-row: 1; }
+  .wb-row-main > .wb-row-traits { grid-column: 1 / -1; grid-row: 2; }
   .wb-tslot-change { min-height: 28px; padding: 0 2px; }
   .wb-tslot-move-btn { width: 24px; height: 24px; }
   .wb-row-reorder-btn { width: 32px; height: 32px; }
@@ -2305,7 +2371,7 @@
   .wb-head-more-btn { width: 36px; height: 36px; }
   .wb-head .icon-btn, .wb-head-undo .wb-icon-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
   .wb-row-grip { width: 40px; min-width: 40px; min-height: 40px; }
-  .wb-row-creature { min-height: 40px; }
+  .wb-row-creature-wrap { min-height: 40px; }
   .wb-dock-tabs { height: auto; min-height: 40px; }
   .wb-dock-tab { height: 40px; min-height: 40px; padding: 0 8px; }
   .wb-dock-mobile-bar { height: 44px; min-height: 44px; }
@@ -2336,6 +2402,7 @@
   .wb-row-main { grid-template-columns: 18px minmax(0, 1fr) auto; }
 }
 
+
 /* No-stack local peer note styling (Checks/Advisor own the full warning). */
 .wb-insp-nostack-note { margin: 0; display: flex; align-items: flex-start; gap: 4px; color: #e0c88f; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .wb-insp-nostack-note svg { flex: none; margin-top: 1px; }
@@ -2363,4 +2430,98 @@
   .wb-row-classrail-seg {
     transition: none !important;
   }
+}
+
+/* ===== Relic picker + bearer UX (smart add, full rank previews, conflict hints) ===== */
+.wb-relic-pick-banner { gap: 3px; }
+.wb-relic-pick-banner .wb-pick-context-note { line-height: 1.35; }
+
+.wb-pick-relic-ranks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+}
+.wb-pick-relic-ranks.is-preview {
+  grid-column: 1 / -1;
+  grid-row: 2 / 4;
+  max-height: 76px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 0 0;
+  border-top: 1px solid var(--obs-line, #2b3026);
+  align-self: stretch;
+}
+.wb-pick-relic-ranks.is-peek {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.wb-pick-relic-rank {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-soft, #c9c7b8);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.wb-pick-relic-ranks.is-preview .wb-pick-relic-rank { font-size: 11px; line-height: 1.36; }
+.wb-pick-relic-rank-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 16px;
+  padding: 0 3px;
+  border: 1px solid var(--obs-gold-line, #4a442e);
+  border-radius: 2px;
+  background: rgba(192, 162, 92, 0.08);
+  color: var(--gold-bright, #e0c88f);
+  font: 650 11px/1 var(--font-mono, monospace);
+  white-space: nowrap;
+}
+.wb-pick-relic-rank-text { min-width: 0; overflow-wrap: anywhere; }
+.dp-preview-relic-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.dp-preview-relic-meta .dp-preview-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-preview-relic-meta .dp-preview-source { margin-left: auto; flex: none; }
+.wb-pick-peek-relic { min-height: 0; }
+
+.wb-relic-label-row { display: inline-flex; align-items: center; gap: 3px; }
+.wb-relic-bearer-conflict {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.35;
+}
+.wb-relic-bearer-conflict > svg { flex: none; margin-top: 1px; }
+.wb-relic-attune-btn {
+  align-self: flex-start;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+@media (pointer: coarse), (max-width: 720px) {
+  .wb-relic-attune-btn { height: auto; min-height: 40px; padding: 0 10px; font-size: 11.5px; }
 }

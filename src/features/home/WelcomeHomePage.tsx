@@ -19,9 +19,11 @@ import {
 } from './welcomeContent';
 import { useShowcaseRotation, type ShowcaseHeroHandlers } from './welcomeRotation';
 import {
-  CodexGallery, CommunityRail, FilmBand, MoreLikeRail, RecommendedDeck, WelcomeAtlas,
-  hideBrokenImage, slideVars, type CssVars,
+  CodexGallery, CommunityRail, FilmBand, HomeVideosSection, MoreLikeRail, RecommendedDeck,
+  WelcomeAtlas, hideBrokenImage, slideVars, type CssVars,
 } from './WelcomeSections';
+import { useVideosFeed, type VideosFeedState } from '../videos/videoFeed';
+import '../videos/videos.css';
 import './welcome.css';
 
 const SCENARIO_SHARDS: readonly DeferredShard[] = ['scenarios'];
@@ -455,11 +457,13 @@ export interface WelcomeHomeViewProps {
   catalogue: ExplorerCatalogue;
   moreLike: MoreLikeMatch[];
   community: ReturnType<typeof communityShowcaseModel>;
+  videos: VideosFeedState;
 }
 
 export function WelcomeHomeView({
   slides, activeIndex, cycle, paused, reducedMotion, metrics, scenariosReady, heroHandlers,
   onPrev, onNext, onSelect, savedBuilds, data, index, metricsByKey, daily, catalogue, moreLike, community,
+  videos,
 }: WelcomeHomeViewProps) {
   const dailyMetrics = daily ? metricsByKey[daily.slide.key] ?? null : null;
   const ambientSlide = slides[0] ?? null;
@@ -501,6 +505,7 @@ export function WelcomeHomeView({
         savedCount={savedBuilds.length}
       />
       <CommunityRail model={community} metricsByKey={metricsByKey} scenariosReady={scenariosReady} />
+      <HomeVideosSection feed={videos} />
       <CodexGallery index={index} reducedMotion={reducedMotion} />
     </main>
   );
@@ -544,6 +549,7 @@ export function WelcomeHomePage() {
     }),
     [builds, slides, approvedRecords, data, index],
   );
+  const videos = useVideosFeed({ defer: true });
 
   // Legacy root deep links (/?shared=<slug>, /?import=1, /?tab=shared|compare|saved|guides) keep working.
   useEffect(() => {
@@ -605,6 +611,7 @@ export function WelcomeHomePage() {
       catalogue={catalogue}
       moreLike={moreLike}
       community={community}
+      videos={videos}
     />
   );
 }

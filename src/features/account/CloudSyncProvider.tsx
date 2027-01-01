@@ -10,14 +10,18 @@ import {
   type CloudBuildVersionList, type CloudTrashDetail, type CloudTrashItem,
 } from '../../lib/accountApi';
 import {
-  AUTO_RETRY_MAX_MS, AUTO_RETRY_MS, SYNC_DEBOUNCE_MS, applyLocalMutations, applyServerMeta, clearPauseForRetry,
-  cloudItemToBuild, createCloudSyncApi, derivePendingChanges, enqueueExplicitMutation, ensureSyncStateForAccount,
-  getLocalOnlyBuilds, getUploadCandidates, hashBuild, isPauseActive, loadCloudSyncState, resolveCloudConflict as resolveCloudConflictEngine,
-  runCloudSync, saveCloudSyncState, setAutoBackupChoice as setAutoBackupChoiceEngine, stampAppliedBuild, uploadLocalBuildsToCloud,
-  type AutoBackupChoice, type CloudConflict, type CloudConflictResult, type CloudSyncErrorInfo, type CloudSyncRunResult,
-  type CloudSyncState, type CloudUploadResult, type ConflictResolution, type LocalBuildMutation, type PendingChanges,
-  type UploadCandidate,
+  AUTO_RETRY_MAX_MS, AUTO_RETRY_MS, applyLocalMutations, applyScheduleToState, applyServerMeta, clearDirtyState,
+  clearPauseForRetry, cloudItemToBuild, CloudAutoPushTimer, createCloudSyncApi, createCloudSyncChannel,
+  CLOUD_SYNC_STORAGE_KEY, derivePendingChanges, enqueueExplicitMutation, ensureSyncStateForAccount, getLocalOnlyBuilds,
+  getUploadCandidates, hashBuild, isPauseActive, loadCloudSyncState, markDirtyState,
+  mergeCloudSyncSchedule, readPersistedCloudSyncState, reanchorDirtyState, resolveCloudConflict as resolveCloudConflictEngine,
+  runCloudSync, runCloudSyncLocked, saveCloudSyncState, scheduleFromState, setAutoBackupChoice as setAutoBackupChoiceEngine,
+  shouldBackgroundPull, stampAppliedBuild, uploadLocalBuildsToCloud, withCloudSyncLock,
+  type AutoBackupChoice, type CloudConflict, type CloudConflictResult, type CloudSyncChannelHandle, type CloudSyncErrorInfo,
+  type CloudSyncMode, type CloudSyncRunResult, type CloudSyncSchedule, type CloudSyncState, type CloudUploadResult,
+  type ConflictResolution, type LocalBuildMutation, type PendingChanges, type UploadCandidate,
 } from '../../lib/cloudSync';
+import { makeSyncSourceId } from '../../lib/buildsSync';
 import { Modal } from '../../components/ui';
 import { ConflictCard, UploadCandidateList, UploadResultList } from './AccountCards';
 import './account.css';
@@ -170,14 +174,71 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
   const generationRef = useRef(0);
   const activeRunRef = useRef<Promise<CloudSyncRunResult | null> | null>(null);
   const rerunRef = useRef(false);
+  const rerunRequestRef = useRef<{ mode: CloudSyncMode; manual: boolean } | null>(null);
   const syncingRef = useRef(false);
   const retryAttemptRef = useRef(0);
+  const scheduleRef = useRef<CloudSyncSchedule>(scheduleFromState(syncState));
+  const timerRef = useRef<CloudAutoPushTimer | null>(null);
+  const syncChannelRef = useRef<CloudSyncChannelHandle | null>(null);
+  const runSyncInternalRef = useRef<(mode: CloudSyncMode, options?: { manual?: boolean }) => Promise<CloudSyncRunResult | null>>(
+    async () => null,
+  );
 
   const commitState = useCallback((next: CloudSyncState) => {
+    const merged = applyScheduleToState(next, scheduleRef.current);
+    stateRef.current = merged;
+    saveCloudSyncState(merged);
+    setSyncState(merged);
+    try {
+      syncChannelRef.current?.post(merged.accountId ?? undefined);
+    } catch {
+      // Cross-tab notification is best-effort.
+    }
+  }, []);
+
+  /** Applies another tab's persisted state locally without writing storage back (avoids event loops). */
+  const applyExternalState = useCallback((fresh: CloudSyncState) => {
+    const mergedSchedule = mergeCloudSyncSchedule(scheduleRef.current, scheduleFromState(fresh));
+    scheduleRef.current = mergedSchedule;
+    const next = applyScheduleToState(fresh, mergedSchedule);
     stateRef.current = next;
-    saveCloudSyncState(next);
     setSyncState(next);
   }, []);
+
+  const markDirty = useCallback((nowMs: number = Date.now()) => {
+    const current = stateRef.current;
+    if (!current) return;
+    const iso = new Date(nowMs).toISOString();
+    const prev = scheduleRef.current;
+    const nextSchedule: CloudSyncSchedule = {
+      dirtySince: prev.dirtySince ?? iso,
+      lastEditAt: iso,
+      lastPullAt: prev.lastPullAt,
+    };
+    scheduleRef.current = nextSchedule;
+    const nextState = markDirtyState(current, nowMs);
+    commitState({ ...nextState, dirtySince: nextSchedule.dirtySince, lastEditAt: iso });
+  }, [commitState]);
+
+  const clearDirty = useCallback(() => {
+    const prev = scheduleRef.current;
+    if (prev.dirtySince === null && prev.lastEditAt === null) return;
+    scheduleRef.current = { ...prev, dirtySince: null, lastEditAt: null };
+    const current = stateRef.current;
+    if (current) commitState(clearDirtyState(current));
+  }, [commitState]);
+
+  const reanchorDirtyAt = useCallback((atMs: number) => {
+    const prev = scheduleRef.current;
+    const nextSchedule: CloudSyncSchedule = {
+      dirtySince: new Date(atMs).toISOString(),
+      lastEditAt: new Date(atMs).toISOString(),
+      lastPullAt: prev.lastPullAt,
+    };
+    scheduleRef.current = nextSchedule;
+    const current = stateRef.current;
+    if (current) commitState(reanchorDirtyState(current, atMs));
+  }, [commitState]);
 
   const refreshMe = useCallback(async () => {
     const current = loadAuthSession();
@@ -235,30 +296,71 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, [commitState]);
 
-  const performSync = useCallback(async (generation: number): Promise<CloudSyncRunResult | null> => {
+  const performSync = useCallback(async (
+    generation: number,
+    mode: CloudSyncMode,
+    manual: boolean,
+  ): Promise<CloudSyncRunResult | null> => {
     const current = loadAuthSession();
     if (!current || generationRef.current !== generation) return null;
-    const host = {
-      accountId: current.user.id,
-      api: createCloudSyncApi(),
-      state: ensureSyncStateForAccount(stateRef.current, current.user.id),
-      saveState: (next: CloudSyncState) => {
+    const accountId = current.user.id;
+    const startedAt = Date.now();
+
+    const result = await runCloudSyncLocked({
+      accountId,
+      state: ensureSyncStateForAccount(stateRef.current, accountId),
+      mode,
+      manual,
+      skip: (fresh) => {
+        if (generationRef.current !== generation || !loadAuthSession()) return true;
+        if (mode === 'pull') return !shouldBackgroundPull(fresh, Date.now());
+        if (mode === 'outbox') return isPauseActive(fresh.pause, Date.now()) || fresh.outbox.length === 0;
+        if (!manual) {
+          if (isPauseActive(fresh.pause, Date.now())) return true;
+          if (fresh.autoBackup !== 'enabled') return true;
+          const pendingNow = derivePendingChanges(fresh, buildsRef.current);
+          if (pendingNow.pendingCount === 0 && fresh.outbox.length === 0) return true;
+        }
+        return false;
+      },
+      onFreshState: (fresh) => {
         if (generationRef.current !== generation || !loadAuthSession()) return;
-        commitState(next);
+        applyExternalState(fresh);
       },
-      readBuilds: () => buildsRef.current,
-      applyMutations: async (mutations: LocalBuildMutation[]) => {
-        if (generationRef.current !== generation || !loadAuthSession()) return false;
-        const outcome = await applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
-        buildsRef.current = outcome.builds;
-        return outcome.persisted;
+      execute: async (fresh) => {
+        if (generationRef.current !== generation || !loadAuthSession()) return null;
+        const attemptIso = new Date().toISOString();
+        scheduleRef.current = { ...scheduleRef.current, lastPullAt: attemptIso };
+        const baseState = applyScheduleToState(fresh, scheduleRef.current);
+        const host = {
+          accountId,
+          api: createCloudSyncApi(),
+          state: baseState,
+          saveState: (next: CloudSyncState) => {
+            if (generationRef.current !== generation || !loadAuthSession()) return;
+            commitState(next);
+          },
+          readBuilds: () => buildsRef.current,
+          applyMutations: async (mutations: LocalBuildMutation[]) => {
+            if (generationRef.current !== generation || !loadAuthSession()) return false;
+            const outcome = await applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
+            buildsRef.current = outcome.builds;
+            return outcome.persisted;
+          },
+          isActive: () => generationRef.current === generation && !!loadAuthSession(),
+          limits: meRef.current?.limits,
+        };
+        const run = await runCloudSync(host, { mode });
+        if (generationRef.current !== generation) return null;
+        // Persist the attempt timestamp (and schedule markers) even when the engine returned without saving.
+        commitState({ ...run.state, lastPullAt: run.state.lastPullAt ?? attemptIso });
+        return { ...run, state: stateRef.current };
       },
-      isActive: () => generationRef.current === generation && !!loadAuthSession(),
-      limits: meRef.current?.limits,
-    };
-    const result = await runCloudSync(host);
-    if (generationRef.current !== generation) return null;
+    });
+
+    if (!result || generationRef.current !== generation) return null;
     if (!loadAuthSession()) return result;
+
     setLastError(result.error ?? null);
     setLastAttemptAt(new Date().toISOString());
     if (result.status === 'ok') {
@@ -266,13 +368,41 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     } else if (result.error?.retryable) {
       retryAttemptRef.current = Math.min(retryAttemptRef.current + 1, 6);
     }
+
+    const autoBackupEnabled = stateRef.current.autoBackup === 'enabled';
+    if (result.status === 'ok') {
+      const pendingAfter = derivePendingChanges(stateRef.current, buildsRef.current).pendingCount;
+      if (!autoBackupEnabled) {
+        clearDirty();
+      } else if (mode === 'full' || mode === 'outbox') {
+        if (pendingAfter === 0) {
+          clearDirty();
+        } else {
+          // Edits that arrived during the in-flight push stay pending and start a fresh idle window.
+          const lastEditMs = scheduleRef.current.lastEditAt ? Date.parse(scheduleRef.current.lastEditAt) : NaN;
+          const anchor = Number.isFinite(lastEditMs) && lastEditMs >= startedAt ? lastEditMs : Date.now();
+          reanchorDirtyAt(anchor);
+        }
+      } else if (pendingAfter === 0) {
+        clearDirty();
+      } else if (!scheduleRef.current.dirtySince || !scheduleRef.current.lastEditAt) {
+        markDirty();
+      }
+    } else if (autoBackupEnabled && (!scheduleRef.current.dirtySince || !scheduleRef.current.lastEditAt)) {
+      if (derivePendingChanges(stateRef.current, buildsRef.current).pendingCount > 0) markDirty();
+    }
+
     if (result.status === 'ok' && (result.pushed > 0 || result.deleted > 0 || result.pulled > 0)) {
       void refreshMe();
     }
     return result;
-  }, [applySyncedBuilds, commitState, refreshMe]);
+  }, [applyExternalState, applySyncedBuilds, clearDirty, commitState, markDirty, reanchorDirtyAt, refreshMe]);
 
-  const runSyncInternal = useCallback(async (manual: boolean): Promise<CloudSyncRunResult | null> => {
+  const runSyncInternal = useCallback(async (
+    mode: CloudSyncMode,
+    options: { manual?: boolean } = {},
+  ): Promise<CloudSyncRunResult | null> => {
+    const manual = options.manual === true;
     const current = loadAuthSession();
     if (!current) return null;
     if (manual) {
@@ -281,8 +411,15 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
       const cleared = clearPauseForRetry(base);
       if (cleared !== base) commitState(cleared);
     }
+    if (mode === 'pull' && !manual) {
+      const base = ensureSyncStateForAccount(stateRef.current, current.user.id);
+      if (!shouldBackgroundPull(base, Date.now())) return null;
+    }
     if (activeRunRef.current) {
-      rerunRef.current = true;
+      if (manual) {
+        rerunRef.current = true;
+        rerunRequestRef.current = { mode: 'full', manual: true };
+      }
       return activeRunRef.current;
     }
     const generation = generationRef.current;
@@ -291,10 +428,14 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     if (manual) setLastError(null);
     const promise = (async () => {
       let last: CloudSyncRunResult | null = null;
+      let nextRequest: { mode: CloudSyncMode; manual: boolean } = { mode, manual };
       try {
         do {
           rerunRef.current = false;
-          last = await performSync(generation);
+          const request = nextRequest;
+          last = await performSync(generation, request.mode, request.manual);
+          nextRequest = rerunRequestRef.current ?? { mode, manual };
+          rerunRequestRef.current = null;
           if (generationRef.current !== generation || !last) break;
           if (last.status === 'unauthorized' || last.status === 'paused') break;
         } while (rerunRef.current);
@@ -314,7 +455,25 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     }
   }, [commitState, performSync]);
 
-  const runSync = useCallback(() => runSyncInternal(true), [runSyncInternal]);
+  runSyncInternalRef.current = runSyncInternal;
+
+  const runSync = useCallback(() => runSyncInternal('full', { manual: true }), [runSyncInternal]);
+
+  // One persistent auto-push timer instance; the effect below arms/cancels it from schedule state.
+  useEffect(() => {
+    const timer = new CloudAutoPushTimer({
+      now: Date.now,
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: (handle) => window.clearTimeout(handle as number),
+    }, () => {
+      void runSyncInternalRef.current('full', { manual: false });
+    });
+    timerRef.current = timer;
+    return () => {
+      timer.cancel();
+      if (timerRef.current === timer) timerRef.current = null;
+    };
+  }, []);
 
   // Session changes (sign in / switch account / sign out / expiry) start or stop sync.
   useEffect(() => {
@@ -322,6 +481,7 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     const generation = generationRef.current;
     activeRunRef.current = null;
     rerunRef.current = false;
+    rerunRequestRef.current = null;
     syncingRef.current = false;
     retryAttemptRef.current = 0;
     setSyncing(false);
@@ -333,6 +493,8 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     setLastUploadResult(null);
     setUploadReportOpen(false);
     if (!session) {
+      scheduleRef.current = { dirtySince: null, lastEditAt: null, lastPullAt: null };
+      timerRef.current?.cancel();
       meRef.current = null;
       setMe(null);
       setMeError(null);
@@ -340,13 +502,18 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const nextState = loadCloudSyncState(undefined, session.user.id);
+    scheduleRef.current = scheduleFromState(nextState);
     stateRef.current = nextState;
     saveCloudSyncState(nextState);
     setSyncState(nextState);
     void refreshMe();
     void (async () => {
       if (generationRef.current !== generation) return;
-      await runSyncInternal(false);
+      await runSyncInternal('pull', { manual: false });
+      if (generationRef.current !== generation) return;
+      // Even when the rate-limited pull is skipped, mark the session check as attempted so the
+      // one-time auto-backup opt-in modal can settle.
+      setLastAttemptAt((prev) => prev ?? new Date().toISOString());
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user.id, session?.token]);
@@ -388,27 +555,102 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
   const pause = syncState.pause;
   const pausedActive = isPauseActive(pause, Date.now());
 
-  // Debounced push after local edits/creates/deletes (auto-backup enabled only).
-  useEffect(() => {
-    if (!session || syncState.autoBackup !== 'enabled' || !syncState.initialized) return undefined;
-    if (syncing || lastError || pausedActive) return undefined;
-    if (pending.pendingCount <= 0) return undefined;
-    const timer = window.setTimeout(() => { void runSyncInternal(false); }, SYNC_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [session, syncState.autoBackup, syncState.initialized, syncing, lastError, pausedActive, pending.pendingCount, runSyncInternal]);
-
-  // Exponential backoff for offline/5xx failures while changes or outbox entries remain.
+  // Cross-tab refresh: storage events + BroadcastChannel reload saved sync state (never send here).
   useEffect(() => {
     if (!session) return undefined;
-    if (syncing || !lastError?.retryable) return undefined;
-    if (pausedActive) return undefined;
-    const hasWork = pending.pendingCount > 0 || outboxPending > 0 || (syncState.autoBackup === 'enabled' && syncState.initialized);
-    if (!hasWork) return undefined;
+    const accountId = session.user.id;
+    const refreshFromStorage = () => {
+      if (syncingRef.current) return;
+      const fresh = readPersistedCloudSyncState(undefined, accountId);
+      if (!fresh) return;
+      const current = stateRef.current;
+      try {
+        if (current && JSON.stringify(current) === JSON.stringify(fresh)) return;
+      } catch {
+        // Fall through and adopt on unserializable in-memory state.
+      }
+      applyExternalState(fresh);
+    };
+    const channel = createCloudSyncChannel(makeSyncSourceId('cloudtab'), (message) => {
+      if (message.accountId && message.accountId !== accountId) return;
+      refreshFromStorage();
+    });
+    syncChannelRef.current = channel;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== CLOUD_SYNC_STORAGE_KEY) return;
+      refreshFromStorage();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      channel?.close();
+      if (syncChannelRef.current === channel) syncChannelRef.current = null;
+    };
+  }, [session?.user.id, applyExternalState]);
+
+  // Mark edits dirty when the local build library changes (auto-backup enabled only).
+  const prevBuildsRef = useRef(builds);
+  useEffect(() => {
+    const prev = prevBuildsRef.current;
+    prevBuildsRef.current = builds;
+    if (prev === builds) return;
+    if (!session || syncState.autoBackup !== 'enabled') return;
+    // Edits made during an in-flight sync are reconciled when that run finishes.
+    if (syncingRef.current) return;
+    const p = derivePendingChanges(stateRef.current, builds);
+    if (p.pendingCount > 0) markDirty();
+    else clearDirty();
+  }, [builds, session, syncState.autoBackup, markDirty, clearDirty]);
+
+  // Reconcile persisted dirty markers with authoritative pending changes after reloads/syncs.
+  useEffect(() => {
+    if (!session || syncState.autoBackup !== 'enabled') {
+      if (scheduleRef.current.dirtySince !== null || scheduleRef.current.lastEditAt !== null) clearDirty();
+      return;
+    }
+    if (syncingRef.current) return;
+    const p = derivePendingChanges(syncState, builds);
+    if (p.pendingCount <= 0) {
+      if (scheduleRef.current.dirtySince !== null || scheduleRef.current.lastEditAt !== null) clearDirty();
+      return;
+    }
+    if (!scheduleRef.current.dirtySince || !scheduleRef.current.lastEditAt) markDirty();
+  }, [session, syncState, syncState.autoBackup, builds, syncing, clearDirty, markDirty]);
+
+  // Auto-push scheduler: 5 min trailing idle, capped at 30 min after the first unsynced edit.
+  useEffect(() => {
+    const timer = timerRef.current;
+    if (!timer) return undefined;
+    if (!session || syncState.autoBackup !== 'enabled' || !syncState.initialized) {
+      timer.cancel();
+      return undefined;
+    }
+    if (syncing || lastError || pausedActive || pause) {
+      timer.cancel();
+      return undefined;
+    }
+    if (pending.pendingCount <= 0 || !syncState.dirtySince || !syncState.lastEditAt) {
+      timer.cancel();
+      return undefined;
+    }
+    timer.arm(syncState.dirtySince, syncState.lastEditAt);
+    return () => timer.cancel();
+  }, [
+    session, syncState.autoBackup, syncState.initialized, syncState.dirtySince, syncState.lastEditAt,
+    syncing, lastError, pausedActive, pause, pending.pendingCount,
+  ]);
+
+  // Retry backoff replays only persisted outbox intents (never auto-enqueues new puts).
+  useEffect(() => {
+    if (!session) return undefined;
+    if (syncing || pausedActive) return undefined;
+    if (outboxPending <= 0) return undefined;
+    if (lastError && !lastError.retryable) return undefined;
     const attempt = Math.min(retryAttemptRef.current, 4);
     const delay = Math.min(AUTO_RETRY_MAX_MS, AUTO_RETRY_MS * 2 ** attempt);
-    const timer = window.setTimeout(() => { void runSyncInternal(false); }, delay);
+    const timer = window.setTimeout(() => { void runSyncInternal('outbox', { manual: false }); }, delay);
     return () => window.clearTimeout(timer);
-  }, [session, syncing, lastError, pausedActive, pending.pendingCount, outboxPending, syncState.autoBackup, syncState.initialized, runSyncInternal]);
+  }, [session, syncing, pausedActive, outboxPending, lastError, runSyncInternal]);
 
   // Paused (429/503): auto-retry stops; one timer fires when retryAfter/resetsAt passes.
   useEffect(() => {
@@ -423,28 +665,34 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
       if (base.pause && base.pause.until !== null && base.pause.until <= Date.now()) {
         commitState({ ...base, pause: null });
       }
+      // Pause expiry only refreshes via pull; re-anchor dirty edits so they wait for a fresh idle window.
+      if (base.autoBackup === 'enabled' && (scheduleRef.current.dirtySince || scheduleRef.current.lastEditAt)) {
+        reanchorDirtyAt(Date.now());
+      }
       setLastError(null);
-      void runSyncInternal(false);
+      const refreshed = ensureSyncStateForAccount(stateRef.current, current.user.id);
+      if (shouldBackgroundPull(refreshed, Date.now())) {
+        void runSyncInternal('pull', { manual: false });
+      }
     }, Math.min(until - now + 250, 2_147_483_000));
     return () => window.clearTimeout(timer);
-  }, [session, pause, commitState, runSyncInternal]);
+  }, [session, pause, commitState, reanchorDirtyAt, runSyncInternal]);
 
-  // Reconnect / returning to the tab triggers a retry (respecting paused state).
+  // Reconnect / returning to the tab only does a rate-limited pull-only refresh.
   useEffect(() => {
-    const retryIfPossible = () => {
+    const pullIfDue = () => {
       if (!sessionRef.current) return;
       const state = stateRef.current;
-      if (isPauseActive(state.pause, Date.now())) return;
-      setLastError(null);
-      void runSyncInternal(false);
+      if (!shouldBackgroundPull(state, Date.now())) return;
+      void runSyncInternal('pull', { manual: false });
     };
     const onVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') retryIfPossible();
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') pullIfDue();
     };
-    window.addEventListener('online', retryIfPossible);
+    window.addEventListener('online', pullIfDue);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('online', retryIfPossible);
+      window.removeEventListener('online', pullIfDue);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [runSyncInternal]);
@@ -460,23 +708,31 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     try {
       const base = ensureSyncStateForAccount(stateRef.current, current.user.id);
       const cleared = clearPauseForRetry(base);
-      const result = await uploadLocalBuildsToCloud({
-        accountId: current.user.id,
-        api: createCloudSyncApi(),
-        state: cleared,
-        saveState: (next) => {
-          if (generationRef.current !== generation || !loadAuthSession()) return;
-          commitState(next);
-        },
-        readBuilds: () => buildsRef.current,
-        applyMutations: async (mutations) => {
-          if (generationRef.current !== generation || !loadAuthSession()) return false;
-          const outcome = await applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
-          buildsRef.current = outcome.builds;
-          return outcome.persisted;
-        },
-        isActive: () => generationRef.current === generation && !!loadAuthSession(),
-        limits: meRef.current?.limits,
+      const result = await withCloudSyncLock(async () => {
+        const fresh = readPersistedCloudSyncState(undefined, current.user.id);
+        if (fresh) applyExternalState(fresh);
+        const stateForUpload = applyScheduleToState(
+          fresh ? ensureSyncStateForAccount(fresh, current.user.id) : cleared,
+          scheduleRef.current,
+        );
+        return uploadLocalBuildsToCloud({
+          accountId: current.user.id,
+          api: createCloudSyncApi(),
+          state: stateForUpload,
+          saveState: (next) => {
+            if (generationRef.current !== generation || !loadAuthSession()) return;
+            commitState(next);
+          },
+          readBuilds: () => buildsRef.current,
+          applyMutations: async (mutations) => {
+            if (generationRef.current !== generation || !loadAuthSession()) return false;
+            const outcome = await applySyncedBuilds((currentBuilds) => applyLocalMutations(currentBuilds, mutations));
+            buildsRef.current = outcome.builds;
+            return outcome.persisted;
+          },
+          isActive: () => generationRef.current === generation && !!loadAuthSession(),
+          limits: meRef.current?.limits,
+        });
       });
       if (generationRef.current !== generation) return result;
       setLastUploadResult(result);
@@ -490,7 +746,7 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (generationRef.current === generation) setBusyAction(null);
     }
-  }, [applySyncedBuilds, commitState, refreshMe]);
+  }, [applyExternalState, applySyncedBuilds, commitState, refreshMe]);
 
   const setAutoBackup = useCallback(async (choice: 'enabled' | 'local_only') => {
     const current = loadAuthSession();
@@ -501,10 +757,10 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
       saveState: (state) => commitState(state),
     }, choice);
     if (choice === 'enabled') {
-      setActionNotice('Automatic backup is on — local builds upload to your account and edits sync automatically.');
+      setActionNotice('Automatic backup is on — local builds upload now; edits back up after 5 minutes without edits.');
       setActionError(null);
       setLastError(null);
-      await runSyncInternal(true);
+      await runSyncInternal('full', { manual: true });
     } else {
       setActionNotice('Local-only: builds stay in this browser. You can turn automatic backup on any time.');
       setActionError(null);
@@ -603,7 +859,7 @@ export function CloudSyncProvider({ children }: { children: React.ReactNode }) {
         hash,
       });
       commitState(enq.state);
-      const run = await runSyncInternal(false);
+      const run = await runSyncInternal('full', { manual: true });
       if (!run || generationRef.current !== generation) {
         return { status: 'error', clientMutationId: enq.entry.clientMutationId, message: 'Sync was interrupted.' };
       }
@@ -931,7 +1187,8 @@ function CloudSyncOverlays() {
         <div className="account-modal-body">
           <p className="account-note">
             Automatic backup uploads <strong>all {localBuildCount} local build{localBuildCount === 1 ? '' : 's'}</strong> to your
-            account and syncs every edit automatically across your devices. Free-tier cloud storage is limited
+            account now. After that, edits save locally instantly and back up to the cloud after 5 minutes
+            without edits (or within 30 minutes of continuous editing); use Sync now to upload immediately. Free-tier cloud storage is limited
             (150 builds, 4 MB active, 16 MB total); usage is always shown in Storage Health and your local library is never touched.
           </p>
           {uploadCandidates.length > 0 ? <UploadCandidateList candidates={uploadCandidates} compact /> : (

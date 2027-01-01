@@ -13,6 +13,9 @@ import {
   codexSpellItems, codexStatusItems, filmBandSpritePaths,
   type CommunityModel, type DailyFeatured, type ExplorerCatalogue, type MoreLikeMatch,
 } from './welcomeContent';
+import { VideoCard } from '../videos/VideoCard';
+import type { VideosFeedState } from '../videos/videoFeed';
+import { featuredVideo, homeVideoShelves, sortVideosNewest } from '../videos/videoModel';
 
 export type CssVars = CSSProperties & Record<`--${string}`, string | number>;
 
@@ -551,6 +554,94 @@ export function CommunityRail({
           <p className="w-rail-note" data-community-note>{model.note}</p>
           <Link className="w-rail-note-link" to="/builds?tab=shared">Submit a build from Shared →</Link>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   Videos — curated community YouTube picks with inline click-to-play cards
+   -------------------------------------------------------------------------- */
+
+export function HomeVideosSection({ feed }: { feed: VideosFeedState }) {
+  const { status, videos, source } = feed;
+  const sorted = sortVideosNewest(videos);
+  const featured = featuredVideo(sorted);
+  const shelves = homeVideoShelves(sorted);
+  const loading = status === 'loading';
+  return (
+    <section
+      className="w-section w-videos"
+      id="videos"
+      aria-labelledby="w-videos-title"
+      data-home-videos
+      data-videos-state={status}
+      data-videos-source={source}
+    >
+      <div className="w-wrap">
+        <SectionHead
+          kicker="Videos"
+          title="Community videos"
+          titleId="w-videos-title"
+          to="/videos"
+          linkLabel="All videos"
+        />
+        {loading ? (
+          <div className="w-videos-loading" aria-busy="true" data-videos-loading>
+            <div className="w-videos-skeleton-featured" aria-hidden="true" />
+            <div className="w-videos-skeleton-row" aria-hidden="true">
+              <span /><span /><span />
+            </div>
+            <p className="w-rail-note">Loading videos…</p>
+          </div>
+        ) : status !== 'ready' || !featured ? (
+          <div className="w-panel w-videos-empty" data-videos-empty>
+            <p className="w-videos-empty-title">No videos yet</p>
+            <p className="w-rail-note">Videos will appear here soon.</p>
+          </div>
+        ) : (
+          <>
+            {source === 'fallback' ? (
+              <div className="w-videos-fallback" data-videos-fallback>
+                <span className="w-badge">Curated fallback</span>
+                <p className="w-rail-note" data-videos-fallback-note>
+                  Curated fallback — live video feed unavailable.
+                </p>
+              </div>
+            ) : null}
+            <div className="w-videos-featured" data-home-video-featured data-featured-video={featured.id}>
+              <p className="obs-kicker w-videos-featured-kicker">Featured · Newest</p>
+              <VideoCard video={featured} variant="featured" headingLevel={3} />
+            </div>
+            {shelves.map((shelf) => (
+              <div key={shelf.category} className="w-videos-shelf" data-home-video-shelf={shelf.category}>
+                <div className="w-videos-shelf-head">
+                  <div>
+                    <h3 className="w-videos-shelf-title">{shelf.label}</h3>
+                    <p className="w-rail-note">{shelf.description}</p>
+                  </div>
+                  <Link
+                    className="w-panel-link"
+                    to={`/videos?category=${shelf.category}`}
+                    data-home-video-shelf-all={shelf.category}
+                  >
+                    All {shelf.total} <ArrowRight size={12} aria-hidden="true" />
+                  </Link>
+                </div>
+                <div className="w-videos-grid">
+                  {shelf.videos.map((video) => (
+                    <VideoCard key={video.id} video={video} headingLevel={4} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div className="w-videos-foot">
+              <p className="w-rail-note" data-videos-note>
+                Curated from the Siralim Ultimate community on YouTube.
+              </p>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

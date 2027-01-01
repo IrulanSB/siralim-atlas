@@ -24,7 +24,7 @@ import {
 } from '../../components/InfoTip';
 import { SourcesBlock } from '../../components/SourceCard';
 import { SourceChip } from './Card';
-import { buildCreatureUsageContext } from './pickerConfig';
+import { buildCreatureUsageContext, relicRankEffectsOf } from './pickerConfig';
 import type { PickerView } from './pickerConfig';
 import {
   PickerGameIcon, PickerRowIcon, badgeIconFor, itemMatchesTerms, pickerItemHaystack,
@@ -36,7 +36,7 @@ import {
   loadCreaturePickerMemory, rememberSearchQuery, saveCreaturePickerMemory, type CreaturePickerMemory,
 } from './pickerMemory';
 import { GlossaryText } from './glossary';
-import { PickerPeek } from './PickerPeek';
+import { PickerPeek, RelicRankList } from './PickerPeek';
 import {
   ContextMenu, menuItem, menuSeparator, useContextMenu, type ContextMenuEntry,
 } from '../../components/ContextMenu';
@@ -603,6 +603,37 @@ function GenericPreview({ item }: { item: PickerItem | null }) {
   const extras = pickerItemExtra(item);
   const desc = extras.descriptionText ?? item.description;
   const itemClaims = item.claims ?? [];
+  const relicRanks = relicRankEffectsOf(item);
+  if (relicRanks.length > 0) {
+    return (
+      <section className="dp-preview is-generic is-relic is-full" aria-label="Item preview">
+        <PreviewWell>
+          <PickerRowIcon item={item} compact={false} />
+        </PreviewWell>
+        <div className="dp-preview-head">
+          <div className="dp-preview-line">
+            <strong className="dp-preview-name">{item.title}</strong>
+            {extras.costLabel ? <span className="dp-cost">{extras.costLabel}</span> : null}
+          </div>
+          {(item.badges && item.badges.length > 0) || item.subtitle ? (
+            <div className="dp-preview-tags">
+              {item.badges?.map((b, i) => (
+                <span key={`${b.label}-${i}`} className={`mini-tag mini-${b.tone ?? 'neutral'}`}>{badgeIconFor(b.label)}{b.label}</span>
+              ))}
+              {item.subtitle ? <span className="dp-preview-tag-text">{item.subtitle}</span> : null}
+            </div>
+          ) : null}
+          <div className="dp-preview-relic-meta">
+            {item.meta ? <span className="dp-preview-note">{item.meta}</span> : null}
+            <span className="dp-preview-source">
+              <SourceChip claims={itemClaims} title={item.title} />
+            </span>
+          </div>
+        </div>
+        <RelicRankList ranks={relicRanks} variant="preview" />
+      </section>
+    );
+  }
   return (
     <section className="dp-preview is-generic is-full" aria-label="Item preview">
       <PreviewWell>
@@ -1542,6 +1573,8 @@ function GenericRow({
   const extras = pickerItemExtra(item);
   const descTitle = extras.descriptionTitle;
   const descText = extras.descriptionText ?? item.description;
+  // Relic rows stay compact: their rank cost appears in the picker banner + preview/peek only.
+  const isRelicRow = relicRankEffectsOf(item).length > 0;
   return (
     <button
       type="button"
@@ -1572,7 +1605,7 @@ function GenericRow({
               ))}
             </span>
           ) : null}
-          {extras.costLabel ? <span className="dp-cost">{highlightText(extras.costLabel, query)}</span> : null}
+          {extras.costLabel && !isRelicRow ? <span className="dp-cost">{highlightText(extras.costLabel, query)}</span> : null}
         </span>
         {item.subtitle ? <span className="dp-row-meta">{highlightText(item.subtitle, query)}</span> : null}
         {(descTitle || descText) ? (

@@ -17,8 +17,10 @@ import { referenceEntryById } from '../../lib/referenceEntries';
 import { makeTestBuild, makeTestSharedRecord, testData, testIndex } from '../playbook/playbookTestFixtures';
 import { WelcomeHero, WelcomeHomeView, type WelcomeHomeViewProps } from './WelcomeHomePage';
 import {
-  CodexGallery, CommunityRail, FilmBand, MoreLikeRail, RecommendedDeck, WelcomeAtlas,
+  CodexGallery, CommunityRail, FilmBand, HomeVideosSection, MoreLikeRail, RecommendedDeck, WelcomeAtlas,
 } from './WelcomeSections';
+import type { CommunityVideo } from '../../lib/videos';
+import { loadVideosFeed, type VideosFeedState } from '../videos/videoFeed';
 import {
   CURATED_LOADOUT_DEFS, SHOWCASE_INTERVAL_MS, SHOWCASE_SIZE, assetUrl, atlasTotals, buildCuratedBuild,
   curatedShowcaseSlides, evaluateShowcaseSlide, formatPercentValue, formatTurnsValue, heroArtForBuild,
@@ -583,6 +585,7 @@ describe('Director\'s Cut home markup', () => {
     catalogue: explorerCatalogue(testData),
     moreLike: [],
     community: communityShowcaseModel({ seed: [], live: [], status: 'empty', curated, data: testData, index: testIndex }),
+    videos: { status: 'ready', videos: [], source: 'none', error: null },
     ...overrides,
   });
 
@@ -765,6 +768,141 @@ describe('Director\'s Cut home markup', () => {
     expect(approvedHtml).not.toContain('Curated fallback');
   });
 
+  it('renders the Videos section between Community and Codex with featured newest, shelves, fallback, loading and empty states', () => {
+    const makeVideo = (overrides: Partial<CommunityVideo> & { id: string; title: string }): CommunityVideo => ({
+      creator: 'Atlas Tester',
+      creatorUrl: 'https://www.youtube.com/@atlas',
+      description: 'A community walkthrough recorded for Siralim Ultimate.',
+      category: 'guides',
+      durationSeconds: 754,
+      recordedOn: '2025-03-14',
+      tags: ['beginner', 'mechanics'],
+      addedAt: 1742000000000,
+      updatedAt: 1742000000000,
+      ...overrides,
+    });
+    const videos: CommunityVideo[] = [
+      makeVideo({ id: 'vidGuides01', title: 'Guides One', category: 'guides', recordedOn: '2025-05-01' }),
+      makeVideo({ id: 'vidGuides02', title: 'Guides Two', category: 'guides', recordedOn: '2025-06-01' }),
+      makeVideo({ id: 'vidGuides03', title: 'Guides Three', category: 'guides', recordedOn: '2025-04-01' }),
+      makeVideo({ id: 'vidGuides04', title: 'Guides Four', category: 'guides', recordedOn: '2025-03-01' }),
+      makeVideo({ id: 'vidGuides05', title: 'Guides Five', category: 'guides', recordedOn: '2025-02-01' }),
+      makeVideo({ id: 'vidBuilds02', title: 'Builds Two', category: 'builds', recordedOn: '2025-07-01' }),
+      makeVideo({ id: 'vidRuns0001', title: 'Runs Newest', category: 'runs', recordedOn: '2025-08-10' }),
+      makeVideo({ id: 'vidNews0001', title: 'News One', category: 'news', recordedOn: '2025-01-10' }),
+      makeVideo({ id: 'vidComm0001', title: 'Community One', category: 'community', recordedOn: '2025-01-05' }),
+    ];
+    const feed: VideosFeedState = { status: 'ready', videos, source: 'live', error: null };
+    const html = render(createElement(HomeVideosSection, { feed }));
+    // Section head: Videos / Community videos + All videos link.
+    expect(html).toContain('data-home-videos');
+    expect(html).toContain('data-videos-source="live"');
+    expect(html).toContain('href="/videos"');
+    expect(html).toContain('Videos');
+    expect(html).toContain('<h2 class="w-sec-title" id="w-videos-title">Community videos</h2>');
+    expect(html).toContain('All videos');
+    // Featured newest by recordedOn (Runs Newest), title link + thumbnail + inline play button.
+    expect(html).toContain('data-featured-video="vidRuns0001"');
+    expect(html).toContain('Featured · Newest');
+    expect(html).toContain('Runs Newest');
+    expect(html).toContain('href="/videos/watch/vidRuns0001"');
+    expect(html).toContain('https://i.ytimg.com/vi/vidRuns0001/hqdefault.jpg');
+    expect(html).toContain('aria-label="Play Runs Newest"');
+    // Up to three non-empty category shelves in canonical order; 4 cards per row max.
+    const shelfOrder = [...html.matchAll(/data-home-video-shelf="([a-z]+)"/g)].map((m) => m[1]);
+    expect(shelfOrder).toEqual(['guides', 'builds', 'runs']);
+    expect(html).not.toContain('data-home-video-shelf="news"');
+    expect(html).not.toContain('data-home-video-shelf="community"');
+    expect(html).toContain('data-home-video-shelf-all="guides"');
+    expect(html).toContain('href="/videos?category=guides"');
+    expect(html).toContain('All 5');
+    expect((html.match(/data-video-card="/g) ?? []).length).toBe(1 + 4 + 1 + 1);
+    const guidesHtml = html.slice(
+      html.indexOf('data-home-video-shelf="guides"'),
+      html.indexOf('data-home-video-shelf="builds"'),
+    );
+    expect((guidesHtml.match(/data-video-card="/g) ?? []).length).toBe(4);
+    expect(guidesHtml).toContain('vidGuides02');
+    expect(guidesHtml).not.toContain('vidGuides05');
+    // Inline playback only after click: no iframe is rendered in the initial markup.
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('youtube-nocookie.com');
+    expect(html).not.toMatch(/\stitle=/);
+    expect(html).not.toMatch(/<(?:input|select|textarea|form)\b/);
+    // Live source shows no fallback badge.
+    expect(html).not.toContain('Curated fallback');
+
+    const fallback = render(createElement(HomeVideosSection, {
+      feed: { status: 'ready', videos: videos.slice(0, 2), source: 'fallback', error: null },
+    }));
+    expect(fallback).toContain('data-videos-source="fallback"');
+    expect(fallback).toContain('>Curated fallback<');
+    expect(fallback).toContain('data-videos-fallback-note');
+    expect(fallback).toContain('Curated fallback — live video feed unavailable.');
+    expect(fallback).toContain('data-video-card="vidGuides02"');
+
+    const loading = render(createElement(HomeVideosSection, {
+      feed: { status: 'loading', videos: [], source: 'none', error: null },
+    }));
+    expect(loading).toContain('data-videos-state="loading"');
+    expect(loading).toContain('aria-busy="true"');
+    expect(loading).toContain('Loading videos…');
+    expect(loading).not.toContain('data-video-card=');
+
+    const empty = render(createElement(HomeVideosSection, {
+      feed: { status: 'ready', videos: [], source: 'none', error: null },
+    }));
+    expect(empty).toContain('data-videos-empty');
+    expect(empty).toContain('No videos yet');
+    expect(empty).toContain('Videos will appear here soon.');
+    expect(empty).not.toContain('data-video-card=');
+    expect(empty).not.toContain('data-home-video-featured');
+    expect(empty).toContain('href="/videos"');
+    expect(empty).not.toMatch(/\stitle=/);
+  });
+
+  it('loads the homepage video feed through a mocked fetcher (live, fallback, empty, error)', async () => {
+    const sample: CommunityVideo = {
+      id: 'vidMocked01', title: 'Mocked Video', creator: 'Mock Creator', creatorUrl: null,
+      description: 'Mocked description', category: 'guides', durationSeconds: 125, recordedOn: '2025-09-01',
+      tags: ['mock'], addedAt: 1756684800000, updatedAt: 1756684800000,
+    };
+    const live = await loadVideosFeed(async () => ({ videos: [sample], source: 'live' }));
+    expect(live).toEqual({ status: 'ready', videos: [sample], source: 'live', error: null });
+    const html = render(createElement(HomeVideosSection, { feed: live }));
+    expect(html).toContain('data-featured-video="vidMocked01"');
+    expect(html).toContain('Mocked Video');
+    expect(html).toContain('Mock Creator');
+    expect(html).not.toContain('Curated fallback');
+
+    const fallback = await loadVideosFeed(async () => ({ videos: [sample], source: 'fallback' }));
+    expect(fallback.source).toBe('fallback');
+    const fallbackHtml = render(createElement(HomeVideosSection, { feed: fallback }));
+    expect(fallbackHtml).toContain('Curated fallback');
+    expect(fallbackHtml).toContain('data-videos-fallback-note');
+
+    const empty = await loadVideosFeed(async () => ({ videos: [], source: 'none' }));
+    expect(empty).toEqual({ status: 'ready', videos: [], source: 'none', error: null });
+    expect(render(createElement(HomeVideosSection, { feed: empty }))).toContain('Videos will appear here soon.');
+
+    const failed = await loadVideosFeed(async () => {
+      throw new Error('offline');
+    });
+    expect(failed).toMatchObject({ status: 'error', videos: [], source: 'none', error: 'offline' });
+    const failedHtml = render(createElement(HomeVideosSection, { feed: failed }));
+    expect(failedHtml).toContain('data-videos-empty');
+    expect(failedHtml).toContain('Videos will appear here soon.');
+    expect(failedHtml).not.toContain('data-video-card=');
+  });
+
+  it('wires the homepage container to the deferred videos feed', () => {
+    const home = fs.readFileSync(path.join(ROOT, 'src/features/home/WelcomeHomePage.tsx'), 'utf8');
+    expect(home).toContain('useVideosFeed({ defer: true })');
+    expect(home).toContain('<HomeVideosSection feed={videos} />');
+    expect(home.indexOf('<CommunityRail')).toBeLessThan(home.indexOf('<HomeVideosSection'));
+    expect(home.indexOf('<HomeVideosSection')).toBeLessThan(home.indexOf('<CodexGallery'));
+  });
+
   it('renders the Codex gallery modules with real links, FX canvases and no title attributes', () => {
     const html = render(createElement(CodexGallery, { index: testIndex }));
     expect((html.match(/data-codex-class=/g) ?? []).length).toBe(5);
@@ -788,7 +926,10 @@ describe('Director\'s Cut home markup', () => {
     expect(zeroHtml).toContain('class="welcome-page"');
     expect(zeroHtml).toContain('data-welcome-home="true"');
     expect(zeroHtml).toContain('data-saved-count="0"');
-    const order = ['data-welcome-hero', 'data-film-band', 'data-your-atlas', 'data-recommended', 'data-community', 'data-codex-gallery'];
+    const order = [
+      'data-welcome-hero', 'data-film-band', 'data-your-atlas', 'data-recommended', 'data-community',
+      'data-home-videos', 'data-codex-gallery',
+    ];
     let cursor = -1;
     for (const marker of order) {
       const at = zeroHtml.indexOf(marker);
@@ -811,6 +952,8 @@ describe('Director\'s Cut home markup', () => {
     expect(savedHtml).toContain('data-more-like');
     expect(savedHtml.indexOf('data-recommended')).toBeLessThan(savedHtml.indexOf('data-more-like'));
     expect(savedHtml.indexOf('data-more-like')).toBeLessThan(savedHtml.indexOf('data-community'));
+    expect(savedHtml.indexOf('data-community')).toBeLessThan(savedHtml.indexOf('data-home-videos'));
+    expect(savedHtml.indexOf('data-home-videos')).toBeLessThan(savedHtml.indexOf('data-codex-gallery'));
     expect(savedHtml).toContain('data-continue-card="saved-hk-mid"');
     expect(savedHtml).not.toContain('Start your first build');
   });
@@ -831,6 +974,10 @@ describe('shell routing + nav for the Director\'s Cut home', () => {
     expect(app).toContain('<Route path="/tutorial" element={<Navigate to="/builds" replace />} />');
     expect(app).toContain('<Route path="/guides" element={<Navigate to="/builds" replace />} />');
     expect(app).toContain('<Route path="/import/:code" element={<HomePage />} />');
+    expect(app).toContain('<Route path="/videos" element={<VideosHubPage />} />');
+    expect(app).toContain('<Route path="/videos/watch/:videoId" element={<VideoWatchPage />} />');
+    expect(app).toContain("import('./features/videos/VideosHubPage')");
+    expect(app).toContain("import('./features/videos/VideoWatchPage')");
   });
 
   it('points the brand at / and keeps Builds/Codex icon-only nav + minimal footer', () => {

@@ -1,4 +1,4 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas (v4.13.0):
+// End-to-end smoke checks and screenshots for Siralim Atlas (v5.0.0):
 // Welcome homepage at `/` (Director's Cut Living Portal: curated-only 5-slide hero with 3 atlas FX canvases,
 // 6.6s auto-advance paused on hover/focus/hidden, icon-only dots/arrows, no hero labels/source chip, film band,
 // Your Atlas bento, Recommended deck, More like your builds, Community approved Shared/curated fallback, Codex gallery,
@@ -92,6 +92,7 @@ const TRAITS = readShard('traits');
 const CREATURES = readShard('creatures');
 const MATERIALS = readShard('materials');
 const SCENARIOS = readShard('scenarios');
+const VIDEOS = readShard('videos').videos;
 const CREATURE_BY_ID = new Map(CREATURES.map((c) => [c.id, c]));
 const SPELLS_BY_CLASS = new Map();
 for (const spell of SPELLS) {
@@ -213,6 +214,14 @@ const PARTIAL_BUILD = makeBuild({
   creatureIds: ['creature:aegis-angel', 'creature:diamond-paragon', null, null, null, null],
   gear: 'none', updatedAt: '2026-05-28T12:00:00.000Z',
 });
+const RELIC_CONFLICT_BUILD = makeBuild({
+  id: 'build_smoke_relic_conflict', name: 'Smoke Relic Conflict', gear: 'full',
+  updatedAt: '2026-06-04T12:00:00.000Z',
+});
+RELIC_CONFLICT_BUILD.relics = [
+  { id: 'relic_conflict_a', relicId: RELICS[0].id, bearer: 0, rank: 10 },
+  { id: 'relic_conflict_b', relicId: RELICS[1].id, bearer: 0, rank: 10 },
+];
 const SET_ANIM = [
   'creature:animatus', 'creature:dread-wight', 'creature:asclepias-fae',
   'creature:blessed-chimera', 'creature:gravekeeper', 'creature:lich-king',
@@ -437,6 +446,8 @@ const MOCK_PENDING = [
 // ---------------------------------------------------------------------------
 const TURNSTILE_SITE_KEY = '0x4AAAAAAG9UkVAenfInN-2U';
 const LIVE_API_BASE = 'https://iru-api.iru-api.workers.dev';
+const EMPTY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+const YT_THUMB_CACHE = new Map();
 const LAST_EXPORT_KEY = 'siralim.atlas.settings.lastExport';
 const DEFAULT_SIM_OPTIONS = {
   level: 100, horizon: 20, scenario: 'library', gearMode: 'benchmark',
@@ -603,6 +614,24 @@ function stripAllowedWording(text) {
 function assertNoBannedVisible(text, label) {
   const match = stripAllowedWording(text).match(BANNED_VISIBLE);
   assert(!match, `${label}: banned wording "${match?.[0]}" in visible text`);
+}
+
+/** Visible text with selected subtrees skipped (e.g. verbatim video metadata with words banned in app copy). */
+async function visibleTextExcluding(page, selectors = []) {
+  return page.evaluate((sels) => {
+    const skipSel = ['[aria-hidden="true"]', 'script', 'style', '.sr-only', ...sels].join(',');
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      const el = node.parentElement;
+      if (!el) continue;
+      if (el.closest(skipSel)) continue;
+      const t = (node.textContent || '').trim();
+      if (t) parts.push(t);
+    }
+    return parts.join(' ');
+  }, selectors);
 }
 
 async function shot(page, name, fullPage = true) {
@@ -918,6 +947,10 @@ async function serveMockApi(route, api) {
       turnstileSiteKey: api.siteKey ?? TURNSTILE_SITE_KEY,
     });
   }
+  if (u.pathname === '/v1/videos' && method === 'GET') {
+    // Empty catalog (200) keeps offline smoke console clean and exercises the static fallback.
+    return json({ ok: true, videos: Array.isArray(api.videos) ? api.videos : [] });
+  }
   if (u.pathname === '/v1/atlas/votes' && method === 'GET') {
     const idsParam = u.searchParams.get('ids');
     const issuesParam = u.searchParams.get('issues');
@@ -1083,6 +1116,37 @@ async function newPage(viewport, opts = {}) {
     contentType: 'application/javascript',
     body: TURNSTILE_SCRIPT_STUB,
   }));
+  // YouTube embeds/thumbnails never hit the live network during smoke:
+  // embeds get a tiny HTML stub, thumbnails are fetched once per URL by Node (cached) with a
+  // transparent PNG fallback when offline so the app's real onError placeholder still works.
+  await context.route(/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\//, (route) => route.fulfill({
+    status: 200,
+    contentType: 'text/html',
+    body: '<!doctype html><html><body>Mock YouTube embed</body></html>',
+  }));
+  await context.route(/^https:\/\/i\.ytimg\.com\//, async (route) => {
+    const url = route.request().url();
+    let body = YT_THUMB_CACHE.get(url);
+    if (body === undefined) {
+      body = null;
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 0) body = buf;
+        }
+      } catch {
+        body = null;
+      }
+      YT_THUMB_CACHE.set(url, body);
+    }
+    try {
+      if (body) await route.fulfill({ status: 200, contentType: 'image/jpeg', body });
+      else await route.fulfill({ status: 200, contentType: 'image/png', body: EMPTY_PNG });
+    } catch {
+      // page/context closed while loading thumbnails
+    }
+  });
   if (opts.mockExternal) {
     const baseOrigin = new URL(BASE).origin;
     const skipOrigins = new Set([baseOrigin, LIVE_API_BASE, 'https://mock-api.test']);
@@ -1542,7 +1606,7 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '4.13.0' && META.version === '4.13.0', `package.json + meta.json report version 4.13.0: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '5.0.0' && META.version === '5.0.0', `package.json + meta.json report version 5.0.0: package=${PACKAGE.version} meta=${META.version}`);
 
     // Welcome homepage at `/` (zero-saved state): Director's Cut Living Portal hero + Your Atlas bento.
     assert(page.url().includes('#/') && !page.url().includes('#/builds'), `root route renders the welcome homepage: ${page.url()}`);
@@ -1609,6 +1673,56 @@ try {
       note: (document.querySelector('[data-community-note]')?.textContent || '').trim(),
     }));
     assert(communityInfo.mode === 'fallback' && communityInfo.cards.length >= 1 && communityInfo.cards.every((k) => k === 'fallback') && communityInfo.badges.every((b) => b === 'Curated fallback') && /curated fallback shown/i.test(communityInfo.note), `Community rail shows honest curated fallback when no approved Shared builds exist: ${JSON.stringify(communityInfo)}`);
+    // Homepage Videos section between Community and Codex (curated static fallback, click-to-play, no iframes on load).
+    await page.waitForSelector('[data-home-videos][data-videos-state="ready"]', { timeout: 15000 });
+    const homeVideos = await page.evaluate(() => {
+      const section = document.querySelector('[data-home-videos]');
+      if (!section) return null;
+      const order = (sel) => {
+        const el = document.querySelector(sel);
+        return el ? Array.from(document.querySelectorAll('.welcome-page section, .welcome-page #videos')).indexOf(el) : -2;
+      };
+      const community = document.querySelector('[data-community]');
+      const videos = document.querySelector('[data-home-videos]');
+      const codex = document.querySelector('[data-codex-gallery]');
+      const pos = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const q = (sel) => Array.from(section.querySelectorAll(sel));
+      return {
+        state: section.getAttribute('data-videos-state'),
+        source: section.getAttribute('data-videos-source'),
+        kicker: (section.querySelector('.w-sec-kicker')?.textContent || '').trim(),
+        title: (section.querySelector('.w-sec-title')?.textContent || '').trim(),
+        allLink: (() => { const a = section.querySelector('.w-sec-link'); return a ? { text: (a.textContent || '').replace(/\s+/g, ' ').trim(), href: a.getAttribute('href') } : null; })(),
+        fallbackBadge: (section.querySelector('[data-videos-fallback] .w-badge')?.textContent || '').trim(),
+        fallbackNote: (section.querySelector('[data-videos-fallback-note]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        featured: section.querySelector('[data-home-video-featured]')?.getAttribute('data-featured-video') ?? null,
+        featuredCard: section.querySelector('[data-home-video-featured] [data-video-card]')?.getAttribute('data-video-card') ?? null,
+        featuredLink: section.querySelector('[data-home-video-featured] [data-video-title-link]')?.getAttribute('href') ?? null,
+        shelves: q('[data-home-video-shelf]').map((s) => ({
+          id: s.getAttribute('data-home-video-shelf'),
+          cards: s.querySelectorAll('[data-video-card]').length,
+          allHref: s.querySelector('[data-home-video-shelf-all]')?.getAttribute('href') ?? null,
+        })),
+        cards: q('[data-video-card]').length,
+        playersIdle: q('[data-video-player][data-playing="false"]').length,
+        iframes: q('[data-video-iframe]').length,
+        note: (section.querySelector('[data-videos-note]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        orderOk: pos(community, videos) && pos(videos, codex),
+      };
+    });
+    const expectedHomeShelves = ['guides', 'builds', 'runs'];
+    const expectedHomeShelfCounts = expectedHomeShelves.map((cat) => Math.min(4, VIDEOS.filter((v) => v.category === cat).length));
+    const expectedHomeCards = 1 + expectedHomeShelfCounts.reduce((a, b) => a + b, 0);
+    assert(homeVideos && homeVideos.state === 'ready' && homeVideos.source === 'fallback' && homeVideos.kicker === 'Videos' && homeVideos.title === 'Community videos' && homeVideos.allLink?.text === 'All videos' && homeVideos.allLink?.href === '#/videos', `Homepage Videos section loads between Community and Codex with Videos kicker, Community videos headline and All videos → #/videos: ${JSON.stringify(homeVideos && { state: homeVideos.state, source: homeVideos.source, kicker: homeVideos.kicker, title: homeVideos.title, allLink: homeVideos.allLink })}`);
+    assert(homeVideos.orderOk, 'Homepage Videos section sits after Community and before Codex in DOM order');
+    assert(homeVideos.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(homeVideos.fallbackNote) && /live video feed unavailable/.test(homeVideos.fallbackNote) && /Curated from the Siralim Ultimate community on YouTube/.test(homeVideos.note), `Homepage Videos section shows honest Curated fallback badge/note + curator note: ${JSON.stringify({ badge: homeVideos.fallbackBadge, note: homeVideos.fallbackNote, foot: homeVideos.note })}`);
+    assert(homeVideos.featured === '_gx5SrYApG8' && homeVideos.featuredCard === '_gx5SrYApG8' && homeVideos.featuredLink === '#/videos/watch/_gx5SrYApG8', `Homepage Videos featured card is newest Stealthygolem video _gx5SrYApG8 with watch link: ${JSON.stringify({ featured: homeVideos.featured, card: homeVideos.featuredCard, link: homeVideos.featuredLink })}`);
+    assert(homeVideos.shelves.length === 3 && homeVideos.shelves.map((s) => s.id).join('|') === expectedHomeShelves.join('|') && homeVideos.shelves.every((s, i) => s.cards === expectedHomeShelfCounts[i] && s.allHref === `#/videos?category=${s.id}`) && homeVideos.cards === expectedHomeCards, `Homepage Videos renders up to 3 category shelves (${expectedHomeShelves.join(', ')}) with ≤4 cards each + All shelf links: ${JSON.stringify(homeVideos.shelves)} (${homeVideos.cards} cards)`);
+    assert(homeVideos.iframes === 0 && homeVideos.playersIdle === homeVideos.cards, `Homepage video cards are click-to-play with NO iframe before click: ${JSON.stringify({ iframes: homeVideos.iframes, idle: homeVideos.playersIdle, cards: homeVideos.cards })}`);
+    await page.locator('[data-home-video-featured] [data-video-play]').click();
+    await page.waitForSelector('[data-home-video-featured] [data-video-iframe]', { timeout: 4000 });
+    const homePlaySrc = await page.locator('[data-home-video-featured] [data-video-iframe]').getAttribute('src');
+    assert((await page.locator('[data-home-video-featured] [data-video-player]').getAttribute('data-playing')) === 'true' && /^https:\/\/www\.youtube-nocookie\.com\/embed\/_gx5SrYApG8/.test(homePlaySrc || '') && (await page.locator('[data-home-videos] [data-video-iframe]').count()) === 1, `Homepage featured video swaps in a youtube-nocookie iframe inline on play: ${homePlaySrc}`);
     const codexGallery = await page.evaluate(() => {
       const count = (sel) => document.querySelectorAll(`[data-codex-gallery] ${sel}`).length;
       const hrefs = (sel) => Array.from(document.querySelectorAll(`[data-codex-gallery] ${sel}`)).map((a) => a.getAttribute('href') || '');
@@ -1627,7 +1741,7 @@ try {
     await assertFontFloor(page, 'Welcome home');
     await assertNoNativeTitles(page, 'Welcome home');
     await assertNoStaleCopy(page, 'Welcome home');
-    assertNoBannedVisible(await page.locator('body').innerText(), 'Welcome home');
+    assertNoBannedVisible(await visibleTextExcluding(page, ['[data-home-videos] [data-video-card]']), 'Welcome home');
     await shot(page, '01b-welcome-home-fresh', false);
 
     // Brand points home; Builds nav is not active on `/`.
@@ -2723,6 +2837,53 @@ try {
     assert((await page.locator('.wb-row').count()) === 6, 'roster renders six slot rows');
     const row0 = page.locator('.wb-row').first();
     assert(norm(await row0.innerText()).includes('Aegis Angel') && (await row0.locator('.wb-tslot').count()) === 3, 'row 0 shows Aegis Angel + three trait slots');
+    // v5 Option C roster: no right markers column; per-slot badges overlaid on the sprite's left edge as InfoTips only.
+    const mainGemCount = MAIN_BUILD.party[0].gems.filter((g) => !!g.spellId).length;
+    const optionCMain = await page.evaluate(() => {
+      const roster = document.querySelector('.wb-roster');
+      const row = document.querySelector('.wb-row[data-slot-index="0"]');
+      const sprite = row?.querySelector('.wb-row-sprite-wrap')?.getBoundingClientRect();
+      const badges = Array.from(row?.querySelectorAll('.c-badge-slot') ?? []).map((slot) => {
+        const btn = slot.querySelector('button.c-badge');
+        const rect = slot.getBoundingClientRect();
+        const img = slot.querySelector('.c-badge.is-relic img.gi-img');
+        return {
+          slot: Array.from(slot.classList).find((c) => /^b\d$/.test(c)) || '',
+          cls: btn ? Array.from(btn.classList).filter((c) => /^is-(relic|artifact|nether-on|nether-off|gems)$/.test(c)).join(' ') : '',
+          label: btn?.getAttribute('aria-label') || '',
+          count: (slot.querySelector('.c-badge-count')?.textContent || '').trim(),
+          iconKind: slot.querySelector('.gi')?.getAttribute('data-icon-kind') || '',
+          iconSrc: img?.getAttribute('src') || '',
+          dx: sprite ? Math.round(rect.left - sprite.left) : 0,
+          dy: sprite ? Math.round(rect.top - sprite.top) : 0,
+          titleAttr: !!slot.querySelector('[title]'),
+        };
+      });
+      const main = row?.querySelector('.wb-row-main');
+      const meta = row?.querySelector('.wb-row-meta');
+      return {
+        markers: document.querySelectorAll('.wb-row-markers, .wb-marker').length,
+        nativeTitles: roster ? roster.querySelectorAll('[title]').length : -1,
+        rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
+        creatureW: row?.querySelector('.wb-row-creature-wrap') ? Math.round(row.querySelector('.wb-row-creature-wrap').getBoundingClientRect().width) : 0,
+        cols: main ? getComputedStyle(main).gridTemplateColumns : '',
+        nested: row ? row.querySelectorAll('.wb-row-creature button, .wb-row-creature .info-tip').length : -1,
+        inspectBtnEmpty: row?.querySelector('button.wb-row-creature')?.childElementCount === 0,
+        badges,
+        metaLastCls: meta && meta.children.length ? meta.children[meta.children.length - 1].className : '',
+        tileCols: main ? getComputedStyle(row.querySelector('.wb-row-traits')).gridTemplateColumns.split(' ').length : 0,
+      };
+    });
+    const expectedMainBadges = [
+      { slot: 'b1', cls: 'is-relic', label: `Relic bearer — ${RELICS[0].name}`, count: '', dx: -5, dy: -4 },
+      { slot: 'b3', cls: 'is-artifact', label: 'Artifact planned', count: '', dx: -5, dy: 8 },
+      ...(mainGemCount > 0 ? [{ slot: 'b2', cls: 'is-gems', label: `${mainGemCount} Spell Gem${mainGemCount > 1 ? 's' : ''} socketed`, count: String(mainGemCount), dx: -5, dy: 21 }] : []),
+    ];
+    assert(optionCMain.markers === 0 && optionCMain.nativeTitles === 0 && optionCMain.rowH === 58 && Math.abs(optionCMain.creatureW - 245) <= 1 && optionCMain.cols.startsWith('12px 18px 245px ') && optionCMain.nested === 0 && optionCMain.inspectBtnEmpty && optionCMain.tileCols === 3, `Option C roster removes the right markers column (58px rows, 245px creature cell, 3-column trait grid, overlay inspect button empty, zero native titles): ${JSON.stringify({ ...optionCMain, badges: undefined })}`);
+    assert(optionCMain.badges.length === expectedMainBadges.length && expectedMainBadges.every((exp, i) => {
+      const got = optionCMain.badges[i];
+      return got && got.slot === exp.slot && got.cls === exp.cls && got.label === exp.label && got.count === exp.count && Math.abs(got.dx - exp.dx) <= 1 && Math.abs(got.dy - exp.dy) <= 1 && !got.titleAttr;
+    }) && optionCMain.badges[0].iconKind === 'relic' && /sprites\/icons\/relics\/[^/]+\.png$/.test(optionCMain.badges[0].iconSrc) && optionCMain.metaLastCls.includes('wb-row-meta-note') === false, `Option C row 0 badges overlay the sprite LEFT edge in kind order (relic b1 → artifact b3 → gems b2) with real relic icon + InfoTip labels only: ${JSON.stringify(optionCMain.badges)}`);
     assert((await page.locator('.wb-synergy, .wb-syn-matrix, .wb-syn-row').count()) === 0 && !/party synergy/i.test(norm(await page.locator('.wb-sheet').innerText())), 'Party synergy matrix is removed from the Sheet');
     const teamChrome = await page.evaluate(() => {
       const pick = [...document.querySelectorAll('.wb-head, .teamw-tabs, .wb-dock-tabs, .wb-gear-ctx')];
@@ -3105,14 +3266,180 @@ try {
     // Header spec chip -> Inspector item-focus Spec & Perks editor on the Sheet.
     await page.locator('.wb-spec-chip').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="spec"] .setup');
+    await page.waitForSelector('[data-setup-anointments]');
     await page.waitForTimeout(200);
     assert(new URL(page.url()).hash === `#/build/${MAIN_BUILD.id}` && (await page.locator('.build-nav-tab.is-active').allInnerTexts()).map(norm).join('|') === 'Sheet' && (await page.locator('.wb-box.is-selected').getAttribute('data-box')) === 'spec' && (await page.evaluate(() => localStorage.getItem('siralim.atlas.wb.teamTab'))) === 'spec', 'spec chip opens Spec & Perks box in Inspector without leaving /build/:id');
     assert((await page.locator('.setup-row').count()) >= 10, 'Spec & Perks editor renders specialization list');
     const setupText = norm(await page.locator('.setup').innerText());
     assert(/Max normal/.test(setupText) && /Include Ascension/.test(setupText) && /Anointment/i.test(setupText), 'Spec & Perks editor shows Max normal / Include Ascension / Anointments');
     assert(!/Recommended picks/i.test(setupText) && (await page.locator('.setup').getByText(/Recommended picks/i).count()) === 0, 'Setup perks no longer show Recommended picks');
+
+    // Anointments v5: dedicated section above Perks, meter/pips, removable chips, cross-spec
+    // searchable multi-add combobox (excludes dupes/ineligible, disables at cap), Back guard + Save.
+    const specBefore = await readStoredBuild(page, buildId);
+    const initialAnoints = [...(specBefore?.anointments ?? [])];
+    const perkById = new Map(PERKS.map((p) => [p.id, p]));
+    const specById = new Map(SPECS.map((s) => [s.id, s]));
+    const eligiblePerks = PERKS.filter((p) => p.anointmentEligible && !p.anointmentExcludedBy2_0);
+    const anointMeterRe = /^(\d+)\/(\d+)$/;
+    const meter0 = norm(await page.locator('[data-anoint-meter]').innerText());
+    const meter0Match = meter0.match(anointMeterRe);
+    assert(meter0Match && Number(meter0Match[1]) === initialAnoints.length && Number(meter0Match[2]) === 5, `Anointments meter shows current/cap (${meter0} expected ${initialAnoints.length}/5)`);
+    const anointCap = Number(meter0Match[2]);
+    const anointLayout = await page.evaluate(() => {
+      const sec = document.querySelector('[data-setup-anointments]');
+      const head = document.querySelector('.setup-perks-head');
+      return {
+        beforePerks: !!(sec && head && (sec.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        oldRowButtons: document.querySelectorAll('.setup-anoint-btn').length,
+        pips: document.querySelectorAll('[data-setup-anointments] .setup-pip').length,
+        pipsOn: document.querySelectorAll('[data-setup-anointments] .setup-pip.is-on').length,
+        chips: Array.from(document.querySelectorAll('[data-setup-anointments] .setup-anoint-chip')).map((li) => ({
+          id: li.getAttribute('data-anoint-id'),
+          name: (li.querySelector('.setup-anoint-chip-name')?.textContent || '').trim(),
+          spec: (li.querySelector('.setup-anoint-chip-spec')?.textContent || '').trim(),
+          remove: li.querySelector('.setup-anoint-chip-x')?.getAttribute('aria-label') || '',
+        })),
+      };
+    });
+    assert(anointLayout.beforePerks && anointLayout.oldRowButtons === 0 && anointLayout.pips === anointCap && anointLayout.pipsOn === initialAnoints.length, `Dedicated Anointments section sits above Perks with ${anointCap} violet pips (${initialAnoints.length} on) and the old per-row + Anoint buttons are removed: ${JSON.stringify(anointLayout)}`);
+    assert(anointLayout.chips.length === initialAnoints.length && anointLayout.chips.every((c) => initialAnoints.includes(c.id) && c.name && c.spec && c.remove === `Remove ${c.name} from Anointments`), `Equipped Anointment chips list perk + owning spec + remove button: ${JSON.stringify(anointLayout.chips)}`);
+    const addAnointBtn = page.locator('[data-anoint-add]');
+    await addAnointBtn.click();
+    await page.waitForSelector('[data-anoint-panel]');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Search Anointments' && document.querySelectorAll('[data-anoint-panel] [role="option"]').length > 0, null, { timeout: 4000 });
+    const anointPanel = page.locator('[data-anoint-panel]');
+    const expectedAnointChoices = eligiblePerks.length - initialAnoints.filter((id) => eligiblePerks.some((p) => p.id === id)).length;
+    const anointChoiceCount = await anointPanel.locator('[role="option"]').count();
+    assert(anointChoiceCount === expectedAnointChoices && anointChoiceCount > 100, `Anointment combobox lists every eligible cross-spec perk (${anointChoiceCount} of ${eligiblePerks.length} minus equipped)`);
+    const ineligiblePerk = PERKS.find((p) => !p.anointmentEligible);
+    const excludedPerk = PERKS.find((p) => p.anointmentExcludedBy2_0);
+    const absentIds = [...initialAnoints, ...(ineligiblePerk ? [ineligiblePerk.id] : []), ...(excludedPerk ? [excludedPerk.id] : [])];
+    for (const id of absentIds) {
+      assert((await anointPanel.locator(`[data-anoint-id=${JSON.stringify(id)}]`).count()) === 0, `Anointment combobox excludes equipped/ineligible/excluded perk ${id}`);
+    }
+    const crossPerk = PERKS.find((p) => p.anointmentEligible && !p.anointmentExcludedBy2_0 && p.specId !== specBefore.specializationId);
+    assert(!!crossPerk, 'fixture has an eligible cross-spec Anointment perk');
+    const crossSpecName = specById.get(crossPerk.specId)?.name ?? crossPerk.specName ?? crossPerk.specId;
+    const anointSearch = anointPanel.locator('input[type="search"]');
+    await anointSearch.fill(crossPerk.name);
+    const crossOpt = anointPanel.locator(`[data-anoint-id=${JSON.stringify(crossPerk.id)}]`);
+    await crossOpt.waitFor({ timeout: 4000 });
+    const crossOptText = norm(await crossOpt.innerText());
+    assert(crossOptText.includes(crossPerk.name) && crossOptText.includes(crossSpecName) && crossOptText.length > crossPerk.name.length + crossSpecName.length + 10, `Anointment search shows cross-spec option with perk name, owning spec and effect: ${crossOptText.slice(0, 180)}`);
+    await crossOpt.click();
+    const crossChipSel = `[data-setup-anointments] .setup-anoint-chip[data-anoint-id=${JSON.stringify(crossPerk.id)}]`;
+    await page.waitForSelector(crossChipSel, { timeout: 3000 });
+    const chipInfo = await page.evaluate(({ sel, id }) => {
+      const chip = document.querySelector(sel);
+      return {
+        name: (chip?.querySelector('.setup-anoint-chip-name')?.textContent || '').trim(),
+        spec: (chip?.querySelector('.setup-anoint-chip-spec')?.textContent || '').trim(),
+        meter: (document.querySelector('[data-anoint-meter]')?.textContent || '').trim(),
+        pipsOn: document.querySelectorAll('[data-setup-anointments] .setup-pip.is-on').length,
+        panelOpen: !!document.querySelector('[data-anoint-panel]'),
+        focusedSearch: document.activeElement?.getAttribute('aria-label') === 'Search Anointments',
+        optionStillListed: Array.from(document.querySelectorAll('[data-anoint-panel] [data-anoint-id]')).some((el) => el.getAttribute('data-anoint-id') === id),
+      };
+    }, { sel: crossChipSel, id: crossPerk.id });
+    assert(chipInfo.name === crossPerk.name && chipInfo.spec === crossSpecName && chipInfo.meter === `${initialAnoints.length + 1}/${anointCap}` && chipInfo.pipsOn === initialAnoints.length + 1, `Adding cross-spec Anointment updates chip (${crossPerk.name} · ${crossSpecName}) + meter/pips: ${JSON.stringify(chipInfo)}`);
+    assert(chipInfo.panelOpen && chipInfo.focusedSearch && !chipInfo.optionStillListed, `Anointment combobox stays open, keeps search focus and removes the added perk from options: ${JSON.stringify(chipInfo)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-anoint-panel]', { state: 'detached', timeout: 3000 });
+    assert(await addAnointBtn.evaluate((el) => document.activeElement === el), 'Esc closes the Anointment panel and restores focus to + Add anointment');
+    const removeCrossBtn = page.locator(`button[aria-label=${JSON.stringify(`Remove ${crossPerk.name} from Anointments`)}]`);
+    await removeCrossBtn.click();
+    await page.waitForFunction(({ sel, expected }) => !document.querySelector(sel) && document.querySelector('[data-anoint-meter]')?.textContent?.trim() === expected, { sel: crossChipSel, expected: meter0 }, { timeout: 3000 });
+    const afterRemove = await page.evaluate(() => ({
+      chips: document.querySelectorAll('[data-setup-anointments] .setup-anoint-chip').length,
+      pipsOn: document.querySelectorAll('[data-setup-anointments] .setup-pip.is-on').length,
+      meter: (document.querySelector('[data-anoint-meter]')?.textContent || '').trim(),
+    }));
+    assert(afterRemove.chips === initialAnoints.length && afterRemove.pipsOn === initialAnoints.length && afterRemove.meter === meter0, `Removing the Anointment chip restores meter/pips: ${JSON.stringify(afterRemove)}`);
+    // Fill to cap through the still-multi-add combobox; options become disabled with cap messaging.
+    await addAnointBtn.click();
+    await page.waitForSelector('[data-anoint-panel]');
+    const fillPerks = eligiblePerks.filter((p) => !initialAnoints.includes(p.id)).slice(0, anointCap - initialAnoints.length);
+    for (let i = 0; i < fillPerks.length; i += 1) {
+      const p = fillPerks[i];
+      await page.locator('[data-anoint-panel] input[type="search"]').fill(p.name);
+      const opt = page.locator(`[data-anoint-panel] [data-anoint-id=${JSON.stringify(p.id)}]`);
+      await opt.waitFor({ timeout: 4000 });
+      await opt.click();
+      await page.waitForFunction((n) => document.querySelectorAll('[data-setup-anointments] .setup-anoint-chip').length === n, initialAnoints.length + i + 1, { timeout: 3000 });
+    }
+    // Clear the search so the remaining eligible options are visible (all disabled at cap).
+    await page.locator('[data-anoint-panel] input[type="search"]').fill('');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-anoint-panel] [role="option"]').length === n, expectedAnointChoices - (anointCap - initialAnoints.length), { timeout: 4000 });
+    const capInfo = await page.evaluate((expectedMeter) => {
+      const panel = document.querySelector('[data-anoint-panel]');
+      const opts = panel ? Array.from(panel.querySelectorAll('[role="option"]')) : [];
+      return {
+        meter: (document.querySelector('[data-anoint-meter]')?.textContent || '').trim(),
+        expectedMeter,
+        fullText: (document.querySelector('[data-setup-anointments] .setup-anoints-full')?.textContent || '').trim(),
+        hint: (panel?.querySelector('.setup-anoint-panel-hint')?.textContent || '').trim(),
+        options: opts.length,
+        disabled: opts.filter((o) => o.disabled === true && o.getAttribute('aria-disabled') === 'true').length,
+        triggerDisabledWhileOpen: document.querySelector('[data-anoint-add]')?.disabled === true,
+      };
+    }, `${anointCap}/${anointCap}`);
+    assert(capInfo.meter === `${anointCap}/${anointCap}` && /Cap 5 reached/.test(capInfo.fullText) && /Cap 5 reached — remove one first/.test(capInfo.hint) && capInfo.options > 0 && capInfo.options === capInfo.disabled, `At the Anointment cap the combobox disables every remaining option with Cap reached messaging: ${JSON.stringify(capInfo)}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-anoint-panel]', { state: 'detached', timeout: 3000 });
+    const cappedTrigger = await addAnointBtn.evaluate((el) => ({ disabled: el.disabled, label: el.getAttribute('aria-label'), text: (el.textContent || '').trim() }));
+    assert(cappedTrigger.disabled === true && /Anointment cap 5 reached, remove one first/.test(cappedTrigger.label || '') && cappedTrigger.text === '+ Add anointment', `At cap the closed + Add anointment trigger is disabled with explanatory aria-label: ${JSON.stringify(cappedTrigger)}`);
+    // Remove the filler Anointments (chips) then re-add one cross-spec Anointment for persistence checks.
+    for (const p of fillPerks) {
+      await page.locator(`button[aria-label=${JSON.stringify(`Remove ${p.name} from Anointments`)}]`).click();
+    }
+    await page.waitForFunction((n) => document.querySelectorAll('[data-setup-anointments] .setup-anoint-chip').length === n, initialAnoints.length, { timeout: 3000 });
+    await addAnointBtn.click();
+    await page.waitForSelector('[data-anoint-panel]');
+    await page.locator('[data-anoint-panel] input[type="search"]').fill(crossPerk.name);
+    await anointPanel.locator(`[data-anoint-id=${JSON.stringify(crossPerk.id)}]`).click();
+    await page.waitForSelector(crossChipSel, { timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-anoint-panel]', { state: 'detached', timeout: 3000 });
+    const preSaveAnoints = (await readStoredBuild(page, buildId))?.anointments ?? [];
+    assert(JSON.stringify(preSaveAnoints) === JSON.stringify(initialAnoints), `Unsaved Anointment edits stay in the draft until Save (stored build unchanged): ${JSON.stringify(preSaveAnoints)}`);
+    const exitModalText = async () => {
+      await page.waitForSelector('.modal-card', { timeout: 4000 });
+      return page.evaluate(() => ({
+        title: (document.querySelector('.modal-card .modal-title')?.textContent || '').trim(),
+        body: (document.querySelector('.modal-card')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        buttons: Array.from(document.querySelectorAll('.modal-card .modal-foot button')).map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()),
+      }));
+    };
     await page.locator('.wb-insp-back').click();
-    await page.waitForTimeout(200);
+    const exitInfo = await exitModalText();
+    assert(exitInfo.title === 'Save changes before leaving?' && /Your specialization, perk and Anointment edits are not saved yet\./.test(exitInfo.body) && /Save valid picks before returning to the sheet, or discard them\./.test(exitInfo.body) && exitInfo.buttons.join('|') === 'Cancel|Discard & close|Save & close', `Unsaved Spec & Perks Back guard opens Save changes before leaving? modal: ${JSON.stringify(exitInfo)}`);
+    await page.locator('.modal-card .modal-foot button', { hasText: /^Cancel$/ }).click();
+    await page.waitForSelector('.modal-card', { state: 'detached', timeout: 3000 });
+    assert((await page.locator('.wb-insp-focus[data-box-focus="spec"]').count()) === 1 && (await page.locator(crossChipSel).count()) === 1 && JSON.stringify((await readStoredBuild(page, buildId))?.anointments ?? []) === JSON.stringify(initialAnoints), 'Cancel keeps the editor open with the unsaved cross-spec Anointment draft');
+    await page.locator('.wb-insp-back').click();
+    await exitModalText();
+    await page.locator('.modal-card .modal-foot button', { hasText: /^Save & close$/ }).click();
+    await page.waitForSelector('.modal-card', { state: 'detached', timeout: 4000 });
+    await page.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+    await waitStored(page, buildId, `Array.isArray(b.anointments) && b.anointments.length === ${initialAnoints.length + 1} && b.anointments.includes(${JSON.stringify(crossPerk.id)})`);
+    const savedAnoints = (await readStoredBuild(page, buildId))?.anointments ?? [];
+    assert(savedAnoints.length === initialAnoints.length + 1 && initialAnoints.every((id) => savedAnoints.includes(id)) && savedAnoints.includes(crossPerk.id), `Save & close persists cross-spec b.anointments to the build: ${JSON.stringify(savedAnoints)}`);
+    assert((await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon|Aegis Angel/.test(norm(await page.locator('.wb-insp-title').innerText())), 'Save & close returns from box editor to creature Inspector');
+    // Reopen to verify the persisted Anointment, then remove it and Save & close to restore baseline.
+    await page.locator('.wb-spec-chip').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="spec"] .setup');
+    await page.waitForSelector(crossChipSel, { timeout: 3000 });
+    assert(norm(await page.locator('[data-anoint-meter]').innerText()) === `${initialAnoints.length + 1}/${anointCap}` && (await page.locator(crossChipSel).count()) === 1, 'Saved cross-spec Anointment reopens intact in the editor with updated meter');
+    await page.locator(`button[aria-label=${JSON.stringify(`Remove ${crossPerk.name} from Anointments`)}]`).click();
+    await page.locator('.wb-insp-back').click();
+    await page.waitForSelector('.modal-card', { timeout: 4000 });
+    await page.locator('.modal-card .modal-foot button', { hasText: /^Save & close$/ }).click();
+    await page.waitForSelector('.modal-card', { state: 'detached', timeout: 4000 });
+    await page.waitForSelector('.wb-insp-focus', { state: 'detached', timeout: 4000 });
+    await waitStored(page, buildId, `Array.isArray(b.anointments) && b.anointments.length === ${initialAnoints.length} && !b.anointments.includes(${JSON.stringify(crossPerk.id)})`);
+    const restoredAnoints = (await readStoredBuild(page, buildId))?.anointments ?? [];
+    assert(initialAnoints.every((id) => restoredAnoints.includes(id)) && restoredAnoints.length === initialAnoints.length, `Removing and saving restores the original Anointment list: ${JSON.stringify(restoredAnoints)}`);
     assert((await page.locator('.wb-insp-focus').count()) === 0 && /Diamond Paragon|Aegis Angel/.test(norm(await page.locator('.wb-insp-title').innerText())), 'Back returns from box editor to creature Inspector');
 
     // Grouped boxes open their editors in the right-rail Inspector item-focus surfaces.
@@ -3172,10 +3499,189 @@ try {
     await waitStored(page, buildId, `b.party[0].gems[0].spellId === ${JSON.stringify(gemSpellBefore)}`);
     await page.waitForTimeout(150);
 
+    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+    await page.waitForTimeout(200);
     await page.locator('.wb-box[data-box="relics"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
     await page.waitForTimeout(150);
     assert((await page.locator('.wb-insp-focus .teamw-relic').count()) >= 1 && (await page.locator('.wb-insp-focus button', { hasText: 'Add Relic' }).count()) === 1, 'Relics box opens the relic editor in Inspector');
+    // Relics v5 package: bearer rules + Attune quick action, smart default bearer banner,
+    // rank-10 preview + all 10 rank effects, facets, sorts, claims search, Use & next multi-add + per-add Undo.
+    const relicBaseline = (await readStoredBuild(page, buildId))?.relics ?? [];
+    const firstRelicName = RELICS[0].name;
+    const bearerInfo = await page.locator('.wb-insp-focus .teamw-relic').first().evaluate((card) => {
+      const sel = card.querySelector('select');
+      const labelRow = card.querySelector('.wb-relic-label-row');
+      return {
+        selectLabel: sel?.getAttribute('aria-label') ?? null,
+        tipLabel: labelRow?.querySelector('button.info-tip-trigger')?.getAttribute('aria-label') ?? null,
+        options: sel ? Array.from(sel.options).map((o) => ({ value: o.value, text: (o.textContent || '').trim(), disabled: o.disabled })) : [],
+      };
+    });
+    assert(bearerInfo.selectLabel === `${firstRelicName} bearer` && bearerInfo.tipLabel === 'Relic bearer rules' && bearerInfo.options.length === 7 && bearerInfo.options[0].value === '' && bearerInfo.options[0].text.includes('Unattuned') && bearerInfo.options[1].value === '0' && /Slot 01 — Aegis Angel/.test(bearerInfo.options[1].text), `Relic card Bearer select + bearer rules InfoTip list 6 slots + Unattuned: ${JSON.stringify(bearerInfo)}`);
+    const attuneBtn = page.locator('.wb-insp-focus .wb-relic-attune-btn');
+    assert((await attuneBtn.count()) === 1 && (await attuneBtn.innerText()).trim() === 'Attune to active slot' && (await attuneBtn.getAttribute('aria-label')) === `Attune ${firstRelicName} to active Slot 02 — Diamond Paragon`, `Relic card offers Attune to active slot for the selected slot: ${await attuneBtn.getAttribute('aria-label')}`);
+    await attuneBtn.click();
+    await waitStored(page, buildId, 'b.relics[0].bearer === 1');
+    await page.waitForTimeout(200);
+    const attuneToast = norm(await page.locator('.wb-toast').innerText());
+    assert(/Attuned .+ to Slot 02 — Diamond Paragon\./.test(attuneToast), `Attune to active slot updates bearer with toast: ${attuneToast}`);
+    await page.keyboard.press('Control+z');
+    await waitStored(page, buildId, 'b.relics[0].bearer === 0');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-insp-focus .wb-relic-attune-btn').count()) === 1, 'Undo restores original Relic bearer and the Attune quick action');
+
+    // Add Relic picker: smart default bearer banner + rank-10 Piety preview.
+    await page.locator('.wb-insp-focus button', { hasText: 'Add Relic' }).click();
+    await page.waitForSelector('.dp.wb-dock-picker[data-picker-kind="teamRelic"]');
+    await page.waitForTimeout(250);
+    const relicPicker = page.locator('.dp.wb-dock-picker[data-picker-kind="teamRelic"]');
+    const bannerInfo = await relicPicker.evaluate((root) => ({
+      title: (root.querySelector('.dp-title')?.textContent || '').trim(),
+      placeholder: root.querySelector('.dp-search input')?.getAttribute('placeholder') ?? null,
+      banner: (root.querySelector('.wb-relic-pick-banner')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      hasUseNext: !!root.querySelector('.dp-use-next'),
+      useNextText: (root.querySelector('.dp-use-next')?.textContent || '').trim(),
+      sortLabel: root.querySelector('.dp-sort select')?.getAttribute('aria-label') ?? null,
+      sortOptions: Array.from(root.querySelectorAll('.dp-sort select option')).map((o) => ({ value: o.value, label: (o.textContent || '').trim() })),
+    }));
+    assert(bannerInfo.title === 'Add Relic' && bannerInfo.placeholder === 'Search relics by name, god, stat, effect or source…' && /default bearer: Slot 02 — Diamond Paragon/.test(bannerInfo.banner) && /Rank 10 · [\d,]+ Piety \([\d,]+ unlock \+ [\d,]+ upgrades\)/.test(bannerInfo.banner) && /Use & next adds it and advances to the next free slot\. One Relic per creature\./.test(bannerInfo.banner), `Relic picker banner shows smart default bearer + rank-10 Piety breakdown + Use & next note: ${JSON.stringify(bannerInfo)}`);
+    assert(bannerInfo.hasUseNext && bannerInfo.useNextText === 'Use & next' && bannerInfo.sortLabel === 'Sort results' && bannerInfo.sortOptions.map((o) => o.value).join('|') === 'name-asc|stat-asc|cost-asc' && bannerInfo.sortOptions[0].label === 'Name A–Z' && bannerInfo.sortOptions[1].label === 'Stat bonus' && bannerInfo.sortOptions[2].label === 'Rank-100 cost', `Relic picker exposes Use & next + Name/Stat/Rank-100 cost sorts: ${JSON.stringify({ sortOptions: bannerInfo.sortOptions, hasUseNext: bannerInfo.hasUseNext })}`);
+    const sortedRelicIds = RELICS.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map((r) => r.id);
+    const firstSortedRelic = RELICS.find((r) => r.id === sortedRelicIds[0]);
+    const pickerPreview = await relicPicker.evaluate((root) => ({
+      name: (root.querySelector('.dp-preview.is-relic .dp-preview-name')?.textContent || '').trim(),
+      cost: (root.querySelector('.dp-preview.is-relic .dp-cost')?.textContent || '').trim(),
+      rankCount: root.querySelectorAll('.dp-preview.is-relic [data-relic-rank]').length,
+      ranks: Array.from(root.querySelectorAll('.dp-preview.is-relic [data-relic-rank]')).map((el) => Number(el.getAttribute('data-relic-rank'))),
+      firstRow: root.querySelector('.dp-list .dp-row')?.getAttribute('data-id') ?? null,
+      rows: root.querySelectorAll('.dp-list .dp-row').length,
+    }));
+    assert(pickerPreview.firstRow === sortedRelicIds[0] && pickerPreview.name === firstSortedRelic.name && /^R10 · [\d,]+ Piety$/.test(pickerPreview.cost) && pickerPreview.rankCount === 10 && pickerPreview.ranks.join(',') === '10,20,30,40,50,60,70,80,90,100' && pickerPreview.rows === RELICS.length, `Relic picker preview band shows rank-10 cost + all 10 rank effects and name-sorted rows (${RELICS.length}): ${JSON.stringify(pickerPreview)}`);
+    await relicPicker.locator('.dp-list .dp-row').first().hover();
+    await page.waitForSelector('.wb-pick-peek', { timeout: 4000 });
+    const relicPeek = await page.evaluate(() => {
+      const peek = document.querySelector('.wb-pick-peek');
+      return {
+        text: (peek?.textContent || '').replace(/\s+/g, ' ').trim(),
+        ranks: peek ? Array.from(peek.querySelectorAll('[data-relic-rank]')).map((el) => Number(el.getAttribute('data-relic-rank'))) : [],
+      };
+    });
+    assert(/Rank effects · 10/.test(relicPeek.text) && relicPeek.ranks.join(',') === '10,20,30,40,50,60,70,80,90,100', `Relic hover peek lists all 10 rank effects: ${relicPeek.text.slice(0, 140)}`);
+    await page.mouse.move(720, 500);
+    await page.waitForTimeout(200);
+    // Facets: Stat bonus + Availability counts; Already attuned narrows to the planned Relic.
+    await relicPicker.locator('.dp-filters-btn').click();
+    await page.waitForSelector('.dp-filter-overlay');
+    const facetInfo = await relicPicker.evaluate((root) => {
+      const group = (label) => Array.from(root.querySelectorAll(`.dp-facet-group[aria-label="${label}"] .dp-chip`)).map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim());
+      return { stats: group('Stat bonus'), availability: group('Availability') };
+    });
+    const usedRelicId = relicBaseline[0]?.relicId ?? RELICS[0].id;
+    const usedRelicCount = new Set((relicBaseline || []).map((r) => r.relicId).filter(Boolean)).size;
+    assert(facetInfo.stats.length === 5 && facetInfo.stats.every((t) => /^(Health|Attack|Intelligence|Defense|Speed) \d+$/.test(t)) && facetInfo.availability.join('|') === [`Available ${RELICS.length - usedRelicCount}`, `Already attuned ${usedRelicCount}`].join('|'), `Relic picker facets show Stat bonus counts + Availability (Available/Already attuned): ${JSON.stringify(facetInfo)}`);
+    await relicPicker.locator('.dp-facet-group[aria-label="Availability"] .dp-chip', { hasText: 'Already attuned' }).click();
+    await page.waitForTimeout(150);
+    await relicPicker.locator('.dp-filter-overlay .dp-filter-head button', { hasText: 'Done' }).click();
+    await page.waitForSelector('.dp-filter-overlay', { state: 'detached' });
+    await page.waitForTimeout(150);
+    const attunedRows = await relicPicker.locator('.dp-list .dp-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-id')));
+    assert(attunedRows.length === usedRelicCount && attunedRows.includes(usedRelicId), `Availability facet Already attuned filters to the planned Relic: ${JSON.stringify(attunedRows)}`);
+    await relicPicker.locator('.dp-filters-btn').click();
+    await page.waitForSelector('.dp-filter-overlay');
+    await relicPicker.locator('.dp-filter-overlay .dp-reset').click();
+    await relicPicker.locator('.dp-filter-overlay .dp-filter-head button', { hasText: 'Done' }).click();
+    await page.waitForSelector('.dp-filter-overlay', { state: 'detached' });
+    await page.waitForTimeout(150);
+    assert((await relicPicker.locator('.dp-list .dp-row').count()) === RELICS.length, 'Clear filters restores all Relics');
+    // Sorts: stat bonus + rank-100 cost + name.
+    const sortSelect = relicPicker.locator('.dp-sort select');
+    const expectedStatFirst = RELICS.slice().sort((a, b) => a.statBonus.localeCompare(b.statBonus) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0].id;
+    await sortSelect.selectOption('stat-asc');
+    await page.waitForFunction((id) => document.querySelector('.dp.wb-dock-picker .dp-list .dp-row')?.getAttribute('data-id') === id, expectedStatFirst, { timeout: 3000 });
+    const statSortedFirst = await relicPicker.locator('.dp-list .dp-row').first().getAttribute('data-id');
+    await sortSelect.selectOption('cost-asc');
+    await page.waitForFunction((id) => document.querySelector('.dp.wb-dock-picker .dp-list .dp-row')?.getAttribute('data-id') === id, sortedRelicIds[0], { timeout: 3000 });
+    const costSortedFirst = await relicPicker.locator('.dp-list .dp-row').first().getAttribute('data-id');
+    await sortSelect.selectOption('name-asc');
+    await page.waitForTimeout(150);
+    await page.waitForFunction((id) => document.querySelector('.dp.wb-dock-picker .dp-list .dp-row')?.getAttribute('data-id') === id, sortedRelicIds[0], { timeout: 3000 });
+    assert(statSortedFirst === expectedStatFirst && costSortedFirst === sortedRelicIds[0], `Relic sorts reorder rows by stat bonus (${statSortedFirst}) and rank-100 cost tie-name (${costSortedFirst})`);
+    // Claims search: source terms narrow to claims matches; selecting a free Relic + Use & next adds it.
+    const relicSearch = relicPicker.locator('.dp-search input');
+    await relicSearch.fill('post-game');
+    await page.waitForFunction((n) => (document.querySelector('.dp-count')?.textContent || '').includes(`${n} matches`) && document.querySelectorAll('.dp.wb-dock-picker .dp-list .dp-row').length === n, RELICS.length, { timeout: 3000 });
+    await relicSearch.fill('Amalgam post-game');
+    await page.waitForFunction(() => document.querySelectorAll('.dp.wb-dock-picker .dp-list .dp-row').length === 1 && document.querySelector('.dp.wb-dock-picker .dp-list .dp-row')?.getAttribute('data-id') === 'relic:amalgam', null, { timeout: 3000 });
+    const claimsHit = await relicPicker.evaluate((root) => ({
+      count: (root.querySelector('.dp-count')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      rows: Array.from(root.querySelectorAll('.dp-list .dp-row')).map((r) => r.getAttribute('data-id')),
+    }));
+    assert(/1 match/.test(claimsHit.count) && claimsHit.rows.join('|') === 'relic:amalgam', `Relic search matches claim/source text (post-game + name): ${JSON.stringify(claimsHit)}`);
+    const amalgamRow = relicPicker.locator('.dp-list .dp-row[data-id="relic:amalgam"]');
+    await amalgamRow.click();
+    await page.waitForTimeout(200);
+    const selectedRelicPreview = await relicPicker.evaluate((root) => ({
+      name: (root.querySelector('.dp-preview.is-relic .dp-preview-name')?.textContent || '').trim(),
+      cost: (root.querySelector('.dp-preview.is-relic .dp-cost')?.textContent || '').trim(),
+      rankCount: root.querySelectorAll('.dp-preview.is-relic [data-relic-rank]').length,
+    }));
+    assert(selectedRelicPreview.name === 'Amalgam' && /^R10 · [\d,]+ Piety$/.test(selectedRelicPreview.cost) && selectedRelicPreview.rankCount === 10, `Selected Relic preview pins Amalgam rank-10 cost + 10 ranks: ${JSON.stringify(selectedRelicPreview)}`);
+    await relicPicker.locator('.dp-use-next').click();
+    await waitStored(page, buildId, "Array.isArray(b.relics) && b.relics.length === 2 && b.relics[1].relicId === 'relic:amalgam' && b.relics[1].bearer === 1 && b.relics[1].rank === 10");
+    await page.waitForTimeout(250);
+    const afterNextBanner = await relicPicker.evaluate((root) => ({
+      open: !!document.querySelector('.dp.wb-dock-picker[data-picker-kind="teamRelic"]'),
+      banner: (root.querySelector('.wb-relic-pick-banner')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      useNext: !!root.querySelector('.dp-use-next'),
+    }));
+    const useNextToast = norm(await page.locator('.wb-toast').innerText());
+    assert(afterNextBanner.open && afterNextBanner.useNext && afterNextBanner.banner.includes('default bearer: Slot 03 — Asura Blooddrinker') && useNextToast.includes('Added Relic Amalgam — Slot 02 — Diamond Paragon. Next: Slot 03 — Asura Blooddrinker.'), `Use & next advances to next free slot, keeps picker open + updates banner/toast: ${JSON.stringify({ ...afterNextBanner, toast: useNextToast })}`);
+    assert((await page.locator('.wb-toast-undo').count()) === 1, 'Use & next toast offers an Undo action for the added Relic');
+    await page.locator('.wb-toast-undo').click();
+    await waitStored(page, buildId, 'Array.isArray(b.relics) && b.relics.length === 1 && b.relics[0].bearer === 0');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp.wb-dock-picker[data-picker-kind="teamRelic"]').count()) === 1, 'One Undo step removes the Use & next Relic and keeps the picker open');
+    await page.locator('.dp-back').click();
+    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]', { timeout: 4000 });
+    // Add a second Relic via Use so both bearer selects annotate/disable occupied slots.
+    await page.locator('.wb-row[data-slot-index="1"] .wb-row-idx').click();
+    await page.waitForTimeout(200);
+    await page.locator('.wb-box[data-box="relics"] .wb-box-main').click();
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
+    await page.locator('.wb-insp-focus button', { hasText: 'Add Relic' }).click();
+    await page.waitForSelector('.dp.wb-dock-picker[data-picker-kind="teamRelic"]');
+    await page.locator('.dp.wb-dock-picker .dp-search input').fill('Arbiter');
+    await page.waitForFunction(() => document.querySelectorAll('.dp.wb-dock-picker .dp-list .dp-row').length === 1 && document.querySelector('.dp.wb-dock-picker .dp-list .dp-row')?.getAttribute('data-id') === 'relic:arbiter', null, { timeout: 3000 });
+    await page.locator('.dp.wb-dock-picker .dp-list .dp-row[data-id="relic:arbiter"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('.dp.wb-dock-picker .dp-use').click();
+    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+    await waitStored(page, buildId, "Array.isArray(b.relics) && b.relics.length === 2 && b.relics[1].relicId === 'relic:arbiter' && b.relics[1].bearer === 1 && b.relics[1].rank === 10");
+    await page.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
+    await page.waitForTimeout(250);
+    const bearerMatrix = await page.evaluate(() => Array.from(document.querySelectorAll('.wb-insp-focus[data-box-focus="relics"] .teamw-relic')).map((card) => {
+      const sel = card.querySelector('select');
+      return {
+        name: (card.querySelector('.teamw-relic-id h4')?.textContent || '').trim(),
+        options: sel ? Array.from(sel.options).map((o) => ({ value: o.value, text: (o.textContent || '').trim(), disabled: o.disabled })) : [],
+        conflict: (card.querySelector('.wb-relic-bearer-conflict')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+    }));
+    const cardOne = bearerMatrix.find((c) => c.name === '5740-NG');
+    const cardTwo = bearerMatrix.find((c) => c.name === 'Arbiter');
+    const cardOneOptOne = cardOne?.options.find((o) => o.value === '1');
+    const cardOneOptZero = cardOne?.options.find((o) => o.value === '0');
+    const cardTwoOptZero = cardTwo?.options.find((o) => o.value === '0');
+    const cardTwoOptOne = cardTwo?.options.find((o) => o.value === '1');
+    assert(!!cardOne && !!cardTwo && cardOneOptOne?.disabled === true && /has Arbiter/.test(cardOneOptOne?.text || '') && cardOneOptZero?.disabled === false && cardTwoOptZero?.disabled === true && /has 5740-NG/.test(cardTwoOptZero?.text || '') && cardTwoOptOne?.disabled === false && !cardOne.conflict && !cardTwo.conflict, `Relic card Bearer selects annotate + disable slots holding another Relic (own bearer enabled): ${JSON.stringify({ cardOne, cardTwo })}`);
+    await page.locator('.wb-insp-focus button[aria-label="Remove Arbiter"]').click();
+    await waitStored(page, buildId, 'Array.isArray(b.relics) && b.relics.length === 1 && b.relics[0].relicId === "relic:5740-ng" && b.relics[0].bearer === 0');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-insp-focus .teamw-relic').count()) === 1, 'Removing the second Relic restores the baseline relic plan');
+    await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
+    await page.waitForTimeout(200);
 
     await page.locator('.wb-box[data-box="cards"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="cards"]');
@@ -3512,6 +4018,40 @@ try {
     await gotoRoute(page, `/build/${GEM_BUILD.id}`);
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(400);
+    // v5 Option C badges on GEM_BUILD: slot 0 has all four kinds (relic → artifact → nether on → 7 gems), slot 1 has artifact + 3 gems.
+    const optionCGems = await page.evaluate(() => {
+      const collect = (idx) => {
+        const row = document.querySelector(`.wb-row[data-slot-index="${idx}"]`);
+        return {
+          slots: Array.from(row?.querySelectorAll('.c-badge-slot') ?? []).map((slot) => Array.from(slot.classList).find((c) => /^b\d$/.test(c)) || ''),
+          labels: Array.from(row?.querySelectorAll('button.c-badge') ?? []).map((btn) => btn.getAttribute('aria-label') || ''),
+          classes: Array.from(row?.querySelectorAll('button.c-badge') ?? []).map((btn) => Array.from(btn.classList).filter((c) => /^is-(relic|artifact|nether-on|nether-off|gems)$/.test(c)).join(' ')),
+          counts: Array.from(row?.querySelectorAll('.c-badge-count') ?? []).map((el) => (el.textContent || '').trim()),
+        };
+      };
+      return {
+        markers: document.querySelectorAll('.wb-row-markers, .wb-marker').length,
+        nativeTitles: document.querySelectorAll('.wb-roster [title]').length,
+        row0: collect(0),
+        row1: collect(1),
+      };
+    });
+    const gemRow1Gems = GEM_BUILD.party[1].gems.filter((g) => !!g.spellId).length;
+    assert(optionCGems.markers === 0 && optionCGems.nativeTitles === 0, `Option C roster removes right markers column + native titles on GEM_BUILD: ${JSON.stringify({ markers: optionCGems.markers, titles: optionCGems.nativeTitles })}`);
+    assert(optionCGems.row0.slots.join(',') === 'b1,b3,b2,b4' && optionCGems.row0.labels.join('|') === `Relic bearer — ${RELICS[0].name}|Artifact planned|Nether blueprint on — entries planned|7 Spell Gems socketed` && optionCGems.row0.classes.join('|') === 'is-relic|is-artifact|is-nether-on|is-gems' && optionCGems.row0.counts.join(',') === '7', `Option C slot 1 renders four badges in kind order (b1 relic, b3 artifact, b2 nether on, b4 gems count 7): ${JSON.stringify(optionCGems.row0)}`);
+    const expectedRow1Slots = gemRow1Gems > 0 ? 'b1,b2' : 'b1';
+    const expectedRow1Labels = gemRow1Gems > 0 ? `Artifact planned|${gemRow1Gems} Spell Gem${gemRow1Gems > 1 ? 's' : ''} socketed` : 'Artifact planned';
+    const expectedRow1Counts = gemRow1Gems > 0 ? String(gemRow1Gems) : '';
+    assert(optionCGems.row1.slots.join(',') === expectedRow1Slots && optionCGems.row1.labels.join('|') === expectedRow1Labels && optionCGems.row1.counts.join(',') === expectedRow1Counts, `Option C slot 2 renders artifact + gem count badges without a nether badge: ${JSON.stringify(optionCGems.row1)}`);
+    const netherBadge = page.locator('.wb-row[data-slot-index="0"] .c-badge.is-nether-on');
+    await netherBadge.click();
+    await page.waitForSelector('.info-tip-pop[data-variant="tooltip"]', { timeout: 4000 });
+    const badgeTipText = norm(await page.locator('.info-tip-pop[data-variant="tooltip"]').last().innerText());
+    assert(badgeTipText === 'Nether blueprint on — entries planned' && (await page.locator('.wb-dock-picker').count()) === 0 && (await page.locator('.wb-row.is-selected[data-slot-index="0"]').count()) === 1, `Option C badge is a real InfoTip tap target (no picker opened, row selection unchanged): ${badgeTipText}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.info-tip-pop', { state: 'detached' });
+    await page.mouse.move(700, 500);
+    await page.waitForTimeout(150);
     await page.locator('.wb-box[data-box="gems"] .wb-box-main').click();
     await page.waitForSelector('.wb-insp-focus[data-box-focus="gems"] .wb-gems-explain');
     await page.waitForTimeout(200);
@@ -3674,6 +4214,28 @@ try {
     await gotoRoute(page, `/build/${WARN_BUILD.id}`);
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(300);
+    // v5 Option C: slot note FileText InfoTip sits at the END of the meta line (11px icon); sprite click still inspects.
+    const warnRoster = await page.evaluate(() => {
+      const row = document.querySelector('.wb-row[data-slot-index="0"]');
+      const meta = row?.querySelector('.wb-row-meta');
+      const noteBtn = meta?.querySelector('button.c-meta-note');
+      const svg = noteBtn?.querySelector('svg');
+      return {
+        markers: document.querySelectorAll('.wb-row-markers, .wb-marker').length,
+        titles: row ? row.querySelectorAll('[title]').length : -1,
+        metaLastCls: meta && meta.children.length ? meta.children[meta.children.length - 1].className : '',
+        noteLabel: noteBtn?.getAttribute('aria-label') || '',
+        noteSvgW: svg?.getAttribute('width') || '',
+        noteSvgH: svg?.getAttribute('height') || '',
+        noteInMeta: !!noteBtn && !!meta && meta.contains(noteBtn),
+      };
+    });
+    assert(warnRoster.markers === 0 && warnRoster.titles === 0 && warnRoster.noteInMeta && /wb-row-meta-note/.test(warnRoster.metaLastCls) && warnRoster.noteLabel === 'Slot note exists' && warnRoster.noteSvgW === '11' && warnRoster.noteSvgH === '11', `Option C roster moves the slot-note icon to the end of the meta line as an 11px InfoTip trigger (no markers column/titles): ${JSON.stringify(warnRoster)}`);
+    const warnSpriteBox = await page.locator('.wb-row[data-slot-index="2"] .wb-row-sprite-wrap').boundingBox();
+    assert(!!warnSpriteBox, 'Option C row 2 sprite box is present');
+    await page.mouse.click(warnSpriteBox.x + warnSpriteBox.width / 2, warnSpriteBox.y + warnSpriteBox.height / 2);
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-row.is-selected[data-slot-index="2"]').count()) === 1 && /Abomination Brute/.test(norm(await page.locator('.wb-insp').innerText())), 'Option C overlay keeps the sprite/row click-inspect target working');
     await page.locator('.wb-row[data-slot-index="0"] .wb-row-idx').click();
     await page.waitForTimeout(250);
     assert((await page.locator('.wb-synergy, .wb-syn-matrix').count()) === 0 && !/party synergy/i.test(norm(await page.locator('.wb-sheet').innerText())), 'Sheet has no Party synergy matrix on warning build');
@@ -3748,6 +4310,31 @@ try {
     await assertNoNativeTitles(page, 'Workbench');
     await assertFontFloor(page, 'Workbench');
     await context.close();
+
+    // Relic bearer conflict: two planned Relics at the same slot surface warning line + conflict InfoTip.
+    {
+      const { context: rctx, page: rp } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [RELIC_CONFLICT_BUILD] });
+      await gotoRoute(rp, `/build/${RELIC_CONFLICT_BUILD.id}`);
+      await rp.waitForSelector('.wb-row');
+      await rp.waitForTimeout(350);
+      await rp.locator('.wb-box[data-box="relics"] .wb-box-main').click();
+      await rp.waitForSelector('.wb-insp-focus[data-box-focus="relics"]');
+      await rp.waitForTimeout(200);
+      const conflictInfo = await rp.evaluate(() => Array.from(document.querySelectorAll('.wb-insp-focus .teamw-relic')).map((card) => ({
+        name: (card.querySelector('.teamw-relic-id h4')?.textContent || '').trim(),
+        conflict: (card.querySelector('.wb-relic-bearer-conflict')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        tip: card.querySelector('.wb-relic-bearer-conflict button.info-tip-trigger')?.getAttribute('aria-label') ?? null,
+        bearer: card.querySelector('select')?.value ?? null,
+      })));
+      assert(conflictInfo.length === 2 && conflictInfo.every((c) => /Slot 01 — Aegis Angel already has /i.test(c.conflict) && /one Relic per creature\./.test(c.conflict) && c.tip === 'Relic bearer conflict' && c.bearer === '0') && /has Amalgam/.test(conflictInfo[0].conflict) && /has 5740-NG/.test(conflictInfo[1].conflict), `Conflicting Relic bearers render warning line + conflict InfoTip on both cards: ${JSON.stringify(conflictInfo)}`);
+      await rp.locator('.wb-insp-focus .wb-relic-bearer-conflict button.info-tip-trigger').first().hover();
+      await rp.waitForSelector('.info-tip-pop', { timeout: 4000 });
+      const conflictTipText = norm(await rp.locator('.info-tip-pop').last().innerText());
+      assert(/A creature can only be attuned to one Relic at a time\. Pick a free slot or clear the other Relic first\./.test(conflictTipText), `Relic bearer conflict InfoTip explains resolution: ${conflictTipText}`);
+      await rp.keyboard.press('Escape');
+      await assertNoNativeTitles(rp, 'Relic conflict');
+      await rctx.close();
+    }
 
     // Glossary/InfoTip hover persistence + clickable Codex deep link from an open hover popup.
     {
@@ -5467,7 +6054,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.13.0', `backup format/version/appVersion 4.13.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '5.0.0', `backup format/version/appVersion 5.0.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     const backupPrefKeys = Object.keys(backupJson.prefs || {});
     assert(!Object.keys(backupJson).some((k) => /snapshot/i.test(k)) && !backupPrefKeys.some((k) => /snapshot/i.test(k)), 'slim backup excludes build snapshots (separate from builds/prefs)');
@@ -5669,7 +6256,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.13\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.13.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 5\.0\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v5.0.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -5808,7 +6395,7 @@ try {
       await impCtx.close();
     }
 
-    ok('Settings v4.7/v4.12+ storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup numbered flow (Storage Health 7 tiles overview → 1 On this device → 2 Backup & restore → 3 Browser storage & cleanup → 4 Install as an app → Danger zone) with advanced storage details collapsed until opened, 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + honest Protected status/explanation + no Protect toggle, Build snapshots list (N of 3 kept + rows + Restore) + Export now/reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v4.13.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v4.13.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.7/v4.12+ storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup numbered flow (Storage Health 7 tiles overview → 1 On this device → 2 Backup & restore → 3 Browser storage & cleanup → 4 Install as an app → Danger zone) with advanced storage details collapsed until opened, 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + honest Protected status/explanation + no Protect toggle, Build snapshots list (N of 3 kept + rows + Restore) + Export now/reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v5.0.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v5.0.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -6762,7 +7349,7 @@ try {
       await page.waitForSelector('[data-auto-backup-optin]', { timeout: 8000 });
       const optin = page.locator('[data-auto-backup-optin]');
       const optinText = norm(await optin.innerText());
-      assert(/Turn on automatic backup\?/.test(optinText) && /One-time choice for this account on this device/.test(optinText) && /150 builds, 4 MB active, 16 MB total/.test(optinText) && (await optin.locator('button', { hasText: /^Turn on automatic backup$/ }).count()) === 1 && (await optin.locator('button', { hasText: /^Local-only$/ }).count()) === 1, `profile opt-in card defaults to Turn on automatic backup + Local-only: ${optinText.slice(0, 260)}`);
+      assert(/Turn on automatic backup\?/.test(optinText) && /One-time choice for this account on this device/.test(optinText) && /back up to the cloud after 5 minutes without edits \(or within 30 minutes of continuous editing\)/.test(optinText) && /150 builds, 4 MB active, 16 MB total/.test(optinText) && (await optin.locator('button', { hasText: /^Turn on automatic backup$/ }).count()) === 1 && (await optin.locator('button', { hasText: /^Local-only$/ }).count()) === 1, `profile opt-in card defaults to Turn on automatic backup + Local-only + 5-min/30-min cadence copy: ${optinText.slice(0, 320)}`);
       assert((await page.locator('.modal-card').count()) === 0, 'opt-in modal suppressed on /profile (inline card handles choice)');
       assert(backup.syncCalls.length === 1 && !backup.syncCalls[0].mutations && backup.builds.size === 0, `nothing uploads before opt-in choice: ${JSON.stringify(backup.syncCalls)}`);
       await optin.locator('button', { hasText: /^Local-only$/ }).click();
@@ -6814,7 +7401,7 @@ try {
       await page.waitForSelector('.modal-card .modal-title', { timeout: 8000 });
       const modalTitle = norm(await page.locator('.modal-card .modal-title').innerText());
       const modalText = norm(await page.locator('.modal-card').innerText());
-      assert(modalTitle === 'Turn on automatic backup?' && /One-time choice for this account on this device/.test(modalText) && /all 2 local builds/.test(modalText) && /150 builds, 4 MB active, 16 MB total/.test(modalText) && (await page.locator('.modal-card .modal-foot button', { hasText: /^Local-only$/ }).count()) === 1 && (await page.locator('.modal-card .modal-foot button', { hasText: /^Turn on automatic backup$/ }).count()) === 1, `one-time auto-backup opt-in modal defaults to Turn on automatic backup + Local-only: ${modalText.slice(0, 300)}`);
+      assert(modalTitle === 'Turn on automatic backup?' && /One-time choice for this account on this device/.test(modalText) && /all 2 local builds/.test(modalText) && /back up to the cloud after 5 minutes without edits \(or within 30 minutes of continuous editing\); use Sync now to upload immediately/.test(modalText) && /150 builds, 4 MB active, 16 MB total/.test(modalText) && (await page.locator('.modal-card .modal-foot button', { hasText: /^Local-only$/ }).count()) === 1 && (await page.locator('.modal-card .modal-foot button', { hasText: /^Turn on automatic backup$/ }).count()) === 1, `one-time auto-backup opt-in modal defaults to Turn on automatic backup + Local-only + 5-min/30-min cadence copy: ${modalText.slice(0, 380)}`);
       assert(backup.syncCalls.length === 1 && !backup.syncCalls[0].mutations && backup.builds.size === 0, `initial pull is read-only before opt-in: ${JSON.stringify(backup.syncCalls.map((c) => c.mutations || []))}`);
       const unsetState = await readCloudSyncState(page);
       assert(unsetState?.autoBackup === 'unset', 'autoBackup stays unset until choice');
@@ -6848,19 +7435,57 @@ try {
       const syncedState = await readCloudSyncState(page);
       assert(syncedState.builds[MAIN_BUILD.id]?.version === 1 && syncedState.builds[ALPHA_BUILD.id]?.version === 1 && backup.builds.size === 2 && backup.ops.length === 2 && syncedState.outbox.length === 0, `batched sync completes, uploads both builds and drains outbox: ${JSON.stringify({ versions: Object.values(syncedState.builds).map((e) => e.version), server: backup.builds.size, ops: backup.ops.length })}`);
       await page.waitForSelector('.account-page button', { hasText: 'Switch to local-only' });
-      // Edit triggers a new mutation sync -> 429 budget pause; local editing still saves.
+      await page.waitForFunction(() => /Cloud backup is up to date\./.test(document.querySelector('.account-actions .account-hint')?.textContent || '') && /Synced/.test(document.querySelector('.account-status-chip')?.textContent || ''), null, { timeout: 8000 });
+      const enabledProfileText = norm(await page.locator('.account-page').innerText());
+      assert(/Automatic backup on/i.test(enabledProfileText) && /Pending changes\s+0/i.test(enabledProfileText) && /Outbox\s+Empty/i.test(enabledProfileText) && /Cloud backup is up to date\./i.test(enabledProfileText), `Account shows Automatic backup on, Pending changes 0, Outbox Empty and up-to-date status: ${enabledProfileText.slice(0, 900)}`);
+      const timingTip = page.locator('[aria-label="Cloud backup timing"]');
+      assert((await timingTip.count()) === 1, 'Account Cloud build sync header exposes the Cloud backup timing InfoTip');
+      await timingTip.hover();
+      await page.waitForSelector('.info-tip-pop', { timeout: 4000 });
+      const timingTipText = norm(await page.locator('.info-tip-pop').last().innerText());
+      assert(/after 5 minutes without edits, or within 30 minutes while you keep editing/.test(timingTipText) && /use Sync now to upload immediately/.test(timingTipText) && /at most every 5 minutes/.test(timingTipText), `Account Cloud backup timing InfoTip explains 5-min idle / 30-min max / Sync now / pull cap: ${timingTipText}`);
+      await page.keyboard.press('Escape');
+      await page.mouse.move(700, 500);
+      await page.waitForTimeout(150);
+      // Edits wait for the delayed idle/max auto-push (no immediate sync); manual Sync now flushes -> 429 budget pause.
       await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
       await page.waitForSelector('.wb-head');
       await waitSaved(page);
+      const syncCallsBeforeEdit = backup.syncCalls.length;
       await page.locator('.wb-name-input').fill('Smoke Paused Edit');
       await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Paused Edit'`);
       await page.waitForFunction((key) => {
         const s = JSON.parse(localStorage.getItem(key) || 'null');
-        return s?.pause?.kind === 'budget' && s?.pause?.error === 'sync_budget_exceeded';
+        return !!s?.dirtySince && !!s?.lastEditAt && Array.isArray(s.outbox) && s.outbox.length === 0;
       }, CLOUD_SYNC_KEY, { timeout: 5000 });
+      await page.waitForTimeout(900);
+      const pendingEditState = await readCloudSyncState(page);
+      assert(backup.syncCalls.length === syncCallsBeforeEdit && pendingEditState.dirtySince && pendingEditState.lastEditAt && pendingEditState.outbox.length === 0, `edit waits for the 5-min idle/30-min max auto-push (no immediate sync call; dirty markers set, outbox empty): ${JSON.stringify({ calls: backup.syncCalls.length, dirtySince: pendingEditState.dirtySince, lastEditAt: pendingEditState.lastEditAt, outbox: pendingEditState.outbox.length })}`);
+      await gotoRoute(page, '/profile');
+      await page.waitForSelector('.account-page');
+      await page.waitForFunction(() => /1 change pending/.test(document.querySelector('.account-status-chip')?.textContent || ''), null, { timeout: 5000 });
+      const pendingProfile = await page.evaluate(() => ({
+        chip: (document.querySelector('.account-status-chip')?.textContent || '').trim(),
+        facts: Array.from(document.querySelectorAll('.account-facts > div')).map((d) => ({ k: (d.querySelector('dt')?.textContent || '').trim(), v: (d.querySelector('dd')?.textContent || '').trim() })),
+        hint: (document.querySelector('.account-actions .account-hint')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      }));
+      assert(pendingProfile.chip === '1 change pending' && pendingProfile.facts.some((f) => f.k === 'Pending changes' && f.v === '1') && pendingProfile.facts.some((f) => f.k === 'Outbox' && f.v === 'Empty') && pendingProfile.hint.includes('Cloud backup runs after 5 minutes without edits (or within 30 minutes of continuous editing); use Sync now to upload immediately.'), `Account shows 1 pending change + 5-min/30-min idle/max copy with manual Sync now hint: ${JSON.stringify(pendingProfile)}`);
+      const syncCallsBeforeFlush = backup.syncCalls.length;
+      await page.locator('.account-actions button', { hasText: 'Sync now' }).click();
+      await page.waitForFunction((key) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s?.pause?.kind === 'budget' && s?.pause?.error === 'sync_budget_exceeded';
+      }, CLOUD_SYNC_KEY, { timeout: 8000 });
       const pausedState = await readCloudSyncState(page);
+      const lastSyncBody = backup.syncCalls[backup.syncCalls.length - 1];
+      assert(backup.syncCalls.length === syncCallsBeforeFlush + 1 && Array.isArray(lastSyncBody?.mutations) && lastSyncBody.mutations.some((m) => m.op === 'put' && m.buildId === MAIN_BUILD.id && m.build?.name === 'Smoke Paused Edit'), `manual Sync now sends the pending build put immediately: ${JSON.stringify(lastSyncBody?.mutations?.map((m) => ({ op: m.op, id: m.buildId, name: m.build?.name })))}`);
       assert(pausedState.outbox.some((e) => e.buildId === MAIN_BUILD.id) && pausedState.pause.until > Date.now(), `429 sets budget pause with reset time and keeps the pending put in outbox: ${JSON.stringify(pausedState.pause)}`);
+      await page.waitForSelector('.account-alert[data-cloud-paused]', { timeout: 4000 });
+      assert(/auto-retry stops until the pause clears or you press Sync now/i.test(norm(await page.locator('.account-alert[data-cloud-paused]').innerText())), 'Account paused alert explains auto-retry stops until pause clears or Sync now is pressed');
       const syncCallsAtPause = backup.syncCalls.length;
+      await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
       await page.locator('.wb-name-input').fill('Smoke Paused Edit Local');
       await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Paused Edit Local'`);
       await page.waitForTimeout(1200);
@@ -6877,8 +7502,8 @@ try {
 
     // C) 503 cloud_backup_paused global pause keeps outbox + local saves working.
     {
-      const backup = createBackupMock();
       const future = smokeIso(900 * 1000);
+      const backup = createBackupMock({ global: { paused: true, resetsAt: future } });
       backup.onSync = async () => ({
         status: 503,
         body: {
@@ -6896,7 +7521,11 @@ try {
           [CLOUD_SYNC_KEY]: {
             version: 1, accountId: 'user_smoke', initialized: true, cursor: null, builds: {}, conflicts: {}, dismissed: {},
             failed: {}, uploadPromptPending: false, autoBackup: 'enabled', autoBackupDecidedAt: smokeIso(),
-            outbox: [], pause: null, usage: null, limits: null, global: null, daily: null, usageUpdatedAt: null, lastSyncedAt: null,
+            outbox: [{
+              clientMutationId: 'smoke-503-seed-put-1', op: 'put', buildId: MAIN_BUILD.id,
+              hash: '', title: MAIN_BUILD.name, createdAt: smokeIso(), source: 'manual',
+            }],
+            pause: null, usage: null, limits: null, global: null, daily: null, usageUpdatedAt: null, lastSyncedAt: null,
           },
         },
         apiMock: { enabled: true, backup },
@@ -6911,17 +7540,43 @@ try {
       }, CLOUD_SYNC_KEY, { timeout: 8000 });
       const state503 = await readCloudSyncState(page);
       const pausedText503 = norm(await page.locator('[data-cloud-health]').innerText());
-      assert(state503.pause.kind === 'paused' && state503.pause.until > Date.now() && /Cloud backup paused until .+Auto-retry stops until then; local saving keeps working\./.test(pausedText503) && /queued change/i.test(pausedText503), `503 global pause shows paused warning + queued outbox: ${pausedText503.slice(0, 400)}`);
+      assert(state503.pause.kind === 'paused' && state503.pause.until > Date.now() && state503.outbox.length === 1 && state503.outbox[0].buildId === MAIN_BUILD.id && /Cloud backup paused until .+Auto-retry stops until then; local saving keeps working\./.test(pausedText503) && /queued change/i.test(pausedText503) && /1 \/ 150 builds|0 \/ 150 builds/.test(pausedText503), `503 global pause shows paused warning + preserved persisted outbox on pull-only mount: ${pausedText503.slice(0, 400)}`);
+      // Manual Sync now clears the pause and retries immediately; 503 keeps the outbox intact.
       const syncCalls503 = backup.syncCalls.length;
+      await page.locator('.settings-cloud-sync').click();
+      const retryDeadline = Date.now() + 5000;
+      while (backup.syncCalls.length <= syncCalls503 && Date.now() < retryDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await page.waitForFunction((key) => {
+        const s = JSON.parse(localStorage.getItem(key) || 'null');
+        return s?.pause?.kind === 'paused' && s?.pause?.error === 'cloud_backup_paused' && s.outbox.length === 1 && document.querySelector('.settings-cloud-sync')?.disabled === false;
+      }, CLOUD_SYNC_KEY, { timeout: 5000 });
+      await page.waitForTimeout(150);
+      const state503Retry = await readCloudSyncState(page);
+      const syncCallsAfterRetry = backup.syncCalls.length;
+      assert(syncCallsAfterRetry === syncCalls503 + 1 && state503Retry.pause?.kind === 'paused' && state503Retry.outbox.length === 1, `manual Sync now retries despite 503 pause, re-pauses and keeps the persisted put: ${JSON.stringify({ callsBefore: syncCalls503, callsAfter: syncCallsAfterRetry, outbox: state503Retry.outbox.length })}`);
       await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
       await page.waitForSelector('.wb-head');
       await waitSaved(page);
       await page.locator('.wb-name-input').fill('Smoke Paused 503 Local');
       await waitStored(page, MAIN_BUILD.id, `b.name === 'Smoke Paused 503 Local'`);
       await page.waitForTimeout(1100);
-      assert(backup.syncCalls.length === syncCalls503 && (await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Paused 503 Local', '503 pause stops auto-retry while local edits keep saving');
+      assert(backup.syncCalls.length === syncCallsAfterRetry && (await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Paused 503 Local', '503 pause stops auto-retry while local edits keep saving');
       const state503After = await readCloudSyncState(page);
-      assert(state503After.pause?.kind === 'paused' && state503After.outbox.length >= 1, '503 pause/outbox persists in local state');
+      assert(state503After.pause?.kind === 'paused' && state503After.outbox.length === 1 && state503After.outbox[0].buildId === MAIN_BUILD.id, '503 pause/outbox persists in local state');
+      // Reload while paused: pause active skips background pull, pause/outbox/local save persist.
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForSelector('.wb-head');
+      await waitSaved(page);
+      await page.waitForTimeout(500);
+      const state503Reload = await readCloudSyncState(page);
+      assert(backup.syncCalls.length === syncCallsAfterRetry && state503Reload.pause?.kind === 'paused' && state503Reload.pause?.error === 'cloud_backup_paused' && state503Reload.outbox.length === 1 && (await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Paused 503 Local', `reload keeps the 503 pause + outbox, skips background pull and keeps the local edit: ${JSON.stringify({ calls: backup.syncCalls.length, pause: state503Reload.pause?.kind, outbox: state503Reload.outbox.length })}`);
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-cloud-health]');
+      await page.waitForSelector('[data-cloud-paused]', { timeout: 4000 });
+      const pausedReloadText = norm(await page.locator('[data-cloud-health]').innerText());
+      assert(/Paused/.test(pausedReloadText) && /queued change/i.test(pausedReloadText), `Storage Health still shows 503 pause + queued outbox after reload: ${pausedReloadText.slice(0, 260)}`);
       await context.close();
     }
 
@@ -7052,7 +7707,303 @@ try {
       await context.close();
     }
 
-    ok('Cloud backup v4.8: Profile auto-backup opt-in card default Turn on automatic backup / Local-only + one-time remembered; opt-in modal on non-profile (closing = Local-only, remembered, no uploads before choice); enabling uploads all builds in one batch with persisted clientMutationId outbox drained on success; 429 sync_budget_exceeded pauses sync (until reset, auto-retry stops) while local edits keep saving and Storage Health shows paused + queued outbox + 5 usage rows + daily credits; 503 cloud_backup_paused global pause keeps outbox + local saves; Account version history last 5/15-min coalesce/preview/restore + 409 conflict resend as v4 updates device; trash countdown/restore/purge forever; Usage & limits free-tier caps');
+    ok('Cloud backup v4.8/v5 cadence: Profile auto-backup opt-in card default Turn on automatic backup / Local-only + one-time remembered (5-min idle / 30-min max copy on card + modal); opt-in modal on non-profile (closing = Local-only, remembered, no uploads before choice); enabling uploads all builds in one batch with persisted clientMutationId outbox drained on success; Account shows Automatic backup on / Pending changes / Outbox Empty + Cloud backup timing InfoTip (5 min idle, 30 min max, Sync now, 5 min pull cap); edit sets dirty markers and waits for delayed auto-push (no immediate sync call, outbox empty) and Account shows 1 change pending + 5-min/30-min hint; manual Sync now flushes the pending put immediately -> 429 sync_budget_exceeded pauses sync (until reset, auto-retry stops) while local edits keep saving and Storage Health shows paused + queued outbox + 5 usage rows + daily credits; 503 cloud_backup_paused global pause seeds a persisted put outbox, pull-only mount pauses without losing it, manual Sync now retries/re-pauses, local saves keep working, reload keeps pause+outbox+local edit and skips background pull; Account version history last 5/15-min coalesce/preview/restore + 409 conflict resend as v4 updates device; trash countdown/restore/purge forever; Usage & limits free-tier caps');
+  }
+
+  // ---------------------------------------------------------------- Videos hub/watch/home/mobile (curated fallback + live mock + click-to-play + flag)
+  if (want('videos')) {
+    const SHOTS_DIR = process.env.SMOKE_V5_SHOTS || 'C:\\Windows\\Temp\\opencode\\v5-smoke-shots';
+    fs.mkdirSync(SHOTS_DIR, { recursive: true });
+    const CATEGORY_ORDER = ['guides', 'builds', 'runs', 'news', 'community'];
+    const CATEGORY_LABELS = {
+      guides: 'Guides',
+      builds: 'Builds & Combos',
+      runs: 'Runs & Boss Fights',
+      news: 'News & Trailers',
+      community: 'Community',
+    };
+    const categoryCounts = Object.fromEntries(CATEGORY_ORDER.map((cat) => [cat, VIDEOS.filter((v) => v.category === cat).length]));
+    const expectedHubCards = 1 + CATEGORY_ORDER.reduce((sum, cat) => sum + Math.min(4, categoryCounts[cat]), 0);
+    const waitHubReady = async (p) => {
+      await p.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 15000 });
+    };
+    const waitThumbs = async (p) => {
+      await p.waitForFunction(() => {
+        const imgs = Array.from(document.querySelectorAll('[data-video-thumb]'));
+        return imgs.length === 0 || imgs.every((img) => img.complete);
+      }, null, { timeout: 6000 }).catch(() => {});
+      await p.waitForTimeout(150);
+    };
+
+    const { context, page } = await newPage({ width: 1440, height: 1000 });
+    // Homepage Videos section (desktop screenshot) + All videos link → hub.
+    await gotoWelcome(page);
+    await page.waitForSelector('[data-home-videos][data-videos-state="ready"]', { timeout: 15000 });
+    await waitThumbs(page);
+    await page.locator('[data-home-videos]').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    await page.locator('[data-home-videos]').screenshot({ path: path.join(SHOTS_DIR, 'home-videos-desktop.png') });
+    await page.locator('[data-home-videos] .w-sec-link', { hasText: 'All videos' }).click();
+    await waitHubReady(page);
+    assert(new URL(page.url()).hash === '#/videos' && (await page.locator('[data-videos-hub]').count()) === 1, `homepage All videos link opens the #/videos hub: ${page.url()}`);
+    const hubNav = await page.locator('.topnav-link').evaluateAll((els) => els.map((a) => ({
+      label: a.getAttribute('aria-label'), href: a.getAttribute('href'), active: a.classList.contains('is-active'), current: a.getAttribute('aria-current'),
+    })));
+    assert(hubNav.length === 2 && hubNav.map((l) => l.label).join('|') === 'Builds|Codex' && hubNav.every((l) => !l.active && l.current == null && l.href !== '#/videos'), `Videos hub keeps the 2-link icon top nav with no primary active link: ${JSON.stringify(hubNav)}`);
+
+    const hubInfo = await page.evaluate(() => {
+      const hub = document.querySelector('[data-videos-hub]');
+      if (!hub) return null;
+      const txt = (sel) => (hub.querySelector(sel)?.textContent || '').replace(/\s+/g, ' ').trim();
+      const chips = Array.from(hub.querySelectorAll('[data-video-filter]')).map((a) => ({
+        id: a.getAttribute('data-video-filter'), text: (a.textContent || '').replace(/\s+/g, ' ').trim(),
+        href: a.getAttribute('href'), current: a.getAttribute('aria-current'),
+      }));
+      const shelves = Array.from(hub.querySelectorAll('[data-video-shelf]')).map((s) => ({
+        id: s.getAttribute('data-video-shelf'),
+        cards: s.querySelectorAll('[data-video-card]').length,
+        allHref: s.querySelector(`[data-video-shelf-all="${s.getAttribute('data-video-shelf')}"]`)?.getAttribute('href') ?? null,
+      }));
+      const featuredCard = hub.querySelector('[data-videos-featured] [data-video-card]');
+      return {
+        source: hub.getAttribute('data-videos-source'),
+        filter: hub.getAttribute('data-videos-filter'),
+        h1: txt('.videos-hero-title'),
+        kicker: txt('.videos-hero .obs-kicker'),
+        curator: txt('[data-videos-curator-note]'),
+        fallbackBadge: txt('[data-videos-fallback-badge]'),
+        fallbackNote: txt('[data-videos-fallback-note]'),
+        chips,
+        featuredCard: featuredCard?.getAttribute('data-video-card') ?? null,
+        featuredLink: featuredCard?.querySelector('[data-video-title-link]')?.getAttribute('href') ?? null,
+        shelves,
+        cards: hub.querySelectorAll('[data-video-card]').length,
+        idlePlayers: hub.querySelectorAll('[data-video-player][data-playing="false"]').length,
+        iframes: hub.querySelectorAll('[data-video-iframe]').length,
+        official: Array.from(hub.querySelectorAll('[data-video-official]')).map((el) => ({
+          id: el.closest('[data-video-card]')?.getAttribute('data-video-card') ?? null,
+          text: (el.textContent || '').trim(),
+        })),
+        scrollW: hub.scrollWidth,
+        clientW: hub.clientWidth,
+      };
+    });
+    const expectedChipTotal = VIDEOS.length;
+    assert(hubInfo && hubInfo.source === 'fallback' && hubInfo.filter === 'all' && hubInfo.h1 === 'Videos' && hubInfo.kicker === 'Community videos' && /Curated from the Siralim Ultimate community on YouTube/.test(hubInfo.curator), `Videos hub fallback renders hero + curator note: ${JSON.stringify(hubInfo && { source: hubInfo.source, h1: hubInfo.h1, kicker: hubInfo.kicker, curator: hubInfo.curator })}`);
+    assert(hubInfo.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(hubInfo.fallbackNote) && /live video feed unavailable/.test(hubInfo.fallbackNote) && /bundled with Atlas/.test(hubInfo.fallbackNote), `Videos hub shows honest Curated fallback badge/note when live feed 404s: ${JSON.stringify({ badge: hubInfo.fallbackBadge, note: hubInfo.fallbackNote })}`);
+    assert(expectedChipTotal === 18 && hubInfo.chips.length === 6 && hubInfo.chips[0].id === 'all' && hubInfo.chips[0].text === `All ${expectedChipTotal}` && hubInfo.chips[0].href === '#/videos' && hubInfo.chips[0].current === 'true' && hubInfo.chips.slice(1).every((c, i) => c.id === CATEGORY_ORDER[i] && c.text === `${CATEGORY_LABELS[CATEGORY_ORDER[i]]} ${categoryCounts[CATEGORY_ORDER[i]]}` && c.href === `#/videos?category=${CATEGORY_ORDER[i]}` && c.current == null), `Videos hub renders All + 5 category chips with ?category= deep links and real counts: ${JSON.stringify(hubInfo.chips)}`);
+    assert(hubInfo.featuredCard === '_gx5SrYApG8' && hubInfo.featuredLink === '#/videos/watch/_gx5SrYApG8', `Videos hub featured card is newest Stealthygolem video _gx5SrYApG8: ${JSON.stringify({ id: hubInfo.featuredCard, link: hubInfo.featuredLink })}`);
+    assert(hubInfo.shelves.length === 5 && hubInfo.shelves.map((s) => s.id).join('|') === CATEGORY_ORDER.join('|') && hubInfo.shelves.every((s) => s.cards === Math.min(4, categoryCounts[s.id]) && s.allHref === `#/videos?category=${s.id}`) && hubInfo.cards === expectedHubCards, `Videos hub renders 5 category shelves (≤4 cards each) with All shelf links + ${expectedHubCards} cards: ${JSON.stringify(hubInfo.shelves)}`);
+    assert(hubInfo.official.length === 1 && hubInfo.official[0].id === '-z_JTU3t0Ws' && hubInfo.official[0].text === 'Official', `Official trailer card carries the Official badge: ${JSON.stringify(hubInfo.official)}`);
+    assert(hubInfo.iframes === 0 && hubInfo.idlePlayers === hubInfo.cards && hubInfo.scrollW <= hubInfo.clientW + 1, `Videos hub starts with click-to-play posters (no iframes) and no horizontal overflow: ${JSON.stringify({ iframes: hubInfo.iframes, idle: hubInfo.idlePlayers, cards: hubInfo.cards })}`);
+    await assertNoOverflow(page, 'Videos hub desktop');
+    await assertFontFloor(page, 'Videos hub desktop');
+    await assertNoNativeTitles(page, 'Videos hub desktop');
+    await assertNoStaleCopy(page, 'Videos hub desktop');
+    assertNoBannedVisible(await visibleTextExcluding(page, ['[data-videos-hub] [data-video-card]']), 'Videos hub');
+    await waitThumbs(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'videos-hub-desktop.png'), fullPage: true });
+    // Next-click play check on the hub while in all view (results list, no navigation).
+    const firstHubCard = page.locator('[data-videos-hub] [data-video-card]').first();
+    const firstHubId = await firstHubCard.getAttribute('data-video-card');
+    await firstHubCard.locator('[data-video-play]').click();
+    await firstHubCard.locator('[data-video-iframe]').waitFor({ timeout: 4000 });
+    const hubIframeInfo = await firstHubCard.evaluate((card) => ({
+      playing: card.getAttribute('data-video-playing'),
+      src: card.querySelector('[data-video-iframe]')?.getAttribute('src') || '',
+    }));
+    assert(hubIframeInfo.playing === 'true' && new RegExp(`^https://www\\.youtube-nocookie\\.com/embed/${firstHubId}`).test(hubIframeInfo.src) && (await page.locator('[data-videos-hub] [data-video-iframe]').count()) === 1, `Hub card play swaps in a single inline youtube-nocookie iframe: ${JSON.stringify({ firstHubId, ...hubIframeInfo })}`);
+
+    // Category chip guides → filtered shelf + deep link news.
+    await page.locator('[data-video-filter="guides"]').click();
+    await page.waitForSelector('[data-videos-hub][data-videos-filter="guides"]');
+    const guidesFilter = await page.evaluate(() => {
+      const hub = document.querySelector('[data-videos-hub]');
+      return {
+        hash: new URL(location.href).hash,
+        featured: hub.querySelectorAll('[data-videos-featured]').length,
+        shelves: Array.from(hub.querySelectorAll('[data-video-shelf]')).map((s) => s.getAttribute('data-video-shelf')),
+        cards: Array.from(hub.querySelectorAll('[data-videos-results] [data-video-card]')).map((c) => c.getAttribute('data-video-card')),
+        allCurrent: hub.querySelector('[data-video-filter="all"]')?.getAttribute('aria-current'),
+        guidesCurrent: hub.querySelector('[data-video-filter="guides"]')?.getAttribute('aria-current'),
+        showAll: hub.querySelector('[data-videos-show-all]')?.getAttribute('href'),
+      };
+    });
+    assert(guidesFilter.hash === '#/videos?category=guides' && guidesFilter.featured === 0 && guidesFilter.shelves.join('|') === 'guides' && guidesFilter.cards.length === categoryCounts.guides && guidesFilter.allCurrent == null && guidesFilter.guidesCurrent === 'true' && guidesFilter.showAll === '#/videos', `Videos category chip filters to one shelf (no featured) with ?category=guides deep link: ${JSON.stringify(guidesFilter)}`);
+    await gotoRouteFresh(page, '/videos?category=news');
+    await waitHubReady(page);
+    await page.waitForSelector('[data-videos-hub][data-videos-filter="news"] [data-video-card="-z_JTU3t0Ws"]');
+    const newsFilter = await page.evaluate(() => {
+      const hub = document.querySelector('[data-videos-hub]');
+      const trailer = hub.querySelector('[data-video-card="-z_JTU3t0Ws"]');
+      return {
+        shelves: Array.from(hub.querySelectorAll('[data-video-shelf]')).map((s) => s.getAttribute('data-video-shelf')),
+        cards: Array.from(hub.querySelectorAll('[data-videos-results] [data-video-card]')).map((c) => c.getAttribute('data-video-card')),
+        official: (trailer?.querySelector('[data-video-official]')?.textContent || '').trim(),
+        newsCurrent: hub.querySelector('[data-video-filter="news"]')?.getAttribute('aria-current'),
+        featured: hub.querySelectorAll('[data-videos-featured]').length,
+        iframes: hub.querySelectorAll('[data-video-iframe]').length,
+      };
+    });
+    assert(newsFilter.shelves.join('|') === 'news' && newsFilter.cards.length === categoryCounts.news && newsFilter.official === 'Official' && newsFilter.newsCurrent === 'true' && newsFilter.featured === 0 && newsFilter.iframes === 0, `Videos ?category=news deep link renders news shelf with Official trailer badge and no iframes: ${JSON.stringify(newsFilter)}`);
+    // Click play on trailer card, then title link → watch route.
+    const trailerCard = page.locator('[data-video-card="-z_JTU3t0Ws"]');
+    await trailerCard.locator('[data-video-play]').click();
+    await trailerCard.locator('[data-video-iframe]').waitFor({ timeout: 4000 });
+    const trailerCardSrc = await trailerCard.locator('[data-video-iframe]').getAttribute('src');
+    assert(/^https:\/\/www\.youtube-nocookie\.com\/embed\/-z_JTU3t0Ws/.test(trailerCardSrc || '') && (await trailerCard.getAttribute('data-video-playing')) === 'true', `Trailer card inline player uses youtube-nocookie embed: ${trailerCardSrc}`);
+    await trailerCard.locator('[data-video-title-link]').click();
+    await page.waitForSelector('[data-video-watch][data-video-watch-state="ready"][data-video-watch-id="-z_JTU3t0Ws"]', { timeout: 10000 });
+
+    // Watch page: metadata, Official badge, related, signed-out flag InfoTip, click-to-play.
+    await waitThumbs(page);
+    const watchInfo = await page.evaluate(() => {
+      const root = document.querySelector('[data-video-watch]');
+      if (!root) return null;
+      const txt = (sel) => (root.querySelector(sel)?.textContent || '').replace(/\s+/g, ' ').trim();
+      const attr = (sel, name) => root.querySelector(sel)?.getAttribute(name) ?? null;
+      const catLink = root.querySelector('[data-video-category]');
+      const creator = root.querySelector('[data-video-creator]');
+      const yt = root.querySelector('[data-video-youtube-link]');
+      const flagBtn = root.querySelector('[data-video-flag-btn]');
+      return {
+        source: root.getAttribute('data-videos-source'),
+        fallbackBadge: txt('[data-videos-fallback-badge]'),
+        title: txt('.video-watch-title'),
+        categoryText: (catLink?.textContent || '').trim(),
+        categoryHref: catLink?.getAttribute('href') ?? null,
+        official: txt('[data-video-official]'),
+        creator: (creator?.textContent || '').trim(),
+        creatorHref: creator?.getAttribute('href') ?? null,
+        date: txt('[data-video-date]'),
+        duration: txt('.video-watch-meta [data-video-duration]'),
+        desc: txt('[data-video-description]'),
+        tags: Array.from(root.querySelectorAll('[data-video-tag]')).map((li) => (li.textContent || '').trim()),
+        ytHref: yt?.getAttribute('href') ?? null,
+        ytTarget: yt?.getAttribute('target') ?? null,
+        ytRel: yt?.getAttribute('rel') ?? null,
+        flagState: root.querySelector('[data-video-flag]')?.getAttribute('data-video-flag') ?? null,
+        flagBtnText: (flagBtn?.textContent || '').replace(/\s+/g, ' ').trim(),
+        flagDisabled: flagBtn ? flagBtn.disabled === true : null,
+        flagForm: root.querySelectorAll('[data-video-flag-form]').length,
+        flagTip: attr('.video-flag .info-tip-trigger', 'aria-label'),
+        relatedCards: Array.from(root.querySelectorAll('[data-video-related] [data-video-card]')).map((c) => ({ id: c.getAttribute('data-video-card'), cat: c.getAttribute('data-video-category') })),
+        relatedAllHref: attr('[data-video-related-all]', 'href'),
+        playerPlaying: attr('[data-video-player]', 'data-playing'),
+        iframes: root.querySelectorAll('[data-video-iframe]').length,
+        backHref: attr('[data-video-back]', 'href'),
+      };
+    });
+    assert(watchInfo && watchInfo.title === 'Siralim Ultimate Trailer' && watchInfo.categoryText === 'News & Trailers' && watchInfo.categoryHref === '#/videos?category=news' && watchInfo.official === 'Official' && watchInfo.creator === 'Thylacine Studios' && watchInfo.creatorHref === 'https://www.youtube.com/@ThylacineStudios', `Watch page renders trailer title, category link, Official badge and creator link: ${JSON.stringify(watchInfo && { title: watchInfo.title, cat: watchInfo.categoryText, official: watchInfo.official, creator: watchInfo.creator })}`);
+    assert(watchInfo.date === 'Mar 4, 2021' && watchInfo.duration === '3:26' && /Official Siralim Ultimate trailer/.test(watchInfo.desc) && watchInfo.tags.length === 4 && ['Official', 'Trailer', 'Thylacine Studios', 'Release'].every((tag) => watchInfo.tags.includes(tag)) && watchInfo.ytHref === 'https://www.youtube.com/watch?v=-z_JTU3t0Ws' && watchInfo.ytTarget === '_blank' && /noopener/.test(watchInfo.ytRel || ''), `Watch page metadata/date/duration/tags + Open on YouTube link: ${JSON.stringify({ date: watchInfo.date, duration: watchInfo.duration, tags: watchInfo.tags, yt: watchInfo.ytHref })}`);
+    assert(watchInfo.source === 'fallback' && watchInfo.fallbackBadge === 'Curated fallback' && watchInfo.backHref === '#/videos' && watchInfo.relatedCards.length === categoryCounts.news - 1 && watchInfo.relatedCards.every((v) => v.id !== '-z_JTU3t0Ws' && v.cat === 'news') && watchInfo.relatedAllHref === '#/videos?category=news', `Watch page fallback badge, Back link and related same-category videos: ${JSON.stringify({ badge: watchInfo.fallbackBadge, related: watchInfo.relatedCards, back: watchInfo.backHref })}`);
+    assert(watchInfo.flagState === 'signed-out' && watchInfo.flagDisabled === true && watchInfo.flagBtnText === 'Flag this video' && watchInfo.flagForm === 0 && watchInfo.flagTip === 'Why can\'t I flag this video?', `Signed-out watch page disables Flag this video + exposes InfoTip trigger, no form: ${JSON.stringify({ state: watchInfo.flagState, disabled: watchInfo.flagDisabled, text: watchInfo.flagBtnText, tip: watchInfo.flagTip })}`);
+    await page.locator('[aria-label="Why can\'t I flag this video?"]').hover();
+    await page.waitForSelector('.info-tip-pop', { timeout: 4000 });
+    const flagTipText = norm(await page.locator('.info-tip-pop').last().innerText());
+    assert(/Sign in to flag a video for review\./.test(flagTipText), `Flag InfoTip explains sign-in requirement: ${flagTipText}`);
+    await page.keyboard.press('Escape');
+    await page.mouse.move(700, 500);
+    await page.waitForTimeout(200);
+    assert(watchInfo.playerPlaying === 'false' && watchInfo.iframes === 0, `Watch page renders click-to-play poster with NO iframe on load: ${JSON.stringify({ playing: watchInfo.playerPlaying, iframes: watchInfo.iframes })}`);
+    await assertNoOverflow(page, 'Video watch desktop');
+    await assertFontFloor(page, 'Video watch desktop');
+    await assertNoNativeTitles(page, 'Video watch desktop');
+    await assertNoStaleCopy(page, 'Video watch desktop');
+    assertNoBannedVisible(await visibleTextExcluding(page, ['.video-watch-head', '.video-watch-desc', '.video-tags', '[data-video-related] [data-video-card]']), 'Video watch');
+    await waitThumbs(page);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'videos-watch-desktop.png'), fullPage: true });
+    await page.locator('.video-watch-player [data-video-play]').click();
+    await page.waitForSelector('[data-video-watch] [data-video-iframe]', { timeout: 4000 });
+    const watchIframe = await page.evaluate(() => {
+      const root = document.querySelector('[data-video-watch]');
+      return {
+        playing: root.querySelector('[data-video-player]')?.getAttribute('data-playing'),
+        src: root.querySelector('[data-video-iframe]')?.getAttribute('src') || '',
+        count: root.querySelectorAll('[data-video-iframe]').length,
+      };
+    });
+    assert(watchIframe.playing === 'true' && /^https:\/\/www\.youtube-nocookie\.com\/embed\/-z_JTU3t0Ws/.test(watchIframe.src) && watchIframe.count === 1, `Watch page play swaps in inline youtube-nocookie iframe: ${JSON.stringify(watchIframe)}`);
+    // Back link + not-found + unknown subroute redirect.
+    await page.locator('[data-video-back]').click();
+    await waitHubReady(page);
+    assert(new URL(page.url()).hash === '#/videos', 'Watch Back / All videos link returns to the videos hub');
+    await gotoRouteFresh(page, '/videos/watch/zzzzzzzzzzz');
+    await page.waitForSelector('[data-video-watch][data-video-watch-state="not-found"]', { timeout: 10000 });
+    const notFound = await page.evaluate(() => ({
+      title: (document.querySelector('[data-video-watch] .videos-state-title')?.textContent || '').trim(),
+      text: (document.querySelector('[data-video-watch]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      backHref: document.querySelector('[data-video-notfound-back]')?.getAttribute('href') ?? null,
+    }));
+    assert(notFound.title === 'Video not found' && notFound.backHref === '#/videos' && /isn't in the curated Atlas collection/.test(notFound.text), `Unknown video id shows not-found state with Back to all videos: ${JSON.stringify(notFound).slice(0, 220)}`);
+    await page.locator('[data-video-notfound-back]').click();
+    await waitHubReady(page);
+    assert(new URL(page.url()).hash === '#/videos', '/videos not-found Back returns to all videos');
+    await gotoRouteFresh(page, '/videos/not-a-route');
+    await page.waitForSelector('[data-welcome-home]', { timeout: 10000 });
+    assert(new URL(page.url()).hash === '#/', `unknown /videos/* subroute redirects to the welcome home: ${page.url()}`);
+    await context.close();
+
+    // Mobile 390 hub: no overflow, wrapped chips, cards fit, fallback badge, screenshot.
+    {
+      const { context: mctx, page: mp } = await newPage({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+      await gotoRoute(mp, '/videos');
+      await waitHubReady(mp);
+      await waitThumbs(mp);
+      await mp.waitForTimeout(300);
+      const mobileHub = await mp.evaluate(() => {
+        const hub = document.querySelector('[data-videos-hub]');
+        const filters = hub?.querySelector('.videos-filters');
+        const cards = Array.from(hub?.querySelectorAll('[data-video-card]') || []).map((c) => {
+          const r = c.getBoundingClientRect();
+          return { left: Math.round(r.left), right: Math.round(r.right), w: Math.round(r.width) };
+        });
+        return {
+          title: (hub?.querySelector('.videos-hero-title')?.textContent || '').trim(),
+          chips: hub?.querySelectorAll('[data-video-filter]').length || 0,
+          filtersW: filters ? Math.round(filters.getBoundingClientRect().width) : 0,
+          filtersScrollW: filters?.scrollWidth || 0,
+          filtersClientW: filters?.clientWidth || 0,
+          cards: cards.length,
+          minLeft: cards.length ? Math.min(...cards.map((c) => c.left)) : 0,
+          maxRight: cards.length ? Math.max(...cards.map((c) => c.right)) : 0,
+          vw: window.innerWidth,
+          fallback: (hub?.querySelector('[data-videos-fallback-badge]')?.textContent || '').trim(),
+          iframes: hub?.querySelectorAll('[data-video-iframe]').length || 0,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      assert(mobileHub.title === 'Videos' && mobileHub.chips === 6 && mobileHub.fallback === 'Curated fallback' && mobileHub.cards === expectedHubCards && mobileHub.filtersScrollW <= mobileHub.filtersClientW + 1 && mobileHub.minLeft >= 0 && mobileHub.maxRight <= mobileHub.vw && mobileHub.overflow <= 0 && mobileHub.iframes === 0, `390px Videos hub wraps chips, fits all cards, shows fallback badge and no iframes/overflow: ${JSON.stringify(mobileHub)}`);
+      await assertNoOverflow(mp, 'Videos hub mobile');
+      await assertFontFloor(mp, 'Videos hub mobile');
+      await assertNoNativeTitles(mp, 'Videos hub mobile');
+      await assertNoStaleCopy(mp, 'Videos hub mobile');
+      assertNoBannedVisible(await visibleTextExcluding(mp, ['[data-videos-hub] [data-video-card]']), 'Videos hub mobile');
+      await mp.screenshot({ path: path.join(SHOTS_DIR, 'videos-hub-mobile-390.png'), fullPage: true });
+      await mctx.close();
+    }
+
+    // Live catalog mock: GET /v1/videos populates hub with source=live and no fallback badge.
+    {
+      const liveVideo = VIDEOS[0];
+      const liveApi = { videos: [liveVideo] };
+      const { context: lctx, page: lp } = await newPage({ width: 1440, height: 1000 }, { apiMock: liveApi });
+      await gotoRoute(lp, '/videos');
+      await lp.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 10000 });
+      const liveHub = await lp.evaluate(() => {
+        const hub = document.querySelector('[data-videos-hub]');
+        return {
+          source: hub?.getAttribute('data-videos-source'),
+          fallback: hub?.querySelectorAll('[data-videos-fallback-badge], [data-videos-fallback-note]').length || 0,
+          cards: hub?.querySelectorAll('[data-video-card]').length || 0,
+          featured: hub?.querySelector('[data-videos-featured] [data-video-card]')?.getAttribute('data-video-card') ?? null,
+        };
+      });
+      assert(liveHub.source === 'live' && liveHub.fallback === 0 && liveHub.cards === 2 && liveHub.featured === liveVideo.id && liveApi.calls.includes('GET /v1/videos'), `Mock /v1/videos live catalog renders source=live without fallback badges (featured + shelf card): ${JSON.stringify({ ...liveHub, calls: liveApi.calls })}`);
+      await lctx.close();
+    }
+
+    ok(`Videos v5: homepage Videos section between Community and Codex (Videos kicker / Community videos / All videos → #/videos, honest Curated fallback badge+note, curated note, featured newest _gx5SrYApG8, 3 shelves guides/builds/runs with ≤4 cards, click-to-play youtube-nocookie iframe only after play), #/videos hub (hero/curator note, All + 5 category chips with counts + ?category= deep links, featured newest, 5 shelves / 18 videos, Official trailer badge, click-to-play card, category filter guides + deep link news, no iframes on load, fallback source), watch page #/videos/watch/:id (player click-to-play youtube-nocookie, metadata/date/duration/tags, Official badge, creator + Open on YouTube links, related same-category, Back link, signed-out disabled Flag + InfoTip, not-found state, unknown subroute redirect), 390px hub no overflow/wrapped chips/fits cards, live /v1/videos mock source=live; screenshots in ${SHOTS_DIR}`);
   }
 
   // ---------------------------------------------------------------- Shell: palette tabs/counts/settings jumps, redirects, workspace bar, footer pinned
@@ -8309,6 +9260,7 @@ try {
     const { context, page } = await newPage({ width: 390, height: 844 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD, BETA_BUILD], apiMock: { enabled: false } });
     await gotoWelcome(page);
     await page.waitForSelector('[data-welcome-hero]');
+    await page.waitForSelector('[data-home-videos][data-videos-state="ready"]', { timeout: 15000 });
     await page.waitForTimeout(450);
     await assertNoOverflow(page, 'mobile welcome home');
     assert((await page.locator('[data-welcome-home]').count()) === 1 && (await page.locator('[data-hero-dot]').count()) === 5 && (await page.locator('.mobile-nav-link').evaluateAll((els) => els.map((a) => a.getAttribute('aria-label')))).join('|') === 'Builds|Codex' && (await page.locator('[data-quick-action]').count()) === 4, '390px welcome home renders hero dots, Your Atlas quick actions and Builds/Codex mobile nav (no Home)');
@@ -8899,6 +9851,7 @@ try {
       [`/build/${MAIN_BUILD.id}/submit`, 'Submit', 450],
       ['/settings?section=storage', 'Settings', 400],
       ['/profile', 'Profile', 400],
+      ['/videos', 'Videos', 600],
     ]) {
       await gotoRoute(page, route);
       await page.waitForTimeout(wait);

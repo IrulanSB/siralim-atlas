@@ -48,15 +48,34 @@ import {
 import type { CacheStorage } from './iruApi';
 import { normalizePersonalityId } from './personality';
 import type { Build, PartySlot } from './types';
+import {
+  getDefaultBroadcastFactory,
+  getDefaultLockManager,
+  type BroadcastChannelLike,
+  type BuildsBroadcastFactory,
+  type LockManagerLike,
+} from './buildsSync';
 
 /** Stored under the `siralim-atlas.iru.*` namespace so it is excluded from backups. */
 export const CLOUD_SYNC_STORAGE_KEY = 'siralim-atlas.iru.cloudSync.v1';
 export const CLOUD_SYNC_STATE_VERSION = 1 as const;
+/** Legacy pre-v4.14 edit debounce; edits now schedule a delayed idle/max-wait auto push. */
 export const SYNC_DEBOUNCE_MS = 700;
+/** Auto-backup push after 5 minutes without another local edit. */
+export const AUTO_PUSH_IDLE_MS = 300_000;
+/** Auto-backup push at most 30 minutes after the first unsynced edit in a burst. */
+export const AUTO_PUSH_MAX_WAIT_MS = 1_800_000;
+/** Background pull-only refreshes are rate-limited to once every 5 minutes. */
+export const PULL_MIN_INTERVAL_MS = 300_000;
+export const CLOUD_SYNC_LOCK_NAME = 'siralim-atlas-cloud-sync';
+export const CLOUD_SYNC_CHANNEL_NAME = 'siralim-atlas-cloud-sync';
 export const AUTO_RETRY_MS = 15000;
 export const AUTO_RETRY_MAX_MS = 60000;
 export const MAX_SYNC_BATCH = 10;
 export const MAX_SYNC_BODY_BYTES = 2 * 1024 * 1024;
+
+/** One sync pass mode: full (enqueue + push + pull), pull-only (no enqueue/mutations), or outbox replay only. */
+export type CloudSyncMode = 'full' | 'pull' | 'outbox';
 export const CLOUD_BUILD_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 export const CLIENT_MUTATION_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
@@ -150,6 +169,12 @@ export interface CloudSyncState {
   daily: BackupDailyStatus | null;
   usageUpdatedAt: string | null;
   lastSyncedAt: string | null;
+  /** First unsynced local edit in the current dirty burst (persisted auto-push anchor). */
+  dirtySince: string | null;
+  /** Most recent unsynced local edit (persisted auto-push trailing-idle anchor). */
+  lastEditAt: string | null;
+  /** Last background/manual sync attempt (pull rate-limit anchor). */
+  lastPullAt: string | null;
 }
 
 export interface PendingChanges {
@@ -224,6 +249,9 @@ export function createEmptyCloudSyncState(accountId: string | null = null): Clou
     daily: null,
     usageUpdatedAt: null,
     lastSyncedAt: null,
+    dirtySince: null,
+    lastEditAt: null,
+    lastPullAt: null,
   };
 }
 
@@ -308,6 +336,9 @@ export function normalizeCloudSyncState(raw: unknown, accountId: string | null =
   state.cursor = typeof raw.cursor === 'string' && raw.cursor ? raw.cursor : null;
   state.uploadPromptPending = raw.uploadPromptPending === true;
   state.lastSyncedAt = typeof raw.lastSyncedAt === 'string' && raw.lastSyncedAt ? raw.lastSyncedAt : null;
+  state.dirtySince = typeof raw.dirtySince === 'string' && raw.dirtySince ? raw.dirtySince : null;
+  state.lastEditAt = typeof raw.lastEditAt === 'string' && raw.lastEditAt ? raw.lastEditAt : null;
+  state.lastPullAt = typeof raw.lastPullAt === 'string' && raw.lastPullAt ? raw.lastPullAt : null;
   state.autoBackupDecidedAt = typeof raw.autoBackupDecidedAt === 'string' && raw.autoBackupDecidedAt ? raw.autoBackupDecidedAt : null;
   if (isRecord(raw.builds)) {
     for (const [id, entry] of Object.entries(raw.builds)) {
@@ -412,6 +443,301 @@ export function saveCloudSyncState(
 export function ensureSyncStateForAccount(state: CloudSyncState, accountId: string): CloudSyncState {
   if (state.accountId === accountId) return state;
   return createEmptyCloudSyncState(accountId);
+}
+
+// ---------------------------------------------------------------------------
+// Auto-push schedule, pull rate limit, locks and cross-tab coordination
+// ---------------------------------------------------------------------------
+
+export interface CloudSyncSchedule {
+  dirtySince: string | null;
+  lastEditAt: string | null;
+  lastPullAt: string | null;
+}
+
+export function scheduleFromState(state: CloudSyncState): CloudSyncSchedule {
+  return { dirtySince: state.dirtySince, lastEditAt: state.lastEditAt, lastPullAt: state.lastPullAt };
+}
+
+export function applyScheduleToState(state: CloudSyncState, schedule: CloudSyncSchedule): CloudSyncState {
+  if (state.dirtySince === schedule.dirtySince && state.lastEditAt === schedule.lastEditAt && state.lastPullAt === schedule.lastPullAt) {
+    return state;
+  }
+  return {
+    ...state,
+    dirtySince: schedule.dirtySince,
+    lastEditAt: schedule.lastEditAt,
+    lastPullAt: schedule.lastPullAt,
+  };
+}
+
+function parseIsoMs(value: string | null | undefined): number | null {
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function laterIso(a: string | null, b: string | null): string | null {
+  const am = parseIsoMs(a);
+  const bm = parseIsoMs(b);
+  if (am === null) return bm === null ? null : b;
+  if (bm === null) return a;
+  return bm > am ? b : a;
+}
+
+function earlierIso(a: string | null, b: string | null): string | null {
+  const am = parseIsoMs(a);
+  const bm = parseIsoMs(b);
+  if (am === null) return bm === null ? null : b;
+  if (bm === null) return a;
+  return am < bm ? a : b;
+}
+
+/** Merges persisted/in-memory schedule markers across tabs (earliest dirty anchor, newest edit/pull). */
+export function mergeCloudSyncSchedule(a: CloudSyncSchedule, b: CloudSyncSchedule): CloudSyncSchedule {
+  const lastPullAt = laterIso(a.lastPullAt, b.lastPullAt);
+  const lastEditAt = laterIso(a.lastEditAt, b.lastEditAt);
+  const dirtySince = earlierIso(a.dirtySince, b.dirtySince);
+  if (lastEditAt === null) return { dirtySince: null, lastEditAt: null, lastPullAt };
+  return { dirtySince: dirtySince ?? lastEditAt, lastEditAt, lastPullAt };
+}
+
+/** Marks an unsynced local change: anchors the burst on the first edit and refreshes the idle clock. */
+export function markDirtyState(state: CloudSyncState, now: number = Date.now()): CloudSyncState {
+  const iso = new Date(now).toISOString();
+  return { ...state, dirtySince: state.dirtySince ?? iso, lastEditAt: iso };
+}
+
+export function clearDirtyState(state: CloudSyncState): CloudSyncState {
+  if (state.dirtySince === null && state.lastEditAt === null) return state;
+  return { ...state, dirtySince: null, lastEditAt: null };
+}
+
+/** Re-anchors remaining unsynced edits after a push (edits made during an in-flight sync). */
+export function reanchorDirtyState(state: CloudSyncState, atMs: number = Date.now()): CloudSyncState {
+  const iso = new Date(atMs).toISOString();
+  return { ...state, dirtySince: iso, lastEditAt: iso };
+}
+
+/**
+ * Next auto-push time: `last edit + 5 min` trailing idle, capped at `first edit in burst + 30 min`
+ * so continuous editing still backs up within 30 minutes.
+ */
+export function computeAutoPushDueAt(
+  dirtySince: string | null | undefined,
+  lastEditAt: string | null | undefined,
+): number | null {
+  const editMs = parseIsoMs(lastEditAt);
+  const sinceMs = parseIsoMs(dirtySince);
+  if (editMs === null && sinceMs === null) return null;
+  const lastEdit = editMs ?? sinceMs!;
+  const firstEdit = sinceMs ?? editMs!;
+  return Math.min(lastEdit + AUTO_PUSH_IDLE_MS, firstEdit + AUTO_PUSH_MAX_WAIT_MS);
+}
+
+export function computeAutoPushDelayMs(
+  dirtySince: string | null | undefined,
+  lastEditAt: string | null | undefined,
+  now: number = Date.now(),
+): number | null {
+  const due = computeAutoPushDueAt(dirtySince, lastEditAt);
+  if (due === null) return null;
+  return Math.max(0, due - now);
+}
+
+/** Latest persisted sync activity used by the 5-minute background pull rate limit. */
+export function latestSyncActivityMs(state: Pick<CloudSyncState, 'lastSyncedAt' | 'lastPullAt'>): number | null {
+  const synced = parseIsoMs(state.lastSyncedAt);
+  const pulled = parseIsoMs(state.lastPullAt);
+  if (synced === null) return pulled;
+  if (pulled === null) return synced;
+  return Math.max(synced, pulled);
+}
+
+/** True when at least 5 minutes passed since the last pull/sync attempt. */
+export function isPullDue(state: CloudSyncState, now: number = Date.now()): boolean {
+  const latest = latestSyncActivityMs(state);
+  if (latest === null) return true;
+  return now - latest >= PULL_MIN_INTERVAL_MS;
+}
+
+/** Background triggers (mount/visibility/online/pause expiry) only do rate-limited pull-only. */
+export function shouldBackgroundPull(state: CloudSyncState | null | undefined, now: number = Date.now()): boolean {
+  if (!state) return false;
+  if (isPauseActive(state.pause, now)) return false;
+  if (state.autoBackup === 'local_only') return false;
+  if (state.autoBackup === 'unset' && state.initialized) return false;
+  return isPullDue(state, now);
+}
+
+export interface AutoPushTimerHost {
+  now?: () => number;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+}
+
+/** Timer wrapper used by CloudSyncProvider; exported so fake timers can test idle/max-wait schedule. */
+export class CloudAutoPushTimer {
+  private handle: unknown = null;
+  private readonly now: () => number;
+  private readonly setTimer: (fn: () => void, ms: number) => unknown;
+  private readonly clearTimer: (handle: unknown) => void;
+
+  constructor(host: AutoPushTimerHost, private readonly onDue: () => void) {
+    this.now = host.now ?? Date.now;
+    this.setTimer = host.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms));
+    this.clearTimer = host.clearTimeout ?? ((handle) => { globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>); });
+  }
+
+  arm(dirtySince: string | null | undefined, lastEditAt: string | null | undefined): number | null {
+    this.cancel();
+    const delay = computeAutoPushDelayMs(dirtySince, lastEditAt, this.now());
+    if (delay === null) return null;
+    this.handle = this.setTimer(() => {
+      this.handle = null;
+      this.onDue();
+    }, delay);
+    return delay;
+  }
+
+  cancel(): void {
+    if (this.handle === null) return;
+    try { this.clearTimer(this.handle); } catch { /* ignore */ }
+    this.handle = null;
+  }
+
+  isArmed(): boolean {
+    return this.handle !== null;
+  }
+}
+
+/** Serializes cloud sync across tabs with the Web Locks API (falls back to direct execution). */
+export async function withCloudSyncLock<T>(
+  task: () => T | Promise<T>,
+  options: { locks?: LockManagerLike | null } = {},
+): Promise<T> {
+  const locks = options.locks !== undefined ? options.locks : getDefaultLockManager();
+  if (!locks || typeof locks.request !== 'function') return task();
+  return locks.request(CLOUD_SYNC_LOCK_NAME, { mode: 'exclusive' }, async () => task());
+}
+
+export interface CloudSyncChannelMessage {
+  channel: typeof CLOUD_SYNC_CHANNEL_NAME;
+  source: string;
+  type: 'cloud-sync-changed';
+  at: number;
+  accountId?: string;
+}
+
+export interface CloudSyncChannelHandle {
+  post(accountId?: string): void;
+  close(): void;
+}
+
+export function isCloudSyncChannelMessage(value: unknown): value is CloudSyncChannelMessage {
+  if (!value || typeof value !== 'object') return false;
+  const msg = value as Record<string, unknown>;
+  if (msg.channel !== CLOUD_SYNC_CHANNEL_NAME) return false;
+  if (msg.type !== 'cloud-sync-changed') return false;
+  if (typeof msg.source !== 'string' || !msg.source) return false;
+  if (typeof msg.at !== 'number' || !Number.isFinite(msg.at)) return false;
+  return msg.accountId === undefined || typeof msg.accountId === 'string';
+}
+
+/** Cross-tab notification for saved sync state (paired with localStorage storage events). */
+export function createCloudSyncChannel(
+  source: string,
+  onMessage: (message: CloudSyncChannelMessage) => void,
+  factory: BuildsBroadcastFactory = getDefaultBroadcastFactory(),
+): CloudSyncChannelHandle | null {
+  let channel: BroadcastChannelLike | null = null;
+  try {
+    channel = factory(CLOUD_SYNC_CHANNEL_NAME);
+  } catch {
+    channel = null;
+  }
+  if (!channel) return null;
+  const listener = (event: { data: unknown }) => {
+    const data = event?.data;
+    if (!isCloudSyncChannelMessage(data)) return;
+    if (data.source === source) return;
+    try { onMessage(data); } catch { /* listener failures stay isolated */ }
+  };
+  try {
+    if (typeof channel.addEventListener === 'function') channel.addEventListener('message', listener);
+    else channel.onmessage = listener;
+  } catch {
+    return null;
+  }
+  return {
+    post(accountId) {
+      const message: CloudSyncChannelMessage = {
+        channel: CLOUD_SYNC_CHANNEL_NAME,
+        source,
+        type: 'cloud-sync-changed',
+        at: Date.now(),
+        ...(accountId ? { accountId } : {}),
+      };
+      try { channel?.postMessage(message); } catch { /* non-fatal */ }
+    },
+    close() {
+      try {
+        if (typeof channel?.removeEventListener === 'function') channel.removeEventListener('message', listener);
+        else if (channel) channel.onmessage = null;
+        channel?.close();
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
+
+/** Reads the persisted sync state for an account, returning null when absent or for another account. */
+export function readPersistedCloudSyncState(
+  storage: CacheStorage | null = defaultStorage(),
+  accountId: string | null = null,
+): CloudSyncState | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(CLOUD_SYNC_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed)) return null;
+    const storedAccount = typeof parsed.accountId === 'string' && parsed.accountId ? parsed.accountId : null;
+    if (accountId && storedAccount !== accountId) return null;
+    return normalizeCloudSyncState(parsed, accountId);
+  } catch {
+    return null;
+  }
+}
+
+export interface LockedCloudSyncInput {
+  accountId: string;
+  state: CloudSyncState;
+  mode: CloudSyncMode;
+  manual?: boolean;
+  now?: () => number;
+  locks?: LockManagerLike | null;
+  storage?: CacheStorage | null;
+  /** Return true to skip network work after reloading the latest persisted state inside the lock. */
+  skip?: (fresh: CloudSyncState) => boolean;
+  onFreshState?: (fresh: CloudSyncState) => void;
+  execute: (fresh: CloudSyncState) => Promise<CloudSyncRunResult | null>;
+}
+
+/**
+ * Runs one sync pass inside the cross-tab cloud-sync lock after reloading persisted state, so two
+ * tabs can't both send the same pending mutations.
+ */
+export async function runCloudSyncLocked(input: LockedCloudSyncInput): Promise<CloudSyncRunResult | null> {
+  return withCloudSyncLock(async () => {
+    const storage = input.storage === undefined ? defaultStorage() : input.storage;
+    const persisted = readPersistedCloudSyncState(storage, input.accountId);
+    const fresh = persisted ?? ensureSyncStateForAccount(input.state, input.accountId);
+    if (fresh !== input.state) input.onFreshState?.(fresh);
+    if (input.skip?.(fresh)) return null;
+    return input.execute(fresh);
+  }, { locks: input.locks });
 }
 
 // ---------------------------------------------------------------------------
@@ -873,7 +1199,10 @@ export function mergeRemoteItems(
     const existing = state.builds[id];
     const localHash = local ? hashBuild(local) : null;
     const serverBuild = cloudItemToBuild(item);
-    const serverHash = serverBuild ? hashBuild(serverBuild) : null;
+    const serverMetaHash = serverBuild && item.meta && typeof item.meta.hash === 'string' && item.meta.hash
+      ? item.meta.hash
+      : null;
+    const serverHash = serverBuild ? (serverMetaHash ?? hashBuild(serverBuild)) : null;
 
     if (existing) {
       if (item.version <= existing.version) continue;
@@ -1260,10 +1589,11 @@ function reconcileAutoIntents(
   localBuilds: readonly Build[],
   now: number,
   limits: AccountLimits,
-): { state: CloudSyncState; failed: number } {
+): { state: CloudSyncState; failed: number; unchanged: number } {
   const localById = new Map<string, Build>();
   for (const build of localBuilds) if (build && typeof build.id === 'string') localById.set(build.id, build);
   let failed = 0;
+  let unchanged = 0;
   const iso = new Date(now).toISOString();
   const outbox: CloudOutboxEntry[] = [];
   for (const entry of state.outbox) {
@@ -1297,7 +1627,10 @@ function reconcileAutoIntents(
       continue;
     }
     const hash = hashBuild(local);
-    if (meta && !meta.deleted && meta.hash === hash && !state.conflicts[entry.buildId]) continue;
+    if (meta && !meta.deleted && meta.hash === hash && !state.conflicts[entry.buildId]) {
+      unchanged += 1;
+      continue;
+    }
     if (state.conflicts[entry.buildId]) continue;
     const validation = validateBuildForCloud(local, limits);
     if (!validation.ok) {
@@ -1322,7 +1655,7 @@ function reconcileAutoIntents(
       clientMutationId: entry.clientMutationId,
     }, now));
   }
-  return { state: { ...state, outbox }, failed };
+  return { state: { ...state, outbox }, failed, unchanged };
 }
 
 /** Enqueues auto intents for every pending local change (dedupes per build). */
@@ -1331,12 +1664,13 @@ function enqueueAutoIntents(
   localBuilds: readonly Build[],
   now: number,
   limits: AccountLimits,
-): { state: CloudSyncState; failed: number } {
+): { state: CloudSyncState; failed: number; unchanged: number } {
   let state = stateInput;
   let failed = 0;
   const reconciled = reconcileAutoIntents(state, localBuilds, now, limits);
   state = reconciled.state;
   failed += reconciled.failed;
+  const unchanged = reconciled.unchanged;
   const iso = new Date(now).toISOString();
   const pending = derivePendingChanges(state, localBuilds);
   const outboxIds = new Set(state.outbox.map((entry) => entry.buildId));
@@ -1381,7 +1715,7 @@ function enqueueAutoIntents(
       source: 'auto',
     }, now));
   }
-  return { state, failed };
+  return { state, failed, unchanged };
 }
 
 // ---------------------------------------------------------------------------
@@ -1415,6 +1749,8 @@ export interface CloudSyncHost {
   isActive?: () => boolean;
   now?: () => number;
   limits?: Partial<AccountLimits> | null;
+  /** Optional default sync mode (see runCloudSync options; options.mode wins). */
+  mode?: CloudSyncMode;
 }
 
 export interface CloudSyncErrorInfo {
@@ -1434,6 +1770,8 @@ export interface CloudSyncRunResult {
   deleted: number;
   conflicts: number;
   failed: number;
+  /** Auto puts skipped because the server already has the same content, or `unchanged: true` results. */
+  unchanged: number;
   promptPending: boolean;
   paused: boolean;
   outboxPending: number;
@@ -1468,7 +1806,11 @@ interface PreparedMutation {
  * send batched mutations (≤10 / ≤2 MiB) + incremental delta pull → merge results/conflicts →
  * paginate → repeat until the outbox drains. Never throws.
  */
-export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunResult> {
+export async function runCloudSync(
+  host: CloudSyncHost,
+  options: { mode?: CloudSyncMode } = {},
+): Promise<CloudSyncRunResult> {
+  const mode: CloudSyncMode = options.mode ?? host.mode ?? 'full';
   const now = host.now ?? Date.now;
   const isActive = () => (host.isActive ? host.isActive() : true);
   let state = ensureSyncStateForAccount(host.state, host.accountId);
@@ -1481,6 +1823,7 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
     deleted: 0,
     conflicts: 0,
     failed: 0,
+    unchanged: 0,
     promptPending: state.autoBackup === 'unset',
     paused: false,
     outboxPending: state.outbox.length,
@@ -1504,12 +1847,15 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
   }
   if (state.pause) state = { ...state, pause: null };
 
+  if (mode === 'outbox' && state.outbox.length === 0) return result;
+
   const limits = resolveLimits(state.limits ?? host.limits);
   const shouldAutoUpload = state.autoBackup === 'enabled';
-  if (shouldAutoUpload) {
+  if (shouldAutoUpload && mode === 'full') {
     const enqueued = enqueueAutoIntents(state, host.readBuilds(), now(), limits);
     state = enqueued.state;
     result.failed += enqueued.failed;
+    result.unchanged += enqueued.unchanged;
     commit();
   }
 
@@ -1573,111 +1919,122 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
     for (const build of localBuilds) if (build && typeof build.id === 'string') localById.set(build.id, build);
 
     // Drop/adjust intents whose payload is no longer sendable, then build one batch.
+    // Pull-only passes never touch the outbox or send mutations.
     const outbox: CloudOutboxEntry[] = [];
     const prepared: PreparedMutation[] = [];
-    let batchBytes = 0;
-    let batchFull = false;
     let droppedAny = false;
-    for (const entry of state.outbox) {
-      if (batchFull) {
-        outbox.push(entry);
-        continue;
-      }
-      let mutation: BackupSyncMutation | null = null;
-      let localHash = entry.hash;
-      if (entry.op === 'put') {
-        const build = localById.get(entry.buildId);
-        if (!build) {
-          // Local build vanished before sending: convert to delete when a cloud copy is known.
-          const meta = state.builds[entry.buildId];
-          if (meta && !meta.deleted) {
-            outbox.push(makeOutboxEntry({
-              op: 'delete', buildId: entry.buildId, baseVersion: meta.version, hash: '', title: entry.title,
-              source: entry.source, clientMutationId: entry.clientMutationId,
-            }, at));
-          } else {
-            droppedAny = true;
-          }
+    if (mode !== 'pull') {
+      let batchBytes = 0;
+      let batchFull = false;
+      for (const entry of state.outbox) {
+        if (batchFull) {
+          outbox.push(entry);
           continue;
         }
-        const validation = validateBuildForCloud(build, limits);
-        if (!validation.ok) {
+        let mutation: BackupSyncMutation | null = null;
+        let localHash = entry.hash;
+        if (entry.op === 'put') {
+          const build = localById.get(entry.buildId);
+          if (!build) {
+            // Local build vanished before sending: convert to delete when a cloud copy is known.
+            const meta = state.builds[entry.buildId];
+            if (meta && !meta.deleted) {
+              outbox.push(makeOutboxEntry({
+                op: 'delete', buildId: entry.buildId, baseVersion: meta.version, hash: '', title: entry.title,
+                source: entry.source, clientMutationId: entry.clientMutationId,
+              }, at));
+            } else {
+              droppedAny = true;
+            }
+            continue;
+          }
+          const localHashNow = hashBuild(build);
+          const meta = state.builds[entry.buildId];
+          if (entry.source === 'auto' && meta && !meta.deleted && meta.hash === localHashNow && !state.conflicts[entry.buildId]) {
+            // Server meta.hash already matches this exact local content: drop the redundant auto put.
+            result.unchanged += 1;
+            droppedAny = true;
+            continue;
+          }
+          const validation = validateBuildForCloud(build, limits);
+          if (!validation.ok) {
+            state = withFailure(state, entry.buildId, {
+              error: validation.kind === 'oversized' ? 'build_too_large' : 'invalid_build',
+              message: validation.message ?? 'This build can’t be synced.',
+              kind: validation.kind === 'oversized' ? 'oversized' : 'invalid',
+              hash: localHashNow,
+              title: validation.title || entry.title || entry.buildId,
+              at: new Date(at).toISOString(),
+            });
+            result.failed += 1;
+            droppedAny = true;
+            continue;
+          }
+          localHash = localHashNow;
+          mutation = {
+            clientMutationId: entry.clientMutationId,
+            op: 'put',
+            buildId: entry.buildId,
+            title: validation.title || entry.title || 'Untitled build',
+            build,
+            meta: {},
+            ...(entry.baseVersion !== undefined && entry.baseVersion !== null ? { baseVersion: entry.baseVersion } : {}),
+          };
+        } else if (entry.op === 'delete') {
+          mutation = {
+            clientMutationId: entry.clientMutationId,
+            op: 'delete',
+            buildId: entry.buildId,
+            ...(entry.baseVersion !== undefined && entry.baseVersion !== null ? { baseVersion: entry.baseVersion } : {}),
+          };
+        } else if (entry.op === 'restore') {
+          if ((entry.fromTrash !== true && entry.version === undefined) || typeof entry.baseVersion !== 'number') {
+            droppedAny = true;
+            continue;
+          }
+          mutation = {
+            clientMutationId: entry.clientMutationId,
+            op: 'restore',
+            buildId: entry.buildId,
+            baseVersion: entry.baseVersion,
+            ...(entry.fromTrash ? { fromTrash: true } : { version: entry.version }),
+          };
+        } else {
+          mutation = { clientMutationId: entry.clientMutationId, op: 'purge', buildId: entry.buildId };
+        }
+        const bytes = payloadBytes(mutation);
+        const maxBatch = Math.max(1, limits.maxMutationsPerSync || MAX_SYNC_BATCH);
+        if (bytes > MAX_SYNC_BODY_BYTES) {
           state = withFailure(state, entry.buildId, {
-            error: validation.kind === 'oversized' ? 'build_too_large' : 'invalid_build',
-            message: validation.message ?? 'This build can’t be synced.',
-            kind: validation.kind === 'oversized' ? 'oversized' : 'invalid',
-            hash: hashBuild(build),
-            title: validation.title || entry.title || entry.buildId,
+            error: 'payload_too_large',
+            message: 'The upload is too large for the cloud backend. It remains in your local library.',
+            kind: 'oversized',
+            hash: localHash,
+            title: entry.title || entry.buildId,
             at: new Date(at).toISOString(),
           });
           result.failed += 1;
           droppedAny = true;
           continue;
         }
-        localHash = hashBuild(build);
-        mutation = {
-          clientMutationId: entry.clientMutationId,
-          op: 'put',
-          buildId: entry.buildId,
-          title: validation.title || entry.title || 'Untitled build',
-          build,
-          meta: {},
-          ...(entry.baseVersion !== undefined && entry.baseVersion !== null ? { baseVersion: entry.baseVersion } : {}),
-        };
-      } else if (entry.op === 'delete') {
-        mutation = {
-          clientMutationId: entry.clientMutationId,
-          op: 'delete',
-          buildId: entry.buildId,
-          ...(entry.baseVersion !== undefined && entry.baseVersion !== null ? { baseVersion: entry.baseVersion } : {}),
-        };
-      } else if (entry.op === 'restore') {
-        if ((entry.fromTrash !== true && entry.version === undefined) || typeof entry.baseVersion !== 'number') {
-          droppedAny = true;
+        if (prepared.length >= maxBatch || (prepared.length > 0 && batchBytes + bytes > MAX_SYNC_BODY_BYTES)) {
+          batchFull = true;
+          outbox.push(entry);
           continue;
         }
-        mutation = {
-          clientMutationId: entry.clientMutationId,
-          op: 'restore',
-          buildId: entry.buildId,
-          baseVersion: entry.baseVersion,
-          ...(entry.fromTrash ? { fromTrash: true } : { version: entry.version }),
-        };
-      } else {
-        mutation = { clientMutationId: entry.clientMutationId, op: 'purge', buildId: entry.buildId };
+        prepared.push({ entry, mutation, bytes, localHash });
+        batchBytes += bytes;
       }
-      const bytes = payloadBytes(mutation);
-      const maxBatch = Math.max(1, limits.maxMutationsPerSync || MAX_SYNC_BATCH);
-      if (bytes > MAX_SYNC_BODY_BYTES) {
-        state = withFailure(state, entry.buildId, {
-          error: 'payload_too_large',
-          message: 'The upload is too large for the cloud backend. It remains in your local library.',
-          kind: 'oversized',
-          hash: localHash,
-          title: entry.title || entry.buildId,
-          at: new Date(at).toISOString(),
-        });
-        result.failed += 1;
-        droppedAny = true;
-        continue;
-      }
-      if (prepared.length >= maxBatch || (prepared.length > 0 && batchBytes + bytes > MAX_SYNC_BODY_BYTES)) {
-        batchFull = true;
-        outbox.push(entry);
-        continue;
-      }
-      prepared.push({ entry, mutation, bytes, localHash });
-      batchBytes += bytes;
+
+      const beforeCount = state.outbox.length;
+      const keptEntries = prepared.map((item) => item.entry);
+      const nextOutbox = [...keptEntries, ...outbox];
+      state = { ...state, outbox: nextOutbox };
+      if (prepared.length > 0 || droppedAny || nextOutbox.length !== beforeCount) commit();
     }
 
-    const beforeCount = state.outbox.length;
-    const keptEntries = prepared.map((item) => item.entry);
-    const nextOutbox = [...keptEntries, ...outbox];
-    state = { ...state, outbox: nextOutbox };
-    if (prepared.length > 0 || droppedAny || nextOutbox.length !== beforeCount) commit();
-
     if (prepared.length === 0 && requested) break;
-    if (prepared.length === 0 && nextOutbox.length === 0 && !droppedAny) {
+    if (prepared.length === 0 && state.outbox.length === 0 && !droppedAny) {
       // Nothing to send and no mutations were queued: a pull-only sync will still run below.
     }
 
@@ -1710,18 +2067,37 @@ export async function runCloudSync(host: CloudSyncHost): Promise<CloudSyncRunRes
         removeIntent(entry.clientMutationId);
         const serverItem = r.item;
         if (entry.op === 'put') {
-          const build = localById.get(entry.buildId);
-          const hash = build ? hashBuild(build) : item.localHash;
-          const version = serverItem?.version ?? (typeof entry.baseVersion === 'number' ? entry.baseVersion + 1 : 1);
-          state = withBuildEntry(state, entry.buildId, {
-            version,
-            hash,
-            serverUpdatedAt: serverItem?.updatedAt ?? new Date(now()).toISOString(),
-            deleted: false,
-            title: serverItem?.title || entry.title,
-          });
-          state = clearIdFlags(state, entry.buildId);
-          result.pushed += 1;
+          const existing = state.builds[entry.buildId];
+          const serverMetaHash = serverItem?.meta && typeof serverItem.meta.hash === 'string' && serverItem.meta.hash
+            ? serverItem.meta.hash
+            : null;
+          if (r.unchanged) {
+            // Worker already holds identical content: keep the existing version (no bump) and settle the intent.
+            const version = serverItem?.version
+              ?? (existing && !existing.deleted ? existing.version : typeof entry.baseVersion === 'number' ? entry.baseVersion : 1);
+            state = withBuildEntry(state, entry.buildId, {
+              version,
+              hash: item.localHash,
+              serverUpdatedAt: serverItem?.updatedAt ?? existing?.serverUpdatedAt ?? new Date(now()).toISOString(),
+              deleted: false,
+              title: serverItem?.title || existing?.title || entry.title,
+            });
+            state = clearIdFlags(state, entry.buildId);
+            result.unchanged += 1;
+          } else {
+            const build = localById.get(entry.buildId);
+            const hash = serverMetaHash ?? (build ? hashBuild(build) : item.localHash);
+            const version = serverItem?.version ?? (typeof entry.baseVersion === 'number' ? entry.baseVersion + 1 : 1);
+            state = withBuildEntry(state, entry.buildId, {
+              version,
+              hash,
+              serverUpdatedAt: serverItem?.updatedAt ?? new Date(now()).toISOString(),
+              deleted: false,
+              title: serverItem?.title || entry.title,
+            });
+            state = clearIdFlags(state, entry.buildId);
+            result.pushed += 1;
+          }
         } else if (entry.op === 'delete') {
           const version = serverItem?.version ?? (typeof entry.baseVersion === 'number' ? entry.baseVersion + 1 : 1);
           state = withBuildEntry(state, entry.buildId, {

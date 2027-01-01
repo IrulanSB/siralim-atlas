@@ -3,18 +3,26 @@ import fs from 'node:fs';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AppData, DataIndexes } from '../../lib/types';
+import type { AppData, Build, DataIndexes, RelicPlan } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import {
   CREATURE_SORT_OPTIONS, DEFAULT_CREATURE_FILTERS, PICKER_RECOMMENDED, buildCreatureSearchIndex,
-  countActiveCreatureFilters, creatureQueryTerms, creatureUsageOptions, filterCreatureEntries, parseMinStat,
-  pickerItemMatches, pickerItemSearchScore, queryCreatureEntries, sortCreatureRows,
+  comparePickerNameAsc, countActiveCreatureFilters, creatureQueryTerms, creatureUsageOptions, filterCreatureEntries, parseMinStat,
+  pickerFacetMatches, pickerItemMatches, pickerItemSearchScore, queryCreatureEntries, sortCreatureRows, sortPickerItems,
   type CreatureFilterState, type CreatureUsageContext, type PickerRowItem,
 } from '../../lib/pickerUtils';
 import { buildPickerItemSets, type PickerItemSets } from './pickerItems';
 import { buildSpellPickerConfig, spellPickerItem } from './spellPicker';
-import { describePicker } from './pickerConfig';
-import { createEmptyBuild } from '../../lib/build';
+import {
+  RELIC_DEFAULT_RANK, defaultRelicBearer, describePicker, planRelicAdd, relicRankEffectsOf,
+} from './pickerConfig';
+import { createEmptyBuild, relicCostTotal } from '../../lib/build';
+import { formatNumber } from '../../lib/format';
+import { DockPicker } from './DockPicker';
+import { BoxInspector, type BoxInspectorProps } from './BoxInspector';
+import type { SlotTools } from './SlotMore';
+import type { BoxFocus } from './types';
+import { RelicRankList } from './PickerPeek';
 import {
   RECENT_QUERY_LIMIT, clearCreaturePickerMemory, emptyCreaturePickerMemory, loadCreaturePickerMemory,
   pickerMemoryKey, rememberSearchQuery, sanitizeCreatureFilters, saveCreaturePickerMemory,
@@ -577,5 +585,253 @@ describe('picker + remembered box memory', () => {
     expect(status).toContain('Immune');
     expect(status).toContain('Burning');
     expect(status).not.toMatch(/\btitle=/);
+  });
+});
+
+describe('relic picker: smart add, filters, full rank previews and bearer conflicts', () => {
+  const relicNamed = (name: string) => {
+    const relic = data.relics.find((r) => r.name === name);
+    if (!relic) throw new Error(`Missing relic ${name}`);
+    return relic;
+  };
+  const relicPlan = (id: string, relicId: string, bearer: number | null, rank = 10): RelicPlan => ({
+    id, relicId, bearer, rank,
+  });
+  const thirdCreature = data.creatures.find((c) => c.id !== aegis.id && c.id !== smoke.id)!;
+  const fillParty = (build: Build) => {
+    build.party[0].creatureId = aegis.id;
+    build.party[1].creatureId = smoke.id;
+    build.party[2].creatureId = thirdCreature.id;
+    return build;
+  };
+  const bannerOf = (view: NonNullable<ReturnType<typeof describePicker>>) =>
+    renderToStaticMarkup(createElement(Fragment, null, view.contextBanner));
+
+  it('picks the active free slot, then first free slot, else Unattuned; shows bearer and rank-10 Piety preview', () => {
+    const build = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Smart Add'));
+    expect(RELIC_DEFAULT_RANK).toBe(10);
+    const viewActive = describePicker({ kind: 'teamRelic', slotIndex: 0 }, build, data, index, sets, 2)!;
+    expect(defaultRelicBearer(build, 2)).toBe(2);
+    expect(planRelicAdd(build, 2)).toEqual({ bearer: 2, nextSlot: 3 });
+    expect(viewActive.useNext).toBe(true);
+    const bannerActive = bannerOf(viewActive);
+    expect(bannerActive).toContain(`Slot 03 — ${thirdCreature.name}`);
+    expect(bannerActive).toContain('default bearer');
+    expect(bannerActive).toContain('Rank 10');
+    const cost10 = relicCostTotal(10, data);
+    expect(bannerActive).toContain(formatNumber(cost10.total));
+    expect(bannerActive).toContain(formatNumber(cost10.unlock));
+    expect(bannerActive).toContain(formatNumber(cost10.upgrades));
+    expect(bannerActive).toContain('Piety');
+    const activeItem = viewActive.items.find((it) => it.id === data.relics[0]!.id)!;
+    expect((activeItem as { costLabel?: string }).costLabel).toBe(`R10 · ${formatNumber(cost10.total)} Piety`);
+
+    const occupied = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Smart Add Occupied'));
+    occupied.relics = [relicPlan('r1', data.relics[0]!.id, 2, 10)];
+    expect(defaultRelicBearer(occupied, 2)).toBe(0);
+    const viewFirst = describePicker({ kind: 'teamRelic', slotIndex: 0 }, occupied, data, index, sets, 2)!;
+    expect(viewFirst.useNext).toBe(true);
+    expect(bannerOf(viewFirst)).toContain(`Slot 01 — ${aegis.name}`);
+
+    const full = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Smart Add Full'));
+    full.relics = Array.from({ length: 6 }, (_, si) => relicPlan(`f${si}`, data.relics[si]!.id, si, 10));
+    expect(defaultRelicBearer(full, 2)).toBeNull();
+    expect(planRelicAdd(full, 2)).toEqual({ bearer: null, nextSlot: null });
+    const viewFull = describePicker({ kind: 'teamRelic', slotIndex: 0 }, full, data, index, sets, 2)!;
+    expect(viewFull.useNext).toBe(false);
+    const bannerFull = bannerOf(viewFull);
+    expect(bannerFull).toContain('Unattuned');
+    expect(bannerFull).toContain('Rank 10');
+    expect(bannerFull).toContain(formatNumber(cost10.total));
+  });
+
+  it('offers stat/availability facets, sorts, claim search and Use & next only when another free slot remains', () => {
+    const build = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Picker Filters'));
+    const amalgam = relicNamed('Amalgam');
+    const arbiter = relicNamed('Arbiter');
+    build.relics = [relicPlan('r1', amalgam.id, 0, 10)];
+    const view = describePicker({ kind: 'teamRelic', slotIndex: 0 }, build, data, index, sets, 1)!;
+    const facets = view.facets ?? [];
+    expect(facets.map((f) => f.id)).toEqual(['stat', 'availability']);
+    const statFacet = facets.find((f) => f.id === 'stat')!;
+    expect(statFacet.label).toBe('Stat bonus');
+    const distinctStats = [...new Set(data.relics.map((r) => r.statBonus))];
+    expect(statFacet.options.map((o) => o.label).sort()).toEqual([...distinctStats].sort());
+    for (const opt of statFacet.options) {
+      const matched = view.items.filter((it) => opt.match(it));
+      const expected = data.relics.filter((r) => r.statBonus === opt.label);
+      expect(matched.length).toBe(expected.length);
+      expect(matched.every((it) => data.relics.find((r) => r.id === it.id)!.statBonus === opt.label)).toBe(true);
+    }
+    const availability = facets.find((f) => f.id === 'availability')!;
+    expect(availability.options.map((o) => o.label)).toEqual(['Available', 'Already attuned']);
+    const available = availability.options.find((o) => o.id === 'available')!;
+    const attuned = availability.options.find((o) => o.id === 'attuned')!;
+    const amalgamItem = view.items.find((it) => it.id === amalgam.id)!;
+    const arbiterItem = view.items.find((it) => it.id === arbiter.id)!;
+    expect(attuned.match(amalgamItem)).toBe(true);
+    expect(available.match(amalgamItem)).toBe(false);
+    expect(available.match(arbiterItem)).toBe(true);
+    expect(attuned.match(arbiterItem)).toBe(false);
+    expect(view.items.filter((it) => pickerFacetMatches(it, facets, { availability: ['attuned'] })).map((it) => it.id))
+      .toEqual([amalgam.id]);
+    expect(view.items.filter((it) => pickerFacetMatches(it, facets, { availability: ['available'] })).length)
+      .toBe(data.relics.length - 1);
+    const changed = describePicker({ kind: 'teamRelic', slotIndex: 0, planId: 'r1' }, build, data, index, sets)!;
+    const changedAvail = changed.facets!.find((f) => f.id === 'availability')!.options.find((o) => o.id === 'available')!;
+    expect(changedAvail.match(changed.items.find((it) => it.id === amalgam.id)!)).toBe(true);
+
+    expect(view.defaultSort).toBe('name-asc');
+    expect(view.sortOptions!.map((o) => o.id)).toEqual(['name-asc', 'stat-asc', 'cost-asc']);
+    expect(view.sortOptions!.map((o) => o.label)).toEqual(['Name A–Z', 'Stat bonus', 'Rank-100 cost']);
+    const byName = sortPickerItems(view.items, 'name-asc', view.sortOptions);
+    const expectedName = [...view.items].sort(comparePickerNameAsc).map((it) => it.id);
+    expect(byName.map((it) => it.id)).toEqual(expectedName);
+    const byStat = sortPickerItems(view.items, 'stat-asc', view.sortOptions);
+    for (let i = 1; i < byStat.length; i += 1) {
+      const prev = data.relics.find((r) => r.id === byStat[i - 1].id)!.statBonus;
+      const cur = data.relics.find((r) => r.id === byStat[i].id)!.statBonus;
+      expect(prev.localeCompare(cur)).toBeLessThanOrEqual(0);
+    }
+    const byCost = sortPickerItems(view.items, 'cost-asc', view.sortOptions);
+    expect(relicCostTotal(100, data).total).toBe(529900);
+    expect(byCost.map((it) => it.id)).toEqual(expectedName);
+
+    expect(amalgamItem.searchText).toContain('Reliquary');
+    expect(pickerItemMatches(amalgamItem, 'reliquary project')).toBe(true);
+    expect(pickerItemMatches(amalgamItem, '25,000 piety')).toBe(true);
+    expect(pickerItemMatches(arbiterItem, 'reliquary project')).toBe(true);
+    expect(view.useNext).toBe(true);
+
+    const htmlWithNext = renderToStaticMarkup(createElement(DockPicker, {
+      request: { kind: 'teamRelic', slotIndex: 0 }, view, build, data, index,
+      creatureIndex: buildCreatureSearchIndex(data, index), onSelect: () => {}, onClear: () => {}, onClose: () => {},
+      onUseNext: () => {},
+    }));
+    expect(htmlWithNext).toContain('Use &amp; next');
+    expect(htmlWithNext).toContain('Alt+Enter use &amp; next');
+    const htmlPlain = renderToStaticMarkup(createElement(DockPicker, {
+      request: { kind: 'teamRelic', slotIndex: 0 }, view, build, data, index,
+      creatureIndex: buildCreatureSearchIndex(data, index), onSelect: () => {}, onClear: () => {}, onClose: () => {},
+    }));
+    expect(htmlPlain).not.toContain('Use &amp; next');
+
+    const oneFree = createEmptyBuild(data.meta.snapshot, 'Relic One Free Slot');
+    oneFree.relics = Array.from({ length: 5 }, (_, si) => relicPlan(`o${si}`, data.relics[si]!.id, si, 10));
+    const viewOne = describePicker({ kind: 'teamRelic', slotIndex: 0 }, oneFree, data, index, sets, 0)!;
+    expect(defaultRelicBearer(oneFree, 0)).toBe(5);
+    expect(planRelicAdd(oneFree, 0)).toEqual({ bearer: 5, nextSlot: null });
+    expect(viewOne.useNext).toBe(false);
+
+    // Use & next chain: each add advances active slot to the next free slot.
+    const fresh = createEmptyBuild(data.meta.snapshot, 'Relic Use Next Chain');
+    const first = planRelicAdd(fresh, 2);
+    expect(first).toEqual({ bearer: 2, nextSlot: 3 });
+    const afterFirst = { ...fresh, relics: [relicPlan('n1', amalgam.id, first.bearer, RELIC_DEFAULT_RANK)] };
+    const second = planRelicAdd(afterFirst, first.nextSlot);
+    expect(second).toEqual({ bearer: 3, nextSlot: 4 });
+    const changedView = describePicker({ kind: 'teamRelic', slotIndex: 0, planId: 'n1' }, afterFirst, data, index, sets, 3)!;
+    expect(changedView.useNext).toBe(false);
+  });
+
+  it('keeps picker rows compact while previews and hover peeks carry all 10 rank effects', () => {
+    const build = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Rank Effects'));
+    const view = describePicker({ kind: 'teamRelic', slotIndex: 0 }, build, data, index, sets, 0)!;
+    for (const item of view.items) {
+      const relic = data.relics.find((r) => r.id === item.id)!;
+      const ranks = relicRankEffectsOf(item);
+      expect(ranks.length).toBe(10);
+      expect(ranks.map((r) => r.rank)).toEqual([...relic.ranks].map((r) => r.rank).sort((a, b) => a - b));
+      expect(ranks.map((r) => r.text)).toEqual(
+        [...relic.ranks].sort((a, b) => a.rank - b.rank).map((r) => r.text),
+      );
+      expect(item.description).toContain(`Rank ${ranks[0].rank}: ${ranks[0].text}`);
+      expect(item.description).not.toContain(ranks[9].text);
+    }
+    const item = view.items.find((it) => it.id === relicNamed('Amalgam').id)!;
+    const ranks = relicRankEffectsOf(item);
+    const decode = (html: string) => html
+      .replace(/<[^>]+>/g, '')
+      .replace(/&#x27;/g, "'")
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+    for (const variant of ['preview', 'peek'] as const) {
+      const html = renderToStaticMarkup(createElement(RelicRankList, { ranks, variant }));
+      expect((html.match(/role="listitem"/g) ?? []).length).toBe(10);
+      for (const effect of ranks) {
+        expect(html).toContain(`data-relic-rank="${effect.rank}"`);
+        expect(html).toContain(`R${effect.rank}`);
+        expect(decode(html)).toContain(effect.text);
+      }
+      expect(html).not.toMatch(/\btitle=/);
+    }
+    const previewHtml = renderToStaticMarkup(createElement(RelicRankList, { ranks, variant: 'preview' }));
+    expect(previewHtml).toContain('tabindex="0"');
+  });
+
+  it('annotates and disables conflicting bearer options, flags conflicts and offers Attune to active slot', () => {
+    const noop = () => {};
+    const emptyTools = (): SlotTools => ({
+      clipboard: { slot: false, gear: false }, clipboardLabel: null,
+      copySlot: noop, pasteSlot: noop, duplicateSlot: noop, moveSlot: noop, swapSlots: noop, clearSlot: noop,
+      copyGear: noop, pasteGear: noop, copyGearToSlot: noop, swapGear: noop, clearGear: noop,
+      applyArtifactToEmpty: noop, resetGems: noop, duplicateGem: noop, resetGem: noop, removeGem: noop, removeExtraGems: noop,
+    });
+    const renderRelicInspector = (build: Build, activeSlot: number) => {
+      const focus: BoxFocus = { box: 'relics', slotIndex: activeSlot };
+      const props: BoxInspectorProps = {
+        build, data, index, boxFocus: focus, activeSlot, issues: [], patchSlot: noop, openPicker: noop,
+        onOpenChecks: noop, tools: emptyTools(), onUpdate: noop, onItemNoteChange: noop, onBuildNotesChange: noop,
+        onRunMax: noop, maxPulse: null, onFocusBox: noop,
+        onSetupConfirm: noop, onSetupSaveExit: noop, onSetupSkip: noop,
+      };
+      return renderToStaticMarkup(createElement(BoxInspector, props));
+    };
+    const cardOf = (html: string, planId: string) => {
+      const start = html.indexOf(`data-relic-plan="${planId}"`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const next = html.indexOf('data-relic-plan="', start + 1);
+      return html.slice(start, next > 0 ? next : undefined);
+    };
+    const hanti = relicNamed('Hanti & Jihi');
+    const amalgam = relicNamed('Amalgam');
+    const build = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Bearer Conflict'));
+    build.relics = [relicPlan('r1', hanti.id, 0, 10), relicPlan('r2', amalgam.id, 1, 10)];
+    const html = renderRelicInspector(build, 2);
+    const cardR2 = cardOf(html, 'r2');
+    const cardR1 = cardOf(html, 'r1');
+    expect(cardR2).toContain(`Slot 01 — ${aegis.name} · has Hanti &amp; Jihi`);
+    expect(cardR1).toContain(`Slot 02 — ${smoke.name} · has Amalgam`);
+    const option0R2 = /<option value="0"[^>]*>[^<]*<\/option>/.exec(cardR2)?.[0] ?? '';
+    expect(option0R2).toContain('Slot 01');
+    expect(option0R2).toContain('has Hanti &amp; Jihi');
+    expect(option0R2).toContain('disabled');
+    const option1R1 = /<option value="1"[^>]*>[^<]*<\/option>/.exec(cardR1)?.[0] ?? '';
+    expect(option1R1).toContain('has Amalgam');
+    expect(option1R1).toContain('disabled');
+    // Free active slot: both cards offer the quick action + bearer rules InfoTip.
+    expect((html.match(/Attune to active slot/g) ?? []).length).toBe(2);
+    expect(html).toContain(`Attune ${amalgam.name} to active Slot 03 — ${thirdCreature.name}`);
+    expect(html).toContain('aria-label="Relic bearer rules"');
+    expect(html).not.toMatch(/\stitle="/);
+
+    // Active slot occupied by another Relic: no quick action.
+    expect(renderRelicInspector(build, 0)).not.toContain('Attune to active slot');
+    expect(renderRelicInspector(build, 1)).not.toContain('Attune to active slot');
+
+    // Existing duplicate bearer (legacy build): current option stays selectable, conflict is flagged with InfoTip.
+    const dup = fillParty(createEmptyBuild(data.meta.snapshot, 'Relic Bearer Duplicate'));
+    dup.relics = [relicPlan('d1', hanti.id, 0, 10), relicPlan('d2', amalgam.id, 0, 10)];
+    const dupHtml = renderRelicInspector(dup, 2);
+    expect(dupHtml).toContain('already has');
+    expect(dupHtml).toContain('one Relic per creature');
+    expect(dupHtml).toContain('aria-label="Relic bearer conflict"');
+    const dupCardR2 = cardOf(dupHtml, 'd2');
+    const currentOpt = /<option value="0"[^>]*>[^<]*<\/option>/.exec(dupCardR2)?.[0] ?? '';
+    expect(currentOpt).toContain('Slot 01 — Aegis Angel · has Hanti &amp; Jihi');
+    expect(currentOpt).not.toContain('disabled');
   });
 });

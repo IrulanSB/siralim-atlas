@@ -127,10 +127,181 @@ export function toggleDraftAnointment(draft: SetupDraft, perkId: string, cap: nu
   return { ...draft, anointments: [...draft.anointments, perkId] };
 }
 
+/** True when a perk can be equipped as an Anointment (eligible and not excluded in 2.0). */
+export function isAnointmentEligiblePerk(perk: Pick<Perk, 'anointmentEligible' | 'anointmentExcludedBy2_0'>): boolean {
+  return !!perk.anointmentEligible && !perk.anointmentExcludedBy2_0;
+}
+
+export interface AnointmentChoice {
+  perk: Perk;
+  specId: string;
+  specName: string;
+  /** Full perk text (short effect shown on option rows; full details in InfoTip). */
+  effect: string;
+  /** Lowercase haystack for search (perk name, owning spec and effect text). */
+  search: string;
+}
+
+export interface AnointmentGroup {
+  specId: string;
+  specName: string;
+  rows: AnointmentChoice[];
+}
+
+/** Every Anointment-eligible perk across all specializations, sorted by owning spec then perk name. */
+export function anointmentChoices(data: Pick<AppData, 'perks' | 'specs'>): AnointmentChoice[] {
+  const specNames = new Map(data.specs.map((spec) => [spec.id, spec.name]));
+  return data.perks
+    .filter(isAnointmentEligiblePerk)
+    .map((perk) => {
+      const specName = specNames.get(perk.specId) ?? (perk.specName || 'Unknown specialization');
+      return {
+        perk,
+        specId: perk.specId,
+        specName,
+        effect: perk.text,
+        search: [perk.name, specName, perk.specName ?? '', perk.text].join(' ').toLowerCase(),
+      };
+    })
+    .sort((a, b) => a.specName.localeCompare(b.specName, undefined, { sensitivity: 'base' })
+      || a.perk.name.localeCompare(b.perk.name, undefined, { sensitivity: 'base' })
+      || a.perk.id.localeCompare(b.perk.id));
+}
+
+/**
+ * Searchable groups of eligible perks across all specs. Already-equipped Anointments are
+ * excluded from the picker rows; ineligible/excluded perks never enter the choice list.
+ */
+export function filterAnointmentGroups(
+  choices: readonly AnointmentChoice[],
+  query: string,
+  equippedIds: readonly string[] = [],
+): AnointmentGroup[] {
+  const equipped = new Set(equippedIds);
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map<string, AnointmentGroup>();
+  for (const choice of choices) {
+    if (equipped.has(choice.perk.id)) continue;
+    if (terms.length > 0 && !terms.every((term) => choice.search.includes(term))) continue;
+    const key = choice.specId || choice.specName;
+    let group = groups.get(key);
+    if (!group) {
+      group = { specId: choice.specId, specName: choice.specName, rows: [] };
+      groups.set(key, group);
+    }
+    group.rows.push(choice);
+  }
+  return [...groups.values()];
+}
+
+/** Add an eligible perk to the draft's Anointments when absent and under the cap. */
+export function addDraftAnointment(
+  draft: SetupDraft,
+  perk: Pick<Perk, 'id' | 'anointmentEligible' | 'anointmentExcludedBy2_0'>,
+  cap: number,
+): SetupDraft {
+  if (!isAnointmentEligiblePerk(perk)) return draft;
+  if (draft.anointments.includes(perk.id)) return draft;
+  if (draft.anointments.length >= Math.max(0, cap)) return draft;
+  return { ...draft, anointments: [...draft.anointments, perk.id] };
+}
+
+/** Remove a perk from the draft's Anointments (no-op when absent). */
+export function removeDraftAnointment(draft: SetupDraft, perkId: string): SetupDraft {
+  if (!draft.anointments.includes(perkId)) return draft;
+  return { ...draft, anointments: draft.anointments.filter((id) => id !== perkId) };
+}
+
+export interface DraftAnointmentEntry {
+  id: string;
+  perk: Perk | null;
+  name: string;
+  specId: string;
+  specName: string;
+  effect: string;
+  eligible: boolean;
+}
+
+/** Resolve the draft's equipped Anointment ids into display rows (owning spec + effect). */
+export function resolveDraftAnointments(
+  draft: Pick<SetupDraft, 'anointments'>,
+  data: Pick<AppData, 'perks' | 'specs'>,
+  perkById?: ReadonlyMap<string, Perk>,
+): DraftAnointmentEntry[] {
+  const byId = perkById ?? new Map(data.perks.map((perk) => [perk.id, perk]));
+  const specNames = new Map(data.specs.map((spec) => [spec.id, spec.name]));
+  return (draft.anointments ?? []).map((id) => {
+    const perk = byId.get(id) ?? null;
+    if (!perk) {
+      return {
+        id,
+        perk: null,
+        name: id,
+        specId: '',
+        specName: 'Unknown specialization',
+        effect: 'This Anointment is not in the current data snapshot.',
+        eligible: false,
+      };
+    }
+    return {
+      id,
+      perk,
+      name: perk.name,
+      specId: perk.specId,
+      specName: specNames.get(perk.specId) ?? (perk.specName || 'Unknown specialization'),
+      effect: perk.text,
+      eligible: isAnointmentEligiblePerk(perk),
+    };
+  });
+}
+
 /** Trim anointments to a cap (used by the Royal over-cap confirmation). */
 export function lowerDraftAnointmentsToCap(draft: SetupDraft, cap: number): SetupDraft {
   if (draft.anointments.length <= cap) return draft;
   return { ...draft, anointments: draft.anointments.slice(0, Math.max(0, cap)) };
+}
+
+/* ---------------------------------------------------------------------------
+   Unsaved-draft recovery (in-memory only, per session)
+   Back / Inspector tab / box switches unmount the editor; keeping the edited
+   draft here lets Spec & Perks reopen it intact until it is saved or discarded.
+   --------------------------------------------------------------------------- */
+
+const UNSAVED_SETUP_DRAFT_LIMIT = 16;
+const unsavedSetupDrafts = new Map<string, SetupDraft>();
+
+function cloneSetupDraft(draft: SetupDraft): SetupDraft {
+  return {
+    specId: draft.specId,
+    perkRanks: { ...draft.perkRanks },
+    anointments: [...draft.anointments],
+    ascensionAllSpecs: !!draft.ascensionAllSpecs,
+  };
+}
+
+export function cacheSetupDraft(buildId: string, draft: SetupDraft): void {
+  unsavedSetupDrafts.delete(buildId);
+  unsavedSetupDrafts.set(buildId, cloneSetupDraft(draft));
+  while (unsavedSetupDrafts.size > UNSAVED_SETUP_DRAFT_LIMIT) {
+    const oldest = unsavedSetupDrafts.keys().next().value;
+    if (oldest == null) break;
+    unsavedSetupDrafts.delete(oldest);
+  }
+}
+
+/** Cached unsaved draft that still differs from the saved build, else null. */
+export function readCachedSetupDraft(build: Build): SetupDraft | null {
+  const cached = unsavedSetupDrafts.get(build.id);
+  if (!cached) return null;
+  if (!setupDraftChanged(build, cached)) {
+    unsavedSetupDrafts.delete(build.id);
+    return null;
+  }
+  return cloneSetupDraft(cached);
+}
+
+export function clearCachedSetupDraft(buildId: string): void {
+  unsavedSetupDrafts.delete(buildId);
 }
 
 /**
@@ -170,7 +341,7 @@ export function applySetupDraft(build: Build, draft: SetupDraft, data: AppData, 
     if (anointments.length >= cap) break;
     if (seen.has(pid)) continue;
     const perk = index.perkById.get(pid) ?? data.perks.find((p) => p.id === pid) ?? null;
-    if (!perk || !perk.anointmentEligible) continue;
+    if (!perk || !isAnointmentEligiblePerk(perk)) continue;
     seen.add(pid);
     anointments.push(pid);
   }

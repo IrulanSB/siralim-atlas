@@ -3,20 +3,22 @@ import type { CSSProperties } from 'react';
 import { Check, Minus, Plus, Search, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, Perk, Spec } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
+import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
 import { getTopmostModalDialog, hasOpenMenu, hasOpenPicker, isEscapeKeyEvent } from '../../lib/hotkeys';
+import { pickerNavTarget } from '../../lib/pickerKeys';
 import { GlossaryText } from './glossary';
 import {
-  DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, specCategory, specFilterCounts, specMeta,
-  specPerksFor,
+  DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, specCategory, specFilterCounts, specMeta, specPerksFor,
 } from './specChooserHelpers';
 import type { SpecFilterId } from './specChooserHelpers';
 import {
-  applySetupDraft, clearDraftPerks, createSetupDraft, draftPerkRank, fillDraftPerks, lowerDraftAnointmentsToCap,
-  setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints, switchDraftSpec,
-  toggleDraftAnointment,
+  addDraftAnointment, anointmentChoices, applySetupDraft, cacheSetupDraft, clearCachedSetupDraft, clearDraftPerks,
+  createSetupDraft, draftPerkRank, fillDraftPerks, filterAnointmentGroups, lowerDraftAnointmentsToCap,
+  readCachedSetupDraft, removeDraftAnointment, resolveDraftAnointments, setDraftPerkRank, setupAnointmentCap,
+  setupDraftChanged, setupPerkPoints, switchDraftSpec,
 } from './setupHelpers';
-import type { SetupDraft } from './setupHelpers';
+import type { AnointmentChoice, AnointmentGroup, SetupDraft } from './setupHelpers';
 import './setup.css';
 
 export interface SetupWorkspaceProps {
@@ -60,25 +62,271 @@ function Seal({ spec, size = 44, animateKey }: { spec: Spec; size?: number; anim
   );
 }
 
+export interface AnointmentComboboxProps {
+  data: AppData;
+  equippedIds: readonly string[];
+  cap: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdd: (perk: Perk) => void;
+}
+
+/**
+ * Searchable multi-add picker over every Anointment-eligible perk across all specs.
+ * Excludes ineligible perks and already-equipped Anointments; disables rows at the cap.
+ * Keyboard: ↑↓ Home End move, Enter add (panel stays open), Esc close to trigger.
+ */
+export function AnointmentCombobox({
+  data, equippedIds, cap, open, onOpenChange, onAdd,
+}: AnointmentComboboxProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const baseId = `setup-anoint-${uid}`;
+  const panelId = `${baseId}-panel`;
+  const listId = `${baseId}-list`;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+
+  const choices = useMemo(() => anointmentChoices(data), [data]);
+  const groups = useMemo(() => filterAnointmentGroups(choices, query, equippedIds), [choices, query, equippedIds]);
+  const flatRows = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
+  const rowIndexById = useMemo(
+    () => new Map(flatRows.map((row, index) => [row.perk.id, index])),
+    [flatRows],
+  );
+  const atCap = equippedIds.length >= Math.max(0, cap);
+  const firstEnabled = atCap ? -1 : (flatRows.length > 0 ? 0 : -1);
+  const effectiveActive = activeIndex != null && activeIndex >= 0 && activeIndex < flatRows.length && !atCap
+    ? activeIndex
+    : firstEnabled;
+  const activeRowId = effectiveActive >= 0 && flatRows[effectiveActive]
+    ? `${baseId}-opt-${flatRows[effectiveActive].perk.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+    : undefined;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setQuery('');
+    setActiveIndex(null);
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      const root = rootRef.current;
+      if (!root) return;
+      if (event.target instanceof Node && root.contains(event.target)) return;
+      onOpenChange(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [open, onOpenChange]);
+
+  const closeAndRestoreFocus = () => {
+    onOpenChange(false);
+    triggerRef.current?.focus();
+  };
+
+  const selectChoice = (choice: AnointmentChoice) => {
+    if (atCap) return;
+    setActiveIndex(null);
+    onAdd(choice.perk);
+    inputRef.current?.focus();
+  };
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (flatRows.length === 0 || atCap) return;
+      const from = effectiveActive >= 0 ? effectiveActive : 0;
+      const next = pickerNavTarget(event.key, from, flatRows.length, { isDisabled: () => atCap, keepOnEdge: true });
+      if (next != null) setActiveIndex(next);
+      return;
+    }
+    if (event.key === 'Enter') {
+      if (event.repeat) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (effectiveActive >= 0 && !atCap) {
+        const choice = flatRows[effectiveActive];
+        if (choice) selectChoice(choice);
+      }
+      return;
+    }
+    if (event.key === 'Escape' && !event.repeat) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeAndRestoreFocus();
+    }
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className={`setup-anoint-combo${open ? ' is-open' : ''}`}
+      data-anoint-combobox
+      onKeyDown={(event) => {
+        if (!open || event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeAndRestoreFocus();
+      }}
+    >
+      <div className="setup-anoint-combo-row">
+        <button
+          ref={triggerRef}
+          type="button"
+          className="btn btn-secondary btn-sm setup-anoint-add"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={atCap
+            ? `Add anointment — Anointment cap ${cap} reached, remove one first`
+            : 'Add anointment — search eligible perks across all specializations'}
+          disabled={atCap && !open}
+          data-anoint-add
+          onClick={() => onOpenChange(!open)}
+        >
+          + Add anointment
+        </button>
+        {atCap ? <span className="setup-anoints-full">Cap {cap} reached</span> : null}
+      </div>
+
+      {open ? (
+        <div className="setup-anoint-panel" id={panelId} data-anoint-panel>
+          <div className="setup-anoint-panel-head">
+            <span className="setup-anoint-panel-title">Add Anointment</span>
+            <span className="setup-anoint-panel-hint">
+              {atCap ? `Cap ${cap} reached — remove one first` : `${equippedIds.length}/${cap} equipped`}
+            </span>
+            <button
+              type="button"
+              className="setup-anoint-close"
+              aria-label="Close anointment picker"
+              onClick={closeAndRestoreFocus}
+            >
+              <X size={11} aria-hidden="true" />
+            </button>
+          </div>
+          <label className="setup-anoint-search">
+            <Search size={12} aria-hidden="true" />
+            <input
+              ref={inputRef}
+              type="search"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={activeRowId}
+              aria-label="Search Anointments"
+              placeholder="Search perk, specialization or effect…"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActiveIndex(null);
+              }}
+              onKeyDown={handleSearchKeyDown}
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+            />
+            {query ? (
+              <button
+                type="button"
+                className="setup-anoint-search-clear"
+                aria-label="Clear anointment search"
+                onClick={() => {
+                  setQuery('');
+                  setActiveIndex(null);
+                  inputRef.current?.focus();
+                }}
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            ) : null}
+          </label>
+          <div className="setup-anoint-groups" id={listId} role="listbox" aria-label="Eligible Anointments">
+            {groups.length === 0 ? (
+              <p className="setup-anoint-none">No eligible Anointments match{query.trim() ? ` “${query.trim()}”` : ''}.</p>
+            ) : groups.map((group: AnointmentGroup) => (
+              <div
+                className="setup-anoint-group"
+                key={group.specId || group.specName}
+                role="group"
+                aria-label={group.specName}
+              >
+                <div className="setup-anoint-group-head">
+                  <span className="setup-anoint-group-ico" aria-hidden="true">
+                    {group.specId ? <GameIcon kind="spec" id={group.specId} size={13} animate="none" decorative /> : null}
+                  </span>
+                  <span className="setup-anoint-group-name">{group.specName}</span>
+                  <span className="setup-anoint-group-count">{group.rows.length}</span>
+                </div>
+                {group.rows.map((choice) => {
+                  const rowIndex = rowIndexById.get(choice.perk.id) ?? -1;
+                  const active = effectiveActive === rowIndex && !atCap;
+                  const optionId = `${baseId}-opt-${choice.perk.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+                  return (
+                    <button
+                      key={choice.perk.id}
+                      id={optionId}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      aria-disabled={atCap || undefined}
+                      disabled={atCap}
+                      className={`setup-anoint-opt${active ? ' is-active' : ''}${atCap ? ' is-disabled' : ''}`}
+                      data-anoint-id={choice.perk.id}
+                      data-active={active ? 'true' : undefined}
+                      onMouseEnter={() => { if (!atCap) setActiveIndex(rowIndex); }}
+                      onClick={() => selectChoice(choice)}
+                    >
+                      <span className="setup-anoint-opt-head">
+                        <span className="setup-anoint-opt-name">{choice.perk.name}</span>
+                        <span className="setup-anoint-opt-spec">{choice.specName}</span>
+                        {atCap ? <span className="setup-anoint-opt-tag">Cap reached</span> : null}
+                      </span>
+                      <span className="setup-anoint-opt-effect">{choice.effect}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function SetupWorkspace({
   build, data, index, firstRun = false, onConfirm, onSaveExit, onSkip,
 }: SetupWorkspaceProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SpecFilterId>(DEFAULT_SPEC_FILTER);
-  const [draft, setDraft] = useState<SetupDraft>(() => createSetupDraft(build));
+  const [draft, setDraft] = useState<SetupDraft>(() => readCachedSetupDraft(build) ?? createSetupDraft(build));
   const [pending, setPending] = useState<PendingCapChange | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [exitOpen, setExitOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [stampNonce, setStampNonce] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Reset the draft whenever a different build opens in this workspace.
+  // Reset (or restore any in-memory unsaved draft) whenever a different build opens in this workspace.
   useEffect(() => {
-    const next = createSetupDraft(build);
-    setDraft(next);
+    setDraft(readCachedSetupDraft(build) ?? createSetupDraft(build));
     setPending(null);
     setDiscardOpen(false);
+    setExitOpen(false);
+    setAddOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build.id]);
 
@@ -96,6 +344,19 @@ export function SetupWorkspace({
   const isFirstRun = firstRun || !build.specializationId;
   const rankOf = (perk: Perk) => draftPerkRank(draft, perk);
   const titleId = `setup-title-${uid}`;
+  const anointmentEntries = useMemo(
+    () => resolveDraftAnointments(draft, data, perkById),
+    [draft, data, perkById],
+  );
+
+  // Keep unsaved edits recoverable while the editor is unmounted (Back / tab / box switches).
+  useEffect(() => {
+    if (!changed) {
+      clearCachedSetupDraft(build.id);
+      return;
+    }
+    cacheSetupDraft(build.id, draft);
+  }, [build.id, changed, draft]);
 
   const selectedInList = draft.specId && list.some((s) => s.id === draft.specId) ? draft.specId : null;
 
@@ -145,18 +406,23 @@ export function SetupWorkspace({
 
   const handleSaveExit = useCallback(() => {
     if (pending) return;
+    clearCachedSetupDraft(build.id);
     onSaveExit(draft);
-  }, [draft, onSaveExit, pending]);
+  }, [build.id, draft, onSaveExit, pending]);
 
   const handleConfirm = useCallback(() => {
     if (!canConfirm || pending) return;
+    clearCachedSetupDraft(build.id);
     onConfirm(draft);
-  }, [canConfirm, draft, onConfirm, pending]);
+  }, [build.id, canConfirm, draft, onConfirm, pending]);
 
   const discardDraft = useCallback(() => {
+    clearCachedSetupDraft(build.id);
     setDraft(createSetupDraft(build));
     setPending(null);
     setDiscardOpen(false);
+    setExitOpen(false);
+    setAddOpen(false);
     setStampNonce((n) => n + 1);
     onSkip();
   }, [build, onSkip]);
@@ -168,6 +434,31 @@ export function SetupWorkspace({
     }
     discardDraft();
   }, [changed, discardDraft]);
+
+  const addAnointment = useCallback((perk: Perk) => {
+    setDraft((prev) => addDraftAnointment(prev, perk, setupAnointmentCap(build, prev, data)));
+  }, [build, data]);
+
+  const removeAnointment = useCallback((perkId: string) => {
+    setDraft((prev) => removeDraftAnointment(prev, perkId));
+  }, []);
+
+  // Guard the Inspector Back button: unsaved Spec & Perks edits ask before leaving.
+  useEffect(() => {
+    if (!changed) return undefined;
+    const onClickCapture = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target;
+      if (typeof Element === 'undefined' || !(target instanceof Element)) return;
+      if (!target.closest('.wb-insp-back')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setAddOpen(false);
+      setExitOpen(true);
+    };
+    document.addEventListener('click', onClickCapture, true);
+    return () => document.removeEventListener('click', onClickCapture, true);
+  }, [changed]);
 
   // Esc saves valid picks and exits to the sheet; Ctrl/Cmd+Enter confirms.
   useEffect(() => {
@@ -259,7 +550,7 @@ export function SetupWorkspace({
         </div>
         <div className="setup-head-actions">
           {isFirstRun ? (
-            <button type="button" className="btn btn-ghost btn-sm setup-skip" onClick={discardDraft} aria-label="Skip for now — any specialization is legal, choose later">
+            <button type="button" className="btn btn-ghost btn-sm setup-skip" onClick={requestDiscard} aria-label="Skip for now — any specialization is legal, choose later">
               Skip for now
             </button>
           ) : (
@@ -420,7 +711,7 @@ export function SetupWorkspace({
             <div className="setup-detail-empty">
               <Seal spec={data.specs[0]} size={44} />
               <h3>Select a specialization</h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={isFirstRun ? discardDraft : requestDiscard}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={requestDiscard}>
                 {isFirstRun ? 'Skip for now' : 'Discard changes'}
               </button>
             </div>
@@ -431,15 +722,76 @@ export function SetupWorkspace({
         <section className="setup-perks" aria-label="Perk editor">
           {selectedSpec ? (
             <>
+              <section className="setup-anoints" aria-label="Anointments" data-setup-anointments>
+                <div className="setup-anoints-head">
+                  <div className="setup-anoints-title">
+                    <h3>Anointments</h3>
+                    <span className="setup-anoints-count" data-anoint-meter>{draft.anointments.length}/{cap}</span>
+                    <div
+                      className="setup-pips"
+                      role="img"
+                      aria-label={`${draft.anointments.length} of ${cap} Anointments equipped`}
+                    >
+                      {Array.from({ length: Math.max(cap, draft.anointments.length) }, (_, i) => (
+                        <span key={i} className={`setup-pip${i < draft.anointments.length ? ' is-on' : ''}${i >= cap ? ' is-over' : ''}`} />
+                      ))}
+                    </div>
+                  </div>
+                  <AnointmentCombobox
+                    data={data}
+                    equippedIds={draft.anointments}
+                    cap={cap}
+                    open={addOpen}
+                    onOpenChange={setAddOpen}
+                    onAdd={addAnointment}
+                  />
+                </div>
+                {anointmentEntries.length === 0 ? (
+                  <p className="setup-anoints-empty">No Anointments selected.</p>
+                ) : (
+                  <ul className="setup-anoint-chips" aria-label="Equipped Anointments">
+                    {anointmentEntries.map((entry) => (
+                      <li key={entry.id} className="setup-anoint-chip" data-anoint-id={entry.id}>
+                        <InfoTip
+                          plain
+                          variant="dialog"
+                          placement="bottom"
+                          label={`${entry.name} — ${entry.specName}`}
+                          triggerClassName="setup-anoint-chip-main"
+                          content={(
+                            <div className="setup-anoint-tip">
+                              <div className="setup-anoint-tip-kicker">{entry.specName}</div>
+                              <p className="setup-anoint-tip-text">
+                                <GlossaryText text={entry.effect} iconSize={12} />
+                              </p>
+                            </div>
+                          )}
+                        >
+                          <span className="setup-anoint-chip-head">
+                            <span className="setup-anoint-chip-name">{entry.name}</span>
+                            <span className="setup-anoint-chip-spec">{entry.specName}</span>
+                            {!entry.eligible ? <span className="setup-anoint-chip-tag">Ineligible</span> : null}
+                          </span>
+                          <span className="setup-anoint-chip-eff">{entry.effect}</span>
+                        </InfoTip>
+                        <button
+                          type="button"
+                          className="setup-anoint-chip-x"
+                          aria-label={`Remove ${entry.name} from Anointments`}
+                          onClick={() => removeAnointment(entry.id)}
+                        >
+                          <X size={12} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
               <div className="setup-perks-head">
                 <div className="setup-perks-title">
                   <h3>Perks</h3>
-                  <span className="setup-perks-sum">{pointsSpent} pts · {draft.anointments.length}/{cap} Anointments</span>
-                </div>
-                <div className="setup-pips" aria-label={`${draft.anointments.length} of ${cap} Anointments equipped`}>
-                  {Array.from({ length: Math.max(cap, draft.anointments.length) }, (_, i) => (
-                    <span key={i} className={`setup-pip${i < draft.anointments.length ? ' is-on' : ''}${i >= cap ? ' is-over' : ''}`} />
-                  ))}
+                  <span className="setup-perks-sum">{pointsSpent} pts</span>
                 </div>
                 <div className="setup-perks-actions" role="group" aria-label="Perk quick actions">
                   <button
@@ -476,20 +828,11 @@ export function SetupWorkspace({
                 <p className="setup-perks-empty">No perks in this snapshot.</p>
               ) : (
                 <ul className="setup-perk-list">
-                  {perks.map((perk, i) => {
+                  {perks.map((perk) => {
                     const rank = rankOf(perk);
                     const isAnointed = draft.anointments.includes(perk.id);
-                    const atCap = draft.anointments.length >= cap;
-                    const anointDisabled = !perk.anointmentEligible || (!isAnointed && atCap);
                     const subtotal = rank * perk.costPerRank;
                     const maxTotal = perk.ranks * perk.costPerRank;
-                    const anointTitle = !perk.anointmentEligible
-                      ? `${perk.name} cannot be an Anointment${perk.anointmentExcludedBy2_0 ? ' (excluded in 2.0)' : ''}`
-                      : isAnointed
-                        ? `Remove ${perk.name} from Anointments`
-                        : atCap
-                          ? `Anointment cap ${cap} reached — remove one first`
-                          : `Add ${perk.name} as an Anointment`;
                     return (
                       <li key={perk.id} className={`setup-perk${rank > 0 ? ' is-active' : ''}${isAnointed ? ' is-anointed' : ''}`} data-perk-id={perk.id}>
                         <div className="setup-perk-head">
@@ -546,16 +889,6 @@ export function SetupWorkspace({
                               Max
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            className={`setup-anoint-btn${isAnointed ? ' is-on' : ''}`}
-                            aria-pressed={isAnointed}
-                            disabled={anointDisabled}
-                            aria-label={anointTitle}
-                            onClick={() => applyDraft((prev) => toggleDraftAnointment(prev, perk.id, cap))}
-                          >
-                            {isAnointed ? '− Anoint' : '+ Anoint'}
-                          </button>
                           <span className="setup-perk-rank-label">Rank {rank}/{perk.ranks}</span>
                         </div>
                       </li>
@@ -589,8 +922,45 @@ export function SetupWorkspace({
         )}
       >
         <div className="setup-confirm-body">
-          <p>Your specialization and perk edits since opening Spec &amp; Perks will be discarded.</p>
+          <p>Your specialization, perk and Anointment edits since opening Spec &amp; Perks will be discarded.</p>
           <p className="setup-confirm-note">The saved build stays unchanged.</p>
+        </div>
+      </Modal>
+
+      <Modal
+        open={exitOpen}
+        onClose={() => setExitOpen(false)}
+        title="Save changes before leaving?"
+        size="sm"
+        footer={(
+          <div className="setup-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setExitOpen(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                setExitOpen(false);
+                discardDraft();
+              }}
+            >
+              Discard &amp; close
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setExitOpen(false);
+                handleSaveExit();
+              }}
+            >
+              Save &amp; close
+            </button>
+          </div>
+        )}
+      >
+        <div className="setup-confirm-body">
+          <p>Your specialization, perk and Anointment edits are not saved yet.</p>
+          <p className="setup-confirm-note">Save valid picks before returning to the sheet, or discard them.</p>
         </div>
       </Modal>
 

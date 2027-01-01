@@ -131,6 +131,8 @@ export interface CloudStatusLineInput {
   initialized: boolean;
   lastSyncedAt: string | null;
   outboxPending: number;
+  /** Local edits waiting for the next delayed auto-backup push (optional for older callers). */
+  pendingChanges?: number;
   pause: CloudPauseState | null;
   global: BackupGlobalStatus | null;
   lastError?: { message: string; retryable: boolean } | null;
@@ -191,7 +193,15 @@ export function describeCloudStatus(input: CloudStatusLineInput): CloudStatusLin
   if (input.outboxPending > 0) {
     return {
       label: `${input.outboxPending} change${input.outboxPending === 1 ? '' : 's'} pending`,
-      detail: 'Queued in the local outbox; they send automatically and replay idempotently.',
+      detail: 'Queued in the local outbox; sync retries automatically and replays idempotently.',
+      tone: 'warn',
+    };
+  }
+  if ((input.pendingChanges ?? 0) > 0) {
+    const count = input.pendingChanges ?? 0;
+    return {
+      label: `${count} change${count === 1 ? '' : 's'} pending`,
+      detail: 'Changes are kept locally. Cloud backup runs after 5 minutes without edits (or within 30 minutes of continuous editing); use Sync now to upload immediately.',
       tone: 'warn',
     };
   }
@@ -228,7 +238,7 @@ export function autoBackupStateCopy(choice: AutoBackupChoice, localBuildCount: n
   if (choice === 'enabled') {
     return {
       label: 'Automatic backup on',
-      detail: 'All local builds upload to your account and new edits sync automatically.',
+      detail: 'All local builds upload to your account; edits save locally instantly and back up after 5 minutes without edits (within 30 minutes of continuous editing).',
       tone: 'ok',
     };
   }

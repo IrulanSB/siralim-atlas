@@ -65,7 +65,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: [PICKER_NAV_KEYCAPS.Home, PICKER_NAV_KEYCAPS.End], description: 'First / last row (moves the caret while typing in search)' },
       { keys: [PICKER_NAV_KEYCAPS.PageUp, PICKER_NAV_KEYCAPS.PageDown], description: 'Move ten rows' },
       { keys: [PICKER_ACTION_KEYCAPS.choose], description: 'Use the highlighted row' },
-      { keys: [PICKER_ACTION_KEYCAPS.useNext], description: 'Use & next — creature, fusion partner or artifact trait' },
+      { keys: [PICKER_ACTION_KEYCAPS.useNext], description: 'Use & next — creature, fusion partner, artifact trait, or Relic to the next free slot' },
       { keys: [...PICKER_ACTION_KEYCAPS.menu], description: 'Open the context menu for the highlighted row' },
       { keys: [PICKER_ACTION_KEYCAPS.escape], description: 'Close peek, filters or search first; then close the picker' },
     ],

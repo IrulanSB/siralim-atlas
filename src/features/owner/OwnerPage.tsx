@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, Clock3, Eye, EyeOff, ExternalLink, GitMerge, Lock, Pencil,
+  AlertTriangle, ArrowLeft, CheckCircle2, Clock3, Eye, EyeOff, ExternalLink, Film, GitMerge, Lock, Pencil,
   RefreshCw, ShieldCheck, Trash2, Wrench, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
@@ -21,6 +21,7 @@ import {
   type OwnerRevisionQueueResponse, type OwnerRevisionSummary, type OwnerStatsResponse,
   type OwnerStatusTabKey, type OwnerSubmissionSummary,
 } from './ownerApi';
+import { VideosAdmin } from './VideosAdmin';
 import './owner.css';
 
 // ---------------------------------------------------------------------------
@@ -187,12 +188,13 @@ export function OwnerPage() {
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
 
-  const [section, setSection] = useState<'submissions' | 'edits'>('submissions');
+  const [section, setSection] = useState<'submissions' | 'edits' | 'videos'>('submissions');
   const [tab, setTab] = useState<OwnerStatusTabKey>('review');
   const [queue, setQueue] = useState<OwnerQueueResponse | null>(null);
   const [stats, setStats] = useState<OwnerStatsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [videosNonce, setVideosNonce] = useState(0);
 
   const [revQueue, setRevQueue] = useState<OwnerRevisionQueueResponse | null>(null);
   const [revQueueLoading, setRevQueueLoading] = useState(false);
@@ -638,6 +640,7 @@ export function OwnerPage() {
     if (!apiBase || !token) return;
     void loadAll(token, tab, apiBase);
     void loadRevisionQueue(token, apiBase);
+    setVideosNonce((n) => n + 1);
     if (selectedId) setDetailNonce((n) => n + 1);
     if (selectedRevId) setRevDetailNonce((n) => n + 1);
   };
@@ -1793,6 +1796,14 @@ export function OwnerPage() {
               {revQueue ? formatNumber(ownerRevisionOpenCount(revQueue.counts)) : '·'}
             </span>
           </button>
+          <button
+            type="button"
+            className={`owner-section-tab${section === 'videos' ? ' is-active' : ''}`}
+            aria-pressed={section === 'videos'}
+            onClick={() => setSection('videos')}
+          >
+            <Film size={13} aria-hidden="true" /> Videos
+          </button>
         </nav>
 
         {section === 'submissions' ? (
@@ -1854,7 +1865,7 @@ export function OwnerPage() {
             {renderDetail()}
           </section>
         </main>
-        ) : (
+        ) : section === 'edits' ? (
         <main className="owner-workspace owner-edits-workspace">
           <section className="owner-queue-pane" aria-labelledby="owner-edits-title">
             <div className="owner-pane-head">
@@ -1924,6 +1935,13 @@ export function OwnerPage() {
             {renderRevisionDetail()}
           </section>
         </main>
+        ) : (
+        <VideosAdmin
+          apiBase={apiBase}
+          token={token}
+          refreshKey={videosNonce}
+          onUnauthorized={lockConsole}
+        />
         )}
       </div>
 

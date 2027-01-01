@@ -4,6 +4,7 @@
  * The admin token is supplied at runtime, sent as `Authorization: Bearer` to the admin
  * endpoints, and stored only when "Remember on this browser" is chosen.
  */
+import { isVideoCategory, parseYouTubeId, type AdminVideo } from '../../lib/videos';
 
 export const OWNER_TOKEN_LOCAL_KEY = 'siralim-atlas.owner.token.v1';
 export const OWNER_TOKEN_SESSION_KEY = 'siralim-atlas.owner.token.session.v1';
@@ -272,6 +273,8 @@ export type OwnerApiResult<T> =
 export interface OwnerRequestOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Fallback 404 message when the server does not return one. */
+  notFoundMessage?: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -308,14 +311,14 @@ function resolveFetch(options: OwnerRequestOptions): typeof fetch | null {
   return null;
 }
 
-function friendlyErrorMessage(status: number, code: string, serverMessage: string): string {
+function friendlyErrorMessage(status: number, code: string, serverMessage: string, notFoundMessage?: string): string {
   if (status === 401) return 'Token not accepted. Try again.';
   if (status === 429) {
     return serverMessage || 'Too many attempts. Try again later.';
   }
   if (code === 'admin_unavailable') return 'Owner access is not enabled.';
   if (status === 503) return 'Service unavailable. Try again shortly.';
-  if (status === 404) return serverMessage || 'Submission not found.';
+  if (status === 404) return serverMessage || notFoundMessage || 'Submission not found.';
   if (serverMessage) return serverMessage;
   return `Request failed (HTTP ${status}).`;
 }
@@ -411,7 +414,7 @@ export async function ownerApiRequest<T>(
     }
     const serverMessage = sanitizeText(redactToken(typeof data?.message === 'string' ? data.message : '', cleanToken));
     const status = response.status;
-    const message = friendlyErrorMessage(status, code, serverMessage);
+    const message = friendlyErrorMessage(status, code, serverMessage, options.notFoundMessage);
     return {
       ok: false,
       status,
@@ -920,4 +923,325 @@ export function buildOwnerRevisionPatch(
   else if (reviewerResult.value) patch.reviewer = reviewerResult.value;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, patch };
+}
+
+// ---------------------------------------------------------------------------
+// Community videos admin (owner-curated YouTube list + viewer flags)
+// ---------------------------------------------------------------------------
+
+export interface OwnerVideosResponse {
+  ok: true;
+  videos: AdminVideo[];
+}
+
+export interface OwnerVideoResponse {
+  ok: true;
+  video: AdminVideo;
+}
+
+export interface OwnerVideoFormInput {
+  youtubeUrl: string;
+  title: string;
+  creator: string;
+  creatorUrl: string;
+  description: string;
+  category: string;
+  durationMinutes: string;
+  durationSeconds: string;
+  recordedOn: string;
+  tags: string;
+}
+
+export const OWNER_VIDEO_LIMITS = {
+  title: 120,
+  creator: 80,
+  creatorUrl: 300,
+  description: 2000,
+  tag: 30,
+  tags: 12,
+  maxDurationSeconds: 24 * 60 * 60,
+} as const;
+
+const OWNER_VIDEO_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+export function emptyOwnerVideoForm(): OwnerVideoFormInput {
+  return {
+    youtubeUrl: '',
+    title: '',
+    creator: '',
+    creatorUrl: '',
+    description: '',
+    category: '',
+    durationMinutes: '',
+    durationSeconds: '',
+    recordedOn: '',
+    tags: '',
+  };
+}
+
+/** Comma-separated tags → trimmed, case-insensitively de-duplicated list. */
+export function parseOwnerVideoTags(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const tag = part.replace(/\s+/g, ' ').trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+  }
+  return out;
+}
+
+function isValidIsoDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}
+
+/** Prefills the edit form from an admin video row (YouTube link is locked when editing). */
+export function ownerVideoFormFromVideo(
+  video: Pick<AdminVideo, 'title' | 'creator' | 'creatorUrl' | 'description' | 'category' | 'durationSeconds' | 'recordedOn' | 'tags'>,
+): OwnerVideoFormInput {
+  const total = typeof video.durationSeconds === 'number' && Number.isFinite(video.durationSeconds) && video.durationSeconds >= 0
+    ? Math.floor(video.durationSeconds)
+    : null;
+  return {
+    youtubeUrl: '',
+    title: typeof video.title === 'string' ? video.title : '',
+    creator: typeof video.creator === 'string' ? video.creator : '',
+    creatorUrl: typeof video.creatorUrl === 'string' ? video.creatorUrl : '',
+    description: typeof video.description === 'string' ? video.description : '',
+    category: isVideoCategory(video.category) ? video.category : '',
+    durationMinutes: total != null ? String(Math.floor(total / 60)) : '',
+    durationSeconds: total != null ? String(total % 60) : '',
+    recordedOn: typeof video.recordedOn === 'string' ? video.recordedOn : '',
+    tags: Array.isArray(video.tags) ? video.tags.join(', ') : '',
+  };
+}
+
+/**
+ * Validates and builds the admin create (POST) or edit (PATCH) body for a community video.
+ * Create requires a valid YouTube URL and category; title/creator may be left blank for oEmbed.
+ * Edit requires title/creator/category and sends null for cleared optional fields.
+ */
+export function buildOwnerVideoPayload(
+  input: Partial<OwnerVideoFormInput>,
+  { mode }: { mode: 'create' | 'edit' },
+): { ok: true; payload: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const payload: Record<string, unknown> = {};
+
+  const youtubeUrl = typeof input.youtubeUrl === 'string' ? input.youtubeUrl.trim() : '';
+  if (mode === 'create') {
+    if (!youtubeUrl) errors.youtubeUrl = 'YouTube URL is required.';
+    else if (!parseYouTubeId(youtubeUrl)) {
+      errors.youtubeUrl = 'Enter a valid YouTube link (watch, youtu.be, shorts, live or embed) or 11-character video ID.';
+    } else {
+      payload.youtubeUrl = youtubeUrl;
+    }
+  }
+
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  if (!title) {
+    if (mode === 'edit') errors.title = 'Title is required.';
+  } else if (/[\r\n]/.test(title)) {
+    errors.title = 'Title must be a single line.';
+  } else if ([...title].length > OWNER_VIDEO_LIMITS.title) {
+    errors.title = `Title must be at most ${OWNER_VIDEO_LIMITS.title} characters.`;
+  } else if (OWNER_VIDEO_FORBIDDEN.test(title)) {
+    errors.title = 'Title contains unsupported control characters.';
+  } else {
+    payload.title = title;
+  }
+
+  const creator = typeof input.creator === 'string' ? input.creator.trim() : '';
+  if (!creator) {
+    if (mode === 'edit') errors.creator = 'Creator is required.';
+  } else if (/[\r\n]/.test(creator)) {
+    errors.creator = 'Creator must be a single line.';
+  } else if ([...creator].length > OWNER_VIDEO_LIMITS.creator) {
+    errors.creator = `Creator must be at most ${OWNER_VIDEO_LIMITS.creator} characters.`;
+  } else if (OWNER_VIDEO_FORBIDDEN.test(creator)) {
+    errors.creator = 'Creator contains unsupported control characters.';
+  } else {
+    payload.creator = creator;
+  }
+
+  const creatorUrl = typeof input.creatorUrl === 'string' ? input.creatorUrl.trim() : '';
+  if (creatorUrl) {
+    let validUrl = false;
+    try {
+      const parsed = new URL(creatorUrl);
+      validUrl = (parsed.protocol === 'https:' || parsed.protocol === 'http:') && creatorUrl.length <= OWNER_VIDEO_LIMITS.creatorUrl;
+    } catch {
+      validUrl = false;
+    }
+    if (!validUrl) errors.creatorUrl = 'Enter a full http(s) creator link (max 300 characters).';
+    else payload.creatorUrl = creatorUrl;
+  } else if (mode === 'edit') {
+    payload.creatorUrl = null;
+  }
+
+  const description = typeof input.description === 'string'
+    ? input.description.replace(/\r\n?/g, '\n').trim()
+    : '';
+  if (OWNER_VIDEO_FORBIDDEN.test(description)) {
+    errors.description = 'Description contains unsupported control characters.';
+  } else if ([...description].length > OWNER_VIDEO_LIMITS.description) {
+    errors.description = `Description must be at most ${OWNER_VIDEO_LIMITS.description} characters.`;
+  } else if (description || mode === 'edit') {
+    payload.description = description;
+  }
+
+  const category = typeof input.category === 'string' ? input.category.trim() : '';
+  if (!category) errors.category = 'Category is required.';
+  else if (!isVideoCategory(category)) errors.category = 'Choose a valid category.';
+  else payload.category = category;
+
+  const minutesRaw = typeof input.durationMinutes === 'string' ? input.durationMinutes.trim() : '';
+  const secondsRaw = typeof input.durationSeconds === 'string' ? input.durationSeconds.trim() : '';
+  if (minutesRaw || secondsRaw) {
+    const minutes = minutesRaw === '' ? 0 : Number(minutesRaw);
+    const seconds = secondsRaw === '' ? 0 : Number(secondsRaw);
+    if (!Number.isInteger(minutes) || !Number.isInteger(seconds) || minutes < 0 || seconds < 0) {
+      errors.durationSeconds = 'Enter whole minutes and seconds.';
+    } else if (seconds > 59) {
+      errors.durationSeconds = 'Seconds must be between 0 and 59.';
+    } else {
+      const total = minutes * 60 + seconds;
+      if (total > OWNER_VIDEO_LIMITS.maxDurationSeconds) {
+        errors.durationSeconds = 'Duration must be 24 hours or less.';
+      } else if (total > 0) {
+        payload.durationSeconds = total;
+      } else if (mode === 'edit') {
+        payload.durationSeconds = null;
+      }
+    }
+  } else if (mode === 'edit') {
+    payload.durationSeconds = null;
+  }
+
+  const recordedOn = typeof input.recordedOn === 'string' ? input.recordedOn.trim() : '';
+  if (recordedOn) {
+    if (!isValidIsoDate(recordedOn)) errors.recordedOn = 'Use YYYY-MM-DD for the recorded date.';
+    else payload.recordedOn = recordedOn;
+  } else if (mode === 'edit') {
+    payload.recordedOn = null;
+  }
+
+  const tags = parseOwnerVideoTags(input.tags);
+  if (tags.length > OWNER_VIDEO_LIMITS.tags) {
+    errors.tags = `Use at most ${OWNER_VIDEO_LIMITS.tags} tags.`;
+  } else if (tags.some((tag) => [...tag].length > OWNER_VIDEO_LIMITS.tag)) {
+    errors.tags = `Each tag must be at most ${OWNER_VIDEO_LIMITS.tag} characters.`;
+  } else if (tags.some((tag) => OWNER_VIDEO_FORBIDDEN.test(tag))) {
+    errors.tags = 'Tags contain unsupported control characters.';
+  } else if (tags.length > 0 || mode === 'edit') {
+    payload.tags = tags;
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, payload };
+}
+
+export function fetchOwnerVideos(
+  apiBaseUrl: string,
+  token: string,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerVideosResponse>> {
+  return ownerApiRequest<OwnerVideosResponse>(
+    apiBaseUrl,
+    token,
+    'GET',
+    '/v1/admin/videos',
+    undefined,
+    { notFoundMessage: 'Video not found.', ...options },
+  );
+}
+
+export function createOwnerVideo(
+  apiBaseUrl: string,
+  token: string,
+  payload: Record<string, unknown>,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerVideoResponse>> {
+  return ownerApiRequest<OwnerVideoResponse>(
+    apiBaseUrl,
+    token,
+    'POST',
+    '/v1/admin/videos',
+    payload,
+    { notFoundMessage: 'Video not found.', ...options },
+  );
+}
+
+export function updateOwnerVideo(
+  apiBaseUrl: string,
+  token: string,
+  id: string,
+  patch: Record<string, unknown>,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerVideoResponse>> {
+  const key = typeof id === 'string' ? id.trim() : '';
+  if (!parseYouTubeId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Video id is missing or invalid.' });
+  }
+  return ownerApiRequest<OwnerVideoResponse>(
+    apiBaseUrl,
+    token,
+    'PATCH',
+    `/v1/admin/videos/${encodeURIComponent(key)}`,
+    patch,
+    { notFoundMessage: 'Video not found.', ...options },
+  );
+}
+
+export function deleteOwnerVideo(
+  apiBaseUrl: string,
+  token: string,
+  id: string,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<{ ok: true }>> {
+  const key = typeof id === 'string' ? id.trim() : '';
+  if (!parseYouTubeId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Video id is missing or invalid.' });
+  }
+  return ownerApiRequest<{ ok: true }>(
+    apiBaseUrl,
+    token,
+    'DELETE',
+    `/v1/admin/videos/${encodeURIComponent(key)}`,
+    undefined,
+    { notFoundMessage: 'Video not found.', ...options },
+  );
+}
+
+export function resolveOwnerVideoFlag(
+  apiBaseUrl: string,
+  token: string,
+  flagId: string,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<{ ok: true }>> {
+  const key = typeof flagId === 'string' ? flagId.trim() : '';
+  if (!isValidOwnerSubmissionId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Flag id is missing or invalid.' });
+  }
+  return ownerApiRequest<{ ok: true }>(
+    apiBaseUrl,
+    token,
+    'DELETE',
+    `/v1/admin/video-flags/${encodeURIComponent(key)}`,
+    undefined,
+    { notFoundMessage: 'Flag not found.', ...options },
+  );
 }

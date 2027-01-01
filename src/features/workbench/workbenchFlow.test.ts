@@ -20,8 +20,10 @@ import { claimsSourceLabel, buildSlotSourceEntries } from './sources';
 import { SourcesBlock } from '../../components/SourceCard';
 import { SourceChip } from './Card';
 import {
-  applySetupDraft, applySignatureCreature, clearDraftPerks, createSetupDraft, draftPerkRank, fillDraftPerks,
-  lowerDraftAnointmentsToCap, setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints,
+  addDraftAnointment, anointmentChoices, applySetupDraft, applySignatureCreature, cacheSetupDraft,
+  clearCachedSetupDraft, clearDraftPerks, createSetupDraft, draftPerkRank, fillDraftPerks, filterAnointmentGroups,
+  isAnointmentEligiblePerk, lowerDraftAnointmentsToCap, readCachedSetupDraft, removeDraftAnointment,
+  resolveDraftAnointments, setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints,
   signatureCreatureForSpec, signatureCreatureNotice, switchDraftSpec, toggleDraftAnointment,
 } from './setupHelpers';
 import {
@@ -29,7 +31,7 @@ import {
   specFilterCounts, specIsAdvanced, specMatchesFilter, specMatchesQuery, specMeta, specMetaSlugs, specPerksFor,
   specSearchHaystack, specTags,
 } from './specChooserHelpers';
-import { Roster } from './Roster';
+import { Roster, rosterArtifactPlanned, rosterBadgeKinds, rosterBadgeSlotClasses } from './Roster';
 import {
   CHECK_ROLL_MS, CHUTE_TOTAL_MS, RAIL_GLIDE_MS, STAT_COUNT_MS, STAT_FLASH_MS, TRAIT_COLLAPSE_MS, TRAIT_STAMP_MS,
   classRailColors, countUpValue, railStyle, shouldAnimateSwap, shouldCountUp,
@@ -55,7 +57,7 @@ import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { BoxInspector, boxFocusHeader } from './BoxInspector';
 import type { BoxFocus, BoxKind } from './types';
 import { FusionCandidatePreview } from './FusionCandidatePreview';
-import { SetupWorkspace } from './SetupWorkspace';
+import { AnointmentCombobox, SetupWorkspace, saveSetupDraft } from './SetupWorkspace';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 
 function readShard<T>(name: string): T {
@@ -719,6 +721,130 @@ describe('setup draft and anointment rules', () => {
     expect(onCap).toBeGreaterThanOrEqual(offCap);
     expect(onCap).toBe(data.rules.anointmentRules.baseCap + data.rules.anointmentRules.royal.highbornAscensionExtra);
   });
+
+  it('lists every eligible Anointment across all specs and searches name, spec and effect while excluding anointed/ineligible perks', () => {
+    const eligible = data.perks.filter((p) => isAnointmentEligiblePerk(p));
+    const choices = anointmentChoices(data);
+    expect(eligible.length).toBeGreaterThan(0);
+    expect(choices.length).toBe(eligible.length);
+    expect(choices.every((choice) => isAnointmentEligiblePerk(choice.perk))).toBe(true);
+    expect(new Set(choices.map((choice) => choice.specId)).size)
+      .toBe(new Set(eligible.map((perk) => perk.specId)).size);
+    expect(new Set(choices.map((choice) => choice.specId)).size).toBeGreaterThan(1);
+    expect(isAnointmentEligiblePerk({ anointmentEligible: true, anointmentExcludedBy2_0: true })).toBe(false);
+    expect(isAnointmentEligiblePerk({ anointmentEligible: false, anointmentExcludedBy2_0: false })).toBe(false);
+
+    const own = choices.find((choice) => choice.specId === monk.id)!;
+    const cross = choices.find((choice) => choice.specId !== monk.id)!;
+    expect(own).toBeTruthy();
+    expect(cross.specName).not.toBe(monk.name);
+    expect(cross.effect.length).toBeGreaterThan(0);
+
+    // Search by perk name, owning spec and effect text.
+    const byName = filterAnointmentGroups(choices, cross.perk.name.toLowerCase()).flatMap((group) => group.rows);
+    expect(byName.some((row) => row.perk.id === cross.perk.id)).toBe(true);
+    const bySpec = filterAnointmentGroups(choices, cross.specName);
+    expect(bySpec.length).toBe(1);
+    expect(bySpec[0].specName).toBe(cross.specName);
+    expect(bySpec[0].rows.every((row) => row.specId === cross.specId)).toBe(true);
+    const effectTerm = cross.effect.toLowerCase().split(/[^a-z]+/).find((word) => word.length >= 6)!;
+    const byEffect = filterAnointmentGroups(choices, effectTerm).flatMap((group) => group.rows);
+    expect(byEffect.length).toBeGreaterThan(0);
+    expect(byEffect.every((row) => row.search.includes(effectTerm))).toBe(true);
+    expect(filterAnointmentGroups(choices, 'zzzznotpresent')).toEqual([]);
+
+    // Already-equiped Anointments leave the picker rows; ineligible/excluded perks never appear.
+    const remaining = filterAnointmentGroups(choices, '', [cross.perk.id]);
+    const remainingRows = remaining.flatMap((group) => group.rows);
+    expect(remainingRows.some((row) => row.perk.id === cross.perk.id)).toBe(false);
+    expect(remainingRows.length).toBe(choices.length - 1);
+    const ineligible = data.perks.find((perk) => !perk.anointmentEligible)!;
+    const excluded = data.perks.find((perk) => perk.anointmentExcludedBy2_0)!;
+    expect(choices.some((choice) => choice.perk.id === ineligible.id)).toBe(false);
+    expect(choices.some((choice) => choice.perk.id === excluded.id)).toBe(false);
+    const allNames = new Set(filterAnointmentGroups(choices, '').flatMap((group) => group.rows.map((row) => row.perk.name)));
+    expect(allNames.has(ineligible.name)).toBe(false);
+    for (const name of data.rules.anointmentRules.excludedPerks) expect(allNames.has(name)).toBe(false);
+  });
+
+  it('adds cross-spec Anointments, blocks cap/duplicates/ineligible perks, removes them and persists through the save path', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Cross-spec Anointments');
+    build.specializationId = monk.id;
+    const draft0 = createSetupDraft(build);
+    const cap = setupAnointmentCap(build, draft0, data);
+    const choices = anointmentChoices(data);
+    const own = choices.find((choice) => choice.specId === monk.id)!;
+    const other = choices.find((choice) => choice.specId !== monk.id)!;
+
+    let draft = addDraftAnointment(draft0, own.perk, cap);
+    draft = addDraftAnointment(draft, other.perk, cap);
+    expect(draft.anointments).toEqual([own.perk.id, other.perk.id]);
+    expect(addDraftAnointment(draft, other.perk, cap)).toBe(draft);
+
+    const ineligible = data.perks.find((perk) => !perk.anointmentEligible)!;
+    const excluded = data.perks.find((perk) => perk.anointmentExcludedBy2_0)!;
+    expect(addDraftAnointment(draft, ineligible, cap)).toBe(draft);
+    expect(addDraftAnointment(draft, excluded, cap)).toBe(draft);
+
+    let capped = draft;
+    const fill = choices.filter((choice) => !capped.anointments.includes(choice.perk.id)).slice(0, cap - capped.anointments.length);
+    for (const choice of fill) capped = addDraftAnointment(capped, choice.perk, cap);
+    expect(capped.anointments.length).toBe(cap);
+    const overflow = choices.find((choice) => !capped.anointments.includes(choice.perk.id))!;
+    expect(addDraftAnointment(capped, overflow.perk, cap)).toBe(capped);
+    expect(capped.anointments.length).toBe(cap);
+
+    const removed = removeDraftAnointment(capped, other.perk.id);
+    expect(removed.anointments).not.toContain(other.perk.id);
+    expect(removed.anointments.length).toBe(cap - 1);
+    expect(removeDraftAnointment(removed, 'perk:not-there')).toBe(removed);
+
+    const entries = resolveDraftAnointments(
+      { ...draft, anointments: [own.perk.id, other.perk.id, 'perk:unknown:test'] },
+      data,
+      index.perkById,
+    );
+    expect(entries[0]).toMatchObject({ id: own.perk.id, name: own.perk.name, specName: own.specName, eligible: true });
+    expect(entries[1]).toMatchObject({
+      id: other.perk.id, name: other.perk.name, specName: other.specName, effect: other.effect, eligible: true,
+    });
+    expect(entries[2]).toMatchObject({ id: 'perk:unknown:test', perk: null, eligible: false });
+
+    // Save path persists cross-spec Anointments and reopens intact.
+    expect(setupDraftChanged(build, draft)).toBe(true);
+    const saved = saveSetupDraft(build, draft, data, index);
+    expect(saved.specializationId).toBe(monk.id);
+    expect(saved.anointments).toEqual([own.perk.id, other.perk.id]);
+    expect(validateBuild(saved, data, index).some((issue) => issue.id.startsWith('anoint-'))).toBe(false);
+    expect(createSetupDraft(saved).anointments).toEqual([own.perk.id, other.perk.id]);
+
+    // A saved build with an excluded perk is still cleaned on save.
+    const dirty = { ...draft, anointments: [excluded.id, ...draft.anointments] };
+    const cleaned = saveSetupDraft(build, dirty, data, index);
+    expect(cleaned.anointments).not.toContain(excluded.id);
+    expect(cleaned.anointments).toEqual([own.perk.id, other.perk.id]);
+  });
+
+  it('recalls unsaved setup drafts in memory until saved/discarded and drops drafts equal to the saved build', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Draft recovery');
+    build.specializationId = monk.id;
+    const baseline = createSetupDraft(build);
+    expect(readCachedSetupDraft(build)).toBeNull();
+    expect(setupDraftChanged(build, baseline)).toBe(false);
+
+    const other = anointmentChoices(data).find((choice) => choice.specId !== monk.id)!;
+    const edited = addDraftAnointment(baseline, other.perk, setupAnointmentCap(build, baseline, data));
+    cacheSetupDraft(build.id, edited);
+    const restored = readCachedSetupDraft(build)!;
+    expect(restored).toEqual(edited);
+    restored.anointments.push('perk:mutated');
+    expect(readCachedSetupDraft(build)!.anointments).toEqual(edited.anointments);
+
+    clearCachedSetupDraft(build.id);
+    expect(readCachedSetupDraft(build)).toBeNull();
+    cacheSetupDraft(build.id, baseline);
+    expect(readCachedSetupDraft(build)).toBeNull();
+  });
 });
 
 describe('signature specialization creatures', () => {
@@ -940,7 +1066,7 @@ describe('Roster SSR flows', () => {
     expect(html).not.toContain('data-gear-panel');
   });
 
-  it('shows fused/artifact cues and nether/notes markers without gem markers or legality dots', () => {
+  it('shows fused/artifact cues and Option C sprite badges without a right markers column or legality dots', () => {
     const artTrait = data.traits[0]!.id;
     const fusedBuild = createEmptyBuild(data.meta.snapshot, 'Cue Test');
     fusedBuild.party = fusedBuild.party.map((s, i) => slotWith(AEGIS.id, i === 3 ? null : SMOKE.id, { artifactTraitId: i === 3 ? null : artTrait }));
@@ -974,11 +1100,180 @@ describe('Roster SSR flows', () => {
       onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
     })));
     expect(marked).not.toContain('wb-legaldot');
-    expect(marked).toContain('wb-marker is-nether');
-    expect(marked).not.toContain('wb-marker is-gems');
+    expect(marked).not.toContain('wb-row-markers');
+    expect(marked).not.toContain('wb-marker is-');
     expect(marked).not.toContain('Spell Gem slots. Open');
-    expect(marked).toContain('wb-marker is-notes');
-    expect(marked).not.toContain('wb-row-markers is-');
+    expect(marked).toContain('c-badge is-nether-on');
+    expect(marked).toContain('aria-label="Nether blueprint on"');
+    expect(marked).toContain('c-badge is-gems');
+    expect(marked).toContain('aria-label="1 Spell Gem socketed"');
+    expect(marked).toContain('<span class="c-badge-count">1</span>');
+    expect(marked).toContain('c-badge-slot b1');
+    expect(marked).toContain('c-badge-slot b2');
+    expect(marked).toContain('wb-row-meta-note');
+    expect(marked).toContain('aria-label="Slot note exists"');
+  });
+
+  it('renders Option C badges (relic bearer, artifact, nether on/off, gems) with slot order, labels, icons and sibling InfoTips only', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Option C badges');
+    build.relics = [
+      { id: 'relic_plan_0', relicId: RELIC.id, bearer: 0, rank: 50 },
+      { id: 'relic_plan_unbound', relicId: ARBITER.id, bearer: null, rank: 10 },
+    ];
+    // Row 0: all four kinds (relic b1 → artifact b3 → nether b2, 4th gems falls to mirrored b4) + personality + note.
+    build.party[0] = slotWith(AEGIS.id, null, {
+      artifact: { typeId: ART_TYPE.id, tier: 50, extraUpgrade: true, statSlots: [ART_STAT.id, null, null], trickSlots: [ART_TRICK.id, null], spellSlotId: FIREBALL.id },
+      nether: { enabled: true, rarity: 600, traitIds: [TRAIT_1.id, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+      gems: [
+        { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] },
+        { spellId: HEALING.id, tier: 5, propertyIds: [null, null, null] },
+        { spellId: null, tier: 1, propertyIds: [null, null, null] },
+      ],
+      notes: 'Remember this slot',
+      personality: data.rules.personalities?.[0]?.id ?? null,
+    });
+    // Row 1: artifact via artifactTraitId only (empty artifact plan) + nether OFF with entries + 1 gem → b1,b3,b2.
+    build.party[1] = slotWith(SMOKE.id, null, {
+      artifactTraitId: TRAIT_1.id,
+      nether: { enabled: false, rarity: 0, traitIds: [null, TRAIT_2.id, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+      gems: [{ spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] }],
+    });
+    // Row 2: single nether-on badge without entries (b1, label without '— entries planned').
+    build.party[2] = slotWith(SMOKE.id, null, {
+      nether: { enabled: true, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+    });
+    // Row 3: single artifact-planned badge from the artifact type only (b1).
+    build.party[3] = slotWith(AEGIS.id, null, {
+      artifact: { typeId: ART_TYPE.id, tier: 1, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
+    });
+    // Row 4: single gems badge with 2 socketed gems (b1, plural label + count digit).
+    build.party[4] = slotWith(AEGIS.id, null, {
+      gems: [
+        { spellId: FIREBALL.id, tier: 1, propertyIds: [null, null, null] },
+        { spellId: HEALING.id, tier: 1, propertyIds: [null, null, null] },
+      ],
+    });
+    const html = render(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate', flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onReorderSlot: () => {}, hasSpec: true,
+    })));
+    const rowHtml = (idx: number) => {
+      const start = html.indexOf(`data-slot-index="${idx}"`);
+      const end = idx < 5 ? html.indexOf(`data-slot-index="${idx + 1}"`) : html.length;
+      return html.slice(start, end);
+    };
+    const row0 = rowHtml(0);
+    const row1 = rowHtml(1);
+    const row2 = rowHtml(2);
+    const row3 = rowHtml(3);
+    const row4 = rowHtml(4);
+    const badgeSlots = (row: string) => Array.from(row.matchAll(/class="c-badge-slot (b\d+)"[^>]*><span class="info-tip is-plain"><button[^>]*class="[^"]*c-badge ([^"]+)"/g)).map((m) => ({ slot: m[1], cls: m[2] }));
+    const badgeLabels = (row: string) => Array.from(row.matchAll(/class="[^"]*c-badge [^"]*"[^>]*aria-label="([^"]+)"/g)).map((m) => m[1]);
+
+    // No right markers column; no legacy marker markup; no native title attributes anywhere in the roster.
+    expect(html).not.toContain('wb-row-markers');
+    expect(html).not.toContain('wb-marker is-');
+    expect(html).not.toContain(' title="');
+    expect(html).not.toMatch(/ title=/);
+    // The inspect button is an empty sibling overlay — badge/note InfoTip buttons are never nested inside it.
+    for (const row of [row0, row1, row2, row3, row4]) {
+      expect(row).toMatch(/<button type="button" class="wb-row-creature" aria-label="Inspect Slot \d+ creature [^"]+"><\/button>/);
+      expect(row).not.toMatch(/<button[^>]*class="wb-row-creature"[^>]*>(?:(?!<\/button>)[^])*<button/);
+    }
+
+    // Row 0: four badges in kind order with Option C slot allocation + relic/artifact/nether/gems classes & labels.
+    expect(badgeSlots(row0)).toEqual([
+      { slot: 'b1', cls: 'is-relic' },
+      { slot: 'b3', cls: 'is-artifact' },
+      { slot: 'b2', cls: 'is-nether-on' },
+      { slot: 'b4', cls: 'is-gems' },
+    ]);
+    expect(badgeLabels(row0)).toEqual([
+      `Relic bearer — ${RELIC.name}`,
+      'Artifact planned',
+      'Nether blueprint on — entries planned',
+      '2 Spell Gems socketed',
+    ]);
+    expect(row0).not.toContain(ARBITER.name);
+    expect(row0).toContain('gi-relic');
+    expect(row0).toMatch(/src="[^"]*sprites\/icons\/relics\/[^"]+\.png"/);
+    expect(row0).toContain('lucide-hammer');
+    expect(row0).toContain('lucide-sparkles');
+    expect(row0).toContain('lucide-gem');
+    expect(row0).toContain('<span class="c-badge-count">2</span>');
+    // Slot note icon sits at the END of the .wb-row-meta line (after class icon, meta text and personality), 11px FileText.
+    const metaStart = row0.indexOf('class="wb-row-meta"');
+    const metaSlice = row0.slice(metaStart, row0.indexOf('wb-row-traits'));
+    const metaTextAt = metaSlice.indexOf('wb-row-meta-text');
+    const personalityAt = metaSlice.indexOf('wb-row-personality');
+    const noteAt = metaSlice.indexOf('wb-row-meta-note');
+    expect(metaTextAt).toBeGreaterThan(-1);
+    expect(personalityAt).toBeGreaterThan(metaTextAt);
+    expect(noteAt).toBeGreaterThan(personalityAt);
+    expect(metaSlice).toMatch(/class="info-tip is-plain wb-row-meta-note"><button[^>]*class="[^"]*c-meta-note"[^>]*aria-label="Slot note exists"/);
+    expect(metaSlice).toMatch(/lucide-file-text[^>]*>|<svg[^>]*width="11"[^>]*height="11"[^>]*class="lucide lucide-file-text"/);
+    expect(row0.slice(0, metaStart)).not.toContain('c-meta-note');
+
+    // Row 1: 3 badges → b1,b3,b2; artifact from artifactTraitId; nether-off label/class; singular gem label/count.
+    expect(badgeSlots(row1)).toEqual([
+      { slot: 'b1', cls: 'is-artifact' },
+      { slot: 'b3', cls: 'is-nether-off' },
+      { slot: 'b2', cls: 'is-gems' },
+    ]);
+    expect(badgeLabels(row1)).toEqual([
+      'Artifact planned',
+      'Nether blueprint off — entries kept',
+      '1 Spell Gem socketed',
+    ]);
+    expect(row1).toContain('<span class="c-badge-count">1</span>');
+    expect(row1).not.toContain('c-meta-note');
+
+    // Row 2: single nether-on badge (b1) without entries.
+    expect(badgeSlots(row2)).toEqual([{ slot: 'b1', cls: 'is-nether-on' }]);
+    expect(badgeLabels(row2)).toEqual(['Nether blueprint on']);
+
+    // Row 3: single artifact-planned badge (b1).
+    expect(badgeSlots(row3)).toEqual([{ slot: 'b1', cls: 'is-artifact' }]);
+    expect(badgeLabels(row3)).toEqual(['Artifact planned']);
+
+    // Row 4: single gems badge (b1) with plural label + count.
+    expect(badgeSlots(row4)).toEqual([{ slot: 'b1', cls: 'is-gems' }]);
+    expect(badgeLabels(row4)).toEqual(['2 Spell Gems socketed']);
+    expect(row4).toContain('<span class="c-badge-count">2</span>');
+
+    // Pure helpers back the DOM allocation and artifact-planned condition.
+    expect([0, 1, 2, 3, 4].map((n) => rosterBadgeSlotClasses(n))).toEqual([
+      [], ['b1'], ['b1', 'b2'], ['b1', 'b3', 'b2'], ['b1', 'b3', 'b2', 'b4'],
+    ]);
+    expect(rosterArtifactPlanned(build.party[0])).toBe(true);
+    expect(rosterArtifactPlanned(build.party[1])).toBe(true);
+    expect(rosterArtifactPlanned(build.party[2])).toBe(false);
+    expect(rosterBadgeKinds(build.party[0], 0, build.relics)).toEqual(['relic', 'artifact', 'nether', 'gems']);
+    expect(rosterBadgeKinds(build.party[2], 2, build.relics)).toEqual(['nether']);
+  });
+
+  it('keeps Option C roster CSS (245px creature cell, sprite badges, no markers column, touch-only reorder)', () => {
+    const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(css).not.toContain('.wb-row-markers');
+    expect(css).not.toContain('.wb-marker');
+    expect(css).toMatch(/\.wb-row-main \{\n  position: relative;\n  display: grid;\n  \/\* v5 Option C: no right markers column; 245px creature cell \+ 3×6 trait grid\. \*\/\n  grid-template-columns: 12px 18px 245px minmax\(0, 1fr\);/);
+    expect(css).toContain('.wb-row-creature-wrap {');
+    expect(css).toContain('.wb-row-creature-view {');
+    expect(css).toMatch(/@media \(max-width: 1120px\) \{\n  \.wb-row-main \{ grid-template-columns: 12px 18px 245px minmax\(0, 1fr\); gap: 3px; \}/);
+    expect(css).toMatch(/@media \(min-width: 1024px\) and \(max-width: 1179px\) \{\n  \.wb-row-main \{ grid-template-columns: 12px 17px 245px minmax\(0, 1fr\); gap: 3px; \}/);
+    for (const selector of [
+      '.c-badge-slot.b1', '.c-badge-slot.b2', '.c-badge-slot.b3', '.c-badge-slot.b4',
+      '.c-badge.is-relic', '.c-badge.is-artifact', '.c-badge.is-nether-on', '.c-badge.is-nether-off',
+      '.c-badge.is-gems', '.c-badge-count', '.wb-row-meta-note', '.c-meta-note',
+    ]) expect(css, selector).toContain(selector);
+    expect(css).toMatch(/\.wb-row-reorder \{ display: none; align-items: center; gap: 2px; align-self: center; justify-self: end; \}/);
+    expect(css).toMatch(/@media \(pointer: coarse\), \(max-width: 1023px\) \{\n  \.wb-row-reorder \{ display: inline-flex; \}/);
+    expect(css).toContain('.wb-row-main > .wb-row-creature-wrap { grid-column: 2; grid-row: 1; }');
+    expect(css).toContain('.wb-row-main > .wb-row-reorder { grid-column: 3; grid-row: 1; }');
+    expect(css).not.toContain('.wb-row-main > .wb-row-creature {');
+    expect(css).toMatch(/\.wb-row-creature-view \.wb-row-name\.is-empty \{ white-space: normal; \}/);
+    // Tiles stay the unchanged 3-column repeat grid.
+    expect(css).toContain('.wb-row-traits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; min-width: 0; }');
   });
 
   it('keeps rows and mobile Inspector access independent of the removed roster header', () => {
@@ -2250,8 +2545,17 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
       'class="setup"', 'setup-body', 'setup-left', 'setup-detail', 'setup-perks', 'Save &amp; add creatures',
       'Discard changes', 'All', 'Starter', 'Advanced', 'Challenge', '43 of 43 specializations',
       'data-icon-kind="spec"', 'Cleric', 'Current', 'Healing', 'Support', 'Key mechanics', 'Spec &amp; Perks',
-      'Max normal', 'Clear', 'Include Ascension', '+ Anoint', 'setup-rank-input', 'setup-pips',
+      'Max normal', 'Clear', 'Include Ascension', '+ Add anointment', 'Add anointment', 'setup-rank-input',
+      'setup-pips', 'data-setup-anointments', 'Anointments 1/5', 'data-anoint-meter="true">1/5<',
+      `Remove ${SPEC_PERK.name} from Anointments`,
     ]) expect(html, needle).toContain(needle);
+    expect((html.match(/data-setup-anointments/g) ?? []).length).toBe(1);
+    expect(html).toContain('aria-label="1 of 5 Anointments equipped"');
+    expect(html).toContain('setup-pip is-on');
+    expect(html).not.toContain('setup-anoint-btn');
+    expect(html).not.toContain('+ Anoint');
+    expect(html).not.toContain('− Anoint');
+    expect(html).not.toContain(' title="');
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain('Skip for now');
     expect(html).not.toContain('setup-back');
@@ -2279,6 +2583,75 @@ describe('DockPicker, FusionCandidatePreview, SetupWorkspace, BuildWorkspaceNav'
     expect(firstRun).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
     const firstRowIdx = firstRun.indexOf('data-spec-id="');
     expect(firstRun.indexOf(filterSpecs(data.specs, '', 'all')[0].name, firstRowIdx)).toBeGreaterThan(firstRowIdx);
+  });
+
+  it('SetupWorkspace Anointments section shows meter/pips/chips, cross-spec picker options and cap blocking without duplicate controls', () => {
+    const build = richBuild();
+    const cap = setupAnointmentCap(build, createSetupDraft(build), data);
+    const html = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    expect(html).toContain('data-setup-anointments');
+    expect((html.match(/data-setup-anointments/g) ?? []).length).toBe(1);
+    expect(html).toContain(`data-anoint-meter="true">1/${cap}<`);
+    expect(html).toContain(`Anointments 1/${cap}`);
+    expect(html).toContain(`aria-label="1 of ${cap} Anointments equipped"`);
+    expect(html).toContain(`Remove ${SPEC_PERK.name} from Anointments`);
+    expect(html).toContain('+ Add anointment');
+    expect(html).toContain('setup-anoint-chip');
+    expect(html).not.toContain('setup-anoint-btn');
+    expect(html).not.toContain('+ Anoint');
+    expect(html).not.toContain('− Anoint');
+    expect(html).not.toContain(' title="');
+
+    // Cross-spec equipped Anointment chip shows owning spec, effect and a removable InfoTip trigger.
+    const cross = anointmentChoices(data).find((choice) => (
+      choice.specId !== CLERIC.id
+      && !/[&<>"']/.test(choice.perk.name + choice.specName + choice.effect.slice(0, 60))
+    ))!;
+    const crossBuild = createEmptyBuild(data.meta.snapshot, 'Cross-spec Anointment');
+    crossBuild.specializationId = CLERIC.id;
+    crossBuild.anointments = [cross.perk.id];
+    const crossHtml = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build: crossBuild, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    expect(crossHtml).toContain(cross.perk.name);
+    expect(crossHtml).toContain(cross.specName);
+    expect(crossHtml).toContain(cross.effect.slice(0, 60));
+    expect(crossHtml).toContain(`aria-label="Remove ${cross.perk.name} from Anointments"`);
+    expect(crossHtml).toContain(`aria-label="${cross.perk.name} — ${cross.specName}"`);
+    expect(crossHtml).toContain('aria-haspopup="dialog"');
+
+    // Open picker lists eligible perks from other specs, excludes equipped and ineligible perks.
+    const openHtml = renderToStaticMarkup(createElement(AnointmentCombobox, {
+      data, equippedIds: [SPEC_PERK.id], cap, open: true, onOpenChange: () => {}, onAdd: () => {},
+    }));
+    expect(openHtml).toContain('data-anoint-panel');
+    expect(openHtml).toContain('role="listbox"');
+    expect(openHtml).toContain(`data-anoint-id="${cross.perk.id}"`);
+    expect(openHtml).toContain(cross.specName);
+    expect(openHtml).not.toContain(`data-anoint-id="${SPEC_PERK.id}"`);
+    const ineligible = data.perks.find((perk) => !perk.anointmentEligible)!;
+    const excluded = data.perks.find((perk) => perk.anointmentExcludedBy2_0)!;
+    expect(openHtml).not.toContain(`data-anoint-id="${ineligible.id}"`);
+    expect(openHtml).not.toContain(`data-anoint-id="${excluded.id}"`);
+
+    // At the cap, options and the closed trigger are disabled with explicit cap labels.
+    const fullIds = anointmentChoices(data).slice(0, cap).map((choice) => choice.perk.id);
+    const capOpen = renderToStaticMarkup(createElement(AnointmentCombobox, {
+      data, equippedIds: fullIds, cap, open: true, onOpenChange: () => {}, onAdd: () => {},
+    }));
+    expect(capOpen).toContain('Cap reached');
+    expect(capOpen).toContain(`Cap ${cap} reached — remove one first`);
+    const firstOption = /<button[^>]*role="option"[^>]*>/.exec(capOpen)?.[0] ?? '';
+    expect(firstOption).toContain('disabled');
+    const capClosed = renderToStaticMarkup(createElement(AnointmentCombobox, {
+      data, equippedIds: fullIds, cap, open: false, onOpenChange: () => {}, onAdd: () => {},
+    }));
+    const trigger = /<button[^>]*data-anoint-add[^>]*>/.exec(capClosed)?.[0] ?? '';
+    expect(trigger).toContain('disabled');
+    expect(capClosed).toContain(`Cap ${cap} reached`);
+    expect(capClosed).not.toContain('data-anoint-panel');
   });
 
   it('BuildWorkspaceNav renders four tabs (Optimize and Upgrade folded into Numbers) with Sheet/subroute active states and no Team/Submit/Compare tabs', () => {

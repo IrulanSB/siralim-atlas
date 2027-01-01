@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import { artifactTierRules, effectiveCreatureClass, propSlotsForTier } from '../../lib/build';
+import { artifactTierRules, effectiveCreatureClass, propSlotsForTier, relicCostTotal } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
-import { gemSwappedClass } from '../../lib/pickerUtils';
+import { comparePickerNameAsc, gemSwappedClass } from '../../lib/pickerUtils';
 import type {
-  AppData, Build, DataIndexes, PartySlot, PickerItem,
+  AppData, Build, DataIndexes, PartySlot, PickerItem, SourceClaim,
 } from '../../lib/types';
 import type {
-  PickerFacetGroup, PickerQuickFilter, PickerRecommendedConfig, PickerSelectFilter, PickerSortOption,
+  PickerFacetGroup, PickerQuickFilter, PickerRecommendedConfig, PickerRowItem, PickerSelectFilter, PickerSortOption,
 } from '../../lib/pickerUtils';
 import { buildSpellPickerConfig } from './spellPicker';
 import { recommendationsForPicker } from '../../lib/advisor';
@@ -23,6 +23,126 @@ function pad2(n: number): string {
 function withBadges(item: PickerItem, extra: PickerBadge[]): PickerItem {
   if (extra.length === 0) return item;
   return { ...item, badges: [...(item.badges ?? []), ...extra] };
+}
+
+// ---------------------------------------------------------------------------
+// Relic helpers (shared by the relic picker and the Relic card Inspector)
+// ---------------------------------------------------------------------------
+
+export const RELIC_DEFAULT_RANK = 10;
+
+export interface RelicRankEffect {
+  rank: number;
+  text: string;
+}
+
+/** Relic picker rows carry the full rank list for the preview band and hover peek. */
+export type RelicPickerItem = PickerRowItem & { relicRanks?: RelicRankEffect[] };
+
+export function relicRankEffectsOf(item: PickerItem): RelicRankEffect[] {
+  const ranks = (item as RelicPickerItem).relicRanks;
+  return Array.isArray(ranks) ? ranks : [];
+}
+
+/** Bearer slot -> planned Relic plan ids currently attuned there (optionally excluding one plan). */
+export function relicBearerOccupants(build: Build, excludePlanId?: string | null): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  for (const plan of build.relics) {
+    if (!plan.relicId || plan.id === excludePlanId) continue;
+    if (plan.bearer == null || !Number.isInteger(plan.bearer)) continue;
+    if (plan.bearer < 0 || plan.bearer >= build.party.length) continue;
+    const arr = out.get(plan.bearer) ?? [];
+    arr.push(plan.id);
+    out.set(plan.bearer, arr);
+  }
+  return out;
+}
+
+/** Bearer slots already occupied by a planned Relic (optionally excluding one plan). */
+export function relicOccupiedSlots(build: Build, excludePlanId?: string | null): Set<number> {
+  return new Set(relicBearerOccupants(build, excludePlanId).keys());
+}
+
+/** True when `slotIndex` is in range and no other planned Relic is attuned to it. */
+export function canAttuneRelicToSlot(build: Build, slotIndex: number, excludePlanId?: string | null): boolean {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= build.party.length) return false;
+  return !relicOccupiedSlots(build, excludePlanId).has(slotIndex);
+}
+
+/**
+ * Smart default bearer for a newly added Relic: the active/selected slot when it has no
+ * other Relic, else the first free slot, else null (Unattuned) when every slot is taken.
+ */
+export function defaultRelicBearer(
+  build: Build,
+  preferredSlot?: number | null,
+  excludePlanId?: string | null,
+): number | null {
+  const occupied = relicOccupiedSlots(build, excludePlanId);
+  const len = build.party.length;
+  if (
+    preferredSlot != null
+    && Number.isInteger(preferredSlot)
+    && preferredSlot >= 0
+    && preferredSlot < len
+    && !occupied.has(preferredSlot)
+  ) return preferredSlot;
+  for (let i = 0; i < len; i += 1) {
+    if (!occupied.has(i)) return i;
+  }
+  return null;
+}
+
+/** Next free bearer slot after `afterSlot` (wrapping around), or null when none remain. */
+export function nextFreeRelicSlot(
+  build: Build,
+  afterSlot: number | null,
+  options: { excludePlanId?: string | null; extraOccupied?: readonly number[] } = {},
+): number | null {
+  const occupied = relicOccupiedSlots(build, options.excludePlanId);
+  for (const slot of options.extraOccupied ?? []) occupied.add(slot);
+  const len = build.party.length;
+  if (len <= 0) return null;
+  const start = afterSlot != null && Number.isInteger(afterSlot) && afterSlot >= 0 && afterSlot < len
+    ? afterSlot
+    : -1;
+  for (let step = 1; step <= len; step += 1) {
+    const idx = start >= 0 ? (start + step) % len : step - 1;
+    if (!occupied.has(idx)) return idx;
+  }
+  return null;
+}
+
+export interface RelicAddPlan {
+  /** Bearer the new Relic will use (null = Unattuned). */
+  bearer: number | null;
+  /** Next free slot after `bearer` for Use & next, or null when none remain. */
+  nextSlot: number | null;
+}
+
+/** Plan a relic add in one place so the picker banner and the handler agree on the bearer. */
+export function planRelicAdd(build: Build, preferredSlot?: number | null): RelicAddPlan {
+  const bearer = defaultRelicBearer(build, preferredSlot);
+  const nextSlot = bearer == null
+    ? null
+    : nextFreeRelicSlot(build, bearer, { extraOccupied: [bearer] });
+  return { bearer, nextSlot };
+}
+
+/** Human bearer label used by the picker banner and Relic card. */
+export function relicBearerLabel(build: Build, index: DataIndexes, bearer: number | null | undefined): string {
+  if (bearer == null) return 'Unattuned — no bearer';
+  if (!Number.isInteger(bearer) || bearer < 0 || bearer >= build.party.length) return `Invalid slot (${bearer})`;
+  const slot = build.party[bearer];
+  const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+  return `Slot ${pad2(bearer + 1)} — ${creature?.name ?? (slot?.creatureId ? 'Unknown creature' : 'Empty')}`;
+}
+
+function claimSearchText(claims: readonly SourceClaim[] | undefined): string {
+  if (!claims?.length) return '';
+  return claims.map((c) => [
+    c.kind, c.label, c.detail, c.location, c.cost, c.prerequisites,
+  ].filter(Boolean).join(' ')).join(' ');
 }
 
 function annotateTraitItems(
@@ -91,8 +211,18 @@ export interface PickerView {
   allowClear?: boolean;
 }
 
-/** Maps the open picker request to the shared Picker's props for the current slot state. */
-export function describePicker(req: PickerRequest, build: Build, data: AppData, index: DataIndexes, sets: PickerItemSets): PickerView | null {
+/**
+ * Maps the open picker request to the shared Picker's props for the current slot state.
+ * `preferredSlot` is the active workbench slot (used by the relic picker's smart default bearer).
+ */
+export function describePicker(
+  req: PickerRequest,
+  build: Build,
+  data: AppData,
+  index: DataIndexes,
+  sets: PickerItemSets,
+  preferredSlot: number | null = null,
+): PickerView | null {
   const slot = build.party[req.slotIndex];
   if (!slot) return null;
   const at = `Slot ${pad2(req.slotIndex + 1)}`;
@@ -504,29 +634,118 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
       const usedRelics = new Set(build.relics.filter((r) => r.relicId && r.id !== req.planId).map((r) => r.relicId!));
       const currentPlan = req.planId ? build.relics.find((r) => r.id === req.planId) ?? null : null;
       const relicRules = data.rules.relicRules;
+      const addPlan = currentPlan ? null : planRelicAdd(build, preferredSlot);
+      const defaultBearer = addPlan ? addPlan.bearer : currentPlan?.bearer ?? null;
+      const planRank = Math.max(1, Math.min(100, Math.round(currentPlan?.rank ?? RELIC_DEFAULT_RANK)));
+      const planCost = relicCostTotal(planRank, data);
+      const statOf = new Map(data.relics.map((r) => [r.id, r.statBonus]));
+      const rank100CostOf = new Map<string, number>();
+      for (const r of data.relics) rank100CostOf.set(r.id, relicCostTotal(100, data).total);
+      const statOrder = ['Health', 'Attack', 'Intelligence', 'Defense', 'Speed'];
+      const distinctStats = [...new Set(data.relics.map((r) => r.statBonus))].sort((a, b) => {
+        const ai = statOrder.indexOf(a);
+        const bi = statOrder.indexOf(b);
+        if (ai >= 0 || bi >= 0) return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+        return a.localeCompare(b);
+      });
       const items: PickerItem[] = data.relics.map((r) => {
         const sorted = [...r.ranks].sort((a, b) => a.rank - b.rank);
+        const rankEffects: RelicRankEffect[] = sorted.map((x) => ({ rank: x.rank, text: x.text }));
         const badges: PickerBadge[] = [{ label: `${r.ranks.length} effects`, tone: 'gold' }];
         if (usedRelics.has(r.id)) badges.push({ label: 'Already attuned', tone: 'warning' });
-        return {
+        const item: RelicPickerItem = {
           id: r.id,
           title: r.name,
           subtitle: `${r.title} · ${r.god} · ${r.statBonus}`,
           description: sorted.slice(0, 3).map((x) => `Rank ${x.rank}: ${x.text}`).join(' · '),
           badges,
           meta: `+${relicRules.statBonusPerRankPct}% ${r.statBonus}/rank`,
+          searchText: [
+            r.name, r.title, r.god, r.statBonus,
+            sorted.map((x) => x.text).join(' '),
+            claimSearchText(r.acquisition),
+          ].join(' '),
           claims: r.acquisition,
-          searchText: `${r.name} ${r.title} ${r.god} ${r.statBonus} ${r.ranks.map((x) => x.text).join(' ')}`,
+          relicRanks: rankEffects,
+          // Explicit rank cost on the row/preview (default rank 10 on add; the plan's rank on change).
+          costLabel: `R${planRank} · ${formatNumber(planCost.total)} Piety`,
         };
+        return item;
       });
+      const facets: PickerFacetGroup[] = [
+        {
+          id: 'stat',
+          label: 'Stat bonus',
+          options: distinctStats.map((stat) => ({
+            id: stat,
+            label: stat,
+            match: (it) => statOf.get(it.id) === stat,
+          })),
+        },
+        {
+          id: 'availability',
+          label: 'Availability',
+          options: [
+            { id: 'available', label: 'Available', match: (it) => !usedRelics.has(it.id) },
+            { id: 'attuned', label: 'Already attuned', match: (it) => usedRelics.has(it.id) },
+          ],
+        },
+      ];
+      const sortOptions: PickerSortOption[] = [
+        { id: 'name-asc', label: 'Name A–Z' },
+        {
+          id: 'stat-asc',
+          label: 'Stat bonus',
+          compare: (a, b) => String(statOf.get(a.id) ?? '').localeCompare(String(statOf.get(b.id) ?? ''))
+            || comparePickerNameAsc(a, b),
+        },
+        {
+          id: 'cost-asc',
+          label: 'Rank-100 cost',
+          compare: (a, b) => (rank100CostOf.get(a.id) ?? 0) - (rank100CostOf.get(b.id) ?? 0)
+            || comparePickerNameAsc(a, b),
+        },
+      ];
+      const bearerText = addPlan
+        ? defaultBearer == null
+          ? 'Unattuned (all 6 slots already have a Relic)'
+          : relicBearerLabel(build, index, defaultBearer)
+        : defaultBearer == null
+          ? 'Unattuned — no bearer'
+          : relicBearerLabel(build, index, defaultBearer);
+      const costBreakdown = currentPlan
+        ? null
+        : ` (${formatNumber(planCost.unlock)} unlock + ${formatNumber(planCost.upgrades)} upgrades)`;
       return {
         title: currentPlan ? 'Change Relic' : 'Add Relic',
-        subtitle: `${data.relics.length} relics · awaken ${formatNumber(relicRules.unlockCostPiety)} Piety`,
-        placeholder: 'Search relics by name, god, stat or effect…',
+        subtitle: `${data.relics.length} relics · rank ${RELIC_DEFAULT_RANK} default · ${formatNumber(relicCostTotal(RELIC_DEFAULT_RANK, data).total)} Piety · awaken ${formatNumber(relicRules.unlockCostPiety)} Piety`,
+        placeholder: 'Search relics by name, god, stat, effect or source…',
         items,
         selectedId: currentPlan?.relicId ?? null,
         recentKey: 'wb-team-relic',
         allowClear: true,
+        facets,
+        sortOptions,
+        defaultSort: 'name-asc',
+        useNext: !!addPlan && addPlan.nextSlot != null,
+        contextBanner: (
+          <div className="wb-pick-context wb-relic-pick-banner">
+            <span>
+              <strong>{currentPlan ? 'Change Relic' : 'Add Relic'}</strong>
+              {' · '}{currentPlan ? 'bearer' : 'default bearer'}: <strong>{bearerText}</strong>
+              {' · '}Rank {planRank} · <strong>{formatNumber(planCost.total)} Piety</strong>{costBreakdown}
+            </span>
+            <span className="wb-pick-context-note">
+              {addPlan
+                ? defaultBearer == null
+                  ? 'All 6 slots have a Relic — new Relics start Unattuned; attune one later on the Relic card.'
+                  : addPlan.nextSlot != null
+                    ? 'Use & next adds it and advances to the next free slot. One Relic per creature.'
+                    : 'One Relic per creature; change the bearer later on the Relic card.'
+                : 'Changing the Relic keeps this plan’s bearer and rank.'}
+            </span>
+          </div>
+        ),
       };
     }
     case 'teamCard': {

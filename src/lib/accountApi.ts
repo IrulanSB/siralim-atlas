@@ -277,6 +277,8 @@ export interface BackupSyncResultItem {
   purged?: boolean;
   restored?: boolean;
   restoredFrom?: { version?: number; fromTrash?: true };
+  /** Worker returned 200 with no write/version bump because the active payload already matches. */
+  unchanged?: boolean;
 }
 
 export interface BackupSyncResponse {
@@ -935,6 +937,7 @@ function parseSyncResultItem(raw: unknown): BackupSyncResultItem | null {
   if (raw.alreadyPurged === true) out.alreadyPurged = true;
   if (raw.purged === true) out.purged = true;
   if (raw.restored === true) out.restored = true;
+  if (raw.unchanged === true) out.unchanged = true;
   if (isRecord(raw.restoredFrom)) {
     const restoredFrom: { version?: number; fromTrash?: true } = {};
     const v = positiveInt(raw.restoredFrom.version);

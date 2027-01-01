@@ -28,7 +28,9 @@ import { InfoTip } from '../../components/InfoTip';
 import { EmptyState, Modal } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
-import { describePicker } from './pickerConfig';
+import {
+  RELIC_DEFAULT_RANK, defaultRelicBearer, describePicker, planRelicAdd, relicBearerLabel,
+} from './pickerConfig';
 import { Roster } from './Roster';
 import type { RosterContextAction, RosterFlash } from './Roster';
 import { nextFillTarget, supportsUseNext } from '../../lib/pickerFlow';
@@ -697,8 +699,8 @@ export function WorkbenchPage() {
     [issues, safeSlotIndex],
   );
   const pickerView = useMemo(
-    () => (picker && build ? describePicker(picker, build, data, index, pickerSets) : null),
-    [picker, build, data, index, pickerSets],
+    () => (picker && build ? describePicker(picker, build, data, index, pickerSets, safeSlotIndex) : null),
+    [picker, build, data, index, pickerSets, safeSlotIndex],
   );
   const pickerActive = !!(picker && pickerView);
   const dockModal = mobileDockOpen && narrowViewport;
@@ -940,9 +942,14 @@ export function WorkbenchPage() {
 
   const handleOpenPicker = useCallback((req: PickerRequest) => {
     rememberPickerOpener();
-    lastSlotRef.current = req.slotIndex;
     noteDockBeforePicker();
-    setActiveSlot(req.slotIndex);
+    if (req.kind === 'teamRelic') {
+      // Relic planning is build-wide (slotIndex 0): keep the selected slot as the smart default bearer.
+      lastSlotRef.current = activeSlotRef.current;
+    } else {
+      lastSlotRef.current = req.slotIndex;
+      setActiveSlot(req.slotIndex);
+    }
     clearHoverTrait();
     setDockCollapsed(false);
     setPicker(req);
@@ -1276,10 +1283,19 @@ export function WorkbenchPage() {
           relics: b.relics.map((r) => (r.id === req.planId ? { ...r, relicId: value } : r)),
         }), `Changed Relic to ${relic?.name ?? 'Relic'}.`);
       } else {
+        const bearer = defaultRelicBearer(build, activeSlotRef.current);
+        const bearerNote = bearer == null
+          ? 'Unattuned'
+          : relicBearerLabel(build, index, bearer);
         runToolUpdate((b) => ({
           ...b,
-          relics: [...b.relics, { id: `relic_plan_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`, relicId: value, bearer: null, rank: 10 }],
-        }), `Added Relic ${relic?.name ?? 'Relic'}.`);
+          relics: [...b.relics, {
+            id: `relic_plan_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`,
+            relicId: value,
+            bearer,
+            rank: RELIC_DEFAULT_RANK,
+          }],
+        }), `Added Relic ${relic?.name ?? 'Relic'} — ${bearerNote}.`);
       }
       setPicker(null);
       setMobileDockOpen(false);
@@ -1351,7 +1367,33 @@ export function WorkbenchPage() {
    */
   const handlePickerUseNext = (value: string) => {
     const req = picker;
-    if (!req || !build || !supportsUseNext(req.kind)) return;
+    if (!req || !build || !buildId) return;
+    if (req.kind === 'teamRelic') {
+      // Multi-add for free slots: add to the smart default bearer, then advance to the next free slot
+      // and keep the picker open with its banner updated. One Undo step per added Relic.
+      if (req.planId) return;
+      const addPlan = planRelicAdd(build, activeSlotRef.current);
+      if (addPlan.nextSlot == null) return;
+      const relic = index.relicById.get(value) ?? null;
+      const bearer = addPlan.bearer;
+      const bearerNote = bearer == null ? 'Unattuned' : relicBearerLabel(build, index, bearer);
+      const nextSlot = addPlan.nextSlot;
+      runToolUpdate((b) => ({
+        ...b,
+        relics: [...b.relics, {
+          id: `relic_plan_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`,
+          relicId: value,
+          bearer,
+          rank: RELIC_DEFAULT_RANK,
+        }],
+      }), `Added Relic ${relic?.name ?? 'Relic'} — ${bearerNote}. Next: ${relicBearerLabel(build, index, nextSlot)}.`);
+      lastSlotRef.current = nextSlot;
+      setActiveSlot(nextSlot);
+      setBoxFocus({ box: 'relics', slotIndex: nextSlot, itemId: value });
+      if (isNarrowDock()) setMobileDockOpen(true);
+      return;
+    }
+    if (!supportsUseNext(req.kind)) return;
     if (req.kind === 'fusion') {
       const slot = build.party[req.slotIndex];
       if (slot && slot.creatureId === value) return; // never self-fuse
@@ -2554,7 +2596,8 @@ export function WorkbenchPage() {
     ) : pickerView.contextBanner)
     : undefined;
 
-  const pickerSupportsUseNext = !!picker && pickerView?.useNext === true && supportsUseNext(picker.kind);
+  const pickerSupportsUseNext = !!picker && pickerView?.useNext === true
+    && (supportsUseNext(picker.kind) || picker.kind === 'teamRelic');
   const slotConfirmCopy = slotConfirm
     ? (() => {
       const slotLabel = `Slot ${pad2(slotConfirm.slotIndex + 1)}`;

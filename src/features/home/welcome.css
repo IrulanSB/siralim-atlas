@@ -1254,6 +1254,59 @@
   margin-top: 7px;
 }
 
+/* Videos — curated community picks (cards styled in features/videos/videos.css) */
+.w-videos-fallback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.w-videos-featured-kicker { margin: 0 0 4px; }
+.w-videos-shelf { margin-top: 12px; }
+.w-videos-shelf-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+.w-videos-shelf-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.w-videos-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.w-videos-foot { margin-top: 8px; }
+.w-videos-empty { padding: 12px; }
+.w-videos-empty-title {
+  margin: 0 0 2px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink);
+}
+.w-videos-loading { display: flex; flex-direction: column; gap: 8px; }
+.w-videos-skeleton-featured {
+  display: block;
+  min-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.w-videos-skeleton-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.w-videos-skeleton-row > span {
+  display: block;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
 .w-like-section { padding-top: 14px; }
 .w-like-block { padding: 10px 11px 11px; }
 .w-like-head {
@@ -1742,6 +1795,7 @@
   .w-ribbon { grid-template-columns: minmax(0, 1fr); }
   .w-spec-row { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 2px; }
   .w-comm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .w-videos-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .w-crit-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
@@ -1852,6 +1906,7 @@
   .w-rec-grid::-webkit-scrollbar, .w-comm-grid::-webkit-scrollbar { display: none; }
   .w-rec-card { flex: 0 0 74%; scroll-snap-align: start; }
   .w-comm-card { flex: 0 0 76%; scroll-snap-align: start; }
+  .w-videos-grid { grid-template-columns: minmax(0, 1fr); }
   .w-card-art { height: 168px; }
   .w-card-art.is-comm { height: 146px; }
   .w-like-grid { grid-template-columns: minmax(0, 1fr); }

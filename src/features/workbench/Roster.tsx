@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowLeftRight, ChevronDown, ChevronUp, ClipboardPaste, Copy, CopyPlus, Eraser, Eye, FileText, GripVertical, MoveRight,
-  Pencil, Plus, RotateCcw, Sparkles, Trash2,
+  ArrowLeftRight, ChevronDown, ChevronUp, ClipboardPaste, Copy, CopyPlus, Eraser, Eye, FileText, Gem, GripVertical, Hammer,
+  MoveRight, Pencil, Plus, RotateCcw, Sparkles, Trash2,
 } from 'lucide-react';
-import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
+import type {
+  AppData, ArtifactPlan, Build, DataIndexes, PartySlot, RelicPlan, Trait, ValidationIssue,
+} from '../../lib/types';
 import { effectiveCreatureClass } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { CreatureSprite } from '../../components/ui';
@@ -107,6 +109,41 @@ export function slotIssueCountsMap(party: PartySlot[], issues: ValidationIssue[]
     else bucket.infos += 1;
   }
   return out;
+}
+
+/** True when the slot's artifact plan carries no configured artifact (type/tier/upgrades/slots). */
+export function rosterArtifactPlanned(slot: PartySlot): boolean {
+  if (slot.artifactTraitId) return true;
+  const a: ArtifactPlan = slot.artifact;
+  return !!a.typeId
+    || (a.tier || 1) > 1
+    || !!a.extraUpgrade
+    || !!a.spellSlotId
+    || a.statSlots.some(Boolean)
+    || a.trickSlots.some(Boolean);
+}
+
+export type RosterBadgeKind = 'relic' | 'artifact' | 'nether' | 'gems';
+
+/** Option C badge kinds in display order (relic → artifact → nether → gems). */
+export function rosterBadgeKinds(slot: PartySlot, slotIndex: number, relics: RelicPlan[]): RosterBadgeKind[] {
+  const kinds: RosterBadgeKind[] = [];
+  if (relics.some((r) => !!r.relicId && r.bearer === slotIndex)) kinds.push('relic');
+  if (rosterArtifactPlanned(slot)) kinds.push('artifact');
+  const netherEntries = slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || (slot.nether.extraGemSlots || 0) > 0;
+  if (slot.nether.enabled || netherEntries) kinds.push('nether');
+  if (slot.gems.some((g) => !!g.spellId)) kinds.push('gems');
+  return kinds;
+}
+
+/** Option C sprite badge slots: 1 → b1; 2 → b1,b2; 3+ → b1,b3,b2 (4th kind falls to mirrored b4). */
+export function rosterBadgeSlotClasses(count: number): string[] {
+  if (count <= 0) return [];
+  if (count === 1) return ['b1'];
+  if (count === 2) return ['b1', 'b2'];
+  const slots = ['b1', 'b3', 'b2'];
+  for (let i = 3; i < count; i += 1) slots.push('b4');
+  return slots;
 }
 
 export const MAX_EQUIP_FLASHES = 2;
@@ -542,6 +579,7 @@ interface RosterRowProps {
   slotIndex: number;
   data: AppData;
   index: DataIndexes;
+  relics: RelicPlan[];
   selected: boolean;
   activeTrait: TraitSlotKind | null;
   counts: SlotIssueCounts;
@@ -585,7 +623,7 @@ const EMPTY_SLOT_COUNTS: SlotIssueCounts = Object.freeze({ errors: 0, warnings: 
 
 function areRosterRowPropsEqual(prev: RosterRowProps, next: RosterRowProps): boolean {
   if (prev.slot !== next.slot || prev.slotIndex !== next.slotIndex) return false;
-  if (prev.data !== next.data || prev.index !== next.index) return false;
+  if (prev.data !== next.data || prev.index !== next.index || prev.relics !== next.relics) return false;
   if (prev.selected !== next.selected || prev.activeTrait !== next.activeTrait) return false;
   if (
     prev.counts.errors !== next.counts.errors
@@ -623,7 +661,7 @@ function areRosterRowPropsEqual(prev: RosterRowProps, next: RosterRowProps): boo
 }
 
 const RosterRow = React.memo(function RosterRow({
-  slot, slotIndex, data, index, selected, activeTrait, counts, flashKind, flashKey, cue,
+  slot, slotIndex, data, index, relics, selected, activeTrait, counts, flashKind, flashKey, cue,
   slotCount, clipboardSlot, clipboardGear, onRosterAction, onSwapTraitTo, canSwapTrait,
   isDragging, isDropTarget, isFirst, isLast, onSelectSlot, onInspectCreature, onInspectTrait, onHoverTrait,
   onOpenPicker, onReorderSlot, onPeek, onClosePeek,
@@ -706,6 +744,16 @@ const RosterRow = React.memo(function RosterRow({
   const netherOn = slot.nether.enabled;
   const netherEntries = slot.nether.traitIds.some(Boolean) || slot.nether.spellIds.some(Boolean) || (slot.nether.extraGemSlots || 0) > 0;
   const hasNotes = slot.notes.trim().length > 0;
+  // Option C sprite badges (relic bearer → artifact planned → nether blueprint → spell gem count).
+  const relicPlan = relics.find((r) => !!r.relicId && r.bearer === slotIndex) ?? null;
+  const relicName = relicPlan && relicPlan.relicId ? index.relicById.get(relicPlan.relicId)?.name ?? relicPlan.relicId : '';
+  const artifactPlanned = rosterArtifactPlanned(slot);
+  const gemCount = slot.gems.filter((g) => !!g.spellId).length;
+  const badgeKinds = rosterBadgeKinds(slot, slotIndex, relics);
+  const badgeSlots = rosterBadgeSlotClasses(badgeKinds.length);
+  const netherLabel = netherOn
+    ? `Nether blueprint on${netherEntries ? ' — entries planned' : ''}`
+    : 'Nether blueprint off — entries kept';
 
   const hover = (kind: TraitSlotKind) => () => onHoverTrait(slotIndex, kind);
   const peek = (kind: TraitSlotKind) => (el: HTMLElement | null) => onPeek(slotIndex, kind, el);
@@ -843,82 +891,160 @@ const RosterRow = React.memo(function RosterRow({
         </span>
         <span className="wb-row-idx" aria-hidden="true">{number}</span>
 
-        <button
-          type="button"
-          className="wb-row-creature"
-          onClick={(e) => { e.stopPropagation(); inspectCreature(); }}
-          onMouseEnter={(e) => onPeek(slotIndex, null, e.currentTarget)}
-          onMouseLeave={() => onPeek(slotIndex, null, null)}
-          onFocus={(e) => onPeek(slotIndex, null, e.currentTarget)}
-          onBlur={() => onPeek(slotIndex, null, null)}
-          aria-label={creature
-            ? `Inspect Slot ${number} creature ${creature.name}${hasFusion && fusion ? ` fused with ${fusion.name}` : ''}`
-            : `Inspect Slot ${number} — empty slot`}
-        >
-          <span className={`wb-row-sprite-wrap${creature || primaryChute.leaving ? '' : ' is-empty'}`}>
-            {creature || primaryChute.leaving ? (
-              <>
-                <span className="wb-row-sprite-sock">
-                  {primaryChute.leaving ? (
-                    <span key={`out-${primaryChute.seq}`} className="wb-row-chute-sprite is-exit" aria-hidden="true">
-                      <CreatureSprite name={primaryChute.leaving.name} sprite={primaryChute.leaving.sprite} klass={primaryChute.leaving.klass} size="sm" />
-                    </span>
-                  ) : null}
-                  {creature ? (
-                    <span key={`in-${primaryChute.seq}`} className={`wb-row-chute-sprite${primaryChute.active ? ' is-enter' : ''}`}>
-                      <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
-                    </span>
-                  ) : null}
-                </span>
-                {hasFusion && fusion || fusionChute.leaving ? (
-                  <span className="wb-row-fusion-sprite">
-                    {fusionChute.leaving ? (
-                      <span key={`out-${fusionChute.seq}`} className="wb-row-chute-sprite is-exit" aria-hidden="true">
-                        <CreatureSprite name={fusionChute.leaving.name} sprite={fusionChute.leaving.sprite} klass={fusionChute.leaving.klass} size="xs" />
+        <div className="wb-row-creature-wrap">
+          <button
+            type="button"
+            className="wb-row-creature"
+            onClick={(e) => { e.stopPropagation(); inspectCreature(); }}
+            onMouseEnter={(e) => onPeek(slotIndex, null, e.currentTarget)}
+            onMouseLeave={() => onPeek(slotIndex, null, null)}
+            onFocus={(e) => onPeek(slotIndex, null, e.currentTarget)}
+            onBlur={() => onPeek(slotIndex, null, null)}
+            aria-label={creature
+              ? `Inspect Slot ${number} creature ${creature.name}${hasFusion && fusion ? ` fused with ${fusion.name}` : ''}`
+              : `Inspect Slot ${number} — empty slot`}
+          />
+          <span className="wb-row-creature-view">
+            <span className={`wb-row-sprite-wrap${creature || primaryChute.leaving ? '' : ' is-empty'}`}>
+              {creature || primaryChute.leaving ? (
+                <>
+                  <span className="wb-row-sprite-sock">
+                    {primaryChute.leaving ? (
+                      <span key={`out-${primaryChute.seq}`} className="wb-row-chute-sprite is-exit" aria-hidden="true">
+                        <CreatureSprite name={primaryChute.leaving.name} sprite={primaryChute.leaving.sprite} klass={primaryChute.leaving.klass} size="sm" />
                       </span>
                     ) : null}
-                    {hasFusion && fusion ? (
-                      <span key={`in-${fusionChute.seq}`} className={`wb-row-chute-sprite${fusionChute.active ? ' is-enter' : ''}`}>
-                        <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                    {creature ? (
+                      <span key={`in-${primaryChute.seq}`} className={`wb-row-chute-sprite${primaryChute.active ? ' is-enter' : ''}`}>
+                        <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
                       </span>
                     ) : null}
                   </span>
-                ) : null}
-                {equipKey != null ? <span key={equipKey} className="wb-row-sprite-equip motion-slot-equip-layer" aria-hidden="true" /> : null}
-              </>
-            ) : (
-              <span className="wb-row-sprite-empty" aria-hidden="true"><Plus size={15} /></span>
-            )}
-          </span>
-          <span className="wb-row-creature-text">
-            {creature ? (
-              <>
-                <span className="wb-row-name">{creature.name}</span>
-                <span className="wb-row-meta">
-                  {effectiveKlass ? <GameIcon kind="class" id={effectiveKlass} size={11} label={effectiveKlass} decorative /> : null}
-                  <span className="wb-row-meta-text">
-                    {effectiveKlass || 'Unknown'}{familyLine ? ` · ${familyLine}` : ''}{rd ? ` · ${rd}` : ''}
-                  </span>
-                  {personalityRule ? (
-                    <span
-                      className="wb-row-personality"
-                      aria-label={`Personality: ${personalityRule.name} (${personalityEffectText(personalityRule)})`}
-                    >
-                      {personalityRule.name}
+                  {hasFusion && fusion || fusionChute.leaving ? (
+                    <span className="wb-row-fusion-sprite">
+                      {fusionChute.leaving ? (
+                        <span key={`out-${fusionChute.seq}`} className="wb-row-chute-sprite is-exit" aria-hidden="true">
+                          <CreatureSprite name={fusionChute.leaving.name} sprite={fusionChute.leaving.sprite} klass={fusionChute.leaving.klass} size="xs" />
+                        </span>
+                      ) : null}
+                      {hasFusion && fusion ? (
+                        <span key={`in-${fusionChute.seq}`} className={`wb-row-chute-sprite${fusionChute.active ? ' is-enter' : ''}`}>
+                          <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="wb-row-name is-empty">
-                  {slot.creatureId ? 'Unknown creature' : cue === 'creature' ? 'Start here · Choose a creature' : 'Choose a creature'}
-                </span>
-                <span className="wb-row-meta"><span className="wb-row-meta-text">{slot.creatureId ? 'Not in this snapshot · opens Inspector' : 'Empty slot · opens Inspector'}</span></span>
-              </>
-            )}
+                  {equipKey != null ? <span key={equipKey} className="wb-row-sprite-equip motion-slot-equip-layer" aria-hidden="true" /> : null}
+                </>
+              ) : (
+                <span className="wb-row-sprite-empty" aria-hidden="true"><Plus size={15} /></span>
+              )}
+              {badgeKinds.map((badgeKind, i) => {
+                const slotClass = badgeSlots[i] ?? 'b4';
+                if (badgeKind === 'relic' && relicPlan?.relicId) {
+                  const label = `Relic bearer — ${relicName}`;
+                  return (
+                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
+                      <InfoTip plain placement="top" triggerClassName="c-badge is-relic" label={label} content={label}>
+                        <GameIcon kind="relic" id={relicPlan.relicId} size={12} decorative />
+                      </InfoTip>
+                    </span>
+                  );
+                }
+                if (badgeKind === 'artifact') {
+                  return (
+                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
+                      <InfoTip plain placement="top" triggerClassName="c-badge is-artifact" label="Artifact planned" content="Artifact planned">
+                        <Hammer size={11} aria-hidden="true" />
+                      </InfoTip>
+                    </span>
+                  );
+                }
+                if (badgeKind === 'nether') {
+                  return (
+                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
+                      <InfoTip
+                        plain
+                        placement="top"
+                        triggerClassName={`c-badge ${netherOn ? 'is-nether-on' : 'is-nether-off'}`}
+                        label={netherLabel}
+                        content={netherLabel}
+                      >
+                        <Sparkles size={11} aria-hidden="true" />
+                      </InfoTip>
+                    </span>
+                  );
+                }
+                if (badgeKind === 'gems' && gemCount > 0) {
+                  const label = `${gemCount} Spell Gem${gemCount > 1 ? 's' : ''} socketed`;
+                  return (
+                    <span key={badgeKind} className={`c-badge-slot ${slotClass}`}>
+                      <InfoTip plain placement="top" triggerClassName="c-badge is-gems" label={label} content={label}>
+                        <Gem size={11} aria-hidden="true" />
+                        <span className="c-badge-count">{gemCount}</span>
+                      </InfoTip>
+                    </span>
+                  );
+                }
+                return null;
+              })}
+            </span>
+            <span className="wb-row-creature-text">
+              {creature ? (
+                <>
+                  <span className="wb-row-name">{creature.name}</span>
+                  <span className="wb-row-meta">
+                    {effectiveKlass ? <GameIcon kind="class" id={effectiveKlass} size={11} label={effectiveKlass} decorative /> : null}
+                    <span className="wb-row-meta-text">
+                      {effectiveKlass || 'Unknown'}{familyLine ? ` · ${familyLine}` : ''}{rd ? ` · ${rd}` : ''}
+                    </span>
+                    {personalityRule ? (
+                      <span
+                        className="wb-row-personality"
+                        aria-label={`Personality: ${personalityRule.name} (${personalityEffectText(personalityRule)})`}
+                      >
+                        {personalityRule.name}
+                      </span>
+                    ) : null}
+                    {hasNotes ? (
+                      <InfoTip
+                        plain
+                        placement="top"
+                        className="wb-row-meta-note"
+                        triggerClassName="c-meta-note"
+                        label="Slot note exists"
+                        content="Slot note exists"
+                      >
+                        <FileText size={11} aria-hidden="true" />
+                      </InfoTip>
+                    ) : null}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="wb-row-name is-empty">
+                    {slot.creatureId ? 'Unknown creature' : cue === 'creature' ? 'Start here · Choose a creature' : 'Choose a creature'}
+                  </span>
+                  <span className="wb-row-meta">
+                    <span className="wb-row-meta-text">{slot.creatureId ? 'Not in this snapshot · opens Inspector' : 'Empty slot · opens Inspector'}</span>
+                    {hasNotes ? (
+                      <InfoTip
+                        plain
+                        placement="top"
+                        className="wb-row-meta-note"
+                        triggerClassName="c-meta-note"
+                        label="Slot note exists"
+                        content="Slot note exists"
+                      >
+                        <FileText size={11} aria-hidden="true" />
+                      </InfoTip>
+                    ) : null}
+                  </span>
+                </>
+              )}
+            </span>
           </span>
-        </button>
+        </div>
 
         <div className="wb-row-traits" role="group" aria-label={`Slot ${number} trait slots`}>
           <TraitSlot
@@ -987,49 +1113,25 @@ const RosterRow = React.memo(function RosterRow({
           />
         </div>
 
-        <span className="wb-row-markers" aria-label={`Slot ${number} state`}>
-          {netherOn || netherEntries ? (
-            <InfoTip
-              plain
-              placement="top"
-              triggerClassName={`wb-marker is-nether${netherOn ? '' : ' is-off'}`}
-              label={netherOn ? `Nether blueprint on${netherEntries ? ' — entries planned' : ''}` : 'Nether blueprint off — entries kept'}
-              content={netherOn ? 'Blueprint on' : 'Blueprint off'}
-            >
-              <Sparkles size={12} aria-hidden="true" />
-            </InfoTip>
-          ) : null}
-          {hasNotes ? (
-            <InfoTip
-              plain
-              placement="top"
-              triggerClassName="wb-marker is-notes"
-              label="Slot note exists"
-              content="Slot note"
-            >
-              <FileText size={12} aria-hidden="true" />
-            </InfoTip>
-          ) : null}
-          <span className="wb-row-reorder" role="group" aria-label={`Reorder Slot ${number}`}>
-            <button
-              type="button"
-              className="wb-row-reorder-btn"
-              disabled={isFirst}
-              aria-label={`Move Slot ${number} up`}
-              onClick={(e) => { e.stopPropagation(); if (!isFirst) onReorderSlot(slotIndex, slotIndex - 1); }}
-            >
-              <ChevronUp size={12} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="wb-row-reorder-btn"
-              disabled={isLast}
-              aria-label={`Move Slot ${number} down`}
-              onClick={(e) => { e.stopPropagation(); if (!isLast) onReorderSlot(slotIndex, slotIndex + 1); }}
-            >
-              <ChevronDown size={12} aria-hidden="true" />
-            </button>
-          </span>
+        <span className="wb-row-reorder" role="group" aria-label={`Reorder Slot ${number}`}>
+          <button
+            type="button"
+            className="wb-row-reorder-btn"
+            disabled={isFirst}
+            aria-label={`Move Slot ${number} up`}
+            onClick={(e) => { e.stopPropagation(); if (!isFirst) onReorderSlot(slotIndex, slotIndex - 1); }}
+          >
+            <ChevronUp size={12} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="wb-row-reorder-btn"
+            disabled={isLast}
+            aria-label={`Move Slot ${number} down`}
+            onClick={(e) => { e.stopPropagation(); if (!isLast) onReorderSlot(slotIndex, slotIndex + 1); }}
+          >
+            <ChevronDown size={12} aria-hidden="true" />
+          </button>
         </span>
 
         {flashKind ? <span key={flashKey ?? `${flashKind}`} className={`wb-row-flash is-${flashKind}`} aria-hidden="true" /> : null}
@@ -1045,7 +1147,7 @@ function sameFlash(a: RosterFlash | null, b: RosterFlash | null): boolean {
 }
 
 function areRosterPropsEqual(prev: RosterProps, next: RosterProps): boolean {
-  if (prev.build.party !== next.build.party) return false;
+  if (prev.build.party !== next.build.party || prev.build.relics !== next.build.relics) return false;
   if (prev.data !== next.data || prev.index !== next.index || prev.issues !== next.issues) return false;
   if (prev.activeSlot !== next.activeSlot || prev.activeTrait !== next.activeTrait) return false;
   if (!sameFlash(prev.flash, next.flash)) return false;
@@ -1615,6 +1717,7 @@ function RosterComponent({
                 slotIndex={idx}
                 data={data}
                 index={index}
+                relics={build.relics}
                 selected={activeSlot === idx}
                 activeTrait={activeSlot === idx ? activeTrait : null}
                 counts={counts[idx] ?? EMPTY_SLOT_COUNTS}

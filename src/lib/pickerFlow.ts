@@ -6,7 +6,12 @@ import type { PartySlot } from './types';
  * One shared rule drives both the Use & next flow and the roster Start here / NEXT cues:
  * for the current slot fill the unfilled base creature → fusion creature → artifact trait,
  * then move to the next unfilled slot and repeat, skipping filled slots, and stop when none
- * remain. Generic pickers (stat, trick, spell, gem, nether, relic, card) keep plain Use.
+ * remain. Generic pickers (stat, trick, spell, gem, nether, card) keep plain Use.
+ *
+ * Relic adds also offer Use & next while another free bearer slot exists (see
+ * planRelicAdd / nextFreeRelicSlot in workbench/pickerConfig and the teamRelic handler in
+ * WorkbenchPage), advancing to the next free slot; the FillKind sequence below stays
+ * creature / fusion / artifactTrait.
  */
 
 export type FillKind = 'creature' | 'fusion' | 'artifactTrait';

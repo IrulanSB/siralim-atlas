@@ -8,6 +8,37 @@ import { formatNumber } from '../../lib/format';
 import { useTipPosition } from '../../components/InfoTip';
 import { SourcesBlock } from '../../components/SourceCard';
 import { GlossaryText } from './glossary';
+import { relicRankEffectsOf, type RelicRankEffect } from './pickerConfig';
+import { renderPickerStatusText } from './pickerRowBits';
+
+/** Compact scrollable list of a Relic's rank effects (peek card + preview band). */
+export function RelicRankList({
+  ranks, variant = 'peek',
+}: {
+  ranks: readonly RelicRankEffect[];
+  variant?: 'peek' | 'preview';
+}) {
+  if (ranks.length === 0) return null;
+  return (
+    <div
+      className={`wb-pick-relic-ranks is-${variant}`}
+      role="list"
+      aria-label="Rank effects"
+      tabIndex={variant === 'preview' ? 0 : undefined}
+    >
+      {ranks.map((e) => (
+        <div className="wb-pick-relic-rank" role="listitem" key={e.rank} data-relic-rank={e.rank}>
+          <span className="wb-pick-relic-rank-pill">R{e.rank}</span>
+          <span className="wb-pick-relic-rank-text">
+            {variant === 'preview'
+              ? renderPickerStatusText(e.text, 11)
+              : <GlossaryText text={e.text} iconSize={11} />}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 type PickerPeekData =
   | {
@@ -99,6 +130,7 @@ function ItemPeek({ item, label }: { item: PickerItem; label: string }) {
   const extras = pickerItemExtra(item);
   const descTitle = extras.descriptionTitle;
   const desc = extras.descriptionText ?? item.description;
+  const relicRanks = relicRankEffectsOf(item);
   return (
     <>
       <div className="wb-pick-peek-head">
@@ -114,7 +146,12 @@ function ItemPeek({ item, label }: { item: PickerItem; label: string }) {
           ))}
         </div>
       ) : null}
-      {descTitle || desc ? (
+      {relicRanks.length > 0 ? (
+        <div className="wb-pick-peek-trait wb-pick-peek-relic">
+          <span className="wb-pick-peek-trait-k">Rank effects · {relicRanks.length}</span>
+          <RelicRankList ranks={relicRanks} variant="peek" />
+        </div>
+      ) : descTitle || desc ? (
         <div className="wb-pick-peek-trait">
           {descTitle ? (
             <span className="wb-pick-peek-trait-k">{item.sprite ? 'Innate' : 'Effect'} · {descTitle}</span>

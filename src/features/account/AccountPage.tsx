@@ -747,6 +747,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
     initialized: syncState.initialized,
     lastSyncedAt: syncState.lastSyncedAt,
     outboxPending,
+    pendingChanges: pending.pendingCount,
     pause: syncState.pause,
     global,
     lastError,
@@ -784,7 +785,8 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
             </div>
           </header>
           <p className="account-note">
-            Automatic backup uploads <strong>all {pluralize(builds.length, 'local build')}</strong> and syncs every edit.
+            Automatic backup uploads <strong>all {pluralize(builds.length, 'local build')}</strong> now; after that, edits save locally
+            instantly and back up to the cloud after 5 minutes without edits (or within 30 minutes of continuous editing).
             Free-tier cloud storage is limited (150 builds, 4 MB active, 16 MB total), usage is shown below, and your local library is never touched.
             Local-only keeps every build in this browser; you can turn backup on later.
           </p>
@@ -828,7 +830,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
               <Upload size={13} aria-hidden="true" />
               {busyAction === 'upload' || syncing ? 'Uploading…' : `Turn on automatic backup (${pluralize(builds.length, 'build')})`}
             </button>
-            <span className="account-hint">Uploads every local build, then new edits sync automatically.</span>
+            <span className="account-hint">Uploads every local build, then new edits back up after 5 minutes without edits.</span>
           </div>
         </section>
       ) : null}
@@ -844,6 +846,11 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                 <h2 id="account-sync-title">Cloud build sync</h2>
                 <p className="account-note">Saved builds sync across devices; conflicts never overwrite.</p>
               </div>
+              <InfoTip
+                label="Cloud backup timing"
+                placement="left"
+                content="Local saves are instant. Automatic cloud backup runs after 5 minutes without edits, or within 30 minutes while you keep editing. Changes stay pending until then; use Sync now to upload immediately. Background checks for remote changes run at most every 5 minutes."
+              />
               <span className={`account-status-chip is-${summary.tone}`}>{summary.label}</span>
             </header>
 

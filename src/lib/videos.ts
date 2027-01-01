@@ -1,0 +1,465 @@
+/**
+ * Community videos: owner-curated Siralim Ultimate YouTube videos.
+ *
+ * - Public catalog: GET /v1/videos (live) with static fallback `data/videos.json`.
+ * - Signed-in flagging: POST /v1/videos/:id/flag with the account bearer session.
+ * - All network helpers never throw; failures resolve to null / [] / `{ ok: false }`.
+ */
+import {
+  fetchWithTimeout, getIruApiBaseUrl, normalizeApiBaseUrl, type CacheStorage,
+} from './iruApi';
+import { loadAuthSession } from './accountApi';
+
+export type VideoCategory = 'guides' | 'builds' | 'runs' | 'news' | 'community';
+
+export interface CommunityVideo {
+  id: string;
+  title: string;
+  creator: string;
+  creatorUrl: string | null;
+  description: string;
+  category: VideoCategory;
+  durationSeconds: number | null;
+  recordedOn: string | null;
+  tags: string[];
+  addedAt: number;
+  updatedAt: number;
+}
+
+export interface VideoFlag {
+  id: string;
+  videoId?: string;
+  accountId: string;
+  accountName?: string | null;
+  reason: string;
+  note?: string | null;
+  createdAt: number;
+}
+
+export interface AdminVideo extends CommunityVideo {
+  flags: VideoFlag[];
+}
+
+export const VIDEO_CATEGORIES: { id: VideoCategory; label: string; description: string }[] = [
+  { id: 'guides', label: 'Guides', description: 'Walkthroughs, mechanics explainers and practical tips.' },
+  { id: 'builds', label: 'Builds & Combos', description: 'Build showcases, team compositions and combos.' },
+  { id: 'runs', label: 'Runs & Boss Fights', description: 'Challenge runs, boss fights and deep realm dives.' },
+  { id: 'news', label: 'News & Trailers', description: 'Patch news, updates and trailers.' },
+  { id: 'community', label: 'Community', description: 'Community events, spotlights and everything else.' },
+];
+
+export const VIDEO_CATEGORY_LABEL: Record<VideoCategory, string> = {
+  guides: 'Guides',
+  builds: 'Builds & Combos',
+  runs: 'Runs & Boss Fights',
+  news: 'News & Trailers',
+  community: 'Community',
+};
+
+export const VIDEO_FLAG_REASONS: { id: string; label: string }[] = [
+  { id: 'outdated', label: 'Outdated' },
+  { id: 'wrong-metadata', label: 'Wrong metadata' },
+  { id: 'broken-link', label: 'Broken link' },
+  { id: 'other', label: 'Other' },
+];
+
+export function isVideoCategory(v: unknown): v is VideoCategory {
+  return typeof v === 'string' && VIDEO_CATEGORIES.some((category) => category.id === v);
+}
+
+// ---------------------------------------------------------------------------
+// YouTube helpers
+// ---------------------------------------------------------------------------
+
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+/** Strict 11-character YouTube video id validation. */
+function isYouTubeId(value: unknown): value is string {
+  return typeof value === 'string' && YOUTUBE_ID_RE.test(value);
+}
+
+/**
+ * Extracts a strict 11-character YouTube video id from watch/shorts/embed/live/youtu.be
+ * URLs or a bare id. Returns null for anything else.
+ */
+export function parseYouTubeId(input: string): string | null {
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  if (!text) return null;
+  if (YOUTUBE_ID_RE.test(text)) return text;
+  let candidate = text;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+    if (!/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(candidate)) {
+      return null;
+    }
+    candidate = `https://${candidate}`;
+  }
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const host = url.hostname.toLowerCase().replace(/^(?:www|m|music)\./, '');
+  const segments = url.pathname.split('/').filter(Boolean);
+  let id: string | null = null;
+  if (host === 'youtu.be') {
+    id = segments[0] ?? null;
+  } else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const first = (segments[0] ?? '').toLowerCase();
+    if (first === 'watch') id = url.searchParams.get('v');
+    else if (first === 'shorts' || first === 'embed' || first === 'live' || first === 'v') {
+      id = segments[1] ?? null;
+    }
+  }
+  return isYouTubeId(id) ? id : null;
+}
+
+export function youtubeWatchUrl(id: string): string {
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
+}
+
+export function youtubeThumbnailUrl(id: string): string {
+  return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hqdefault.jpg`;
+}
+
+/** Higher-resolution thumbnail (may not exist for every video; fall back to hqdefault). */
+export function youtubeMaxThumbnailUrl(id: string): string {
+  return `https://i.ytimg.com/vi/${encodeURIComponent(id)}/maxresdefault.jpg`;
+}
+
+export function youtubeEmbedUrl(id: string): string {
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`;
+}
+
+export function formatVideoDuration(seconds: number | null | undefined): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return '';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
+const VIDEO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatVideoDate(value: string | null | undefined): string {
+  if (typeof value !== 'string') return '';
+  const text = value.trim();
+  if (!text) return '';
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(text);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year
+      || date.getUTCMonth() !== month - 1
+      || date.getUTCDate() !== day
+    ) {
+      return '';
+    }
+    return `${VIDEO_MONTHS[month - 1]} ${day}, ${year}`;
+  }
+  const parsed = new Date(text);
+  if (!Number.isFinite(parsed.getTime())) return '';
+  return `${VIDEO_MONTHS[parsed.getUTCMonth()]} ${parsed.getUTCDate()}, ${parsed.getUTCFullYear()}`;
+}
+
+// ---------------------------------------------------------------------------
+// Normalization
+// ---------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeTags(raw: unknown, max = 12): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const tag = item.trim();
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    out.push(tag);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function toTimestamp(value: unknown, fallback = 0): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.floor(value);
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value.trim());
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return fallback;
+}
+
+function normalizeVideoRecord(raw: unknown): CommunityVideo | null {
+  if (!isRecord(raw)) return null;
+  const id = parseYouTubeId(typeof raw.id === 'string' ? raw.id : '');
+  if (!id) return null;
+  const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+  const creator = typeof raw.creator === 'string' ? raw.creator.trim() : '';
+  if (!title || !creator) return null;
+  if (!isVideoCategory(raw.category)) return null;
+  const creatorUrlRaw = typeof raw.creatorUrl === 'string' ? raw.creatorUrl.trim() : '';
+  const creatorUrl = creatorUrlRaw && /^https?:\/\//i.test(creatorUrlRaw) ? creatorUrlRaw : null;
+  const durationRaw = raw.durationSeconds;
+  const durationSeconds = typeof durationRaw === 'number' && Number.isFinite(durationRaw) && durationRaw >= 0
+    ? Math.min(Math.floor(durationRaw), 24 * 60 * 60)
+    : null;
+  const recordedOn = typeof raw.recordedOn === 'string' && raw.recordedOn.trim()
+    ? raw.recordedOn.trim()
+    : null;
+  const addedAt = toTimestamp(raw.addedAt);
+  const updatedAt = toTimestamp(raw.updatedAt, addedAt);
+  return {
+    id,
+    title,
+    creator,
+    creatorUrl,
+    description: typeof raw.description === 'string' ? raw.description.trim() : '',
+    category: raw.category,
+    durationSeconds,
+    recordedOn,
+    tags: normalizeTags(raw.tags),
+    addedAt,
+    updatedAt,
+  };
+}
+
+/** Parses a raw list or `{ videos: [...] }` payload into valid, de-duplicated videos. */
+function parseVideosPayload(raw: unknown): CommunityVideo[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.videos)
+      ? raw.videos
+      : null;
+  if (!list) return [];
+  const out: CommunityVideo[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const video = normalizeVideoRecord(item);
+    if (!video || seen.has(video.id)) continue;
+    seen.add(video.id);
+    out.push(video);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Fetchers
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_VIDEOS_TIMEOUT_MS = 4500;
+export const VIDEO_FLAG_TIMEOUT_MS = 8000;
+
+export interface VideoRequestOptions {
+  apiBaseUrl?: string | null;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  /** App base for static fallback files (defaults to import.meta.env.BASE_URL). */
+  baseUrl?: string;
+}
+
+export interface VideoFlagOptions {
+  apiBaseUrl?: string | null;
+  fetchImpl?: typeof fetch;
+  storage?: CacheStorage | null;
+  now?: () => number;
+  timeoutMs?: number;
+}
+
+async function resolveVideoApiBase(options: Pick<VideoRequestOptions, 'apiBaseUrl' | 'fetchImpl' | 'timeoutMs'>): Promise<string> {
+  if (options.apiBaseUrl !== undefined) return normalizeApiBaseUrl(options.apiBaseUrl ?? '');
+  try {
+    if (options.fetchImpl) {
+      return await getIruApiBaseUrl({
+        fetchImpl: options.fetchImpl,
+        timeoutMs: options.timeoutMs ?? DEFAULT_VIDEOS_TIMEOUT_MS,
+        force: true,
+      });
+    }
+    return await getIruApiBaseUrl();
+  } catch {
+    return '';
+  }
+}
+
+/** GET /v1/videos — live catalog; null when disabled/unreachable/empty/invalid. */
+export async function fetchLiveVideos(options: VideoRequestOptions = {}): Promise<CommunityVideo[] | null> {
+  const base = await resolveVideoApiBase(options);
+  if (!base) return null;
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      `${base}/v1/videos`,
+      { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } },
+      options.timeoutMs ?? DEFAULT_VIDEOS_TIMEOUT_MS,
+      options.fetchImpl,
+    );
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    return null;
+  }
+  if (!isRecord(body) || body.ok === false) return null;
+  const videos = parseVideosPayload(body.videos);
+  return videos.length > 0 ? videos : null;
+}
+
+function normalizeAppBase(raw: string | undefined): string {
+  let base = raw;
+  if (base === undefined) {
+    try {
+      base = import.meta.env?.BASE_URL;
+    } catch {
+      base = undefined;
+    }
+  }
+  const trimmed = typeof base === 'string' && base.trim() ? base.trim() : './';
+  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
+
+/** Loads the committed static fallback `data/videos.json`; [] on any error. */
+export async function fetchFallbackVideos(options: VideoRequestOptions = {}): Promise<CommunityVideo[]> {
+  const url = `${normalizeAppBase(options.baseUrl)}data/videos.json`;
+  try {
+    const response = await fetchWithTimeout(
+      url,
+      { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } },
+      options.timeoutMs ?? DEFAULT_VIDEOS_TIMEOUT_MS,
+      options.fetchImpl,
+    );
+    if (!response.ok) return [];
+    const body: unknown = await response.json();
+    return parseVideosPayload(body);
+  } catch {
+    return [];
+  }
+}
+
+/** Live catalog when non-empty, otherwise the static fallback, otherwise none. */
+export async function fetchVideosWithFallback(
+  options: VideoRequestOptions = {},
+): Promise<{ videos: CommunityVideo[]; source: 'live' | 'fallback' | 'none' }> {
+  const live = await fetchLiveVideos(options);
+  if (live && live.length > 0) return { videos: live, source: 'live' };
+  const fallback = await fetchFallbackVideos(options);
+  if (fallback.length > 0) return { videos: fallback, source: 'fallback' };
+  return { videos: [], source: 'none' };
+}
+
+// ---------------------------------------------------------------------------
+// Signed-in flagging
+// ---------------------------------------------------------------------------
+
+function redact(text: string, token: string): string {
+  if (!text || !token) return text;
+  return text.split(token).join('[redacted]');
+}
+
+/**
+ * Flags a video for owner review. Requires a signed-in account session; returns
+ * `{ ok:false, error:'Sign in to flag a video', status:401 }` without a network call when signed out.
+ */
+export async function flagVideo(
+  videoId: string,
+  reason: string,
+  note?: string,
+  options: VideoFlagOptions = {},
+): Promise<{ ok: boolean; error?: string; status?: number }> {
+  const id = parseYouTubeId(typeof videoId === 'string' ? videoId : '');
+  if (!id) return { ok: false, error: 'Invalid video.', status: 400 };
+  const cleanReason = typeof reason === 'string' ? reason.trim() : '';
+  if (!VIDEO_FLAG_REASONS.some((entry) => entry.id === cleanReason)) {
+    return { ok: false, error: 'Choose a reason for the flag.', status: 400 };
+  }
+  const cleanNote = typeof note === 'string'
+    ? note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+    : '';
+  let session: ReturnType<typeof loadAuthSession> = null;
+  try {
+    const storage = options.storage === undefined ? undefined : options.storage;
+    session = loadAuthSession(storage, (options.now ?? Date.now)());
+  } catch {
+    session = null;
+  }
+  if (!session || !session.token) {
+    return { ok: false, error: 'Sign in to flag a video', status: 401 };
+  }
+  const base = await resolveVideoApiBase(options);
+  if (!base) {
+    return { ok: false, error: 'Video flagging is unavailable right now.', status: 0 };
+  }
+  const payload: Record<string, unknown> = { reason: cleanReason };
+  if (cleanNote) payload.note = cleanNote;
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      `${base}/v1/videos/${encodeURIComponent(id)}/flag`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(payload),
+      },
+      options.timeoutMs ?? VIDEO_FLAG_TIMEOUT_MS,
+      options.fetchImpl,
+    );
+  } catch (err) {
+    const timedOut = /timed out|abort/i.test(err instanceof Error ? err.message : '');
+    return {
+      ok: false,
+      error: timedOut
+        ? 'The request timed out. Try again.'
+        : 'Could not reach the server. Check your connection and try again.',
+      status: 0,
+    };
+  }
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const bodyFailed = isRecord(body) && body.ok === false;
+  if (response.ok && !bodyFailed) {
+    return { ok: true, status: response.status };
+  }
+  const record = isRecord(body) ? body : {};
+  const serverMessage = typeof record.message === 'string' && record.message.trim()
+    ? redact(record.message.trim(), session.token).slice(0, 300)
+    : '';
+  const serverError = typeof record.error === 'string' && record.error.trim()
+    ? redact(record.error.trim(), session.token).slice(0, 120)
+    : '';
+  let error = serverMessage;
+  if (!error) {
+    if (response.status === 401) error = 'Sign in again to flag a video.';
+    else if (response.status === 404) error = 'Video not found.';
+    else if (response.status === 429) error = 'Too many flag requests. Try again later.';
+    else if (response.status >= 500) error = 'Service unavailable. Try again shortly.';
+    else error = serverError || `Request failed (HTTP ${response.status}).`;
+  }
+  return { ok: false, error, status: response.status };
+}

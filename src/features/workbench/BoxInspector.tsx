@@ -10,6 +10,7 @@ import {
   cardNoteKey, getItemNote, guildNoteKey, relicNoteKey, slotNoteKey,
 } from '../../lib/itemNotes';
 import { GameIcon } from '../../components/GameIcon';
+import { InfoTip } from '../../components/InfoTip';
 import { NoteField } from '../../components/NoteField';
 import { Stepper } from '../../components/ui';
 import { SetupWorkspace } from './SetupWorkspace';
@@ -20,6 +21,7 @@ import { NetherstoneBuilder } from './NetherstoneBuilder';
 import { MacrosDetail } from './MacroBuilder';
 import type { SlotTools } from './SlotMore';
 import { GlossaryText } from './glossary';
+import { canAttuneRelicToSlot, relicBearerLabel, relicBearerOccupants } from './pickerConfig';
 import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
 import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, PatchSlot } from './types';
 
@@ -180,16 +182,22 @@ function NetherDetail({ build, data, index, slotIndex, patchSlot, openPicker, on
   );
 }
 
-function RelicsDetail({ build, data, index, boxFocus, onOpenPicker, onUpdate, onRunMax, onItemNoteChange }: {
-  build: Build; data: AppData; index: DataIndexes; boxFocus: BoxFocus;
+function RelicsDetail({ build, data, index, boxFocus, activeSlot, onOpenPicker, onUpdate, onRunMax, onItemNoteChange }: {
+  build: Build; data: AppData; index: DataIndexes; boxFocus: BoxFocus; activeSlot: number;
   onOpenPicker: OpenPicker;
   onUpdate: (updater: (b: Build) => Build, message?: string) => void;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   onItemNoteChange: (key: string, value: string) => void;
 }) {
   const relicTotal = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
-  const updateRelic = (planId: string, patch: Partial<(typeof build.relics)[number]>) => {
-    onUpdate((b) => ({ ...b, relics: b.relics.map((r) => (r.id === planId ? { ...r, ...patch } : r)) }));
+  const activeIdx = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
+  const updateRelic = (planId: string, patch: Partial<(typeof build.relics)[number]>, message?: string) => {
+    onUpdate((b) => ({ ...b, relics: b.relics.map((r) => (r.id === planId ? { ...r, ...patch } : r)) }), message);
+  };
+  const relicNameOfPlan = (planId: string): string => {
+    const plan = build.relics.find((x) => x.id === planId);
+    const relic = plan?.relicId ? index.relicById.get(plan.relicId) ?? null : null;
+    return relic?.name ?? plan?.relicId ?? 'Unknown Relic';
   };
   const removeRelic = (planId: string, name: string) => {
     onUpdate((b) => ({ ...b, relics: b.relics.filter((r) => r.id !== planId) }), `Removed ${name}.`);
@@ -232,6 +240,10 @@ function RelicsDetail({ build, data, index, boxFocus, onOpenPicker, onUpdate, on
             const unlocked = effects.filter((e) => e.rank <= rank);
             const locked = effects.filter((e) => e.rank > rank);
             const bearerInvalid = rp.bearer != null && (rp.bearer < 0 || rp.bearer >= build.party.length);
+            const occupancy = relicBearerOccupants(build, rp.id);
+            const occupantNames = (slotIndex: number): string => (occupancy.get(slotIndex) ?? []).map(relicNameOfPlan).join(', ');
+            const conflictAtBearer = !bearerInvalid && rp.bearer != null ? occupantNames(rp.bearer) : '';
+            const canAttuneActive = rp.bearer !== activeIdx && canAttuneRelicToSlot(build, activeIdx, rp.id);
             const focused = boxFocus.box === 'relics' && boxFocus.itemId && boxFocus.itemId === (rp.relicId ?? rp.id);
             return (
               <article key={rp.id} className={`teamw-relic wbxd-card${focused ? ' is-focused' : ''}`} data-relic-plan={rp.id}>
@@ -275,8 +287,14 @@ function RelicsDetail({ build, data, index, boxFocus, onOpenPicker, onUpdate, on
                           <span className="teamw-cost">{formatNumber(cost.total)} Piety</span>
                         </div>
                       </div>
-                      <label className="teamw-field teamw-bearer">
-                        <span className="teamw-label">Bearer</span>
+                      <div className="teamw-field teamw-bearer">
+                        <span className="teamw-label wb-relic-label-row">
+                          Bearer
+                          <InfoTip
+                            content="Each creature can be attuned to one Relic. Slots that already have a Relic are marked and disabled."
+                            label="Relic bearer rules"
+                          />
+                        </span>
                         <select
                           className="select select-sm"
                           value={rp.bearer == null ? '' : String(rp.bearer)}
@@ -286,17 +304,42 @@ function RelicsDetail({ build, data, index, boxFocus, onOpenPicker, onUpdate, on
                           <option value="">Unattuned — no bearer</option>
                           {build.party.map((slot, si) => {
                             const c = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+                            const baseLabel = `Slot ${pad2(si + 1)} — ${c?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty')}`;
+                            const occupiedBy = occupantNames(si);
                             return (
-                              <option key={si} value={si}>
-                                Slot {pad2(si + 1)} — {c?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty')}
+                              <option key={si} value={si} disabled={!!occupiedBy && si !== rp.bearer}>
+                                {occupiedBy ? `${baseLabel} · has ${occupiedBy}` : baseLabel}
                               </option>
                             );
                           })}
                         </select>
                         {bearerInvalid ? (
                           <span className="teamw-bearer-line is-warn">Invalid slot ({rp.bearer})</span>
+                        ) : conflictAtBearer ? (
+                          <span className="teamw-bearer-line is-warn wb-relic-bearer-conflict">
+                            <AlertTriangle size={11} aria-hidden="true" />
+                            <span>{relicBearerLabel(build, index, rp.bearer)} already has {conflictAtBearer} — one Relic per creature.</span>
+                            <InfoTip
+                              content="A creature can only be attuned to one Relic at a time. Pick a free slot or clear the other Relic first."
+                              label="Relic bearer conflict"
+                            />
+                          </span>
                         ) : null}
-                      </label>
+                        {canAttuneActive ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm wb-relic-attune-btn"
+                            aria-label={`Attune ${relic?.name ?? 'Relic'} to active ${relicBearerLabel(build, index, activeIdx)}`}
+                            onClick={() => updateRelic(
+                              rp.id,
+                              { bearer: activeIdx },
+                              `Attuned ${relic?.name ?? 'Relic'} to ${relicBearerLabel(build, index, activeIdx)}.`,
+                            )}
+                          >
+                            Attune to active slot
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                     {relic ? (
                       <div className="wbxd-effects">
@@ -679,6 +722,7 @@ function BoxInspectorComponent(props: BoxInspectorProps) {
           data={data}
           index={index}
           boxFocus={boxFocus}
+          activeSlot={activeSlot}
           onOpenPicker={openPicker}
           onUpdate={onUpdate}
           onRunMax={onRunMax}
