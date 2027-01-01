@@ -393,7 +393,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   sessionStorage, mobile toast sits below topbar; Numbers `damageByKind` counts enemy-target damage
   only, `damageTaken` separate, label `Simulated damage dealt`. **v4.13.0 (released 2026-12-31,
   frontend-only):** the six commits after v4.12.0 (`57ea3b8`, `7edd709`, `38c7eb4`, `64ee71b`,
-  `ba01e14`, `6c524b7`) shipped as **live v4.13.0** on `gh-pages` (GH_PAGES_HASH) using Worker
+  `ba01e14`, `6c524b7`) shipped as **live v4.13.0** on `gh-pages` (d656aaa54aee7a0a763ef4824ca3bea8f6f4b878) using Worker
   `a802b02` + `48caed1` (version
   `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with `BACKUP_DB` D1 `iru-api-backups`
   and `migrations_backup/0001_cloud_backup.sql` applied remotely); v4.12.0 ran on `gh-pages`
@@ -401,7 +401,10 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   v4.5.0/v4.6.0/v4.7.0 ran on Worker `6a08371` (version
   `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28). The v4.8+ frontend requires Worker ≥
   a802b02 with `BACKUP_DB`; future releases with backend changes deploy/migrate the Worker before
-  the frontend. Version 4.13.0 shipped; future bumps only when asked.
+  the frontend. Version 4.13.0 shipped; future bumps only when asked. Live verification
+  2026-12-31: meta version 4.13.0 + bundle `assets/index-Dv8QAEc2.js`, read-only live smoke
+  29/29 sections (512.4 s, zero console errors), Worker `/health` 200; release commit `aba563f`,
+  `gh-pages` `d656aaa54aee7a0a763ef4824ca3bea8f6f4b878`.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
   (header button/palette action/browse mode; contextual picker + macro Keywords stay), manual
@@ -470,7 +473,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
 | Version check | `npm run check:version` | instant (4.13.0) |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~8min (499.7 s on fresh production preview of v4.13.0; SMOKE_LIVE_TIME live; v4.12.0 was 30 sections / 476.5 s local, 490.4 s live) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~8min (499.7 s on fresh production preview of v4.13.0; 512.4 s live; v4.12.0 was 30 sections / 476.5 s local, 490.4 s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -523,7 +526,7 @@ states (28px desktop / 40px 390px, 6px dot, no label) + 390px, auto-persist gran
 retry cap 3, Safari install hint banner, auto-backup opt-in/
 batched outbox/429+503 paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/
 guards with external API mocked. The v4.13.0 smoke suite passed **29/29 sections** locally against a fresh
-production preview (499.7 s, zero console errors) and **29/29** live (SMOKE_LIVE_TIME, zero
+production preview (499.7 s, zero console errors) and **29/29** live (512.4 s, zero
 console errors); v4.12.0 was **30/30** locally (476.5 s) and live (490.4 s). Worker repo tests live locally at
 `C:\Windows\Temp\opencode\iru-api` (**236 tests across 8 files** + typecheck; read-only unless explicitly scoped).
 Never run `npm run data` for verification.
