@@ -196,8 +196,8 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
-  v4.12.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
-  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0/v4.10.0/v4.11.0/v4.12.0 and unchanged by the unreleased main batch; live stays v4.12.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
+  v4.13.0 frontend + Worker `a802b02`/`48caed1` (version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`,
+  deployed 2026-12-29; Worker unchanged in frontend-only v4.9.0–v4.13.0). Limits: 150 active builds, 4 MiB active, 16 MiB account total (8 MiB history, 4 MiB
   trash 30 days), 256 KiB build, 32 KiB meta, 5 versions/build (15-min coalesce), 500 tombstones,
   10 mutations/sync; daily budgets 200 credits/account (put/restore 8, delete/purge 4) + 2,000
   sync calls/account, global 60,000 credits/day; soft pause 250 MiB, hard 300 MiB; errors
@@ -338,7 +338,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   save copy, Upgrade Save as new, submission edit clone; zero-tick copies skip;
   `duplicateBuild(buildId, { resetAcquisitionProgress })`). Multi-build overview and focus mode were
   not shipped; no Hide done toggle.
-- **Simulator accuracy & documented limits (shipped v4.12.0 `5811c57` + `506be02`; unreleased pass 3 `57ea3b8`):** fixed gem
+- **Simulator accuracy & documented limits (shipped v4.12.0 `5811c57` + `506be02`; pass 3 shipped v4.13.0 `57ea3b8`):** fixed gem
   tier/trigger/socket scope, trigger counting/battle-start triggers, status duration/potency/
   lasts-forever, enemy Burning healing leak, zero/negative card tiers, replay status-tick healing
   and trace-less plans, optimizer/upgrade benchmark survival (no dummy 100%), swapped Enemy/Team
@@ -352,7 +352,7 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   gain/spend/refill/set/percent, `prevent_spend`, battle-start clauses, casts consume, grants/waves
   reset), Gate 300 proxy scenarios in `proxyTemplates` + `Proxy` label in command search/fallback
   ladder, and seeded cross-surface parity (Numbers/Compare/quick equal, deterministic, finite,
-  breakdown sums). **Accuracy pass 3 (unreleased, `57ea3b8`; calc + tests only):** fixed dodge/crit
+  breakdown sums). **Accuracy pass 3 (v4.13.0, `57ea3b8`; calc + tests only):** fixed dodge/crit
   formulas; Spell Gem property semantics (Generous ethereal copies, Magnetic copy potency, Singular
   empty-slot potency, Cascading missing-charge scaling, Cast Twice / Damage / Healing / Stat scaling)
   and gem-bound Cast Twice; removed `spellIgnoreDefense` double counting; modeled the
@@ -391,17 +391,17 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   unchanged; PWA update toast prompts only with an existing controller + waiting/installing worker
   (never first install), dismiss ✕ persists `siralim.atlas.pwa.updateDismissed.v1:<swUrl>` in
   sessionStorage, mobile toast sits below topbar; Numbers `damageByKind` counts enemy-target damage
-  only, `damageTaken` separate, label `Simulated damage dealt`. **Unreleased main batch:** the six
-  commits after v4.12.0 (`57ea3b8`, `7edd709`, `38c7eb4`, `64ee71b`, `ba01e14`, `6c524b7`) are on
-  `main` only and NOT live yet; **live stays v4.12.0** (released 2026-12-31, frontend-only, `gh-pages`
-  `46e2c08`) using Worker `a802b02` + `48caed1` (version
+  only, `damageTaken` separate, label `Simulated damage dealt`. **v4.13.0 (released 2026-12-31,
+  frontend-only):** the six commits after v4.12.0 (`57ea3b8`, `7edd709`, `38c7eb4`, `64ee71b`,
+  `ba01e14`, `6c524b7`) shipped as **live v4.13.0** on `gh-pages` (GH_PAGES_HASH) using Worker
+  `a802b02` + `48caed1` (version
   `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, deployed 2026-12-29 with `BACKUP_DB` D1 `iru-api-backups`
-  and `migrations_backup/0001_cloud_backup.sql` applied remotely); v4.10.0, v4.9.0 and v4.8.0 ran on
-  the same Worker; earlier frontend-only v4.5.0/v4.6.0/v4.7.0 ran on Worker `6a08371` (version
+  and `migrations_backup/0001_cloud_backup.sql` applied remotely); v4.12.0 ran on `gh-pages`
+  `46e2c08`; v4.10.0, v4.9.0 and v4.8.0 ran on the same Worker; earlier frontend-only
+  v4.5.0/v4.6.0/v4.7.0 ran on Worker `6a08371` (version
   `de6fa98b-6499-4e07-a668-10284f4ec0df`, deployed 2026-12-28). The v4.8+ frontend requires Worker ≥
   a802b02 with `BACKUP_DB`; future releases with backend changes deploy/migrate the Worker before
-  the frontend. Version stays 4.12.0 until an explicit bump is requested; no version bump in the
-  unreleased batch.
+  the frontend. Version 4.13.0 shipped; future bumps only when asked.
 - Removed things stay removed (Team tab, Workbench Sources tab, bottom job strip, topbar Jobs
   button/popover, duplicate `.wb-saved` Workbench chip, standalone keyword browse lookup
   (header button/palette action/browse mode; contextual picker + macro Keywords stay), manual
@@ -454,7 +454,7 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2026-12-31, Windows; live stays v4.12.0)
+## Test ladder (measured locally 2026-12-31, Windows; live v4.13.0)
 
 | Step | Command | Measured |
 | --- | --- | --- |
@@ -468,9 +468,9 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 | Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
 | Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~60s (178 tests) |
 | Data validation | `npm run validate:data` | ~2s (6,609 records) |
-| Version check | `npm run check:version` | instant (4.12.0) |
+| Version check | `npm run check:version` | instant (4.13.0) |
 | Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~8min (500.1 s on fresh production preview of unreleased main on v4.12.0; v4.12.0 was 30 sections / 476.5 s local, 490.4 s live) |
+| UI/browser | `npm run smoke` (Playwright preview suite, 29 sections; only when relevant) | ~8min (499.7 s on fresh production preview of v4.13.0; SMOKE_LIVE_TIME live; v4.12.0 was 30 sections / 476.5 s local, 490.4 s live) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
@@ -480,7 +480,7 @@ The Vitest suite is consolidated into behavior-focused domain suites (52 files /
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5–v4.12 + the unreleased main batch: Welcome homepage at `/` (Director's Cut Living
+optional `SMOKE_ONLY`) covers v4.5–v4.13: Welcome homepage at `/` (Director's Cut Living
 Portal curated-only 5-slide hero + 3 atlas FX canvases, real sprites, Simulated metrics, dots/arrows, 6.6s auto-advance
 paused on hover then resumes, no source chip/text labels, film band, Your Atlas zero-saved + saved states with Daily
 featured / Explorer 5/5 + 1,362/43/1,003 counts / quick action anchors / NO Atlas totals, Recommended 5 cards, More like
@@ -522,9 +522,9 @@ snapshot, import preserves auth/cloudSync/ballots/corrupt-backup, Storage Health
 states (28px desktop / 40px 390px, 6px dot, no label) + 390px, auto-persist granted boot with no reload call, deny
 retry cap 3, Safari install hint banner, auto-backup opt-in/
 batched outbox/429+503 paused local-first, Account versions/trash restore with 409 conflict), Shell, mobile/tablet/PWA/
-guards with external API mocked. The unreleased-main smoke suite passed **29/29 sections** locally against a fresh
-production preview (500.1 s, zero console errors); v4.12.0 was **30/30** locally (476.5 s) and live
-(490.4 s). Worker repo tests live locally at
+guards with external API mocked. The v4.13.0 smoke suite passed **29/29 sections** locally against a fresh
+production preview (499.7 s, zero console errors) and **29/29** live (SMOKE_LIVE_TIME, zero
+console errors); v4.12.0 was **30/30** locally (476.5 s) and live (490.4 s). Worker repo tests live locally at
 `C:\Windows\Temp\opencode\iru-api` (**236 tests across 8 files** + typecheck; read-only unless explicitly scoped).
 Never run `npm run data` for verification.
 
@@ -556,11 +556,10 @@ Never run `npm run data` for verification.
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (**v4.12.0** frontend-only as of 2026-12-31 + Worker
-  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0–v4.12.0) plus the
-  explicit **unreleased main batch on top of v4.12.0** (no version bump yet), and never claim an
-  unreleased change is live; future releases require a matching Worker deploy/migration first
-  when the backend changes; screenshots keep the v4.1 caveat.
+  Docs must reflect the live release accurately (**v4.13.0** frontend-only as of 2026-12-31 + Worker
+  `a802b02`/`48caed1` with `BACKUP_DB` as of 2026-12-29, unchanged in v4.9.0–v4.13.0), and never
+  claim an undeployed change is live; future releases require a matching Worker deploy/migration
+  first when the backend changes; screenshots keep the v4.1 caveat.
 - Cleanup: remove stale `.openchamber/screenshots` JPG captures, `test-results/`, `tmp-*`,
   scratch files and temporary logs before finishing; leave no generated artifacts untracked.
 - Release gate checklist: `npm run check:version`; `npm run typecheck`;
