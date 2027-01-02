@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "videos": [
+    {
+      "id": "UdgUEuaYx_8",
+      "title": "10 Pro TIPS For AN EASY START 2025 - Siralim Ultimate Beginners Guide",
+      "creator": "Ic0n Gaming",
+      "creatorUrl": "https://www.youtube.com/@Ic0nGaming",
+      "description": "Ic0n Gaming shares 10 beginner tips and tricks for starting Siralim Ultimate, covering starter classes, character perks, team basics, artifact basics, fusion, progression, and spell basics. The chaptered guide closes with a build overview and advice on improving and tuning a team.",
+      "category": "guides",
+      "durationSeconds": 1061,
+      "recordedOn": "2025-05-13",
+      "tags": [
+        "Beginners",
+        "Tips",
+        "Starter Classes",
+        "Fusion",
+        "Artifacts"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "nT_saSyRilo",
+      "title": "Siralim Ultimate Starters Explained! | Now On Android!",
+      "creator": "Gym Leader Ed",
+      "creatorUrl": "https://www.youtube.com/@GymLeaderEd",
+      "description": "Gym Leader Ed walks through Siralim Ultimate's 15 starter classes and their play styles and starter creatures, published alongside the game's Android release. The video is a starter/class overview aimed at new players choosing a specialization.",
+      "category": "guides",
+      "durationSeconds": 600,
+      "recordedOn": "2022-02-13",
+      "tags": [
+        "Starters",
+        "Classes",
+        "Android",
+        "Beginner Overview"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "AYeYejl8Wmk",
+      "title": "Basic Guide - Siralim Ultimate",
+      "creator": "Most Insane Builds",
+      "creatorUrl": "https://www.youtube.com/@MostInsaneBuilds",
+      "description": "Most Insane Builds presents a chaptered basic guide to Siralim Ultimate, moving from early grinding and first realm fights through teambuilding, creature examples, artifacts, spells, and specializations.",
+      "category": "guides",
+      "durationSeconds": 1199,
+      "recordedOn": "2024-11-02",
+      "tags": [
+        "Beginners",
+        "Teambuilding",
+        "Artifacts",
+        "Specializations"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "p9e6IkxkrhQ",
+      "title": "Siralim Ultimate | Necromancer Build \"Death Horde\" - RI5 Patch 2.0 (Spoonor, Mindwurm, The Ancestor)",
+      "creator": "Furrious Grind",
+      "creatorUrl": "https://www.youtube.com/@legendarywerewoof",
+      "description": "Furrious Grind showcases a Necromancer \"Death Horde\" build for Instability 5 on Siralim Ultimate patch 2.0, then tests it against Nether Boss Spoonor and False Gods Mindwurm and The Ancestor. The creator describes the build as an easy-to-assemble work in progress aimed at clearing False Gods.",
+      "category": "builds",
+      "durationSeconds": 2548,
+      "recordedOn": "2026-05-01",
+      "tags": [
+        "Necromancer",
+        "Patch 2.0",
+        "Instability 5",
+        "False Gods",
+        "Build Guide"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "4chmQ5zGxno",
+      "title": "[Siralim Ultimate] Sunday Builds: Starter Specialization (Warden)",
+      "creator": "EmptyPalms",
+      "creatorUrl": "https://www.youtube.com/@emptypalms5060",
+      "description": "EmptyPalms builds a Warden team around the specialization's starter creature in the Sunday Builds series, with a Siralim Planner build link and chapters for a realm start, Zantai, Master (Chimera), and False God (Lost Construct).",
+      "category": "builds",
+      "durationSeconds": 1257,
+      "recordedOn": "2021-12-19",
+      "tags": [
+        "Warden",
+        "Starter Specialization",
+        "Team Build",
+        "Sunday Builds"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "qk0-l9jU-Aw",
+      "title": "Siralim Ultimate - Floor 985+ (indirect damage build)",
+      "creator": "Cyan Gray",
+      "creatorUrl": "https://www.youtube.com/@scionphoenix",
+      "description": "Cyan Gray shows gameplay at floor 985 in Siralim Ultimate using an Ascended Royal indirect damage build.",
+      "category": "builds",
+      "durationSeconds": 695,
+      "recordedOn": "2022-06-24",
+      "tags": [
+        "Ascended Royal",
+        "Indirect Damage",
+        "Build Showcase",
+        "Deep Floors"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "ktp0diWxWw4",
+      "title": "#65【Siralim Ultimate】Grovetenderのチーム作ってみる",
+      "creator": "Sukkaris",
+      "creatorUrl": "https://www.youtube.com/@sukkaris8493",
+      "description": "Japanese-language Siralim Ultimate stream in which Sukkaris puts together a Grovetender team and shares a Siralim Planner build link.",
+      "category": "builds",
+      "durationSeconds": 6510,
+      "recordedOn": "2025-03-14",
+      "tags": [
+        "Grovetender",
+        "Team Build",
+        "Japanese",
+        "Livestream VOD"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "_gx5SrYApG8",
+      "title": "Finding the Minion Crew - Necromancer Run in 2.0 - SIralim Ultimate",
+      "creator": "Stealthygolem",
+      "creatorUrl": "https://www.youtube.com/@stealthygolem",
+      "description": "Stealthygolem's long-form Necromancer run in Siralim Ultimate 2.0, presented as a roughly six-hour gameplay VOD.",
+      "category": "runs",
+      "durationSeconds": 21660,
+      "recordedOn": "2026-10-15",
+      "tags": [
+        "Necromancer",
+        "Patch 2.0",
+        "Full Run",
+        "Livestream VOD"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "crDtiJkl0Vg",
+      "title": "MAX Difficulty + MAX Instability: Nether Bosses 25-29 (Siralim Ultimate)",
+      "creator": "LuigisApartment",
+      "creatorUrl": "https://www.youtube.com/@luigisapartment",
+      "description": "LuigisApartment fights the 25th through 29th Nether Bosses—Scylla and Charybidis, Vitja, Imp Impington, Judgement and Mercy, and Etta—at max difficulty, with two of the five boss realms on max instability and chapter timestamps for each fight.",
+      "category": "runs",
+      "durationSeconds": 2628,
+      "recordedOn": "2022-01-11",
+      "tags": [
+        "Nether Bosses",
+        "Max Difficulty",
+        "Boss Fights",
+        "Run"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "-DNod5oS7dk",
+      "title": "Absolutely insane Zantai fight - Let's play Siralim Ultimate part 261",
+      "creator": "Sisyphus Reborn",
+      "creatorUrl": "https://www.youtube.com/@aiqtidar",
+      "description": "Sisyphus Reborn's Let's Play series reaches a Zantai fight the description calls \"pure unadulterated madness,\" with the fight starting at 1:02:10 in the video.",
+      "category": "runs",
+      "durationSeconds": 5146,
+      "recordedOn": "2024-07-02",
+      "tags": [
+        "Zantai",
+        "Boss Fight",
+        "Let's Play"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "mWjkaVVpWUo",
+      "title": "100+ level difference + Bosses || Siralim Ultimate",
+      "creator": "Tchomp Team",
+      "creatorUrl": "https://www.youtube.com/@TchompTeam",
+      "description": "Tchomp Team livestream VOD featuring Siralim Ultimate boss fights and gameplay at a 100+ level difference.",
+      "category": "runs",
+      "durationSeconds": 6902,
+      "recordedOn": "2025-05-29",
+      "tags": [
+        "Bosses",
+        "Challenge",
+        "Livestream VOD"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "-z_JTU3t0Ws",
+      "title": "Siralim Ultimate Trailer",
+      "creator": "Thylacine Studios",
+      "creatorUrl": "https://www.youtube.com/@ThylacineStudios",
+      "description": "Official Siralim Ultimate trailer from developer Thylacine Studios highlighting creature collecting, fusion, randomly generated dungeons, artifacts, spell gems, and strategic 6v6 battles.",
+      "category": "news",
+      "durationSeconds": 206,
+      "recordedOn": "2021-03-04",
+      "tags": [
+        "Official",
+        "Trailer",
+        "Thylacine Studios",
+        "Release"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "NBzRedODLfI",
+      "title": "Game Dev BREAKS Game Engine With Awesome Content UPDATE | Siralim Ultimate",
+      "creator": "Berry Bandit",
+      "creatorUrl": "https://www.youtube.com/@BerryBandit",
+      "description": "Berry Bandit covers a Siralim Ultimate development update, relaying the developer's explanation for a patch delay and plans to combine remaining Backer Shop game modes—including Randomizer mode and Royal mode—into one patch.",
+      "category": "news",
+      "durationSeconds": 318,
+      "recordedOn": "2024-11-14",
+      "tags": [
+        "Update",
+        "Patch News",
+        "Game Modes",
+        "Backer Shop"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "KEstj8ua3sA",
+      "title": "🚨 THE UPDATE HAS DROPPED, I REPEAT, THE UPDATE HAS DROPPED 🚨",
+      "creator": "Sisyphus Reborn",
+      "creatorUrl": "https://www.youtube.com/@aiqtidar",
+      "description": "Sisyphus Reborn streams his first look at the Siralim Ultimate 2.0 update, opening the patch notes and exploring the new version in a long-form community reaction VOD. The description says it is finally time to dive into the new update and that regular Siralim content is back.",
+      "category": "news",
+      "durationSeconds": 8308,
+      "recordedOn": "2025-08-27",
+      "tags": [
+        "Patch 2.0",
+        "Update",
+        "Reaction",
+        "Livestream VOD"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "Lam46REXTos",
+      "title": "The Game With Infinite Possibilities...",
+      "creator": "Elysium",
+      "creatorUrl": "https://www.youtube.com/@ElysiumReviews",
+      "description": "Elysium makes the case that Siralim Ultimate offers near-infinite possibilities for creature combinations, build variety, and replayability.",
+      "category": "community",
+      "durationSeconds": 1012,
+      "recordedOn": "2026-02-06",
+      "tags": [
+        "Review",
+        "Replayability",
+        "Build Variety",
+        "Opinion"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "1OS1UVVq1Nw",
+      "title": "Why I Can't Stop Playing Siralim Ultimate",
+      "creator": "gdoggcasey",
+      "creatorUrl": "https://www.youtube.com/@gdoggcasey",
+      "description": "gdoggcasey explains why Siralim Ultimate keeps pulling them back, discussing buildcrafting, progression, the class system, trait fusion, and the appeal of endless progression systems.",
+      "category": "community",
+      "durationSeconds": 907,
+      "recordedOn": "2026-06-16",
+      "tags": [
+        "Opinion",
+        "Buildcrafting",
+        "Trait Fusion",
+        "Progression"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "mQfZLwwheBM",
+      "title": "Thoughts on Siralim Ultimate",
+      "creator": "TamerHadal",
+      "creatorUrl": "https://www.youtube.com/@tamerhadal",
+      "description": "TamerHadal presents a long-form analysis of Siralim Ultimate, covering the new game flow, story, creatures, battle mechanics, dungeon and out-of-combat systems, presentation, and endgame.",
+      "category": "community",
+      "durationSeconds": 3045,
+      "recordedOn": "2023-10-27",
+      "tags": [
+        "Review",
+        "Analysis",
+        "Endgame",
+        "Discussion"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    },
+    {
+      "id": "pDBTKwGrKo4",
+      "title": "Awesome! Why Siralim Ultimate Is Seriously Good",
+      "creator": "Beggles",
+      "creatorUrl": "https://www.youtube.com/@Beggles",
+      "description": "Beggles gives a short early review explaining why Siralim Ultimate is seriously good, highlighting its turn-based battles and monster taming and training mechanics.",
+      "category": "community",
+      "durationSeconds": 402,
+      "recordedOn": "2021-03-10",
+      "tags": [
+        "Review",
+        "Impressions",
+        "Monster Taming"
+      ],
+      "addedAt": 1798812397409,
+      "updatedAt": 1798812397409
+    }
+  ],
+  "series": [
+    {
+      "id": "PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ",
+      "title": "Siralim Ultimate (from Realm Depth 415 onwards)",
+      "creator": "Sisyphus Reborn",
+      "creatorUrl": "https://www.youtube.com/@aiqtidar",
+      "category": "runs",
+      "description": "",
+      "videoCount": 663,
+      "thumbnailVideoId": "zp7FOENlm0g",
+      "createdAt": "2027-01-02T00:00:00.000Z",
+      "updatedAt": "2027-01-02T00:00:00.000Z"
+    }
+  ]
+}
