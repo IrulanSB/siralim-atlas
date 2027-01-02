@@ -11,6 +11,7 @@
   min-width: 0;
   padding: 9px 10px 10px;
 }
+.riddle-content { display: contents; }
 .riddle-modal .modal-foot { padding: 6px 10px; justify-content: flex-start; }
 
 .riddle-search {

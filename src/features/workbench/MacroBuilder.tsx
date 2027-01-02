@@ -1,7 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type {
+  KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode,
+} from 'react';
 import {
-  ArrowDown, ArrowUp, ChevronDown, Copy, Download, FileUp, Plus, ScrollText, Search, Trash2, X,
+  ArrowDown, ArrowUp, ChevronDown, Copy, Download, FileUp, Pencil, Plus, ScrollText, Search, Trash2, X,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, MacroDef, MacroLineDef } from '../../lib/types';
 import type { BoxFocus } from './types';
@@ -26,8 +28,81 @@ import { keywordInsertTypes } from '../../lib/keywordSearchUi';
 import { useKeywordSearch } from '../search/KeywordSearchContext';
 import { MacroImportPanel } from './MacroImportBits';
 import './macroBuilder.css';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
 
 const NUMERIC_KINDS = new Set<MacroParamKindId>(['percent', 'count', 'turn', 'rank']);
+
+function isNativeMenuTarget(target: EventTarget | null, root: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('input, textarea, select, label, a, [contenteditable="true"]')) return true;
+  const btn = target.closest('button');
+  return !!btn && btn !== root;
+}
+
+function isTypingMenuTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"]');
+}
+
+function guardMenuTrigger(trigger: ReturnType<typeof useContextMenuTrigger>) {
+  return {
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      if (isNativeMenuTarget(e.target, e.currentTarget)) return;
+      trigger.onContextMenu(e);
+    },
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (isNativeMenuTarget(e.target, e.currentTarget)) return;
+      trigger.onPointerDown(e);
+    },
+    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (isTypingMenuTarget(e.target)) return;
+      trigger.onKeyDown(e);
+    },
+    onClickCapture: trigger.onClickCapture,
+  };
+}
+
+export interface MacroRowMenuInput {
+  lineCount: number;
+  onEdit: () => void;
+  onCopyName: () => void;
+  onCopyText: () => void;
+  onDelete: () => void;
+}
+
+export function macroRowMenuItems(input: MacroRowMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('edit', 'Edit macro', input.onEdit, { icon: <Pencil size={12} /> }),
+    menuItem('copy-name', 'Copy macro name', input.onCopyName, { icon: <Copy size={12} /> }),
+    menuItem('copy-text', 'Copy macro text', input.onCopyText, { icon: <Copy size={12} />, disabled: input.lineCount === 0 }),
+    menuSeparator('delete'),
+    menuItem('delete', 'Delete macro…', input.onDelete, { icon: <Trash2 size={12} />, danger: true }),
+  ];
+}
+
+export interface MacroLineMenuInput {
+  text: string;
+  lineIndex: number;
+  lineCount: number;
+  onMove: (delta: -1 | 1) => void;
+  onCopyText: () => void;
+  onRemove: () => void;
+}
+
+export function macroLineMenuItems(input: MacroLineMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('move-up', 'Move line up', () => input.onMove(-1), {
+      icon: <ArrowUp size={12} />, disabled: input.lineIndex === 0,
+    }),
+    menuItem('move-down', 'Move line down', () => input.onMove(1), {
+      icon: <ArrowDown size={12} />, disabled: input.lineIndex >= input.lineCount - 1,
+    }),
+    menuItem('copy-text', 'Copy line text', input.onCopyText, { icon: <Copy size={12} />, disabled: !input.text }),
+    menuSeparator('remove'),
+    menuItem('remove', 'Remove line', input.onRemove, { icon: <Trash2 size={12} />, danger: true }),
+  ];
+}
 
 function paramFieldLabel(kind: MacroParamKindId): string {
   switch (kind) {
@@ -268,9 +343,24 @@ function MacroLineEditor({ macro, line, lineIndex, lineCount, data, index, onPat
     }
     return map;
   }, []);
+  const lineMenu = useContextMenu();
+  const lineTrigger = useContextMenuTrigger(lineMenu, () => macroLineMenuItems({
+    text: rendered.text,
+    lineIndex,
+    lineCount,
+    onMove,
+    onCopyText: () => { if (rendered.text) void copyTextToClipboard(rendered.text); },
+    onRemove,
+  }));
   return (
-    <article className={`wbm-line${rendered.complete ? '' : ' is-incomplete'}`} data-macro-line={lineIndex} data-macro-id={macro.id}>
-      <div className="wbm-line-head">
+    <>
+      <article
+        className={`wbm-line${rendered.complete ? '' : ' is-incomplete'}`}
+        data-macro-line={lineIndex}
+        data-macro-id={macro.id}
+        {...guardMenuTrigger(lineTrigger)}
+      >
+        <div className="wbm-line-head">
         <div className="wbm-line-preview">
           <span className="wbm-line-no" aria-hidden="true">{n}</span>
           <p className="wbm-line-text">{rendered.text}</p>
@@ -389,7 +479,43 @@ function MacroLineEditor({ macro, line, lineIndex, lineCount, data, index, onPat
           </div>
         ))}
       </div>
-    </article>
+      </article>
+      {lineMenu.menu}
+    </>
+  );
+}
+
+function MacroRow({
+  macro, copyText, active, onSelect, onDeleteConfirm,
+}: {
+  macro: MacroDef;
+  copyText: string;
+  active: boolean;
+  onSelect: () => void;
+  onDeleteConfirm: () => void;
+}) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => macroRowMenuItems({
+    lineCount: macro.lines.length,
+    onEdit: onSelect,
+    onCopyName: () => { void copyTextToClipboard(macro.name.trim() || 'Macro'); },
+    onCopyText: () => { void copyTextToClipboard(copyText); },
+    onDelete: onDeleteConfirm,
+  }));
+  return (
+    <>
+      <button
+        type="button"
+        className={`wbm-macro-row${active ? ' is-active' : ''}`}
+        aria-pressed={active}
+        onClick={onSelect}
+        {...trigger}
+      >
+        <span className="wbm-macro-row-name">{macro.name.trim() || 'Macro'}</span>
+        <span className="wbm-macro-row-meta">{macro.lines.length} / {MACRO_MAX_LINES} lines</span>
+      </button>
+      {menu.menu}
+    </>
   );
 }
 
@@ -483,6 +609,21 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
     downloadTextFile(macroImportFilename(selectedMacro.name), formatMacroText([selectedMacro], ctx));
   };
 
+  const selectMacro = (macroId: string) => {
+    setSelectedId(macroId);
+    setConfirmId(null);
+    setCopied('idle');
+    setShareCopied('idle');
+  };
+
+  const requestDeleteMacro = (macroId: string) => {
+    setSelectedId(macroId);
+    setConfirmId(macroId);
+    setCopied('idle');
+    setShareCopied('idle');
+    setImportNotice(null);
+  };
+
   const handleImportAdd = () => {
     const freshPreview = parseMacroImport(importSource, ctx);
     const freshMacros = previewMacrosWithNames(freshPreview, importNames);
@@ -559,21 +700,16 @@ export function MacrosDetail({ build, data, index, boxFocus, onUpdate }: MacrosD
           <p className="wbxd-empty">No macros saved.</p>
         ) : (
           <div className="wbm-macro-list" role="group" aria-label="Saved macros">
-            {macros.map((macro) => {
-              const active = selectedMacro?.id === macro.id;
-              return (
-                <button
-                  key={macro.id}
-                  type="button"
-                  className={`wbm-macro-row${active ? ' is-active' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => { setSelectedId(macro.id); setConfirmId(null); setCopied('idle'); setShareCopied('idle'); }}
-                >
-                  <span className="wbm-macro-row-name">{macro.name.trim() || 'Macro'}</span>
-                  <span className="wbm-macro-row-meta">{macro.lines.length} / {MACRO_MAX_LINES} lines</span>
-                </button>
-              );
-            })}
+            {macros.map((macro) => (
+              <MacroRow
+                key={macro.id}
+                macro={macro}
+                copyText={macroToText(macro, ctx)}
+                active={selectedMacro?.id === macro.id}
+                onSelect={() => selectMacro(macro.id)}
+                onDeleteConfirm={() => requestDeleteMacro(macro.id)}
+              />
+            ))}
           </div>
         )}
       </div>

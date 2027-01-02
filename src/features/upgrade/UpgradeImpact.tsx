@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, AlertTriangle, ArrowRight, Clock, Minus, Shield, Target, TrendingDown, TrendingUp } from 'lucide-react';
@@ -55,8 +55,29 @@ function MiniBar({ pct, tone = 'gold' }: { pct: number; tone?: 'gold' | 'green' 
 
 /** Compact benchmark snapshot shown inside the target-reached panel. */
 export function UpgradeReachedSnapshot({ build, data, index }: { build: Build; data: AppData; index: DataIndexes }) {
-  const evidence = useMemo(() => computeUpgradeEvidence(data, build, index), [data, build, index]);
+  const [evidence, setEvidence] = useState<SharedBuildEvidence | null>(null);
+  const [computing, setComputing] = useState(true);
+  useEffect(() => {
+    let active = true;
+    setComputing(true);
+    const timer = setTimeout(() => {
+      if (!active) return;
+      setEvidence(computeUpgradeEvidence(data, build, index));
+      setComputing(false);
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [build, data, index]);
   const sanityIssues = useMemo(() => assessEvidenceSanity(evidence, 'this build'), [evidence]);
+  if (computing) {
+    return (
+      <div className="up-reached-snap is-computing" role="status" data-testid="reached-benchmark-computing" aria-label="Benchmark snapshot computing">
+        <span className="up-sim-tag">Simulated</span> · computing…
+      </div>
+    );
+  }
   if (!evidence) return null;
   if (sanityIssues.length > 0) {
     return (
@@ -110,35 +131,46 @@ export interface UpgradeImpactProps {
   /** Optional precomputed snapshots (undefined = compute; null = computed unavailable). */
   evidenceCurrent?: SharedBuildEvidence | null;
   evidencePreview?: SharedBuildEvidence | null;
+  evidenceTarget?: SharedBuildEvidence | null;
+  /** True while async evidence is computing; shows lean Simulated placeholders instead of numbers. */
+  evidenceComputing?: boolean;
 }
 
 export function UpgradeImpact({
   build, previewBuild, targetBuild, data, index, diff, selectedCount, totalCount, slotFilter, onSelectSlot,
-  evidenceCurrent, evidencePreview,
+  evidenceCurrent, evidencePreview, evidenceTarget, evidenceComputing = false,
 }: UpgradeImpactProps) {
   const currentEvidence = useMemo(
-    () => (evidenceCurrent !== undefined ? evidenceCurrent : computeUpgradeEvidence(data, build, index)),
-    [evidenceCurrent, data, build, index],
+    () => (evidenceCurrent !== undefined
+      ? evidenceCurrent
+      : (evidenceComputing ? null : computeUpgradeEvidence(data, build, index))),
+    [evidenceCurrent, evidenceComputing, data, build, index],
   );
   const previewEvidence = useMemo(
     () => (evidencePreview !== undefined
       ? evidencePreview
-      : (previewBuild === build ? currentEvidence : computeUpgradeEvidence(data, previewBuild, index))),
-    [evidencePreview, data, previewBuild, build, index, currentEvidence],
+      : (evidenceComputing ? null
+        : (previewBuild === build ? currentEvidence : computeUpgradeEvidence(data, previewBuild, index)))),
+    [evidencePreview, evidenceComputing, data, previewBuild, build, index, currentEvidence],
   );
   const targetEvidence = useMemo(
-    () => (targetBuild === build ? currentEvidence : targetBuild === previewBuild ? previewEvidence : computeUpgradeEvidence(data, targetBuild, index)),
-    [data, targetBuild, build, previewBuild, index, currentEvidence, previewEvidence],
+    () => (evidenceTarget !== undefined
+      ? evidenceTarget
+      : (evidenceComputing ? null
+        : (targetBuild === build ? currentEvidence : targetBuild === previewBuild ? previewEvidence : computeUpgradeEvidence(data, targetBuild, index)))),
+    [evidenceTarget, evidenceComputing, data, targetBuild, build, previewBuild, index, currentEvidence, previewEvidence],
   );
   // All three snapshots use the same shared default-benchmark scope; reject non-finite,
   // out-of-range or extreme-outlier values before they can surface as absurd impact numbers.
   const sanity = useMemo(
-    () => assessImpactComparison([
-      { label: 'current build', evidence: currentEvidence },
-      { label: 'selected preview', evidence: previewEvidence },
-      { label: 'target build', evidence: targetEvidence },
-    ]),
-    [currentEvidence, previewEvidence, targetEvidence],
+    () => (evidenceComputing
+      ? { ok: true, issues: [] }
+      : assessImpactComparison([
+        { label: 'current build', evidence: currentEvidence },
+        { label: 'selected preview', evidence: previewEvidence },
+        { label: 'target build', evidence: targetEvidence },
+      ])),
+    [evidenceComputing, currentEvidence, previewEvidence, targetEvidence],
   );
 
   const currentStats = useMemo(() => partyBaseStats(build, index), [build, index]);
@@ -150,7 +182,7 @@ export function UpgradeImpact({
   const maxKindChanged = Math.max(1, ...kindRows.map((r) => r.changed));
   const targetDiffers = evidenceDiffers(currentEvidence, targetEvidence);
 
-  if (!currentEvidence) {
+  if (!evidenceComputing && !currentEvidence) {
     return (
       <section className="up-impact obs-panel" aria-label="Projected impact" data-testid="upgrade-impact">
         <div className="up-section-head">
@@ -161,27 +193,29 @@ export function UpgradeImpact({
     );
   }
 
-  const scoreBefore = evidenceMetricValue(currentEvidence, 'score');
-  const scoreAfter = evidenceMetricValue(previewEvidence, 'score');
+  const scoreBefore = currentEvidence ? evidenceMetricValue(currentEvidence, 'score') : null;
+  const scoreAfter = previewEvidence ? evidenceMetricValue(previewEvidence, 'score') : null;
   const scoreTarget = targetDiffers ? evidenceMetricValue(targetEvidence, 'score') : null;
   const scoreBars = impactBarWidths('score', scoreBefore, scoreAfter, scoreTarget);
-  const ttkBefore = evidenceMetricValue(currentEvidence, 'enemyTtk');
-  const ttkAfter = evidenceMetricValue(previewEvidence, 'enemyTtk');
+  const ttkBefore = currentEvidence ? evidenceMetricValue(currentEvidence, 'enemyTtk') : null;
+  const ttkAfter = previewEvidence ? evidenceMetricValue(previewEvidence, 'enemyTtk') : null;
   const enemyHpAfter = previewEvidence?.enemy?.enemyHpRemainingPct ?? null;
   const enemyHpBefore = currentEvidence?.enemy?.enemyHpRemainingPct ?? null;
   const enemyCleared = enemyHpAfter != null ? enemyHpAfter <= 0.001 : ttkAfter != null;
   const enemyClearedBefore = enemyHpBefore != null ? enemyHpBefore <= 0.001 : ttkBefore != null;
-  const selfCoverage = currentEvidence.coverage;
+  const selfCoverage = currentEvidence?.coverage ?? null;
   const changedAll = diff.changed;
 
   return (
-    <section className="up-impact obs-panel" aria-label="Projected impact" data-testid="upgrade-impact">
+    <section className="up-impact obs-panel" aria-label="Projected impact" data-testid="upgrade-impact" data-computing={evidenceComputing ? 'true' : undefined}>
       <div className="up-section-head">
         <h2 className="up-section-title">Projected impact</h2>
         <span className="up-section-count">
-          {!sanity.ok
-            ? 'Simulated · anomaly hidden'
-            : `Simulated · ${selectedCount === totalCount ? 'all actions' : `${selectedCount}/${totalCount} selected`}`}
+          {evidenceComputing
+            ? 'Simulated · computing…'
+            : !sanity.ok
+              ? 'Simulated · anomaly hidden'
+              : `Simulated · ${selectedCount === totalCount ? 'all actions' : `${selectedCount}/${totalCount} selected`}`}
         </span>
         <div className="up-section-controls">
           <span className="up-impact-chip">Benchmark gear</span>
@@ -190,7 +224,27 @@ export function UpgradeImpact({
       </div>
 
       <div className="up-impact-body">
-        {!sanity.ok && (
+        {evidenceComputing && (
+          <div className="up-impact-computing" role="status" data-testid="upgrade-impact-computing" aria-label="Simulated evidence computing">
+            <div className="up-impact-computing-head">
+              <span className="up-sim-tag">Simulated</span>
+              <span className="up-impact-muted">computing…</span>
+            </div>
+            <div className="up-impact-skel-row">
+              <span className="up-impact-skel-label" />
+              <span className="up-impact-skel-bar" style={{ width: '92%' }} />
+            </div>
+            <div className="up-impact-skel-row">
+              <span className="up-impact-skel-label" />
+              <span className="up-impact-skel-bar" style={{ width: '68%' }} />
+            </div>
+            <div className="up-impact-skel-row">
+              <span className="up-impact-skel-label" />
+              <span className="up-impact-skel-bar" style={{ width: '80%' }} />
+            </div>
+          </div>
+        )}
+        {!evidenceComputing && !sanity.ok && (
           <div className="up-impact-anomaly" role="status" data-testid="upgrade-impact-anomaly">
             <div className="up-impact-anomaly-head">
               <AlertTriangle size={13} aria-hidden="true" />
@@ -207,7 +261,7 @@ export function UpgradeImpact({
             </Link>
           </div>
         )}
-        {sanity.ok && (
+        {!evidenceComputing && sanity.ok && (
           <>
         {/* Objective score gauge ------------------------------------------------ */}
         <div className="up-impact-score" data-testid="impact-score">
@@ -301,9 +355,9 @@ export function UpgradeImpact({
               </div>
             </div>
             <div className="up-impact-card-foot">
-              <span>Model coverage <strong>{selfCoverage.modeledPct}%</strong></span>
-              <span>Exact {selfCoverage.exactPct}%</span>
-              <span>Unmodeled {selfCoverage.unmodeledPct}%</span>
+              <span>Model coverage <strong>{selfCoverage?.modeledPct ?? 0}%</strong></span>
+              <span>Exact {selfCoverage?.exactPct ?? 0}%</span>
+              <span>Unmodeled {selfCoverage?.unmodeledPct ?? 0}%</span>
             </div>
           </div>
 
@@ -445,7 +499,9 @@ export function UpgradeImpact({
         )}
       </div>
 
-      {sanity.ok ? (
+      {evidenceComputing ? (
+        <p className="up-impact-note"><span className="up-sim-tag">Simulated</span> · computing…</p>
+      ) : sanity.ok ? (
         <p className="up-impact-note">Modeled estimate; not a guarantee.</p>
       ) : (
         <p className="up-impact-note">Hidden until scopes match.</p>

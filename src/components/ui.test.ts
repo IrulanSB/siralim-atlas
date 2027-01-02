@@ -9,14 +9,14 @@ import {
   clampStepperValue, commitStepperDraft, isStepperDraftAllowed, Modal, parseStepperDraft, stepStepperValue,
 } from './ui';
 import { Picker } from './Picker';
-import type { PickerItem } from '../lib/types';
+import type { PickerItem, SourceClaim } from '../lib/types';
 import type { PickerRowItem } from '../lib/pickerUtils';
 import {
   Accordion, Chip, EmberField, EmptyDiorama, IconWell, Kbd, Panel, RuneCorners, RuneDivider, SectionHead,
   SegmentedTabs, StatTile, TraitBlock, klassClass, klassSlug,
 } from './obsidian';
 import GameIcon, { DEFAULT_GAME_ICON_SIZE, iconMonogram, prettifyIconId } from './GameIcon';
-import { SourceBadge } from './SourceCard';
+import { SourceBadge, SourceCount, SourceList, SourcesBlock } from './SourceCard';
 import { GlossaryTerm, GlossaryText } from './GlossaryText';
 import { TOPBAR_ICON_STROKE, TopbarIcon } from './TopbarIcon';
 import {
@@ -741,6 +741,13 @@ describe('InfoTip behavior + accessibility', () => {
     const badge = html(h(SourceBadge, { source: 'game' }));
     expect(badge).not.toMatch(/\btitle=/);
     expect(badge).toContain('Game');
+    expect(html(h(SourceBadge, { source: 'unknown' }))).toBe('');
+    expect(html(h(SourceBadge, { source: { evidence: 'none', confidence: 'unknown' } }))).toBe('');
+    const unknownClaims: SourceClaim[] = [{ kind: 'unknown', label: 'No documented source yet', evidence: 'none', confidence: 'unknown' }];
+    expect(html(h(SourceList, { claims: unknownClaims }))).toBe('');
+    expect(html(h(SourceCount, { claims: unknownClaims }))).toBe('');
+    expect(html(h(SourcesBlock, { claims: unknownClaims }))).toBe('');
+    expect(html(h(SourcesBlock, { claims: [] }))).toBe('');
     expect(html(h(InfoTip, { content: 'Helpful text' }))).not.toMatch(/\btitle=/);
     expect(html(h(InfoTip, { content: 'Helpful text', defaultOpen: true }))).not.toMatch(/\btitle=/);
     const dialog = html(h(InfoTip, { content: h('p', null, 'Rich help'), title: 'Heading', variant: 'dialog', defaultOpen: true }));

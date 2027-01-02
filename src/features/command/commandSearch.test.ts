@@ -122,6 +122,8 @@ describe('command palette index + search', () => {
     const [places, tools, actions, settingsGroup, dataTools] = result.groups;
     expect(places.label).toBe('Places');
     expect(labels(places.items)).toEqual(['Builds', 'Compare', 'Codex', 'Data', 'Settings']);
+    expect(places.items.find((item) => item.label === 'Data')?.sublabel).toBe('Search records, sources and scenarios');
+    expect(JSON.stringify(places.items.find((item) => item.label === 'Data'))).not.toMatch(/Coverage|trust/i);
     expect(places.items.map((i) => i.action)).toEqual([
       { type: 'navigate', to: '/builds' }, { type: 'navigate', to: '/builds?tab=compare' },
       { type: 'navigate', to: '/codex' }, { type: 'navigate', to: '/codex?tab=data' },

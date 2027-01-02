@@ -1,11 +1,13 @@
 /**
  * Home showcase data for the Director's Cut Living Portal homepage.
  *
- * The hero rotates the five curated showcase builds assembled from committed records (one per
- * class). Every number shown on the hero, Recommended deck and Daily featured tile comes from
- * the real simulator (`evaluateBuild`) against a named library scenario and is labelled
- * `Simulated`. Saved builds power Your Atlas and "More like your builds"; approved Shared
- * builds (when the Worker feed has any) power Community ahead of the curated fallback.
+ * v5.2.0: the homepage showcase (hero, Daily featured, Recommended, More like yours,
+ * Community builds) uses **real approved Shared builds only** — the approved Worker feed
+ * merged with the committed Shared shard. No curated showcase builds, no simulated metrics
+ * and no curated fallback appear on the homepage.
+ *
+ * The curated showcase builds (`curatedShowcase.json` + `evaluateShowcaseSlide`) remain
+ * exported here for the legacy read-only `/showcase/:slug` route page only.
  */
 import type {
   AppData, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, RelicPlan, SharedBuildRecord,
@@ -15,12 +17,15 @@ import { consistencyOf } from '../../lib/sim/metrics';
 import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../lib/sim/types';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { gameIconUrl } from '../../lib/gameIcons';
-import { formatDate, formatNumber } from '../../lib/format';
-import { mergeSharedBuilds } from '../../lib/iruApi';
+import { formatDate } from '../../lib/format';
 import curatedDefsJson from './curatedShowcase.json';
-import type { FxKey } from './showcaseFx';
+import type { FxKey, HeroFxSet } from './showcaseFx';
 
 export const SHOWCASE_SIZE = 5;
+/** Max approved Shared builds shown in the hero portal. */
+export const APPROVED_HERO_LIMIT = 5;
+/** Max approved Shared builds shown in the Recommended rail. */
+export const APPROVED_RECOMMENDED_LIMIT = 6;
 /** Auto-advance interval for the hero carousel (mirrors welcomeRotation.ts + CSS fills). */
 export const SHOWCASE_INTERVAL_MS = 6600;
 
@@ -287,6 +292,223 @@ export function heroArtForBuild(build: Build, index: DataIndexes): string[] {
   // Diorama order: main, left, right, front (slot-1 fusion), far-left, far-right, crown (slot-2 fusion).
   push(primary[0]); push(primary[1]); push(primary[2]); push(fusion[0]); push(primary[3]); push(primary[4]); push(fusion[1]);
   for (const sprite of [...primary.slice(5), ...fusion.slice(2), ...fusion, ...primary]) push(sprite);
+  return out;
+}
+
+/* --------------------------------------------------------------------------
+   Real approved Shared builds — the only homepage showcase source (v5.2.0)
+   -------------------------------------------------------------------------- */
+
+export interface ApprovedBuildCard {
+  key: string;
+  recordId: string;
+  slug: string;
+  title: string;
+  /** Suggested copy name from the Shared record (real metadata). */
+  buildName: string;
+  href: string;
+  owner: string;
+  className: string;
+  classKey: string;
+  palette: ClassPalette;
+  specId: string | null;
+  specName: string;
+  classIconUrl: string | null;
+  specIconUrl: string | null;
+  /** Primary creature sprites from the build's first four filled slots. */
+  sprites: string[];
+  /** Up to seven real sprites (primaries + fusions) for the Living Portal diorama. */
+  heroSprites: string[];
+  /** Spell / relic / creature FX atlases derived from the build's own contents. */
+  fx: HeroFxSet;
+  stageLabel: string | null;
+  rd: number | null;
+  tags: string[];
+  description: string;
+  approvedAt: string;
+  build: Build;
+}
+
+const CLASS_HERO_FX: Readonly<Record<string, HeroFxSet>> = {
+  chaos: { spell: 'firestorm', relic: 'relicblazefury', creature: 'asura' },
+  death: { spell: 'darksummoning', relic: 'relicarbiter', creature: 'animatus' },
+  life: { spell: 'holyexplosion', relic: 'relic5740ng', creature: 'seraph' },
+  nature: { spell: 'lightningstorm', relic: 'relicblazefury', creature: 'herbling' },
+  sorcery: { spell: 'volcano', relic: 'relicarbiter', creature: 'efreet' },
+};
+const DEFAULT_HERO_FX: HeroFxSet = CLASS_HERO_FX.chaos;
+
+const SPELL_FX_RULES: ReadonlyArray<{ fx: FxKey; pattern: RegExp }> = [
+  { fx: 'volcano', pattern: /\b(volcano|lava|magma|eruption|inferno)\b/i },
+  { fx: 'meteorshower', pattern: /\b(meteor|comet|starfall)\b/i },
+  { fx: 'firestorm', pattern: /\b(fire|flame|burn|blaze|firestorm|wildfire)\b/i },
+  { fx: 'lightningstorm', pattern: /\b(lightning|thunder|storm|shock|electr)/i },
+  { fx: 'holyexplosion', pattern: /\b(holy|radiant|divine|light|heaven|smite|seraph)\b/i },
+  { fx: 'darksummoning', pattern: /\b(dark|death|necro|summon|doom|shadow|plague|corpse|demon|curse)\b/i },
+];
+
+const RELIC_FX_BY_ID: Readonly<Record<string, FxKey>> = {
+  'relic:blazefury': 'relicblazefury',
+  'relic:arbiter': 'relicarbiter',
+  'relic:5740-ng': 'relic5740ng',
+};
+
+const CREATURE_FX_RULES: ReadonlyArray<{ fx: FxKey; pattern: RegExp }> = [
+  { fx: 'asura', pattern: /asura/i },
+  { fx: 'seraph', pattern: /seraph/i },
+  { fx: 'herbling', pattern: /herbling/i },
+  { fx: 'efreet', pattern: /efreet/i },
+  { fx: 'animatus', pattern: /lich|animat/i },
+];
+
+function spellIdsOfBuild(build: Build): string[] {
+  const ids: string[] = [];
+  const add = (id: string | null | undefined) => {
+    if (typeof id === 'string' && id.trim() && !ids.includes(id)) ids.push(id);
+  };
+  for (const slot of build.party ?? []) {
+    add(slot.artifact?.spellSlotId);
+    for (const gem of slot.gems ?? []) add(gem?.spellId);
+    for (const id of slot.nether?.spellIds ?? []) add(id);
+  }
+  return ids;
+}
+
+/**
+ * Pick real FX atlases for a hero build from the build's own contents: its socketed /
+ * nether / artifact spells, its planned relics and its party creatures (then class fallback).
+ */
+export function heroFxForBuild(build: Build, index: DataIndexes): HeroFxSet {
+  const className = buildClassName(build, index).toLowerCase();
+  const fallback = CLASS_HERO_FX[className] ?? DEFAULT_HERO_FX;
+
+  let spellFx: FxKey | null = null;
+  for (const id of spellIdsOfBuild(build)) {
+    const spell = index.spellById.get(id) as
+      | { name?: string; text?: string; klass?: string; tags?: unknown }
+      | undefined;
+    if (!spell) continue;
+    const haystack = [
+      spell.name ?? '',
+      spell.text ?? '',
+      spell.klass ?? '',
+      JSON.stringify(spell.tags ?? {}),
+    ].join(' ');
+    const hit = SPELL_FX_RULES.find((rule) => rule.pattern.test(haystack));
+    if (hit) {
+      spellFx = hit.fx;
+      break;
+    }
+  }
+
+  let relicFx: FxKey | null = null;
+  for (const relic of build.relics ?? []) {
+    const mapped = relic?.relicId ? RELIC_FX_BY_ID[relic.relicId] : undefined;
+    if (mapped) {
+      relicFx = mapped;
+      break;
+    }
+  }
+
+  let creatureFx: FxKey | null = null;
+  for (const slot of build.party ?? []) {
+    for (const id of [slot.creatureId, slot.fusionId]) {
+      if (!id) continue;
+      const creature = index.creatureById.get(id);
+      if (!creature) continue;
+      const haystack = `${creature.name ?? ''} ${creature.family ?? ''}`;
+      const hit = CREATURE_FX_RULES.find((rule) => rule.pattern.test(haystack));
+      if (hit) {
+        creatureFx = hit.fx;
+        break;
+      }
+    }
+    if (creatureFx) break;
+  }
+
+  return {
+    spell: spellFx ?? fallback.spell,
+    relic: relicFx ?? fallback.relic,
+    creature: creatureFx ?? fallback.creature,
+  };
+}
+
+function cleanText(value: unknown): string {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Map one approved Shared record to the homepage card model using real metadata only.
+ * Class is derived from the build's effective class (fusion class first), spec prefers
+ * `build.specializationId` resolved through the data index, and the sprite / FX art comes
+ * from the build's own party, spells and relics. Returns null when the record has no build.
+ */
+export function approvedBuildCard(
+  record: SharedBuildRecord | null | undefined,
+  index: DataIndexes,
+): ApprovedBuildCard | null {
+  if (!record || typeof record !== 'object') return null;
+  const build = record.build;
+  if (!build || !Array.isArray(build.party) || build.party.length === 0) return null;
+  // A real showcase build needs at least one creature in its party.
+  if (!build.party.some((slot) => !!slot && (!!slot.creatureId || !!slot.fusionId))) return null;
+  const slug = cleanText(record.slug) || cleanText(record.id).replace(/^shared:/, '');
+  if (!slug) return null;
+  const title = cleanText(record.name) || cleanText(record.buildName) || 'Shared build';
+  const rawClass = buildClassName(build, index);
+  const specId = build.specializationId ?? record.specId ?? null;
+  const spec = specId ? index.specById.get(specId) : null;
+  const specName = cleanText(spec?.name) || cleanText(record.specName) || 'Any specialization';
+  const className = rawClass || 'No class';
+  const stageOk = !!record.stage && record.stage !== 'unknown' && cleanText(record.stageLabel).length > 0;
+  const rd = typeof record.rd === 'number' && Number.isFinite(record.rd) && record.rd > 0
+    ? Math.trunc(record.rd)
+    : null;
+  const tags = Array.isArray(record.tags)
+    ? record.tags.map((tag) => cleanText(tag)).filter(Boolean).slice(0, 4)
+    : [];
+  return {
+    key: cleanText(record.id) || `shared:${slug}`,
+    recordId: cleanText(record.id),
+    slug,
+    title,
+    buildName: cleanText(record.buildName),
+    href: `/shared/${encodeURIComponent(slug)}`,
+    owner: cleanText(record.author) || cleanText(record.credit) || 'Unknown submitter',
+    className,
+    classKey: rawClass.toLowerCase(),
+    palette: paletteForClass(rawClass),
+    specId,
+    specName,
+    classIconUrl: rawClass ? gameIconUrl('class', rawClass) : null,
+    specIconUrl: specId ? gameIconUrl('spec', specId) : null,
+    sprites: artSpritesForBuild(build, index),
+    heroSprites: heroArtForBuild(build, index),
+    fx: heroFxForBuild(build, index),
+    stageLabel: stageOk ? cleanText(record.stageLabel) : null,
+    rd,
+    tags,
+    description: cleanText(record.description),
+    approvedAt: cleanText(record.approvedAt),
+    build,
+  };
+}
+
+/** Approved Shared records → homepage cards (deduped by slug, null builds skipped). */
+export function approvedBuildCards(
+  records: readonly SharedBuildRecord[] | null | undefined,
+  index: DataIndexes,
+): ApprovedBuildCard[] {
+  const out: ApprovedBuildCard[] = [];
+  const seen = new Set<string>();
+  for (const record of records ?? []) {
+    const card = approvedBuildCard(record, index);
+    if (!card) continue;
+    const key = card.slug.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(card);
+  }
   return out;
 }
 

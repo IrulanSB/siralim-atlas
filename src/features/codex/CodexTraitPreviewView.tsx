@@ -418,7 +418,7 @@ export function TraitPreviewCard({
       <p className="codex-preview-text">
         {text
           ? renderCodexStatusText(text, { iconSize: 16 })
-          : <span className="codex-preview-missing">Trait text is not documented in this snapshot.</span>}
+          : <span className="codex-preview-missing">Trait text is not documented.</span>}
       </p>
 
       <div className="codex-preview-meta">
@@ -434,7 +434,7 @@ export function TraitPreviewCard({
             <b>{materialLabel}</b>
           </span>
         </span>
-        {source ? (
+        {source && source.tone !== 'unknown' ? (
           <span className={`codex-source-chip is-${source.tone}`}>
             {source.label}
           </span>

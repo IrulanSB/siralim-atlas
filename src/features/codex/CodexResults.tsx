@@ -162,6 +162,9 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
     <>
       <div
         data-letter={firstLetter(creature.name)}
+        data-entry-tab="creatures"
+        data-entry-id={creature.id}
+        data-entry-name={creature.name}
         className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}${favorite ? ' is-favorite' : ''}`}
         style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
         role="row"
@@ -350,6 +353,9 @@ function TraitRow({
     <>
       <button
         type="button"
+        data-entry-tab="traits"
+        data-entry-id={trait.id}
+        data-entry-name={trait.name}
         className={`codex-row codex-trait-row${favorite ? ' is-favorite' : ''}`}
         style={{ ...stagger(index), '--row-accent': trait.class ? classColor(trait.class) : 'var(--faint)' } as CSSProperties}
         onClick={openTrait}
@@ -445,6 +451,9 @@ function SpellResultsInner({ items, tokens, favorites, onOpen }: ResultListProps
           <button
             key={spell.id}
             type="button"
+            data-entry-tab="spells"
+            data-entry-id={spell.id}
+            data-entry-name={spell.name}
             className={`codex-row codex-spell-row${favorites.has(spell.id) ? ' is-favorite' : ''}`}
             style={{ ...stagger(index), '--row-accent': classColor(spell.klass) } as CSSProperties}
             onClick={() => onOpen({ tab: 'spells', id: spell.id })}
@@ -506,6 +515,9 @@ function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListPr
           <button
             key={mod.id}
             type="button"
+            data-entry-tab="artifacts"
+            data-entry-id={mod.id}
+            data-entry-name={mod.name}
             className={`codex-card codex-mat-card is-${group}`}
             style={stagger(index)}
             onClick={() => onOpen({ tab: 'artifacts', id: mod.id })}
@@ -568,6 +580,9 @@ function GemResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<G
           <button
             key={gem.id}
             type="button"
+            data-entry-tab="gems"
+            data-entry-id={gem.id}
+            data-entry-name={gem.name}
             className="codex-card codex-gem-card"
             style={{ ...stagger(index), '--gem-hue': hashHue(gem.materialName || gem.name) } as CSSProperties}
             onClick={() => onOpen({ tab: 'gems', id: gem.id })}
@@ -626,6 +641,9 @@ function RelicResultsInner({ items, tokens, favorites, onOpen }: ResultListProps
         <button
           key={relic.id}
           type="button"
+          data-entry-tab="relics"
+          data-entry-id={relic.id}
+          data-entry-name={relic.name}
           className="codex-card codex-relic-card"
           style={stagger(index)}
           onClick={() => onOpen({ tab: 'relics', id: relic.id })}
@@ -684,6 +702,9 @@ function SpecResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<
         <button
           key={spec.id}
           type="button"
+          data-entry-tab="specs"
+          data-entry-id={spec.id}
+          data-entry-name={spec.name}
           className="codex-card codex-spec-card"
           style={stagger(index)}
           onClick={() => onOpen({ tab: 'specs', id: spec.id })}
@@ -737,6 +758,9 @@ function PerkResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<
         <button
           key={perk.id}
           type="button"
+          data-entry-tab="perks"
+          data-entry-id={perk.id}
+          data-entry-name={perk.name}
           className="codex-row codex-perk-row"
           style={stagger(index)}
           onClick={() => onOpen({ tab: 'perks', id: perk.id })}
@@ -777,6 +801,9 @@ function CardResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<
         <button
           key={set.id}
           type="button"
+          data-entry-tab="cards"
+          data-entry-id={set.id}
+          data-entry-name={set.family}
           className="codex-card codex-cardset-card"
           style={stagger(index)}
           onClick={() => onOpen({ tab: 'cards', id: set.id })}

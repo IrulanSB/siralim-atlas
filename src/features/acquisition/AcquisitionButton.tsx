@@ -10,7 +10,7 @@
  * - Farm board (default, source-first): route cards, full-width shopping list,
  *   stage/category sidebar, route bulk Mark done / Clear + show-done toggle.
  * - Route command (phase-first): progress dashboard, Next up spotlight + queue,
- *   collapsible phase sections, per-phase bulk, Unknown group + right rail.
+ *   collapsible phase sections, per-phase bulk, no-source group + right rail.
  * Both share search, state/source/category filters, Copy menu, Undo strip and
  * exact-previous-tick single-step Undo.
  */
@@ -323,8 +323,8 @@ export function AcquisitionPanel({
       status = `Copied ${missingCount} item${missingCount === 1 ? '' : 's'} across ${routeCount} route${routeCount === 1 ? '' : 's'}.`;
     } else {
       text = formatAcquisitionUnknownText(tasks, done, { buildName: build.name, snapshot: data.meta.snapshot });
-      label = 'Unknown sources';
-      status = `Copied ${unknownMissing} unknown-source item${unknownMissing === 1 ? '' : 's'}.`;
+      label = 'No-source items';
+      status = `Copied ${unknownMissing} no-source item${unknownMissing === 1 ? '' : 's'}.`;
     }
     try {
       const ok = await copyTextToClipboard(text);

@@ -226,11 +226,12 @@ function claimSource(claim: RawClaimLike): { label: SourceLabel; tone: SourceTon
 }
 
 function buildClaims(claims: readonly RawClaimLike[] | null | undefined): ExplorerClaim[] {
-  return (claims ?? []).map((claim) => {
-    if (!claim || typeof claim !== 'object') {
-      return { label: 'Source', source: 'Unknown', sourceTone: 'unknown' };
-    }
+  const out: ExplorerClaim[] = [];
+  for (const claim of claims ?? []) {
+    if (!claim || typeof claim !== 'object') continue;
     const src = claimSource(claim);
+    /* Undocumented placeholder claims stay out of the public explorer. */
+    if (src.tone === 'unknown') continue;
     const metaParts: string[] = [];
     const location = neutralizeWording(clean(claim.location));
     const cost = neutralizeWording(clean(claim.cost));
@@ -240,15 +241,16 @@ function buildClaims(claims: readonly RawClaimLike[] | null | undefined): Explor
     if (prerequisites) metaParts.push(`Requires: ${prerequisites}`);
     const url = resolveClaimEvidenceUrl(claim as unknown as ClaimUrlLike) ?? safeHttpUrl(claim.evidenceUrl) ?? safeHttpUrl(claim.sourceUrl);
     const detail = neutralizeWording(clean(claim.detail));
-    return {
+    out.push({
       label: neutralizeWording(clean(claim.label) || clean(claim.kind) || 'Source'),
       ...(detail ? { detail } : {}),
       source: src.label,
       sourceTone: src.tone,
       ...(metaParts.length ? { meta: metaParts.join(' · ') } : {}),
       ...(url ? { url } : {}),
-    };
-  });
+    });
+  }
+  return out;
 }
 
 function field(label: string, value: unknown): ExplorerDetailField | null {
@@ -975,7 +977,6 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
           field('Roaming races', joinOrDash(g.roamingRaces)),
           field('Object encounters', objectLines),
           field('God shop races', joinOrDash(g.godShopRaces)),
-          field('Source URL', g.sourceUrl),
         ],
         { secondary: [g.realm, ...(g.classes ?? []), ...(g.roamingRaces ?? []), ...(g.godShopRaces ?? [])], keywords: ['god', 'realm'] },
         { icon: iconIf('emblem', g.god), raw: g },
@@ -1050,7 +1051,6 @@ export function buildExplorerRecords(data: AppData, options: BuildExplorerOption
           field('Roaming races', joinOrDash(r.roamingRaces)),
           field('Object encounters', objectLines),
           field('God shop races', joinOrDash(r.godShopRaces)),
-          field('Source URL', r.sourceUrl),
         ],
         { secondary: [r.god, ...(r.classes ?? []), ...(r.roamingRaces ?? []), ...(r.godShopRaces ?? [])], keywords: ['realm', 'god'] },
         { raw: r },

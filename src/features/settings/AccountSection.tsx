@@ -2,14 +2,36 @@ import { Link } from 'react-router-dom';
 import { User } from 'lucide-react';
 import { formatDateTime } from '../../lib/format';
 import { useAccountSyncSummary, useCloudSync } from '../account/CloudSyncProvider';
+import { describeCloudStatus } from '../account/accountHelpers';
 import { SettingsSectionHeader } from './SettingsControls';
 import { settingsSectionDomId, settingsSectionPath } from './settingsSections';
 
 /** Settings → Account & sync: compact status + link to the full /profile page. */
 export function AccountSection() {
-  const { session, user, syncState, syncing, pending, conflicts, lastError } = useCloudSync();
+  const {
+    session, user, syncState, syncing, pending, outboxPending, notBackedUpCount, saveStateWarning,
+    conflicts, lastError, global, daily,
+  } = useCloudSync();
   const summary = useAccountSyncSummary();
   const signedIn = !!session && !!user;
+  const cloudStatus = signedIn ? describeCloudStatus({
+    signedIn: true,
+    autoBackup: syncState.autoBackup,
+    syncing,
+    initialized: syncState.initialized,
+    lastSyncedAt: syncState.lastSyncedAt,
+    outboxPending,
+    pendingChanges: pending.pendingCount,
+    dirtySince: syncState.dirtySince,
+    lastEditAt: syncState.lastEditAt,
+    notBackedUp: notBackedUpCount,
+    guardedDeletes: pending.guardedDeleteIds.length,
+    pause: syncState.pause,
+    global,
+    lastError,
+    daily,
+    now: Date.now(),
+  }) : null;
 
   return (
     <section
@@ -42,11 +64,13 @@ export function AccountSection() {
       </dl>
 
       {signedIn ? (
-        (pending.pendingCount > 0 || conflicts.length > 0 || lastError) && (
-          <p className="settings-hint">
-            {pending.pendingCount > 0 ? `${pending.pendingCount} change${pending.pendingCount === 1 ? '' : 's'} pending. ` : ''}
+        (pending.pendingCount > 0 || outboxPending > 0 || pending.guardedDeleteIds.length > 0 || notBackedUpCount > 0 || conflicts.length > 0 || lastError || saveStateWarning) && (
+          <p className={`settings-hint${saveStateWarning ? ' settings-warn' : ''}`} role={saveStateWarning ? 'alert' : undefined} data-cloud-save-warning={saveStateWarning ? 'true' : undefined}>
+            {cloudStatus?.detail && (pending.pendingCount > 0 || outboxPending > 0 || pending.guardedDeleteIds.length > 0 || notBackedUpCount > 0 || lastError || saveStateWarning)
+              ? `${cloudStatus.detail} ` : ''}
             {conflicts.length > 0 ? `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'} need attention. ` : ''}
             {lastError ? `${lastError.message} ` : ''}
+            {saveStateWarning ? saveStateWarning : ''}
           </p>
         )
       ) : (

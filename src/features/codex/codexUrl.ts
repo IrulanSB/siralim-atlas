@@ -39,7 +39,7 @@ export const MATERIAL_CATS: readonly MaterialCat[] = ['all', 'stat', 'trick', 's
 
 export const DEFAULT_PERK_SPEC = 'all';
 
-export const CODEX_DATA_VIEWS = ['overview', 'explorer'] as const;
+export const CODEX_DATA_VIEWS = ['explorer'] as const;
 export type DataView = (typeof CODEX_DATA_VIEWS)[number];
 
 export function isDataView(value: string | null | undefined): value is DataView {
@@ -224,7 +224,7 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
   const spec = params.get('spec');
   const sort = params.get('sort');
   const view = params.get('view');
-  /* Locked v4 rule: /data and /codex?tab=data open the Data explorer unless dataView=overview (or an overview dataSection is given). */
+  /* Public Data tab is explorer-only: legacy dataView=overview / overview dataSection URLs alias to explorer:all. */
   const dataState = parseDataSection(params.get('dataSection'), params.get('dataView'));
   return {
     tab,
@@ -239,12 +239,12 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     spellFacets: parseSpellFacetParams(params),
     spellSort: normalizeSpellSortId(params.get('spSort'), defaultSpellSortId()),
     materialCat: isMaterialCat(mCat) ? mCat : 'all',
-    materialSource: isMaterialSourceFilter(mSrc) ? mSrc : 'all',
+    materialSource: isMaterialSourceFilter(mSrc) && mSrc !== 'unknown' ? mSrc : 'all',
     materialAcquisition: isMaterialAcquisitionFilter(mAcq) ? mAcq : 'all',
     creatureFamily: (params.get('family') ?? '').trim(),
     creatureRace: (params.get('race') ?? '').trim(),
     realmBand: isRealmBandFilter(rdBand) ? rdBand : 'all',
-    creatureSource: isMaterialSourceFilter(cSrc) ? cSrc : 'all',
+    creatureSource: isMaterialSourceFilter(cSrc) && cSrc !== 'unknown' ? cSrc : 'all',
     scenarioCategory: isScenarioCategoryFilter(scCat) ? scCat : 'all',
     scenarioPolicy: isScenarioPolicyFilter(scPolicy) ? scPolicy : 'all',
     scenarioSort: isScenarioSort(scSort) ? scSort : 'name',
@@ -305,10 +305,10 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   if (state.termCat !== 'all') params.set('termCat', state.termCat);
   if (state.sort !== 'family') params.set('sort', state.sort);
   if (state.view !== 'all') params.set('view', state.view);
-  if (state.dataView === 'overview') params.set('dataView', 'overview');
-  else if (keepExplorerParam) params.set('dataView', 'explorer');
-  const section = isDataSectionId(state.dataSection) ? state.dataSection : defaultDataSection(state.dataView);
-  if (section !== defaultDataSection(state.dataView)) params.set('dataSection', section);
+  /* Legacy overview URLs alias to explorer:all — never write dataView=overview or an overview dataSection. */
+  if (keepExplorerParam) params.set('dataView', 'explorer');
+  const section = isDataSectionId(state.dataSection) ? state.dataSection : defaultDataSection('explorer');
+  if (section !== defaultDataSection('explorer')) params.set('dataSection', section);
   if (state.page > 1) params.set('page', String(state.page));
 }
 

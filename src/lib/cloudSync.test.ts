@@ -4,14 +4,18 @@ import {
   type AccountApiResult, type BackupSyncMutation, type BackupSyncResponse, type BackupSyncResultItem, type CloudBuildItem,
 } from './accountApi';
 import {
-  AUTO_PUSH_IDLE_MS, AUTO_PUSH_MAX_WAIT_MS, CLOUD_SYNC_CHANNEL_NAME, CLOUD_SYNC_LOCK_NAME, CloudAutoPushTimer,
-  PULL_MIN_INTERVAL_MS, applyLocalMutations, clearDirtyState, computeAutoPushDelayMs, createCloudSyncChannel,
-  createEmptyCloudSyncState, derivePendingChanges, hashBuild, isPullDue, loadCloudSyncState, markDirtyState,
-  mergeCloudSyncSchedule, readPersistedCloudSyncState, reanchorDirtyState, runCloudSync, runCloudSyncLocked,
+  AUTO_PUSH_IDLE_MS, AUTO_PUSH_MAX_WAIT_MS, AUTO_RETRY_MAX_MS, AUTO_RETRY_MS, CLOUD_SYNC_CHANNEL_NAME,
+  CLOUD_SYNC_LOCK_NAME, CloudAutoPushTimer, PULL_MIN_INTERVAL_MS, applyLocalMutations, armAutoPush,
+  autoPushRetryDelayMs, clearDirtyState, computeAutoPushDelayMs, createCloudSyncChannel, createEmptyCloudSyncState,
+  deriveNotBackedUpIds, derivePendingChanges, hashBuild, isPullDue, loadCloudSyncState, markDirtyState,
+  mergeCloudSyncSchedule, newestPendingLocalUpdatedAtMs, nextDirtyAnchor, readFreshLocalBuilds,
+  readPersistedCloudSyncState, reanchorDirtyState, reconcileBootAnchors, runCloudSync, runCloudSyncLocked,
   saveCloudSyncState, shouldBackgroundPull, withCloudSyncLock,
   type CloudSyncApi, type CloudSyncChannelMessage, type CloudSyncHost, type CloudSyncState,
 } from './cloudSync';
 import type { BroadcastChannelLike, BuildsBroadcastFactory, LockManagerLike } from './buildsSync';
+import { createMemoryBuildsBackend, replaceAllBuildsInDb } from './buildsIdb';
+import { writeBuildsJournalTab } from './buildsJournal';
 import { autoBackupStateCopy, describeCloudStatus } from '../features/account/accountHelpers';
 import type { Build, PartySlot } from './types';
 
@@ -535,6 +539,264 @@ describe('delayed cloud backup copy', () => {
       lastSyncedAt: isoAt(0), outboxPending: 1, pendingChanges: 0, pause: null, global: null,
       now: T0 + 60_000,
     });
-    expect(queued).toMatchObject({ label: '1 change pending', tone: 'warn' });
+    expect(queued).toMatchObject({ label: '1 queued change', tone: 'warn' });
+  });
+
+  it('does not tell users to press Sync now: pending copy shows automatic timing and distinct queued/not-backed-up states', () => {
+    const base = {
+      signedIn: true, autoBackup: 'enabled' as const, syncing: false, initialized: true,
+      lastSyncedAt: isoAt(0), outboxPending: 0, pause: null, global: null,
+    };
+    const scheduled = describeCloudStatus({
+      ...base, pendingChanges: 2, dirtySince: isoMs(T0), lastEditAt: isoMs(T0), now: T0 + 60_000,
+    });
+    expect(scheduled).toMatchObject({ label: '2 changes pending', tone: 'warn' });
+    expect(scheduled.detail).toContain('Backs up automatically in 4 min');
+    expect(scheduled.detail).not.toMatch(/Sync now/i);
+    const dueNow = describeCloudStatus({
+      ...base, pendingChanges: 1, dirtySince: isoMs(T0 - 600_000), lastEditAt: isoMs(T0 - 600_000), now: T0,
+    });
+    expect(dueNow.detail).toContain('Backs up automatically now');
+    const noAnchors = describeCloudStatus({ ...base, pendingChanges: 1, now: T0 });
+    expect(noAnchors.detail).toMatch(/Backs up automatically after 5 minutes without edits/);
+    expect(noAnchors.detail).not.toMatch(/Sync now/i);
+    const queued = describeCloudStatus({ ...base, outboxPending: 1, now: T0 });
+    expect(queued).toMatchObject({ label: '1 queued change', tone: 'warn' });
+    expect(queued.detail).toMatch(/sends automatically/);
+    const notBackedUp = describeCloudStatus({ ...base, notBackedUp: 1, now: T0 });
+    expect(notBackedUp).toMatchObject({ label: '1 not backed up', tone: 'warn' });
+    expect(notBackedUp.detail).toMatch(/this browser only/);
+    expect(notBackedUp.detail).not.toMatch(/pending/i);
+    const guarded = describeCloudStatus({ ...base, guardedDeletes: 2, now: T0 });
+    expect(guarded.detail).toMatch(/kept 2 cloud builds.*local library is empty/);
+    expect(guarded.tone).toBe('warn');
+  });
+});
+
+describe('auto-push scheduling decisions, boot anchors and retryable failures', () => {
+  it('never cancels on retryable errors (arms with backoff) and cancels only pause/quota/auth/inactive states', () => {
+    const anchors = { dirtySince: isoMs(T0), lastEditAt: isoMs(T0 + 60_000) };
+    const base = {
+      enabled: true, syncing: false, pauseActive: false, lastError: null, pendingCount: 1,
+      ...anchors, retryAttempt: 0, now: T0 + 120_000,
+    };
+    expect(armAutoPush(base)).toEqual({ action: 'arm', delayMs: AUTO_PUSH_IDLE_MS - 60_000 });
+    expect(armAutoPush({ ...base, enabled: false })).toMatchObject({ action: 'cancel', reason: 'inactive' });
+    expect(armAutoPush({ ...base, syncing: true })).toMatchObject({ action: 'cancel', reason: 'syncing' });
+    expect(armAutoPush({ ...base, pauseActive: true })).toMatchObject({ action: 'cancel', reason: 'paused' });
+    expect(armAutoPush({ ...base, lastError: { retryable: false } })).toMatchObject({ action: 'cancel', reason: 'error' });
+    expect(armAutoPush({ ...base, pendingCount: 0 })).toMatchObject({ action: 'cancel', reason: 'nothing-pending' });
+    expect(autoPushRetryDelayMs(0)).toBe(AUTO_RETRY_MS);
+    expect(autoPushRetryDelayMs(1)).toBe(AUTO_RETRY_MS * 2);
+    expect(autoPushRetryDelayMs(9)).toBe(AUTO_RETRY_MAX_MS);
+
+    // Retryable failure with due already elapsed still waits the backoff (never tight-loops).
+    const offlineDue = armAutoPush({
+      ...base, lastError: { retryable: true }, retryAttempt: 0, now: T0 + 10 * 60_000,
+    });
+    expect(offlineDue).toEqual({ action: 'arm', delayMs: AUTO_RETRY_MS, retryBackoff: true });
+    const capped = armAutoPush({
+      ...base, lastError: { retryable: true }, retryAttempt: 9, now: T0 + 10 * 60_000,
+    });
+    expect(capped).toEqual({ action: 'arm', delayMs: AUTO_RETRY_MAX_MS, retryBackoff: true });
+    // While the scheduled idle window has not elapsed, the later of due/backoff wins.
+    const early = armAutoPush({
+      ...base, lastError: { retryable: true }, retryAttempt: 0, now: T0 + 120_000,
+    });
+    expect(early).toEqual({ action: 'arm', delayMs: AUTO_PUSH_IDLE_MS - 60_000, retryBackoff: true });
+
+    // Timer accepts the explicit decision delay (used for retryable backoff).
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+    const fired: number[] = [];
+    const timer = new CloudAutoPushTimer({ now: () => Date.now() }, () => fired.push(Date.now()));
+    expect(timer.arm(null, null, AUTO_RETRY_MS)).toBe(AUTO_RETRY_MS);
+    vi.advanceTimersByTime(AUTO_RETRY_MS - 1);
+    expect(fired).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(fired).toEqual([T0 + AUTO_RETRY_MS]);
+  });
+
+  it('reconciles boot anchors from newest pending build updatedAt (clamped <= now) so reload pushes immediately when due', () => {
+    const editedAt = isoMs(T0 - 10 * 60_000);
+    const build = makeBuild(ID_A, 'Old Pending', { updatedAt: editedAt });
+    const state = enabledState();
+    expect(newestPendingLocalUpdatedAtMs(state, [build])).toBe(T0 - 10 * 60_000);
+    const boot = reconcileBootAnchors(state, [build], T0);
+    expect(boot).toMatchObject({ dirtySince: editedAt, lastEditAt: editedAt });
+    expect(computeAutoPushDelayMs(boot.dirtySince, boot.lastEditAt, T0)).toBe(0);
+    expect(armAutoPush({
+      enabled: true, syncing: false, pauseActive: false, lastError: null, pendingCount: 1,
+      dirtySince: boot.dirtySince, lastEditAt: boot.lastEditAt, now: T0,
+    })).toEqual({ action: 'arm', delayMs: 0 });
+
+    // Newest wins across pending builds; future timestamps clamp to now.
+    const other = makeBuild(ID_B, 'Other', { updatedAt: isoMs(T0 - 20 * 60_000) });
+    const newest = makeBuild(ID_A, 'Newest', { updatedAt: isoMs(T0 - 5 * 60_000) });
+    expect(reconcileBootAnchors(state, [other, newest], T0)).toMatchObject({
+      dirtySince: isoMs(T0 - 5 * 60_000), lastEditAt: isoMs(T0 - 5 * 60_000),
+    });
+    const future = reconcileBootAnchors(state, [makeBuild(ID_A, 'Future', { updatedAt: isoMs(T0 + 3_600_000) })], T0);
+    expect(future.lastEditAt).toBe(isoMs(T0));
+    expect(future.dirtySince).toBe(isoMs(T0));
+
+    // Persisted anchors resume unchanged; no pending builds clears them.
+    const anchored = enabledState({ dirtySince: isoMs(T0 - 60_000), lastEditAt: isoMs(T0 - 30_000) });
+    expect(reconcileBootAnchors(anchored, [build], T0)).toBe(anchored);
+    const clean = enabledState({
+      builds: { [ID_A]: { version: 1, hash: hashBuild(build), serverUpdatedAt: isoAt(1), deleted: false } },
+      dirtySince: isoMs(T0 - 1000), lastEditAt: isoMs(T0 - 1000),
+    });
+    expect(reconcileBootAnchors(clean, [build], T0)).toMatchObject({ dirtySince: null, lastEditAt: null });
+  });
+
+  it('does not re-anchor existing dirty edits on a remote pull; real local edits refresh the trailing idle clock', () => {
+    const build = makeBuild(ID_A, 'Local Edit');
+    const state = enabledState({
+      builds: { [ID_A]: { version: 1, hash: 'server_hash', serverUpdatedAt: isoAt(1), deleted: false } },
+      dirtySince: isoMs(T0 - 60_000),
+      lastEditAt: isoMs(T0 - 30_000),
+    });
+    expect(nextDirtyAnchor(state, [build], { now: T0, syncApplied: true })).toBe(state);
+    const localEdit = nextDirtyAnchor(state, [build], { now: T0, syncApplied: false });
+    expect(localEdit).toMatchObject({ dirtySince: isoMs(T0 - 60_000), lastEditAt: isoMs(T0) });
+    // After a sync-applied change with missing anchors, anchors come from build updatedAt (not now).
+    const editedAt = isoMs(T0 - 20 * 60_000);
+    const pending = makeBuild(ID_A, 'Pending Old', { updatedAt: editedAt });
+    const missing = enabledState({
+      builds: { [ID_A]: { version: 1, hash: 'server_hash', serverUpdatedAt: isoAt(1), deleted: false } },
+    });
+    expect(nextDirtyAnchor(missing, [pending], { now: T0, syncApplied: true })).toMatchObject({
+      dirtySince: editedAt, lastEditAt: editedAt,
+    });
+  });
+
+  it('excludes failed/unsyncable changed builds from pending and surfaces them as not backed up', async () => {
+    const huge = makeBuild(ID_A, 'Too Big Edit', { notes: 'x'.repeat(300_000) });
+    const state = enabledState({
+      builds: { [ID_A]: { version: 2, hash: 'old_hash', serverUpdatedAt: isoAt(10), deleted: false, title: 'Alpha' } },
+    });
+    const fake = makeFakeApi();
+    const host = makeHost(fake.api, state, [cloneBuild(huge)]);
+    const run = await runCloudSync(host);
+    expect(run).toMatchObject({ status: 'ok', failed: 1 });
+    expect(host.state.failed[ID_A]).toMatchObject({ kind: 'oversized', hash: hashBuild(huge) });
+    expect(fake.mutations()).toEqual([]);
+    const pending = derivePendingChanges(host.state, host.builds);
+    expect(pending).toMatchObject({ newIds: [], changedIds: [], pendingCount: 0 });
+    expect(deriveNotBackedUpIds(host.state, host.builds)).toEqual([ID_A]);
+    // A later local edit changes the hash and is pending again automatically.
+    const slim = makeBuild(ID_A, 'Slim Edit');
+    host.builds = [cloneBuild(slim)];
+    expect(derivePendingChanges(host.state, host.builds)).toMatchObject({ changedIds: [ID_A], pendingCount: 1 });
+    expect(deriveNotBackedUpIds(host.state, host.builds)).toEqual([]);
+    // Re-running a full sync after the failure makes no repeated mutation attempt for the same hash.
+    const callsBefore = fake.calls.length;
+    const host2 = makeHost(fake.api, { ...host.state, failed: { [ID_A]: { error: 'build_too_large', message: 'Too large', kind: 'oversized', hash: hashBuild(huge), title: 'Too Big Edit', at: isoAt(1) } } }, [cloneBuild(huge)]);
+    const skip = derivePendingChanges(host2.state, host2.builds).pendingCount === 0 && host2.state.outbox.length === 0;
+    expect(skip).toBe(true);
+    expect(fake.calls.length).toBe(callsBefore);
+  });
+
+  it('guards cloud deletes when the local library is empty (no mass-delete from an unhydrated tab)', async () => {
+    const localA = makeBuild(ID_A, 'A');
+    const localB = makeBuild(ID_B, 'B');
+    const state = enabledState({
+      builds: {
+        [ID_A]: { version: 1, hash: hashBuild(localA), serverUpdatedAt: isoAt(10), deleted: false, title: 'A' },
+        [ID_B]: { version: 1, hash: hashBuild(localB), serverUpdatedAt: isoAt(10), deleted: false, title: 'B' },
+      },
+      outbox: [{
+        clientMutationId: 'm_auto_put_1', op: 'put', buildId: ID_A, baseVersion: 1,
+        hash: hashBuild(localA), title: 'A', createdAt: isoAt(0), source: 'auto',
+      }],
+    });
+    const pending = derivePendingChanges(state, []);
+    expect(pending).toMatchObject({ deleteIds: [], guardedDeleteIds: [ID_A, ID_B], pendingCount: 0 });
+    const fake = makeFakeApi([makeCloudItem(localA, 1, isoAt(10)), makeCloudItem(localB, 1, isoAt(10))]);
+    const host = makeHost(fake.api, state, []);
+    const run = await runCloudSync(host);
+    expect(run).toMatchObject({ status: 'ok', deleted: 0, blockedDeletes: 3 });
+    expect(fake.mutations()).toEqual([]);
+    expect(host.state.builds[ID_A]).toMatchObject({ deleted: false });
+    expect(host.state.builds[ID_B]).toMatchObject({ deleted: false });
+    expect(fake.items.get(ID_A)?.deletedAt).toBeNull();
+    expect(fake.items.get(ID_B)?.deletedAt).toBeNull();
+    expect(host.state.outbox).toEqual([]);
+  });
+
+  it('reports cloud sync state persistence failures instead of silently losing anchors', () => {
+    const { storage } = makeStorage();
+    expect(saveCloudSyncState(enabledState(), storage)).toEqual({ ok: true });
+    const throwing = {
+      getItem: () => null,
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => {},
+    };
+    expect(saveCloudSyncState(enabledState(), throwing)).toEqual({ ok: false, error: 'QuotaExceededError' });
+    expect(saveCloudSyncState(enabledState(), null)).toMatchObject({ ok: false });
+    expect(saveCloudSyncState(enabledState(), { getItem: () => null, setItem: () => { throw 'blocked'; }, removeItem: () => {} }))
+      .toMatchObject({ ok: false, error: 'Browser storage is full or blocked.' });
+  });
+
+  it('re-reads authoritative local builds (IndexedDB, legacy fallback, journal) for multi-tab safety', async () => {
+    const a = makeBuild(ID_A, 'From IDB');
+    const b = makeBuild(ID_B, 'From Legacy');
+    const backend = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(backend, [a], 'fresh');
+    const { storage } = makeStorage();
+    storage.setItem('siralim-atlas.builds.v1', JSON.stringify([b]));
+    expect((await readFreshLocalBuilds({ storage, backend }))?.map((x) => x.id)).toEqual([ID_A]);
+
+    // Journal upsert (unflushed local edit) wins over the stored snapshot.
+    const edited = makeBuild(ID_A, 'Edited In Journal', { updatedAt: isoAt(50) });
+    writeBuildsJournalTab(storage, 'tab_journal', {
+      seq: 1, updatedAt: T0, order: [ID_A],
+      ops: [{ kind: 'upsert', id: ID_A, seq: 1, at: T0, build: edited }],
+    });
+    const withJournal = await readFreshLocalBuilds({ storage, backend });
+    expect(withJournal).toHaveLength(1);
+    expect(withJournal?.[0].name).toBe('Edited In Journal');
+
+    // Empty IDB falls back to legacy localStorage builds; unreadable/no storage returns null.
+    const emptyBackend = createMemoryBuildsBackend();
+    await replaceAllBuildsInDb(emptyBackend, [], 'fresh');
+    const legacyStorage = makeStorage();
+    legacyStorage.storage.setItem('siralim-atlas.builds.v1', JSON.stringify([b]));
+    expect((await readFreshLocalBuilds({ storage: legacyStorage.storage, backend: emptyBackend }))?.map((x) => x.id)).toEqual([ID_B]);
+    const emptyStorage = makeStorage();
+    expect(await readFreshLocalBuilds({ storage: emptyStorage.storage, backend: null })).toBeNull();
+  });
+
+  it('refreshes local builds inside the sync lock before skip/execute decisions', async () => {
+    const { storage } = makeStorage();
+    const locks = makeFakeLocks();
+    const fake = makeFakeApi();
+    const localA = makeBuild(ID_A, 'Fresh Tab Build');
+    let freshBuilds: Build[] = [];
+    const order: string[] = [];
+    const run = await runCloudSyncLocked({
+      accountId: ACCOUNT,
+      state: enabledState(),
+      mode: 'full',
+      storage,
+      locks,
+      refreshLocalBuilds: async () => {
+        order.push('refresh');
+        freshBuilds = [cloneBuild(localA)];
+      },
+      skip: (fresh) => {
+        order.push('skip');
+        return derivePendingChanges(fresh, freshBuilds).pendingCount === 0 && fresh.outbox.length === 0;
+      },
+      execute: async (fresh) => {
+        order.push('execute');
+        const host = makeHost(fake.api, fresh, freshBuilds);
+        return runCloudSync(host, { mode: 'full' });
+      },
+    });
+    expect(order).toEqual(['refresh', 'skip', 'execute']);
+    expect(run).toMatchObject({ status: 'ok', pushed: 1 });
+    expect(fake.mutations().map((m) => m.buildId)).toEqual([ID_A]);
   });
 });

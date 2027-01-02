@@ -19,6 +19,10 @@ import { useBuilds } from '../../lib/store';
 import { formatNumber } from '../../lib/format';
 import { Button, Modal } from '../../components/ui';
 import { EmptyDiorama, Kbd } from '../../components/obsidian';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import type {
   ArtifactMod, CardSet, Creature, GemProp, Material, Perk, Relic, ScenarioDef, Spec, Spell, Trait,
 } from '../../lib/types';
@@ -50,7 +54,6 @@ import {
 import {
   filterReferenceEntries, referenceEntries, type ReferenceEntry,
 } from '../../lib/referenceEntries';
-import { dataSectionToView } from '../data/dataSections';
 import {
   MATERIAL_ACQUISITION_FILTERS, MATERIAL_ACQUISITION_LABELS, MATERIAL_SOURCE_FILTERS,
   SCENARIO_CATEGORIES, SCENARIO_POLICY_FILTERS, SCENARIO_POLICY_LABELS,
@@ -60,8 +63,8 @@ import {
   type MaterialSourceFilter, type ScenarioCategoryFilter, type ScenarioPolicyFilter, type ScenarioSort,
 } from './codexCollections';
 import {
-  DEFAULT_PERK_SPEC, applyEntryParams, parseCodexUrl, writeCodexFilters,
-  type CodexUrlState, type CodexView, type DataView, type SpecFilter,
+  DEFAULT_PERK_SPEC, applyEntryParams, entryShareUrl, parseCodexUrl, writeCodexFilters,
+  type CodexUrlState, type CodexView, type SpecFilter,
 } from './codexUrl';
 import { buildCodexDocs, type CodexDocs } from './codexDocs';
 import {
@@ -400,7 +403,7 @@ export function CodexPage() {
     tab, query, creatureClass, creatureNewOnly, creatureFamily, creatureRace, realmBand, creatureSource,
     traitClass, traitNoStack, traitArtifactOnly,
     spellClass, spellNewOnly, spellFacets, spellSort, materialCat,
-    materialSource, materialAcquisition, scenarioCategory, scenarioPolicy, scenarioSort, dataView,
+    materialSource, materialAcquisition, scenarioCategory, scenarioPolicy, scenarioSort,
     dataSection,
     specFilter, perkSpec, perkAnointOnly, sort, view, termCat,
     page: rawPage, entry: detail,
@@ -696,6 +699,35 @@ export function CodexPage() {
     replaceDetail(previous);
     setHistory(history.slice(0, -1));
   }, [history, replaceDetail]);
+
+  /* Result rows/cards, reference rows, term cards and formula cards carry data-entry-* hooks
+     so one delegated ContextMenu serves the whole Codex panel (right-click, Shift+F10, long-press). */
+  const entryMenu = useContextMenu();
+  const entryMenuHandlers = useContextMenuDelegation(entryMenu, (target, container) => {
+    if (target.closest('input, textarea, select, option, [contenteditable=""], [contenteditable="true"]')) return null;
+    const row = target.closest<HTMLElement>('[data-entry-tab][data-entry-id]');
+    if (!row || !container.contains(row) || row.classList.contains('codex-drawer')) return null;
+    const tab = row.getAttribute('data-entry-tab') as DetailRef['tab'] | null;
+    const id = row.getAttribute('data-entry-id') || '';
+    const name = row.getAttribute('data-entry-name') || id;
+    if (!tab || !id) return null;
+    const ref: DetailRef = { tab, id };
+    const canFavorite = tab !== 'reference' && tab !== 'terms';
+    const favorite = canFavorite ? isFavorite(tab, id) : false;
+    const link = typeof window !== 'undefined'
+      ? entryShareUrl(window.location.href, ref)
+      : `#/codex?tab=${tab}&entryTab=${tab}&entry=${encodeURIComponent(id)}`;
+    const items: ContextMenuEntry[] = [menuItem('open', 'Open', () => openDetail(ref))];
+    if (canFavorite) {
+      items.push(menuItem('favorite', favorite ? 'Remove from favorites' : 'Add to favorites', () => toggleFavorite(tab, id)));
+    }
+    items.push(
+      menuSeparator('copy'),
+      menuItem('copy-name', 'Copy name', () => { void copyTextToClipboard(name); }),
+      menuItem('copy-link', 'Copy link', () => { void copyTextToClipboard(link); }),
+    );
+    return { items, label: name, anchor: row };
+  });
 
   /* Clear follow history whenever the sheet is closed (including browser Back). */
   useEffect(() => {
@@ -1370,7 +1402,7 @@ export function CodexPage() {
     creatureSource, traitClass, traitNoStack ? '1' : '0',
     traitArtifactOnly ? '1' : '0', spellClass, spellNewOnly ? '1' : '0', spellSort,
     JSON.stringify(spellFacets), materialCat, materialSource, materialAcquisition,
-    scenarioCategory, scenarioPolicy, scenarioSort, dataView, specFilter,
+    scenarioCategory, scenarioPolicy, scenarioSort, specFilter,
     effectivePerkSpec, perkAnointOnly ? '1' : '0', sort, view, termCat, safePage,
   ].join('\u0000');
 
@@ -1705,7 +1737,7 @@ export function CodexPage() {
             <div className="codex-filter-section">
               <span className="codex-filter-label">Source</span>
               <div className="codex-chipgroup" role="group" aria-label="Filter creatures by source">
-                {MATERIAL_SOURCE_FILTERS.map((key) => (
+                {MATERIAL_SOURCE_FILTERS.filter((key) => key !== 'unknown').map((key) => (
                   <button
                     key={key}
                     type="button"
@@ -1833,7 +1865,7 @@ export function CodexPage() {
               <span className="codex-shelf-hint">
                 Stat {formatNumber(facets.artifact.stat)} · Trick {formatNumber(facets.artifact.trick)} · Slot {formatNumber(facets.artifact.slot)}
               </span>
-              <Link to="/codex?tab=data&dataView=overview" className="codex-shelf-link">Artifact rules</Link>
+              <Link to="/codex?tab=terms&entryTab=terms&entry=term%3Aartifact" className="codex-shelf-link">Artifact rules</Link>
             </div>
           </>
         );
@@ -1849,6 +1881,7 @@ export function CodexPage() {
               <span className="codex-filter-label">Source</span>
               <div className="codex-chipgroup" role="group" aria-label="Filter trait materials by source label">
                 {MATERIAL_SOURCE_FILTERS.map((key) => {
+                  if (key === 'unknown') return null;
                   const count = facets.materialSource[key];
                   if (key !== 'all' && count === 0 && materialSource !== key) return null;
                   return (
@@ -2398,13 +2431,7 @@ export function CodexPage() {
                   <span className="codex-search-count-word"> {searchCountWord}</span>
                 </span>
               </div>
-            ) : (
-              <div className="codex-data-head-note">
-                <span>Snapshot {data.meta.snapshot}</span>
-                <span aria-hidden="true">&middot;</span>
-                <span>build {data.meta.steamBuildId || '\u2014'}</span>
-              </div>
-            )}
+            ) : null}
           </div>
 
           <div className="codex-navrow">
@@ -2500,21 +2527,15 @@ export function CodexPage() {
           className="codex-panel"
           role="tabpanel"
           aria-labelledby={isData ? 'codex-cat-data' : `codex-tab-${tab}`}
+          {...entryMenuHandlers}
         >
+          {entryMenu.menu}
           {isData ? (
             <div className="codex-stage codex-stage-data">
               <CodexDataTab
                 data={data}
-                dataView={dataView}
                 dataSection={dataSection}
-                onDataViewChange={(nextView: DataView) => patchState({
-                  dataView: nextView,
-                  dataSection: nextView === 'overview' ? 'overview' : 'explorer:all',
-                })}
-                onDataSectionChange={(nextSection) => patchState({
-                  dataSection: nextSection,
-                  dataView: dataSectionToView(nextSection),
-                })}
+                onDataSectionChange={(nextSection) => patchState({ dataSection: nextSection })}
               />
             </div>
           ) : (

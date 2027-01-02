@@ -121,7 +121,14 @@ export function PartySlotCard({ slot, slotIndex, build, data, index }: { slot: P
     : null;
 
   return (
-    <article className="plan-slot" data-slot={slotIndex + 1}>
+    <article
+      className="plan-slot"
+      data-slot={slotIndex + 1}
+      data-creature-name={creature?.name ?? ''}
+      data-fusion-name={partner?.name ?? ''}
+      data-creature-id={slot.creatureId ?? ''}
+      tabIndex={0}
+    >
       <div className="plan-slot-head">
         <div className="plan-slot-no">Slot {slotIndex + 1}</div>
         {creature && <CreatureSprite name={creature.name} sprite={creature.sprite} klass={effectiveClass || creature.klass} size="md" />}
@@ -577,7 +584,14 @@ export function CompactSlotCard({ slot, slotIndex, build, data, index }: { slot:
   ].filter((entry): entry is [string, string] => !!entry[1].trim()) : [];
 
   return (
-    <article className="pb-compact-slot" data-slot={slotIndex + 1}>
+    <article
+      className="pb-compact-slot"
+      data-slot={slotIndex + 1}
+      data-creature-name={creature?.name ?? ''}
+      data-fusion-name={partner?.name ?? ''}
+      data-creature-id={slot.creatureId ?? ''}
+      tabIndex={0}
+    >
       <header className="pb-compact-slot-head">
         <span className="pb-slot-index">Slot {slotIndex + 1}</span>
         {creature && <CreatureSprite name={creature.name} sprite={creature.sprite} klass={effectiveClass || creature.klass} size="sm" />}
@@ -1155,7 +1169,7 @@ export function CompactSourceItem({
   citationNumbers?: Map<string, number>;
 }) {
   return (
-    <div className="plan-source-item is-compact" data-source-key={item.key}>
+    <div className="plan-source-item is-compact" data-source-key={item.key} tabIndex={0}>
       <h4 className="plan-source-item-title">{item.title}</h4>
       {item.claims.length === 0 ? (
         <p className="plan-muted-line pb-source-unknown">Unknown — no source recorded for this item in the 2.0 snapshot.</p>
@@ -1227,7 +1241,7 @@ export function FullSourceClaim({ claim, data }: { claim: SourceClaim; data: App
 
 export function FullSourceItem({ item, data }: { item: SourceItem; data: AppData }) {
   return (
-    <div className="plan-source-item is-full" data-source-key={item.key}>
+    <div className="plan-source-item is-full" data-source-key={item.key} tabIndex={0}>
       <h4 className="plan-source-item-title">{item.title}</h4>
       {item.claims.length === 0 ? (
         <div className="source-empty"><Dices size={15} aria-hidden="true" /> Unknown — no source recorded for this item in the 2.0 snapshot.</div>

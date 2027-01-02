@@ -1384,6 +1384,8 @@ describe('v4.7 storage: snapshots, export reminder and browser storage', () => {
     expect(html).toContain('1 build');
     expect(html).toContain('Before delete builds');
     expect(html).toContain('>Restore</button>');
+    expect(html).toContain('tabindex="0"');
+    expect(html).not.toMatch(/\stitle=/);
 
     const cardHtml = renderToStaticMarkup(createElement(BrowserStorageCard, {
       estimate: { supported: true, usageBytes: 5 * 1024 * 1024, quotaBytes: 100 * 1024 * 1024, percent: 5 },
@@ -1763,6 +1765,39 @@ describe('v4.8 save indicator, storage hints, Storage Health and account helpers
     expect(tiles.find((t) => t.id === 'builds')?.detail).toBe('2 of 3 local snapshots kept');
     expect(tiles.find((t) => t.id === 'export')).toMatchObject({ value: 'Never exported', tone: 'danger' });
     expect(tiles.find((t) => t.id === 'cloud')).toMatchObject({ value: 'Synced 2 min ago', tone: 'ok' });
+    // Storage Health parity: scheduled pending local changes use the same auto-timing copy as Account/popover.
+    const pendingCloudInput = {
+      ...cloudInput,
+      pendingChanges: 3,
+      dirtySince: new Date(now - 120_000).toISOString(),
+      lastEditAt: new Date(now - 60_000).toISOString(),
+    };
+    const pendingStatus = describeCloudStatus(pendingCloudInput);
+    expect(pendingStatus.label).toBe('3 changes pending');
+    expect(pendingStatus.detail).toContain('Backs up automatically in 4 min');
+    expect(pendingStatus.detail).not.toMatch(/Sync now/i);
+    const pendingTiles = buildStorageHealthTiles({
+      saveIndicator,
+      persistStatus: 'protected',
+      persistenceMode: 'indexeddb',
+      buildCount: 3,
+      snapshotCount: 2,
+      snapshotLimit: 3,
+      exportReminder: { lastExport: null, overdue: true, ageDays: null, warning: 'Never - export a backup' },
+      cloudStatus: pendingCloudInput,
+      now,
+    });
+    expect(pendingTiles.find((t) => t.id === 'cloud')).toMatchObject({
+      value: pendingStatus.label, detail: pendingStatus.detail, tone: pendingStatus.tone,
+    });
+    const notBackedUpInput = { ...cloudInput, notBackedUp: 2 };
+    const notBackedUpStatus = describeCloudStatus(notBackedUpInput);
+    expect(notBackedUpStatus).toMatchObject({ label: '2 not backed up', tone: 'warn' });
+    expect(buildStorageHealthTiles({
+      saveIndicator, persistStatus: 'protected', persistenceMode: 'indexeddb', buildCount: 3, snapshotCount: 2,
+      snapshotLimit: 3, exportReminder: { lastExport: null, overdue: true, ageDays: null, warning: 'Never' },
+      cloudStatus: notBackedUpInput, now,
+    }).find((t) => t.id === 'cloud')).toMatchObject({ value: '2 not backed up', tone: 'warn' });
     expect(persistenceModeLabel('indexeddb')).toBe('IndexedDB');
     expect(persistenceModeLabel('localStorage')).toBe('localStorage fallback');
 
@@ -1791,7 +1826,7 @@ describe('v4.8 save indicator, storage hints, Storage Health and account helpers
     expect(describeCloudStatus({ ...cloudInput, autoBackup: 'local_only' })).toMatchObject({ label: 'Off — local-only', tone: 'idle' });
     expect(describeCloudStatus({ ...cloudInput, autoBackup: 'unset' })).toMatchObject({ label: 'Not chosen yet', tone: 'warn' });
     expect(describeCloudStatus({ ...cloudInput, syncing: true })).toMatchObject({ label: 'Syncing…', tone: 'idle' });
-    expect(describeCloudStatus({ ...cloudInput, outboxPending: 2 })).toMatchObject({ label: '2 changes pending', tone: 'warn' });
+    expect(describeCloudStatus({ ...cloudInput, outboxPending: 2 })).toMatchObject({ label: '2 queued changes', tone: 'warn' });
     expect(describeCloudStatus({ ...cloudInput, initialized: false })).toMatchObject({ label: 'Not synced yet' });
     expect(describeCloudStatus({ ...cloudInput, lastError: { message: 'Offline', retryable: true } })).toMatchObject({ label: 'Offline — pending', tone: 'warn' });
     const pausedLine = describeCloudStatus({
@@ -2010,9 +2045,21 @@ describe('v5.1.0 save chip status popover', () => {
       signedIn: true, autoBackup: 'enabled', initialized: true, lastSyncedAt: new Date(now - 5 * 60_000).toISOString(),
     })).toMatchObject({ value: 'Synced 5 min ago', tone: 'ok' });
     expect(cloudRow({ signedIn: true, autoBackup: 'enabled', initialized: true, outboxPending: 2 }))
-      .toMatchObject({ value: '2 changes pending', tone: 'warn' });
+      .toMatchObject({ value: '2 queued changes', tone: 'warn' });
     expect(cloudRow({ signedIn: true, autoBackup: 'enabled', initialized: true, pendingChanges: 3 }))
       .toMatchObject({ value: '3 changes pending', tone: 'warn' });
+    expect(cloudRow({
+      signedIn: true, autoBackup: 'enabled', initialized: true, pendingChanges: 1,
+      dirtySince: new Date(now - 120_000).toISOString(), lastEditAt: new Date(now - 60_000).toISOString(),
+    })).toMatchObject({ value: '1 pending — Backs up automatically in 4 min', tone: 'warn' });
+    expect(cloudRow({ signedIn: true, autoBackup: 'enabled', initialized: true, notBackedUp: 1 }))
+      .toMatchObject({ value: '1 not backed up', tone: 'warn' });
+    const saveWarnModel = modelFor(deriveSaveIndicator({ saveStatuses: {} }), {
+      cloud: { ...cloudBase, signedIn: true, autoBackup: 'enabled', initialized: true },
+      cloudSaveWarning: 'Cloud sync state could not be saved in this browser.',
+    });
+    expect(row(saveWarnModel, 'cloud')).toMatchObject({ tone: 'warn' });
+    expect(row(saveWarnModel, 'cloud').value).toContain('state not saved');
     expect(cloudRow({
       signedIn: true, autoBackup: 'enabled', initialized: true,
       lastError: { message: 'Network unavailable', retryable: true },
@@ -2049,6 +2096,8 @@ describe('v5.1.0 save chip status popover', () => {
     ]) expect(html, needle).toContain(needle);
     expect(html).not.toMatch(/\stitle=/);
     expect(html).not.toMatch(/this device/i);
+    expect(html.match(/data-save-status-row=/g)?.length).toBe(5);
+    expect(html.match(/tabindex="0"/g)?.length).toBe(5);
 
     const savingHtml = renderToStaticMarkup(createElement(SaveStatusDialog, {
       id: 'save-status-popover-saving',

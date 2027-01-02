@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Flag, Shield, Swords, Target } from 'lucide-react';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../../components/ContextMenu';
+import { copyTextToClipboard } from '../../../lib/submissions';
 import type { CompareMetricProfile } from '../../../lib/sim/compareScenarios';
 import { shortScenarioLabel, scenarioDepthTag } from '../replay/urlState';
 
@@ -35,17 +39,34 @@ function ProfileIcon({ profile }: { profile: CompareMetricProfile }) {
  * ArrowLeft/Right/Home/End keyboard support, horizontal scroll on mobile.
  */
 export function ScenarioTabs({
-  tabs, activeKey, onChange, idPrefix = 'compare-scn',
+  tabs, activeKey, onChange, idPrefix = 'compare-scn', onRemove,
 }: {
   tabs: ArenaScenarioTab[];
   activeKey: string;
   onChange: (key: string) => void;
   idPrefix?: string;
+  onRemove?: (key: string) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [glider, setGlider] = useState<GliderVars>(EMPTY_GLIDER);
   const tabKey = tabs.map((t) => t.key).join('|');
+  const menu = useContextMenu();
+  const ctx = useContextMenuDelegation(menu, (target) => {
+    const el = target.closest<HTMLElement>('[data-scenario-key]');
+    if (!el) return null;
+    const tab = tabs.find((t) => t.key === el.dataset.scenarioKey);
+    if (!tab) return null;
+    const items: ContextMenuEntry[] = [
+      menuItem('scenario-select', 'Select scenario', () => onChange(tab.key)),
+      menuItem('scenario-copy', 'Copy scenario name', () => { void copyTextToClipboard(tab.label); }),
+    ];
+    if (onRemove) {
+      items.push(menuSeparator('scenario-sep'));
+      items.push(menuItem('scenario-remove', 'Remove scenario', () => onRemove(tab.key), { danger: true }));
+    }
+    return { label: `Scenario actions: ${tab.label}`, anchor: el, items };
+  });
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -110,13 +131,19 @@ export function ScenarioTabs({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    onKeyDown(e);
+    if (!e.defaultPrevented) ctx.onKeyDown(e);
+  };
+
   return (
     <div
       ref={wrapRef}
       className="compare-scenario-tabs"
       role="tablist"
       aria-label="Arena scenarios"
-      onKeyDown={onKeyDown}
+      {...ctx}
+      onKeyDown={handleKeyDown}
     >
       {tabs.map((tab, i) => {
         const active = tab.key === activeKey;
@@ -163,6 +190,7 @@ export function ScenarioTabs({
         <span className="compare-scenario-tabs-empty"><Shield size={13} aria-hidden="true" /> No scenarios</span>
       )}
       <span className="compare-scenario-glider" aria-hidden="true" style={glider as CSSProperties} />
+      {menu.menu}
     </div>
   );
 }

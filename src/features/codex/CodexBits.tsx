@@ -11,7 +11,8 @@ import type { Perk, SourceClaim, Trait } from '../../lib/types';
 import { highlightText } from '../../lib/searchText';
 import { renderStatusText, type RenderStatusTextOptions } from '../../lib/statusText';
 import {
-  SLOT_LABELS, SLOT_LONG, humanizeTag, normalizeCodexClaims, orderedSlots, sourceSummary, splitSources,
+  SLOT_LABELS, SLOT_LONG, humanizeTag, isDocumentedClaim, normalizeCodexClaims, orderedSlots, sourceSummary,
+  splitSources,
 } from './codexUtils';
 
 /* ------------------------------------------------------------------ */
@@ -75,7 +76,7 @@ export function CodexClassBadge({ klass, className = '' }: { klass?: string | nu
 }
 
 /* ------------------------------------------------------------------ */
-/* Source chip (Game / Wiki / Game + Wiki / Unknown only)               */
+/* Source chip (Game / Wiki / Game + Wiki only)                         */
 /* ------------------------------------------------------------------ */
 
 export function CodexSourceChip({
@@ -88,6 +89,7 @@ export function CodexSourceChip({
 }) {
   const resolvedTone = tone ?? evidenceKind(value);
   const resolvedLabel = label ?? sourceLabel(value);
+  if (resolvedTone === 'unknown' || resolvedLabel === 'Unknown') return null;
   return (
     <span className={`codex-source-chip is-${resolvedTone}${className ? ` ${className}` : ''}`}>
       <span className="codex-source-dot" aria-hidden="true" />
@@ -243,16 +245,17 @@ export function PrimarySourceSection({
   mechanicsCount?: number;
   mechanicsCollapsed?: boolean;
 }) {
+  const known = claims.filter(isDocumentedClaim);
   return (
     <section className="codex-detail-section codex-source-section">
       <div className="codex-source-head">
         <DetailLabel icon={<MapPin size={14} aria-hidden="true" />}>Where to get it</DetailLabel>
         <span className="source-count">
-          {claims.length > 0 ? `${claims.length} source${claims.length === 1 ? '' : 's'}` : 'No direct source'}
+          {known.length > 0 ? `${known.length} source${known.length === 1 ? '' : 's'}` : 'Not documented'}
         </span>
       </div>
-      {claims.length > 0 ? (
-        <SourceList claims={claims} nativeTitle={false} />
+      {known.length > 0 ? (
+        <SourceList claims={known} nativeTitle={false} />
       ) : (
         <p className="codex-note">
           <Info size={14} aria-hidden="true" />
@@ -262,7 +265,7 @@ export function PrimarySourceSection({
               ? mechanicsCollapsed
                 ? ` — ${mechanicsCount} generic method${mechanicsCount === 1 ? ' is' : 's are'} listed under More details.`
                 : ' — it is only available through the methods below.'
-              : ' in this snapshot.'}
+              : '.'}
           </span>
         </p>
       )}
@@ -272,17 +275,18 @@ export function PrimarySourceSection({
 
 /** "Also available via" section (generic acquisition mechanics). */
 export function MechanicsSourceSection({ claims }: { claims: SourceClaim[] }) {
-  if (claims.length === 0) return null;
+  const known = claims.filter(isDocumentedClaim);
+  if (known.length === 0) return null;
   return (
     <section className="codex-detail-section codex-source-section">
       <div className="codex-source-head">
         <DetailLabel icon={<Layers size={14} aria-hidden="true" />}>Also available via</DetailLabel>
         <span className="source-count">
-          {claims.length} generic method{claims.length === 1 ? '' : 's'}
+          {known.length} generic method{known.length === 1 ? '' : 's'}
         </span>
       </div>
       <p className="codex-source-note">Generic acquisition mechanics, not a specific place or drop.</p>
-      <SourceList claims={claims} nativeTitle={false} />
+      <SourceList claims={known} nativeTitle={false} />
     </section>
   );
 }

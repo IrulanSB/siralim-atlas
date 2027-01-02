@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Play } from 'lucide-react';
-import { useAppData, useEnsureAppDataShards, type DeferredShard } from '../../lib/data';
+import { ArrowRight, ChevronLeft, ChevronRight, Play, Plus, Share2 } from 'lucide-react';
+import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
 import { fetchLiveSharedBuilds, getIruApiBaseUrl, mergeSharedBuilds } from '../../lib/iruApi';
@@ -9,24 +9,22 @@ import { sharedBuildsOf } from '../../lib/sharedBuilds';
 import { useReducedMotionPref, useHeroFx } from './ShowcaseCanvas';
 import { heroFxSetFor } from './showcaseFx';
 import {
-  assetUrl, curatedShowcaseSlides, evaluateShowcaseSlide, peekShowcaseMetrics,
-  showcaseMetricViews,
-  type ShowcaseMetrics, type ShowcaseSlide,
+  APPROVED_HERO_LIMIT, APPROVED_RECOMMENDED_LIMIT, approvedBuildCards, assetUrl,
+  paletteCssVars, paletteForClass, type ApprovedBuildCard,
 } from './welcomeShowcase';
 import {
-  communityShowcaseModel, dailyFeaturedSlide, explorerCatalogue, localDateKey, moreLikeYours,
-  type CommunityStatus, type DailyFeatured, type ExplorerCatalogue, type MoreLikeMatch,
+  communityModelFromCards, dailyFeaturedCard, explorerCatalogue, localDateKey, moreLikeYours,
+  type CommunityModel, type CommunityStatus, type DailyFeatured, type ExplorerCatalogue,
+  type MoreLikeMatch,
 } from './welcomeContent';
 import { useShowcaseRotation, type ShowcaseHeroHandlers } from './welcomeRotation';
 import {
   CodexGallery, CommunityRail, FilmBand, HomeVideosSection, MoreLikeRail, RecommendedDeck,
-  WelcomeAtlas, hideBrokenImage, slideVars, type CssVars,
+  WelcomeAtlas, hideBrokenImage, paletteVars, type CssVars,
 } from './WelcomeSections';
 import { useVideosFeed, type VideosFeedState } from '../videos/videoFeed';
 import '../videos/videos.css';
 import './welcome.css';
-
-const SCENARIO_SHARDS: readonly DeferredShard[] = ['scenarios'];
 
 /** Starfield / ember / spark layout for the portal stage (decorative, deterministic). */
 const EMBERS: ReadonlyArray<{ x: string; y: string; d: string; t: string; dx: string; s: string }> = [
@@ -83,6 +81,15 @@ const SPRITE_SLOTS: ReadonlyArray<{ cls: string; key: string; index: number }> =
   { cls: 'w-s-front', key: 'front', index: 3 },
 ];
 
+const BRAND_PALETTE = paletteForClass('');
+
+/** Honest one-line hero state when no approved Shared builds are available. */
+export function heroBrandLine(status: CommunityStatus): string {
+  if (status === 'loading' || status === 'idle') return 'Loading approved community builds…';
+  if (status === 'error') return "Couldn't load community builds.";
+  return 'No approved community builds yet.';
+}
+
 /** Inline brand sigil used as the slowly spinning portal backdrop. */
 function HeroSigil() {
   return (
@@ -97,18 +104,19 @@ function HeroSigil() {
 }
 
 /* --------------------------------------------------------------------------
-   Hero — Living Portal with 3 real FX layers (spell + relic + creature)
+   Hero — Living Portal for real approved Shared builds (3 real FX layers)
    -------------------------------------------------------------------------- */
 
 export interface WelcomeHeroProps {
-  slides: ShowcaseSlide[];
+  /** Up to 5 newest approved Shared builds (real builds only). Empty → brand portal. */
+  slides: ApprovedBuildCard[];
+  /** Approved feed status (drives the honest brand-portal line when slides is empty). */
+  status?: CommunityStatus;
   activeIndex: number;
   /** Increments on every slide change / jump / pause-resume so FX + transitions restart. */
   cycle?: number;
   paused?: boolean;
   reducedMotion?: boolean;
-  metrics?: ShowcaseMetrics | null;
-  scenariosReady?: boolean;
   heroHandlers?: ShowcaseHeroHandlers;
   onPrev?: () => void;
   onNext?: () => void;
@@ -116,36 +124,40 @@ export interface WelcomeHeroProps {
 }
 
 export function WelcomeHero({
-  slides, activeIndex, cycle = 0, paused = false, reducedMotion = false, metrics = null,
-  scenariosReady = true, heroHandlers, onPrev, onNext, onSelect,
+  slides, status = 'empty', activeIndex, cycle = 0, paused = false, reducedMotion = false,
+  heroHandlers, onPrev, onNext, onSelect,
 }: WelcomeHeroProps) {
   const active = slides[activeIndex] ?? slides[0] ?? null;
   const stageRef = useRef<HTMLDivElement>(null);
-  const fx = heroFxSetFor(active?.key, active?.specId);
+  const fx = active?.fx ?? heroFxSetFor(null, null);
   const { spellRef, relicRef, creatureRef } = useHeroFx(
     fx,
-    `${active?.key ?? 'none'}:${cycle}`,
+    `${active?.key ?? 'brand'}:${cycle}`,
     reducedMotion,
     stageRef,
   );
-  if (!active) return null;
-
-  const view = showcaseMetricViews(metrics);
-  const single = slides.length <= 1;
-  const heroStyle: CssVars = { ...slideVars(active), '--w-count': slides.length };
-  const sprites = active.heroSprites;
+  const multi = slides.length > 1;
+  const heroStyle: CssVars = {
+    ...paletteVars(active ? active.palette : BRAND_PALETTE),
+    '--w-count': slides.length,
+  };
+  const sprites = active?.heroSprites ?? [];
   const hasSprites = sprites.length > 0;
+  const hook = active
+    ? (active.description || `${active.className} · ${active.specName} · by ${active.owner}`)
+    : '';
 
   return (
     <section
-      className={`welcome-hero${paused ? ' is-paused' : ''}${reducedMotion ? ' is-reduced' : ''}`}
+      className={`welcome-hero${paused ? ' is-paused' : ''}${reducedMotion ? ' is-reduced' : ''}${active ? '' : ' is-brand'}`}
       style={heroStyle}
       data-welcome-hero
       data-active-index={activeIndex}
-      data-active-key={active.key}
-      data-active-source={active.source}
-      aria-roledescription="carousel"
-      aria-label="Featured build showcase"
+      data-active-key={active ? active.key : 'brand'}
+      data-active-source={active ? 'shared' : 'brand'}
+      data-hero-empty={active ? undefined : status}
+      aria-roledescription={multi ? 'carousel' : undefined}
+      aria-label={active ? 'Featured approved build showcase' : 'Siralim Atlas'}
       {...heroHandlers}
     >
       <div className="w-hero-bg" aria-hidden="true">
@@ -158,7 +170,7 @@ export function WelcomeHero({
       </div>
 
       <div className="w-stage" ref={stageRef} aria-hidden="true">
-        <div className="w-portal" key={`portal:${active.key}:${cycle}`}>
+        <div className="w-portal" key={`portal:${active?.key ?? 'brand'}:${cycle}`}>
           <span className="w-portal-disc" />
           <span className="w-portal-beam" />
           <span className="w-portal-ring" />
@@ -173,8 +185,8 @@ export function WelcomeHero({
         <canvas ref={relicRef} id="heroRelic" className="w-fx w-fx-relic" width={64} height={64} />
         <canvas ref={creatureRef} id="heroCreature" className="w-fx w-fx-creature" width={64} height={64} />
         <span className="w-dais" />
-        <div className="w-art" key={`${active.key}:${cycle}`}>
-          {hasSprites ? SPRITE_SLOTS.map((slot) => {
+        <div className="w-art" key={`${active?.key ?? 'brand'}:${cycle}`}>
+          {active && hasSprites ? SPRITE_SLOTS.map((slot) => {
             const sprite = sprites[slot.index];
             if (!sprite) return null;
             return (
@@ -189,11 +201,21 @@ export function WelcomeHero({
                 onError={hideBrokenImage}
               />
             );
-          }) : (
+          }) : active ? (
             <span className="w-s-main w-main-seal-wrap">
-              {active.specIconUrl ? (
-                <img className="w-spr w-main-seal" src={active.specIconUrl} alt="" draggable={false} onError={hideBrokenImage} />
+              {(active.specIconUrl || active.classIconUrl) ? (
+                <img
+                  className="w-spr w-main-seal"
+                  src={(active.specIconUrl || active.classIconUrl) ?? undefined}
+                  alt=""
+                  draggable={false}
+                  onError={hideBrokenImage}
+                />
               ) : null}
+            </span>
+          ) : (
+            <span className="w-s-main w-main-seal-wrap">
+              <span className="w-brand-seal"><HeroSigil /></span>
             </span>
           )}
         </div>
@@ -213,100 +235,127 @@ export function WelcomeHero({
       </div>
       <div className="w-hero-vignette" aria-hidden="true" />
 
-      <div className="w-copy" key={`${active.key}:${cycle}`} data-slide-copy={active.key}>
-        <div className="w-seals" aria-hidden="true">
-          <span className="w-seal">
-            {active.classIconUrl
-              ? <img src={active.classIconUrl} alt="" draggable={false} decoding="async" onError={hideBrokenImage} />
-              : <span className="w-seal-mono">{active.className.slice(0, 1)}</span>}
-          </span>
-          <span className="w-seal w-seal-spec">
-            {active.specIconUrl
-              ? <img src={active.specIconUrl} alt="" draggable={false} decoding="async" onError={hideBrokenImage} />
-              : <span className="w-seal-mono">{(active.specName || '?').slice(0, 1)}</span>}
-          </span>
-        </div>
-        <h1 className="w-name">{active.title}</h1>
-        <p className="w-hook">{active.tagline}</p>
-
-        <div className="w-metrics" role="group" aria-label="Simulated metrics" data-hero-metrics>
-          {view.map((metric, index) => (
-            <span key={metric.key} className={`w-met w-met--${metric.key}`} data-metric={metric.key}>
-              <em>{metric.label}</em>
-              <b>{metric.value}</b>
-              <span className="w-bar" aria-hidden="true">
-                <i
-                  className={metric.zero ? 'is-zero' : ''}
-                  style={{ '--w': `${metric.barPct}%`, '--bd': `${0.2 + index * 0.08}s` } as CssVars}
-                />
-              </span>
+      {active ? (
+        <div className="w-copy" key={`${active.key}:${cycle}`} data-slide-copy={active.key}>
+          <div className="w-seals" aria-hidden="true">
+            <span className="w-seal">
+              {active.classIconUrl
+                ? <img src={active.classIconUrl} alt="" draggable={false} decoding="async" onError={hideBrokenImage} />
+                : <span className="w-seal-mono">{active.className.slice(0, 1)}</span>}
             </span>
-          ))}
+            <span className="w-seal w-seal-spec">
+              {active.specIconUrl
+                ? <img src={active.specIconUrl} alt="" draggable={false} decoding="async" onError={hideBrokenImage} />
+                : <span className="w-seal-mono">{(active.specName || '?').slice(0, 1)}</span>}
+            </span>
+          </div>
+          <h1 className="w-name">{active.title}</h1>
+          <p className="w-hook" data-hero-hook>{hook}</p>
+
+          <div className="w-hero-meta" role="group" aria-label="Build details" data-hero-meta>
+            <span className="w-hm" data-hero-meta-cell="author">
+              <em>Author</em>
+              <b>{active.owner}</b>
+            </span>
+            <span className="w-hm" data-hero-meta-cell="class">
+              <em>Class</em>
+              <b>{active.className}</b>
+            </span>
+            <span className="w-hm" data-hero-meta-cell="spec">
+              <em>Spec</em>
+              <b>{active.specName}</b>
+            </span>
+            {active.stageLabel ? (
+              <span className="w-hm" data-hero-meta-cell="era">
+                <em>Era</em>
+                <b>{active.stageLabel}</b>
+              </span>
+            ) : null}
+            {active.rd != null ? (
+              <span className="w-hm" data-hero-meta-cell="rd">
+                <em>Realm depth</em>
+                <b>RD {active.rd}</b>
+              </span>
+            ) : null}
+          </div>
+          {active.tags.length > 0 ? (
+            <p className="w-hero-tags" data-hero-tags>
+              {active.tags.map((tag) => <span key={tag} className="w-hero-tag">{tag}</span>)}
+            </p>
+          ) : null}
+
+          <div className="w-cta-row">
+            <Link className="btn btn-primary w-cta w-cta-pri" to={active.href} data-hero-cta="shared">
+              <Play size={12} fill="currentColor" aria-hidden="true" />
+              Open build
+            </Link>
+            <Link className="btn w-cta w-cta-sec" to="/builds" data-hero-browse>
+              Browse builds
+              <ArrowRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
-
-        <p className="w-sim" data-hero-sim>
-          {metrics ? (
-            <>
-              <span className="w-tag-sim">Simulated</span>
-              <span className="w-sim-scn">{metrics.scenarioLabel}</span>
-            </>
-          ) : (
-            <span className="w-sim-scn">{scenariosReady ? 'Preparing simulated metrics…' : 'Loading scenario data…'}</span>
-          )}
-        </p>
-
-        <div className="w-cta-row">
-          <Link className="btn btn-primary w-cta w-cta-pri" to={active.ctaTo} data-hero-cta={active.source}>
-            <Play size={12} fill="currentColor" aria-hidden="true" />
-            {active.ctaLabel}
-          </Link>
-          <Link className="btn w-cta w-cta-sec" to="/builds" data-hero-browse>
-            Browse builds
-            <ArrowRight size={13} aria-hidden="true" />
-          </Link>
+      ) : (
+        <div className="w-copy w-copy-brand" data-slide-copy="brand">
+          <div className="w-seals" aria-hidden="true">
+            <span className="w-seal"><span className="w-seal-mono">A</span></span>
+          </div>
+          <h1 className="w-name">Siralim Atlas</h1>
+          <p className="w-hook" data-hero-brand-line>{heroBrandLine(status)}</p>
+          <div className="w-cta-row">
+            <Link className="btn btn-primary w-cta w-cta-pri" to="/builds?tab=shared" data-hero-cta="brand">
+              <Share2 size={12} aria-hidden="true" />
+              Submit a build
+            </Link>
+            <Link className="btn w-cta w-cta-sec" to="/builds?new=1" data-hero-new>
+              <Plus size={13} aria-hidden="true" />
+              New build
+            </Link>
+          </div>
         </div>
-      </div>
+      )}
 
-      <button
-        type="button"
-        className="w-arrow w-arrow-prev"
-        aria-label="Previous build"
-        onClick={onPrev}
-        disabled={single}
-        data-hero-prev
-      >
-        <ChevronLeft size={18} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="w-arrow w-arrow-next"
-        aria-label="Next build"
-        onClick={onNext}
-        disabled={single}
-        data-hero-next
-      >
-        <ChevronRight size={18} aria-hidden="true" />
-      </button>
-
-      <div className="w-dots" role="group" aria-label="Showcase slides">
-        {slides.map((slide, index) => {
-          const isActive = index === activeIndex;
-          return (
-            <button
-              key={slide.key}
-              type="button"
-              className={`w-dot${isActive ? ' is-active' : ''}`}
-              style={slideVars(slide)}
-              onClick={() => onSelect?.(index)}
-              aria-label={`Show ${slide.title} (${index + 1} of ${slides.length})`}
-              aria-current={isActive ? 'true' : undefined}
-              data-hero-dot={index}
-              data-slide-key={slide.key}
-              data-slide-source={slide.source}
-            />
-          );
-        })}
-      </div>
+      {multi ? (
+        <>
+          <button
+            type="button"
+            className="w-arrow w-arrow-prev"
+            aria-label="Previous build"
+            onClick={onPrev}
+            data-hero-prev
+          >
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="w-arrow w-arrow-next"
+            aria-label="Next build"
+            onClick={onNext}
+            data-hero-next
+          >
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+          <div className="w-dots" role="group" aria-label="Showcase builds">
+            {slides.map((slide, index) => {
+              const isActive = index === activeIndex;
+              return (
+                <button
+                  key={slide.key}
+                  type="button"
+                  className={`w-dot${isActive ? ' is-active' : ''}`}
+                  style={paletteCssVars(slide.palette) as CssVars}
+                  onClick={() => onSelect?.(index)}
+                  aria-label={`Show ${slide.title} (${index + 1} of ${slides.length})`}
+                  aria-current={isActive ? 'true' : undefined}
+                  data-hero-dot={index}
+                  data-slide-key={slide.key}
+                  data-slide-source="shared"
+                />
+              );
+            })}
+          </div>
+        </>
+      ) : null}
     </section>
   );
 }
@@ -314,58 +363,6 @@ export function WelcomeHero({
 /* --------------------------------------------------------------------------
    Data hooks
    -------------------------------------------------------------------------- */
-
-/** Evaluates slides sequentially after paint (cache hits resolve immediately). */
-function useShowcaseMetrics(
-  slides: ShowcaseSlide[],
-  scenariosReady: boolean,
-  data: AppData,
-  index: DataIndexes,
-): Record<string, ShowcaseMetrics> {
-  const [metricsByKey, setMetricsByKey] = useState<Record<string, ShowcaseMetrics>>({});
-  useEffect(() => {
-    if (!scenariosReady) return undefined;
-    let cancelled = false;
-    const timers: number[] = [];
-    const pending: ShowcaseSlide[] = [];
-    const cached: Record<string, ShowcaseMetrics> = {};
-    for (const slide of slides) {
-      const hit = peekShowcaseMetrics(slide);
-      if (hit) cached[slide.key] = hit;
-      else pending.push(slide);
-    }
-    if (Object.keys(cached).length > 0) {
-      setMetricsByKey((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const [key, value] of Object.entries(cached)) {
-          if (next[key] !== value) {
-            next[key] = value;
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    }
-    let cursor = 0;
-    const step = () => {
-      if (cancelled || cursor >= pending.length) return;
-      const slide = pending[cursor];
-      cursor += 1;
-      const result = evaluateShowcaseSlide(slide, data, index);
-      if (!cancelled && result) {
-        setMetricsByKey((prev) => ({ ...prev, [slide.key]: result }));
-      }
-      if (!cancelled && cursor < pending.length) timers.push(window.setTimeout(step, 0));
-    };
-    if (pending.length > 0) timers.push(window.setTimeout(step, 0));
-    return () => {
-      cancelled = true;
-      for (const timer of timers) window.clearTimeout(timer);
-    };
-  }, [slides, scenariosReady, data, index]);
-  return metricsByKey;
-}
 
 interface CommunityFeedState {
   status: CommunityStatus;
@@ -375,8 +372,8 @@ interface CommunityFeedState {
 /**
  * Approved Shared builds from the Worker feed. Starts after first paint (idle callback),
  * uses the shared IDB response cache inside iruApi, and never blocks or breaks the page:
- * failures resolve to `error`, an empty/disabled feed resolves to `empty`, so the curated
- * fallback stays visible with an honest note until approved Community builds exist.
+ * failures resolve to `error`, an empty/disabled feed resolves to `empty`. These real
+ * approved builds are the only homepage showcase source (no curated fallback).
  */
 function useApprovedCommunity(index: DataIndexes): CommunityFeedState {
   const [live, setLive] = useState<SharedBuildRecord[]>([]);
@@ -438,13 +435,12 @@ function useApprovedCommunity(index: DataIndexes): CommunityFeedState {
    -------------------------------------------------------------------------- */
 
 export interface WelcomeHomeViewProps {
-  slides: ShowcaseSlide[];
+  slides: ApprovedBuildCard[];
+  heroStatus: CommunityStatus;
   activeIndex: number;
   cycle: number;
   paused: boolean;
   reducedMotion: boolean;
-  metrics: ShowcaseMetrics | null;
-  scenariosReady: boolean;
   heroHandlers?: ShowcaseHeroHandlers;
   onPrev?: () => void;
   onNext?: () => void;
@@ -452,21 +448,19 @@ export interface WelcomeHomeViewProps {
   savedBuilds: Build[];
   data: AppData;
   index: DataIndexes;
-  metricsByKey: Record<string, ShowcaseMetrics>;
   daily: DailyFeatured | null;
   catalogue: ExplorerCatalogue;
   moreLike: MoreLikeMatch[];
-  community: ReturnType<typeof communityShowcaseModel>;
+  recommended: ApprovedBuildCard[];
+  community: CommunityModel;
   videos: VideosFeedState;
 }
 
 export function WelcomeHomeView({
-  slides, activeIndex, cycle, paused, reducedMotion, metrics, scenariosReady, heroHandlers,
-  onPrev, onNext, onSelect, savedBuilds, data, index, metricsByKey, daily, catalogue, moreLike, community,
-  videos,
+  slides, heroStatus, activeIndex, cycle, paused, reducedMotion, heroHandlers, onPrev, onNext,
+  onSelect, savedBuilds, data, index, daily, catalogue, moreLike, recommended, community, videos,
 }: WelcomeHomeViewProps) {
-  const dailyMetrics = daily ? metricsByKey[daily.slide.key] ?? null : null;
-  const ambientSlide = slides[0] ?? null;
+  const ambientCard = slides[0] ?? null;
   return (
     <main
       className="welcome-page"
@@ -475,12 +469,11 @@ export function WelcomeHomeView({
     >
       <WelcomeHero
         slides={slides}
+        status={heroStatus}
         activeIndex={activeIndex}
         cycle={cycle}
         paused={paused}
         reducedMotion={reducedMotion}
-        metrics={metrics}
-        scenariosReady={scenariosReady}
         heroHandlers={heroHandlers}
         onPrev={onPrev}
         onNext={onNext}
@@ -492,17 +485,12 @@ export function WelcomeHomeView({
         data={data}
         index={index}
         daily={daily}
-        dailyMetrics={dailyMetrics}
         catalogue={catalogue}
-        ambientSlide={ambientSlide}
+        ambientCard={ambientCard}
         reducedMotion={reducedMotion}
       />
-      <RecommendedDeck slides={slides} />
-      <MoreLikeRail
-        matches={moreLike}
-        metricsByKey={metricsByKey}
-        savedCount={savedBuilds.length}
-      />
+      <RecommendedDeck cards={recommended} />
+      <MoreLikeRail matches={moreLike} savedCount={savedBuilds.length} />
       <CommunityRail model={community} />
       <HomeVideosSection feed={videos} />
       <CodexGallery index={index} reducedMotion={reducedMotion} />
@@ -515,40 +503,36 @@ export function WelcomeHomePage() {
   const { builds } = useBuilds();
   const navigate = useNavigate();
   const location = useLocation();
-  const { ready: scenariosReady } = useEnsureAppDataShards(SCENARIO_SHARDS);
   const reducedMotion = useReducedMotionPref();
 
-  const slides = useMemo(() => curatedShowcaseSlides(data, index), [data, index]);
-  const slidesKey = useMemo(() => slides.map((slide) => slide.key).join('|'), [slides]);
-  const rotation = useShowcaseRotation(slides.length, slidesKey);
-  const activeSlide = slides[rotation.index] ?? slides[0] ?? null;
-  const metricsByKey = useShowcaseMetrics(slides, scenariosReady, data, index);
-  const activeMetrics = activeSlide ? metricsByKey[activeSlide.key] ?? null : null;
-
   const todayKey = localDateKey();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- todayKey (local date) intentionally keys the daily pick
-  const daily = useMemo(() => dailyFeaturedSlide(slides), [slides, todayKey]);
-  const catalogue = useMemo(() => explorerCatalogue(data), [data]);
-
   const seedShared = useMemo(() => sharedBuildsOf(data), [data]);
   const feed = useApprovedCommunity(index);
   const approvedRecords = useMemo(
     () => mergeSharedBuilds(seedShared, feed.live),
     [seedShared, feed.live],
   );
+  const approved = useMemo(
+    () => approvedBuildCards(approvedRecords, index),
+    [approvedRecords, index],
+  );
+  const heroSlides = useMemo(() => approved.slice(0, APPROVED_HERO_LIMIT), [approved]);
+  const recommended = useMemo(() => approved.slice(0, APPROVED_RECOMMENDED_LIMIT), [approved]);
+  const slidesKey = useMemo(() => heroSlides.map((card) => card.key).join('|'), [heroSlides]);
+  const rotation = useShowcaseRotation(heroSlides.length, slidesKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- todayKey (local date) intentionally keys the daily pick
+  const daily = useMemo(() => dailyFeaturedCard(approved), [approved, todayKey]);
+  const catalogue = useMemo(() => explorerCatalogue(data), [data]);
   const community = useMemo(
-    () => communityShowcaseModel({
-      seed: seedShared, live: feed.live, status: feed.status, curated: slides, data, index,
-    }),
-    [seedShared, feed.live, feed.status, slides, data, index],
+    () => communityModelFromCards(approved, feed.status),
+    [approved, feed.status],
   );
   const moreLike = useMemo(
-    () => moreLikeYours({
-      savedBuilds: builds, curated: slides, community: approvedRecords, data, index,
-    }),
-    [builds, slides, approvedRecords, data, index],
+    () => moreLikeYours({ savedBuilds: builds, community: approvedRecords, index }),
+    [builds, approvedRecords, index],
   );
   const videos = useVideosFeed({ defer: true });
+  const heroStatus: CommunityStatus = approved.length > 0 ? 'ready' : feed.status;
 
   // Legacy root deep links (/?shared=<slug>, /?import=1, /?tab=shared|compare|saved|guides) keep working.
   useEffect(() => {
@@ -576,8 +560,8 @@ export function WelcomeHomePage() {
   useEffect(() => {
     if (typeof Image === 'undefined') return undefined;
     const timer = window.setTimeout(() => {
-      for (const slide of slides) {
-        for (const rel of slide.heroSprites) {
+      for (const card of heroSlides) {
+        for (const rel of card.heroSprites) {
           const url = assetUrl(rel);
           if (!url) continue;
           const img = new Image();
@@ -587,17 +571,16 @@ export function WelcomeHomePage() {
       }
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [slides]);
+  }, [heroSlides]);
 
   return (
     <WelcomeHomeView
-      slides={slides}
+      slides={heroSlides}
+      heroStatus={heroStatus}
       activeIndex={rotation.index}
       cycle={rotation.cycle}
       paused={rotation.paused}
       reducedMotion={rotation.reducedMotion || reducedMotion}
-      metrics={activeMetrics}
-      scenariosReady={scenariosReady}
       heroHandlers={rotation.heroHandlers}
       onPrev={rotation.goPrev}
       onNext={rotation.goNext}
@@ -605,13 +588,12 @@ export function WelcomeHomePage() {
       savedBuilds={builds}
       data={data}
       index={index}
-      metricsByKey={metricsByKey}
       daily={daily}
       catalogue={catalogue}
       moreLike={moreLike}
+      recommended={recommended}
       community={community}
       videos={videos}
     />
   );
 }
-

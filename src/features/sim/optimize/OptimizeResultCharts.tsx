@@ -1,5 +1,9 @@
 import type { OptimizerCandidateResultV2, OptimizerResultV2 } from '../../../lib/sim/optimizerTypes';
 import { InfoTip } from '../../../components/InfoTip';
+import {
+  useContextMenu, useContextMenuTrigger, menuItem, type UseContextMenuApi,
+} from '../../../components/ContextMenu';
+import { copyTextToClipboard } from '../../../lib/submissions';
 import { fmtPct, fmtScore, pctDelta } from './optimizeUi';
 
 export interface ScoreAnatomyProps {
@@ -7,6 +11,10 @@ export interface ScoreAnatomyProps {
   view: OptimizerCandidateResultV2;
   rows: OptimizerCandidateResultV2[];
   onSelect: (candidate: OptimizerCandidateResultV2) => void;
+  pins?: Set<string>;
+  onTogglePin?: (sig: string) => void;
+  onSave?: (candidate: OptimizerCandidateResultV2) => void;
+  menuApi?: UseContextMenuApi;
 }
 
 interface LadderRow {
@@ -46,11 +54,68 @@ function ladderRows(rows: OptimizerCandidateResultV2[], view: OptimizerCandidate
   });
 }
 
+function ScoreLadderRow({
+  candidate, accepted, selected, widthPct, delta, menuApi, pins, onSelect, onTogglePin, onSave,
+}: {
+  candidate: OptimizerCandidateResultV2;
+  accepted: boolean;
+  selected: boolean;
+  widthPct: number;
+  delta: string;
+  menuApi: UseContextMenuApi;
+  pins?: Set<string>;
+  onSelect: (candidate: OptimizerCandidateResultV2) => void;
+  onTogglePin?: (sig: string) => void;
+  onSave?: (candidate: OptimizerCandidateResultV2) => void;
+}) {
+  const score = Number.isFinite(candidate.score) ? candidate.score : 0;
+  const pinned = pins?.has(candidate.signature) === true;
+  const trigger = useContextMenuTrigger(menuApi, () => {
+    const items = [
+      menuItem('select-candidate', selected ? `Viewing candidate #${candidate.rank}` : `View candidate #${candidate.rank}`, () => onSelect(candidate), { disabled: selected }),
+      ...(onTogglePin
+        ? [menuItem('toggle-pin', pinned ? `Unpin candidate #${candidate.rank}` : `Pin candidate #${candidate.rank}`, () => onTogglePin(candidate.signature))]
+        : []),
+      ...(onSave
+        ? [menuItem('save-candidate', `Save candidate #${candidate.rank} as new build`, () => onSave(candidate))]
+        : []),
+      menuItem('copy-candidate', 'Copy score summary', () => {
+        void copyTextToClipboard(`#${candidate.rank} ${candidate.label} — score ${fmtScore(score)}`);
+      }),
+    ];
+    return items;
+  });
+  return (
+    <button
+      type="button"
+      className={`opt-ladder-row${accepted ? ' is-accepted' : ' is-alternative'}${selected ? ' is-selected' : ''}`}
+      aria-pressed={selected}
+      aria-label={`${accepted ? 'Accepted result' : 'Alternative'} candidate #${candidate.rank}, score ${fmtScore(score)}${delta ? ` (${delta} vs accepted)` : ''}${selected ? ', currently viewing' : ''}. Show candidate.`}
+      onClick={() => onSelect(candidate)}
+      {...trigger}
+    >
+      <span className="opt-ladder-rank">#{candidate.rank}</span>
+      <span className="opt-ladder-track" aria-hidden="true">
+        <span className="opt-ladder-fill" style={{ width: `${widthPct}%` }} />
+      </span>
+      <span className="opt-ladder-val">
+        <strong>{fmtScore(score)}</strong>
+        {delta && <em>{delta}</em>}
+      </span>
+      <span className="opt-ladder-tag">{selected ? 'Viewing' : accepted ? 'Accepted' : 'Alt'}</span>
+    </button>
+  );
+}
+
 /**
  * Visual result anatomy: real candidate score ladder (accepted best vs alternatives)
  * and the selected candidate's actual weighted objective breakdown.
  */
-export function ScoreAnatomy({ result, view, rows, onSelect }: ScoreAnatomyProps) {
+export function ScoreAnatomy({
+  result, view, rows, onSelect, pins, onTogglePin, onSave, menuApi,
+}: ScoreAnatomyProps) {
+  const localMenu = useContextMenu();
+  const menu = menuApi ?? localMenu;
   const ladder = ladderRows(rows, view);
   const shownCount = ladder.length;
   const totalCount = rows.length;
@@ -96,29 +161,21 @@ export function ScoreAnatomy({ result, view, rows, onSelect }: ScoreAnatomyProps
             </span>
           </div>
           <div className="opt-ladder" role="group" aria-label="Ranked candidates by weighted score">
-            {ladder.map(({ candidate, accepted, selected, widthPct, delta }) => {
-              const score = Number.isFinite(candidate.score) ? candidate.score : 0;
-              return (
-                <button
-                  type="button"
-                  key={`${candidate.rank}-${candidate.signature}`}
-                  className={`opt-ladder-row${accepted ? ' is-accepted' : ' is-alternative'}${selected ? ' is-selected' : ''}`}
-                  aria-pressed={selected}
-                  aria-label={`${accepted ? 'Accepted result' : 'Alternative'} candidate #${candidate.rank}, score ${fmtScore(score)}${delta ? ` (${delta} vs accepted)` : ''}${selected ? ', currently viewing' : ''}. Show candidate.`}
-                  onClick={() => onSelect(candidate)}
-                >
-                  <span className="opt-ladder-rank">#{candidate.rank}</span>
-                  <span className="opt-ladder-track" aria-hidden="true">
-                    <span className="opt-ladder-fill" style={{ width: `${widthPct}%` }} />
-                  </span>
-                  <span className="opt-ladder-val">
-                    <strong>{fmtScore(score)}</strong>
-                    {delta && <em>{delta}</em>}
-                  </span>
-                  <span className="opt-ladder-tag">{selected ? 'Viewing' : accepted ? 'Accepted' : 'Alt'}</span>
-                </button>
-              );
-            })}
+            {ladder.map(({ candidate, accepted, selected, widthPct, delta }) => (
+              <ScoreLadderRow
+                key={`${candidate.rank}-${candidate.signature}`}
+                candidate={candidate}
+                accepted={accepted}
+                selected={selected}
+                widthPct={widthPct}
+                delta={delta}
+                menuApi={menu}
+                pins={pins}
+                onSelect={onSelect}
+                onTogglePin={onTogglePin}
+                onSave={onSave}
+              />
+            ))}
           </div>
           <div className="opt-chart-key">
             <span><i className="is-accepted" aria-hidden="true" />Accepted #1 (best)</span>
@@ -192,6 +249,7 @@ export function ScoreAnatomy({ result, view, rows, onSelect }: ScoreAnatomyProps
         </div>
       </div>
       {result.infeasible ? <p className="opt-anatomy-note">This run was infeasible.</p> : null}
+      {menuApi ? null : localMenu.menu}
     </section>
   );
 }

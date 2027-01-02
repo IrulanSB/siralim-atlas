@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { DataIndexes, PartySlot } from '../../lib/types';
 import {
-  NumbersObservatoryRail, NumbersTickMemory, ObservatoryDial, buildIdentityClass, buildIdentityGoal,
+  NumbersObservatoryRail, NumbersTickMemory, buildIdentityClass, buildIdentityGoal,
   numbersModeLabel, numbersRememberedLabel, numbersStickyStats, type NumbersObservatoryRailProps,
   type NumbersStickyStats,
 } from './numbersSticky';
@@ -19,15 +19,24 @@ const RAIL_PROPS: NumbersObservatoryRailProps = {
   levelLabel: 'Lv 100',
   rdLabel: 'RD 415',
   sprite: { name: 'Asura Bonebreaker', sprite: '/sprites/creatures/asura.png', klass: 'Chaos' },
+  cleared: true,
   turnsLabel: '1 turn',
   enemyHpRemainingPct: 0,
   teamHpRemainingPct: 62.1,
   coveragePct: 97.2,
+  coverageTiers: { exactPct: 90, approxPct: 7.2, unmodeledPct: 2.8, modeledPct: 97.2 },
   metrics: [
     { key: 'damage', label: 'Damage', value: STATS.damage, delta: 'raw 5,520 · 0 overkill', tone: 'gold' },
-    { key: 'turns', label: 'Turns to clear', value: STATS.turns, delta: '1/1 wave · 0% HP left', tone: 'success' },
     { key: 'survivability', label: 'Survivability', value: STATS.survivability, delta: 'took 77,788 · 2 deaths' },
-    { key: 'consistency', label: 'Consistency', value: '0%', delta: 'floor · worst 5,520 dmg', tone: 'danger' },
+    { key: 'consistency', label: 'Consistency', value: '0%', delta: 'floor · worst 5,520', tone: 'danger' },
+    {
+      key: 'range',
+      label: 'Best / worst',
+      value: '4.00k – 8.00k',
+      delta: 'expected 5.52k',
+      tone: 'info',
+      range: { min: 4000, max: 8000, low: 4000, high: 8000, mid: 5520, format: (n) => `${Math.round(n)}` },
+    },
   ],
   scenarioLabel: 'Caustic Reactor — representative pack (RD 415)',
   scenarioDetail: 'Library · RD 415',
@@ -35,10 +44,6 @@ const RAIL_PROPS: NumbersObservatoryRailProps = {
   objectiveLabel: 'Clear PASS',
   objectiveTone: 'pass',
   warnings: ['Proxy enemy stats — approximations.'],
-  facts: [
-    { label: 'Best / worst', value: 'worst 5,520 · best 5,520 dmg' },
-    { label: 'Replay', value: '228 events · 14 approx · 1m 39s' },
-  ],
   modeLabel: 'expected run',
 };
 
@@ -89,8 +94,8 @@ describe('Observatory rail helpers', () => {
   });
 });
 
-describe('Observatory rail markup (right sticky panel, no section nav)', () => {
-  it('renders build identity, radial verdict dial, gauges, scenario tags, remembered chip and facts', () => {
+describe('Observatory rail markup (linear bars, verdict hero, no dial)', () => {
+  it('renders build identity, verdict hero, linear outcome bars, stat rows and scenario tags', () => {
     const html = renderRail();
     expect(html).toContain('numbers-obs-rail');
     expect(html).toContain('data-numbers-rail');
@@ -98,41 +103,78 @@ describe('Observatory rail markup (right sticky panel, no section nav)', () => {
     expect(html).toContain('Hell Knight — Infernal Vanguard');
     expect(html).toContain('data-icon-kind="spec"');
     expect(html).toContain('Simulated');
-    expect(html).toContain('Observatory');
     expect(html).toContain('expected run');
-    // Dial: three ring arcs + center readouts.
-    expect(html).toContain('numbers-obs-dial');
-    expect(html).toContain('numbers-obs-dial-arc is-enemy');
-    expect(html).toContain('numbers-obs-dial-arc is-team');
-    expect(html).toContain('numbers-obs-dial-arc is-coverage');
+    // No circular dial, SVG rings, ring legend, quick-facts wall or native titles.
+    expect(html).not.toContain('numbers-obs-dial');
+    expect(html).not.toContain('numbers-obs-leg');
+    expect(html).not.toContain('numbers-obs-facts');
+    expect(html).not.toContain('numbers-obs-dial-svg');
+    expect(html).not.toContain('stroke-dasharray');
+    expect(html).not.toContain('title="');
+    // Verdict hero: turns + cleared chip + sprite.
+    expect(html).toContain('data-observatory-verdict');
+    expect(html).toContain('numbers-obs-verdict-turns');
     expect(html).toContain('1 turn');
-    expect(html).toContain('enemy HP 0% · team HP 62.1%');
-    // Four metric gauge tiles + scenario tags + facts.
+    expect(html).toContain('numbers-obs-verdict-state is-cleared');
+    expect(html).toContain('>Cleared<');
+    // Full-width enemy HP bar with remaining notch, thin team bar, stacked violet coverage.
+    expect(html).toContain('data-observatory-bar="enemy"');
+    expect(html).toContain('data-observatory-bar="team"');
+    expect(html).toContain('data-observatory-bar="coverage"');
+    expect(html).toContain('numbers-obs-bar-fill" style="width:100%"');
+    expect(html).toContain('numbers-obs-bar-notch" style="left:100%"');
+    expect(html).toContain('role="img" aria-label="Enemy HP removed 100%; 0% remaining"');
+    expect(html).toContain('role="img" aria-label="Team HP remaining 62.1%"');
+    expect(html).toContain('is-exact" style="width:90%"');
+    expect(html).toContain('is-approx" style="width:7.2%"');
+    expect(html).toContain('is-unmodeled" style="width:2.8%"');
+    // Four compact stat rows with right-aligned values + range track.
     expect((html.match(/data-observatory-metric="/g) || []).length).toBe(4);
     expect(html).toContain('data-observatory-metric="damage"');
-    expect(html).toContain('data-observatory-metric="turns"');
     expect(html).toContain('data-observatory-metric="survivability"');
     expect(html).toContain('data-observatory-metric="consistency"');
+    expect(html).toContain('data-observatory-metric="range"');
     expect(html).toContain('5.52k');
     expect(html).toContain('62.1%');
+    expect(html).toContain('4.00k – 8.00k');
+    expect(html).toContain('expected 5.52k');
+    expect(html).toContain('numbers-obs-range-track');
+    expect(html).toContain('left:0%;width:100%');
+    // Scenario tags + objective + warnings.
     expect(html).toContain('Caustic Reactor — representative pack (RD 415)');
     expect(html).toContain('Clear — damage capped at HP');
     expect(html).toContain('Clear PASS');
-    expect(html).toContain('numbers-obs-facts');
-    expect(html).toContain('228 events · 14 approx · 1m 39s');
-    // Raised local-only remembered chip (no Reset button unless a handler is passed).
+    // Remembered chip (no Reset button unless a handler is passed) + short local note.
     expect(html).toContain('data-save-state="empty"');
     expect(html).not.toContain('data-reset-ticks');
-    // No tablist / section navigation / native title tooltips.
+    expect(html).toContain('Local only — not in backups or cloud.');
+    // No tablist / section navigation / anchors.
     expect(html).not.toContain('role="tablist"');
     expect(html).not.toContain('role="tab"');
     expect(html).not.toContain('aria-selected');
-    expect(html).not.toContain('title="');
     expect(html).not.toContain('numbers-jump');
     expect(html).not.toContain('<a ');
   });
 
-  it('shows the Reset ticks helper only when a handler is supplied and renders empty-state copy for empty builds', () => {
+  it('derives Not cleared when cleared is false and clamps bar widths safely', () => {
+    const html = renderRail({
+      cleared: false,
+      turnsLabel: 'Not cleared',
+      enemyHpRemainingPct: 38,
+      teamHpRemainingPct: 140,
+      coveragePct: 50,
+      coverageTiers: null,
+    });
+    expect(html).toContain('Not cleared');
+    expect(html).toContain('numbers-obs-verdict-state is-unclear');
+    expect(html).toContain('numbers-obs-bar-fill" style="width:62%"');
+    expect(html).toContain('numbers-obs-bar-notch" style="left:62%"');
+    expect(html).toContain('numbers-obs-bar-fill" style="width:100%"');
+    expect(html).toContain('is-exact" style="width:50%"');
+    expect(html).toContain('is-unmodeled" style="width:50%"');
+  });
+
+  it('shows Reset ticks only when a handler is supplied and renders empty-state copy', () => {
     const withReset = renderRail({ onResetTicks: () => {} });
     expect(withReset).toContain('data-reset-ticks');
     expect(withReset).toContain('Reset ticks');
@@ -140,20 +182,14 @@ describe('Observatory rail markup (right sticky panel, no section nav)', () => {
     const empty = renderRail({ empty: true });
     expect(empty).toContain('No simulation yet');
     expect(empty).toContain('Simulated');
+    expect(empty).not.toContain('data-observatory-verdict');
     expect(empty).not.toContain('numbers-obs-dial');
     expect(empty).not.toContain('data-observatory-metric');
+    expect(empty).not.toContain('numbers-obs-bar');
     expect(empty).toContain('data-save-state="empty"');
   });
 
-  it('renders the dial with correct arc dash fractions and the tick memory chip in isolation', () => {
-    const dial = renderToStaticMarkup(createElement(ObservatoryDial, {
-      turnsLabel: '1 turn', enemyHpRemainingPct: 0, teamHpRemainingPct: 50, coveragePct: 100, size: 156,
-    }));
-    expect(dial).toContain('numbers-obs-dial');
-    expect(dial).toContain('rotate(-90 78 78)');
-    // Three ring arcs, each with a stroke-dasharray fraction.
-    expect((dial.match(/stroke-dasharray="/g) || []).length).toBe(3);
-    expect((dial.match(/stroke-dasharray="0 0/g) || []).length).toBe(0);
+  it('renders the tick memory chip in isolation without native titles', () => {
     const chip = renderToStaticMarkup(createElement(NumbersTickMemory, { buildId: 'build_x' }));
     expect(chip).toContain('data-numbers-remember');
     expect(chip).toContain('Local-only ticks · not saved yet');

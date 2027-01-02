@@ -585,6 +585,13 @@ export function isMechanicClaim(claim: SourceClaim): boolean {
   return MECHANIC_KINDS.has(claim.kind);
 }
 
+/** True when a claim carries real Game/Wiki evidence (undocumented placeholder claims are excluded publicly). */
+export function isDocumentedClaim(claim: SourceClaim | null | undefined): claim is SourceClaim {
+  if (!claim) return false;
+  const probe = claim.evidence && claim.evidence !== 'none' ? claim.evidence : claim.confidence;
+  return evidenceKind(probe) !== 'unknown';
+}
+
 export function splitSources(claims: readonly SourceClaim[] | null | undefined): {
   primary: SourceClaim[];
   mechanics: SourceClaim[];
@@ -592,6 +599,7 @@ export function splitSources(claims: readonly SourceClaim[] | null | undefined):
   const primary: SourceClaim[] = [];
   const mechanics: SourceClaim[] = [];
   for (const claim of claims ?? []) {
+    if (!isDocumentedClaim(claim)) continue;
     if (isMechanicClaim(claim)) mechanics.push(claim);
     else primary.push(claim);
   }
@@ -627,6 +635,7 @@ export function normalizeCodexClaims(claims: readonly SourceClaim[] | null | und
   const out: SourceClaim[] = [];
   for (const claim of claims ?? []) {
     if (!claim) continue;
+    if (!isDocumentedClaim(claim)) continue;
     const gameOnly = evidenceKind(claim.evidence) === 'game';
     if (gameOnly) hasGameEvidence = true;
     const detail = typeof claim.detail === 'string' ? stripClaimBuildText(claim.detail) : claim.detail;

@@ -3,7 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Clock3, ExternalLink, Pencil, Plus, RefreshCw, Send } from 'lucide-react';
 import { formatDateTime } from '../../lib/format';
 import { useBuildActions, useBuilds } from '../../lib/store';
-import { loadDraftMetaForBuild, saveDraftMetaForBuild } from '../../lib/submissions';
+import {
+  copyTextToClipboard, loadDraftMetaForBuild, saveDraftMetaForBuild, sharedPageUrl,
+} from '../../lib/submissions';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
 import {
   OWNED_SUBMISSION_LIMIT, describeRevisionError, getOwnSubmission, getSubmissionEditLink,
   listOwnSubmissions, metaStateFromSubmissionSource, pickRevisionBase, pickStatusLabel, revisionStatusLabel,
@@ -135,6 +140,36 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
 
   const submissions = list?.submissions ?? [];
   const editingSub = editBusyId ? submissions.find((item) => item.id === editBusyId) : null;
+  const menu = useContextMenu();
+  const cardCtx = useContextMenuDelegation(menu, (target, container) => {
+    if (target.closest('input,textarea,select,label')) return null;
+    const card = target.closest<HTMLElement>('.account-sub-card[data-submission-id]');
+    if (!card || !container.contains(card)) return null;
+    const sub = submissions.find((item) => item.id === card.dataset.submissionId);
+    if (!sub) return null;
+    const items: ContextMenuEntry[] = [];
+    if (sub.status === 'approved' && sub.slug) {
+      items.push(menuItem('sub-open-live', 'Open live page', () => navigate(`/shared/${encodeURIComponent(sub.slug as string)}`)));
+    }
+    const busy = editBusyId !== null;
+    items.push(menuItem(
+      'sub-edit',
+      busy && editBusyId === sub.id ? 'Loading build…' : 'Edit build',
+      () => { void onEdit(sub); },
+      { disabled: busy },
+    ));
+    items.push(menuSeparator('sub-sep-1'));
+    items.push(menuItem('sub-copy-id', 'Copy submission ID', () => { void copyTextToClipboard(sub.id); }));
+    items.push(menuItem('sub-copy-title', 'Copy title', () => { void copyTextToClipboard(sub.title); }));
+    if (sub.slug) {
+      items.push(menuItem('sub-copy-slug', 'Copy slug', () => { void copyTextToClipboard(sub.slug as string); }));
+      items.push(menuItem('sub-copy-link', 'Copy live link', () => { void copyTextToClipboard(sharedPageUrl(sub.slug as string)); }));
+    }
+    if (sub.reviewerNote) {
+      items.push(menuItem('sub-copy-note', 'Copy reviewer note', () => { void copyTextToClipboard(sub.reviewerNote as string); }));
+    }
+    return { label: `Submission actions: ${sub.title}`, anchor: card, items };
+  });
 
   return (
     <section className="obs-panel account-panel account-submissions" id="my-submissions" aria-labelledby="account-submissions-title">
@@ -186,7 +221,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
         </div>
       ) : (
         <>
-          <ul className="account-sub-list" aria-label="My submissions">
+          <ul className="account-sub-list" aria-label="My submissions" {...cardCtx}>
             {submissions.map((sub) => {
               const tone = revisionStatusTone(sub.status);
               const open = sub.openRevision;
@@ -196,7 +231,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
               const linkedId = linkedBuildIds.get(sub.id);
               return (
                 <li key={sub.id} className="account-sub-item">
-                  <article className="account-sub-card" data-submission-id={sub.id} aria-label={sub.title}>
+                  <article className="account-sub-card" data-submission-id={sub.id} aria-label={sub.title} tabIndex={0}>
                     <div className="account-sub-top">
                       <h3 className="account-sub-title">{sub.title}</h3>
                       <span className={`account-sub-chip is-${tone}`}>{pickStatusLabel(sub.status)}</span>
@@ -294,6 +329,7 @@ export function MySubmissionsPanel({ apiBase }: { apiBase: string }) {
           </div>
         </>
       )}
+      {menu.menu}
       {copyPrompt.dialog}
     </section>
   );

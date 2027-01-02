@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, Copy, ExternalLink, RefreshCw, Save, ShieldCheck, WifiOff,
+  AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, Copy, RefreshCw, Save, ShieldCheck, WifiOff,
 } from 'lucide-react';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation,
+} from '../../components/ContextMenu';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import { CreatureSprite } from '../../components/ui';
@@ -58,16 +61,6 @@ export function findApprovedSharedRecord(
     if (candidates.includes(lower) || candidates.includes(stripped)) return rec;
   }
   return null;
-}
-
-function safeHttpsUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  try {
-    const url = new URL(raw.trim());
-    return url.protocol === 'https:' ? url.href : null;
-  } catch {
-    return null;
-  }
 }
 
 interface PartyDetailRow {
@@ -423,12 +416,8 @@ export function SharedBuildPage() {
   const turnOrder = (approved?.turnOrder || detail?.meta.turnOrder || '').trim();
   const macros = (approved?.macros || detail?.meta.macros || '').trim();
   const statPriorities = (approved?.statPriorities || detail?.meta.statPriorities || '').trim();
-  const reviewer = approved?.reviewer || detail?.reviewer || null;
-  const reviewerNote = (approved?.reviewerNote || detail?.reviewerNote || '').trim();
   const approvedDate = approved?.approvedAt || detail?.approvedAt || null;
   const submittedDate = detail?.createdAt || null;
-  const revisionNumber = approved?.publishedRevision ?? detail?.publishedRevision ?? detail?.revision ?? null;
-  const supersedes = (approved?.supersedes ?? detail?.supersedes ?? '').trim();
 
   const tiles = useMemo(() => (approved ? sharedPartyTiles(approved, index) : null), [approved, index]);
 
@@ -501,6 +490,39 @@ export function SharedBuildPage() {
     setRetryNonce((n) => n + 1);
   };
 
+  /* Public build page ContextMenu: copy actions only, no private submission metadata. */
+  const pageMenu = useContextMenu();
+  const pageMenuHandlers = useContextMenuDelegation(pageMenu, (target) => {
+    if (!approved) return null;
+    if (target.closest('input, textarea, select, option, [contenteditable=""], [contenteditable="true"], .turnstile-box')) return null;
+    const rows = buildPartyDetailRows(approved, index);
+    const facts = computeTeamFacts(approved, data, index);
+    const loadoutLines = [
+      title,
+      ...rows.map((row) => {
+        const parts = [
+          `Slot ${row.slot}: ${row.creature.name}`,
+          row.fusionName ? `fused with ${row.fusionName}` : '',
+          row.artifactLine,
+          row.gemLines.length ? `Spell Gems: ${row.gemLines.join('; ')}` : '',
+          row.netherLine ?? '',
+          row.relicLine ?? '',
+        ].filter(Boolean);
+        return parts.join(' · ');
+      }),
+      ...facts.map((fact) => `${fact.label}: ${fact.value}`),
+    ];
+    return {
+      label: title,
+      items: [
+        menuItem('copy-link', 'Copy link', () => { void copyLink(); }),
+        menuItem('copy-name', 'Copy build name', () => { void copyTextToClipboard(title); }),
+        menuSeparator('copy'),
+        menuItem('copy-loadout', 'Copy party loadout', () => { void copyTextToClipboard(loadoutLines.join('\n')); }),
+      ],
+    };
+  });
+
   // ---- Not found / loading (approved and live approved builds only) ----
   if (!approved) {
     const feedLoading = apiBase === null || (!!apiBase && (feedState === 'idle' || feedState === 'loading'));
@@ -543,7 +565,7 @@ export function SharedBuildPage() {
             <AlertTriangle size={18} aria-hidden="true" />
             <div>
               <h1>Build not found</h1>
-              <p>{apiBase ? 'Not an approved shared build.' : 'Not in the bundled shared snapshot.'}</p>
+              <p>{apiBase ? 'Not an approved shared build.' : 'Not in the bundled shared builds.'}</p>
             </div>
             <Link to="/builds?tab=shared" className="btn btn-sm btn-primary">
               <ChevronLeft size={13} aria-hidden="true" /> Shared builds
@@ -554,59 +576,40 @@ export function SharedBuildPage() {
     );
   }
 
-  // ---- Offline/snapshot chip ----
+  // ---- Offline retry (no snapshot provenance labels publicly) ----
   const backendConfigured = !!apiBase;
   const anyNetworkError = backendConfigured && (detailState === 'error' || detailOffline || (votesState === 'error' && !detail?.votes));
   const showOfflineRetry = anyNetworkError || (backendConfigured && detailState === 'not_found' && !!approved);
-  const showSnapshotBadge = !backendConfigured || showOfflineRetry || detailOffline || detailState === 'not_found';
   // Voting is only possible on live approved submissions when the detail call is reachable;
   // once a ballot token exists the Worker skips Turnstile for later votes/reactions.
   const votingEnabled = !!apiBase && !!voteTargetId && detailState === 'ready' && !detailOffline;
   const needsTurnstile = votingEnabled && !!siteKey && ballotLoadedFor === voteTargetId && !ballot?.token;
-  const snapshotChip = (
-    <span className="shared-snapshot-chip-wrap">
-      <span className={`shared-snapshot-chip${showOfflineRetry ? ' is-offline' : ''}`}>
-        {showOfflineRetry ? <WifiOff size={11} aria-hidden="true" /> : <ShieldCheck size={11} aria-hidden="true" />}
-        {showOfflineRetry ? 'Offline snapshot' : 'Snapshot'}
-        <span className="sr-only">
-          {showOfflineRetry
-            ? ' — live backend unreachable; showing the last saved snapshot.'
-            : ' — showing saved snapshot data; live actions are unavailable.'}
-        </span>
-      </span>
-      {showOfflineRetry && (
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost shared-retry-btn"
-          onClick={retry}
-          disabled={detailState === 'loading'}
-          aria-label="Retry loading the latest status and votes"
-        >
-          <RefreshCw size={11} aria-hidden="true" /> {detailState === 'loading' ? 'Retrying…' : 'Retry'}
-        </button>
-      )}
-    </span>
-  );
 
   const partyRows = buildPartyDetailRows(approved, index);
   const teamFacts = computeTeamFacts(approved, data, index);
-  const sourceUrl = safeHttpsUrl(approved.sourceUrl);
-  const plannerUrl = safeHttpsUrl(approved.plannerUrl);
-  const submissionId = detail?.id ?? approved.submissionId ?? '—';
-  // Details & sources only carries record facts not already shown in the hero or side card.
-  const recordFacts: { label: string; value: string }[] = [];
-  if (revisionNumber != null) recordFacts.push({ label: 'Revision', value: `v${revisionNumber}` });
-  if (supersedes) recordFacts.push({ label: 'Supersedes', value: supersedes });
   const shownTiles = tiles ?? [];
 
   return (
-    <div className="shared-page">
+    <div className="shared-page" {...pageMenuHandlers}>
+      {pageMenu.menu}
       <div className="page-wrap shared-wrap">
         <nav className="shared-crumb" aria-label="Breadcrumb">
           <Link to="/builds?tab=shared" className="shared-back-link">
             <ChevronLeft size={13} aria-hidden="true" /> Shared builds
           </Link>
-          {apiBase !== null && showSnapshotBadge && snapshotChip}
+          {apiBase !== null && showOfflineRetry && (
+            <span className="shared-snapshot-chip-wrap">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost shared-retry-btn"
+                onClick={retry}
+                disabled={detailState === 'loading'}
+                aria-label="Retry loading the latest status and votes"
+              >
+                <RefreshCw size={11} aria-hidden="true" /> {detailState === 'loading' ? 'Retrying…' : 'Retry'}
+              </button>
+            </span>
+          )}
         </nav>
 
         <header className="shared-hero obs-panel">
@@ -678,15 +681,7 @@ export function SharedBuildPage() {
           ) : undefined}
         />
 
-        {reviewerNote && (
-          <section className="shared-reviewer-note is-approved" aria-label="Reviewer note">
-            <span className="shared-reviewer-note-cap">Reviewer note{reviewer ? ` · ${reviewer}` : ''}</span>
-            <p>{reviewerNote}</p>
-          </section>
-        )}
-
-        <div className="shared-grid">
-          <main className="shared-main-col">
+        <main className="shared-main-col">
             <section className="shared-card obs-panel shared-party-card" aria-label="Party">
               <div className="shared-card-head">
                 <h2>Party</h2>
@@ -752,8 +747,8 @@ export function SharedBuildPage() {
 
             <details className="shared-details obs-panel">
               <summary>
-                <span>Details &amp; sources</span>
-                <span className="shared-details-hint">Party loadout, team rules, provenance</span>
+                <span>Party loadout &amp; team setup</span>
+                <span className="shared-details-hint">Party loadout, team rules</span>
               </summary>
               <div className="shared-details-body">
                 {partyRows.length > 0 && (
@@ -791,37 +786,6 @@ export function SharedBuildPage() {
                     </dl>
                   </section>
                 )}
-
-                <section className="shared-section">
-                  <h3>Sources</h3>
-                  {(sourceUrl || plannerUrl) ? (
-                    <ul className="preset-origin-links">
-                      {sourceUrl && (
-                        <li>
-                          <a href={sourceUrl} target="_blank" rel="noreferrer noopener">
-                            <ExternalLink size={11} aria-hidden="true" /> Source link
-                          </a>
-                        </li>
-                      )}
-                      {plannerUrl && (
-                        <li>
-                          <a href={plannerUrl} target="_blank" rel="noreferrer noopener">
-                            <ExternalLink size={11} aria-hidden="true" /> Planner link
-                          </a>
-                        </li>
-                      )}
-                    </ul>
-                  ) : (
-                    <p className="lib-detail-prov">No source link.</p>
-                  )}
-                  {recordFacts.length > 0 && (
-                    <dl className="preset-facts shared-facts shared-record-facts">
-                      {recordFacts.map((fact) => (
-                        <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value || '—'}</dd></div>
-                      ))}
-                    </dl>
-                  )}
-                </section>
               </div>
             </details>
             {acqGroups.length > 0 && (
@@ -857,11 +821,11 @@ export function SharedBuildPage() {
                                 {task.prerequisites.length > 0 && (
                                   <p className="shared-acq-meta">Requires: {task.prerequisites.join(' · ')}</p>
                                 )}
-                                <p className="shared-acq-meta">
-                                  Source: {task.sourceSummary.length > 0
-                                    ? task.sourceSummary.map((s) => s.label).join(', ')
-                                    : 'Unknown — no source claim recorded in the snapshot'}
-                                </p>
+                                {task.sourceSummary.some((s) => s.label && s.label !== 'Unknown') && (
+                                  <p className="shared-acq-meta">
+                                    Source: {task.sourceSummary.map((s) => s.label).filter((label) => label && label !== 'Unknown').join(', ')}
+                                  </p>
+                                )}
                               </div>
                             </details>
                           </li>
@@ -872,26 +836,7 @@ export function SharedBuildPage() {
                 </div>
               </section>
             )}
-          </main>
-
-          <aside className="shared-side-col">
-            <section className="shared-card obs-panel shared-status-card" aria-label="Submission details">
-              <div className="shared-card-head">
-                <h2>Submission</h2>
-              </div>
-              <dl className="preset-facts shared-facts">
-                {reviewer && !reviewerNote && <div><dt>Reviewer</dt><dd>{reviewer}</dd></div>}
-                <div><dt>ID</dt><dd className="mono shared-sub-id">{submissionId}</dd></div>
-              </dl>
-              {!canSaveCopy && (
-                <p className="shared-side-note">No readable build to copy.</p>
-              )}
-              {!apiBase && (
-                <p className="shared-side-note">Offline mode — counts come from the bundled snapshot.</p>
-              )}
-            </section>
-          </aside>
-        </div>
+        </main>
       </div>
       {copyPrompt.dialog}
       {notice && (

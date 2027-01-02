@@ -57,8 +57,8 @@ export function SectionIssues({ errors, warnings, label = 'this section' }: { er
 }
 
 /**
- * Visible source pill (Game / Wiki / Game + Wiki / Unknown) that opens its
- * sources in the shared InfoTip dialog on hover, focus and tap.
+ * Visible source pill (Game / Wiki / Game + Wiki) that opens its sources in the
+ * shared InfoTip dialog on hover, focus and tap. Undocumented items render no pill.
  */
 export function SourceChip({
   claims, entries, role, title, subtitle, emptyText, placement = 'top',
@@ -73,6 +73,7 @@ export function SourceChip({
 }) {
   const allClaims = Array.isArray(entries) ? entries.flatMap((entry) => entry.claims ?? []) : (claims ?? []);
   const label = claimsSourceLabel(allClaims);
+  if (label === 'Unknown') return null;
   const subject = title || role || 'item';
   return (
     <InfoTip

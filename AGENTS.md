@@ -28,9 +28,19 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
 
 - **Tooltips:** `InfoTip` only — no native `title` tooltips on UI elements.
 - **Context menus & shortcuts:** use the shared `ContextMenu` primitive (portal, `role=menu`,
-  viewport-clamped, Shift+F10/ContextMenu key, arrows, submenu, Esc restores focus, mobile
-  long-press ~500ms) on roster rows, trait tiles, picker rows, gear rows, box grid and saved
-  builds; no browser context menu there. Keyboard guards live in `src/lib/hotkeys.ts` and
+  viewport-clamped, right-click, Shift+F10/ContextMenu key, arrows, submenu, Esc restores focus,
+  mobile long-press ~500ms) on roster rows, trait tiles, picker rows, gear rows, box grid and saved
+  builds; no browser context menu there. **v5.2.0 adds context menus across the app** (release in
+  progress; v5.1.0 live): Workbench Inspector/BoxInspector rows (relic/card/guild), MacroBuilder,
+  NetherstoneBuilder, PersonalityPicker; Codex rows/detail/DataExplorer/Shared build; Videos cards,
+  watch, series cards/pages + Owner Video series; Welcome/home cards (recent, daily, recommended,
+  community, more-like, Codex tiles); Numbers turn chips/events/lanes/Optimize results/ScoreAnatomy/
+  CandidatePool; Upgrade actions/targets/next-best rows; Compare contenders/pickers/party/scenario
+  tabs+matrix/NextUpgrades/SoloScorecard; Playbook TOC/steps/shopping/sources/party; Acquisition
+  tasks/route cards/shopping/queue/route map/phases/where-to-find; Owner queue/pending edits/detail/
+  revisions; MySubmissions; Submit receipts; Settings snapshots; Account versions/trash;
+  SaveStatusPopover; Riddle rows/results/examples. Native browser menus are preserved on inputs/
+  textareas/selects/NoteField/modals/share/iframe (never hijacked). Keyboard guards live in `src/lib/hotkeys.ts` and
   `src/lib/pickerKeys.ts`: `?` opens the shortcuts overlay (Global, Workbench, Pickers, Lists)
   only when not typing and no dialog/menu/picker is open; Alt+R (`code === "KeyR"` fallback on
   macOS, AltGr/Ctrl+Alt rejected) and single-key Workbench keys ignore typing/dialogs/menus/pickers
@@ -59,8 +69,14 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   those same fields; no Slot Notes/Build Notes tabs or overlay-only notes.
 - **Density/type:** density never increases; 11px is the UI floor, 12px is body text.
 - **Assets:** real game assets only — no fake or generated art for in-game content.
-- **Text honesty:** game text is verbatim; source/estimate labels are exactly
+- **Text honesty & public source cleanup (v5.2.0 rule; release in progress):** game text is
+  verbatim; internal source/estimate labels stay exactly
   `Game`, `Wiki`, `Game+Wiki`, `Unknown`, `Simulated`, `Modeled`, `Proxy` (no "Verified"/"Official").
+  **Public surfaces omit unknown/empty source claims** — hidden `Unknown` labels/badges/claims/
+  sections in `SourceCard`/`SourceChip`/Codex/`DataExplorer` (no fake mapping; neutral "Not
+  documented" only where needed) and `DataExplorer` drops the Unknown filter chip. Acquisition
+  public wording is **"No source recorded" / "No source" / "no-source left"** (replacing Unknown;
+  zero-count hidden; internal ids/data attributes unchanged). Never fabricate sources or labels.
 - **Hosting:** zero-cost Cloudflare/static Pages; **no CI, GitHub Actions, Releases, tags or
   GitHub issues**. Every build/test/deploy runs locally.
 - **Repos:** root-site repo untouched; Worker repo untouched unless explicitly scoped.
@@ -69,92 +85,121 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   `packages[""].version`), `APP_VERSION` in `src/lib/backup.ts` and `public/data/meta.json`
   (`version` only). Run `npm run check:version`. Backup schema stays `BACKUP_VERSION = 1`.
   Never bump a version or deploy unless asked.
-- **Welcome home, Builds landing, shell & removed Tutorial:** `/` is the **Welcome homepage**
-  rebuilt as the **Lean Director's Cut** (v5.1.0 Concept A; app-native tokens + real shell topbar;
-  user-approved animation exception, reduced-motion safe, real game assets only — no fake/generated
-  game art): section order stays **Hero** (curated-only 5-slide Director's Cut portal, unchanged: 7
-  real sprites, 3 atlas FX canvases — spell + relic + creature, aurora/embers/motes, cinema-sweep
-  swap, icon-only dots/arrows with **no hero text labels or source chip**, 6.6s auto-advance pausing
-  on hover, keyboard `:focus-visible` and hidden tab; reduced motion renders static with working
-  controls; CTA **Open build** → `/showcase/:slug`) → **FilmBand** (sprite film band, unchanged) →
-  **Your Atlas** (`#your-atlas`) → **Recommended** (`#recommended`) → **More like yours**
-  (`#more-like`, saved-only spec>class>theme matches, hidden at 0 saves) → **Community builds**
-  (`#community`) → **Videos** (`#videos`) → **Codex** (`#codex`). Quiet plain headings **Your Atlas /
-  Recommended / Community builds / Videos / Codex** — no `/` kickers, no editorial subtitles, and no
-  "in motion"/"constellation"/"Explore"/"Open realms"/"Explore specs" copy. **Your Atlas** compact:
-  Continue/Start card (relic FX; New build + Import), Daily featured by local date, Explorer 5/5
-  classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios + Next unlock, quick links New
-  build → `/builds?new=1`, Import → `/builds?import=1`, Codex, Shared → `/builds?tab=shared`; Recent
-  builds shown when saved (inline "Recent builds · none yet" at zero); **no Atlas totals panel**.
-  **Recommended** compact rail (sprite/name/class · spec/`Simulated` chip; whole card links
-  `#/showcase/:slug`; no taglines/sim metrics/Open build text; "All builds →"). **Community builds**
-  full-width: approved Shared cards via idle live fetch + dashed **"Share yours / Submit a build →"**
-  tile `[data-community-share]` linking `#/builds?tab=shared`; honest `Curated fallback` badges/note
-  only on fallback (curated fallback row retained on fallback). **Videos** section (heading "Videos"
-  + "All videos →", no curator foot line; see the Community videos rule below). **Codex** gallery
-  simplified: plain "Codex" + "Open Codex →"; panels `[data-codex-panel]` — Classes (5 tiles, no
-  per-card Explore), Specializations (`All 43`), Spells + Relics side-by-side, Creatures, Realms,
-  Statuses — same real entries/counts (5 classes, 10 specs, 4 spell FX, 6 creatures, 8 realms, 6
-  relics, 8 statuses) with real `#/codex?entry=…` links and real icons/sprites; no editorial copy.
-  `/showcase/:slug` is a read-only build sheet with **Copy to my builds**; `/builds?new=1`
-  one-shot handler creates one blank build and replace-navigates to the Workbench (reload/back never
-  duplicate); zero-saved state uses the welcome card; no build-JSON export. `/builds` remains the
-  Builds landing and Builds nav is active only there; `/shared` redirects to `/builds?tab=shared`;
-  `/tutorial` and legacy `/guides/*` redirect to `/builds`; `#/videos` hub and
-  `#/videos/watch/:videoId` watch page (lazy routes, since v5.0.0; live; v5.1.0 hub/watch updates);
-  unknown routes redirect to `/`; no Home nav link; legacy `/?tab=…`, `/?shared=`, `/?import=1`
-  redirects kept. Topbar/nav/footer are unchanged by Community videos (no Videos nav item; reached
-  from the homepage + hash routes). Topbar is 36px icon-only
-  with InfoTips/aria labels: left brand → `/` (`aria-label="Siralim Atlas — Home"`) → Builds → Codex
-  → Search (pure icon, no Ctrl K keycap; aria/InfoTip keep the shortcut) → Riddle (`Alt+R`); right
-  **Saved chip → Shortcuts (`?`) → Account → Settings** (no Jobs; one topbar Saved chip, no duplicate
-  `.wb-saved`; the Saved chip is the approved exception — icon-only at all widths, 28px desktop /
-  40px mobile, **6px state-colored corner dot**, Saved/Saving spin/Journal 1/Not saved state colors,
-  **no visible label**, status text in aria-label `… Open save status details.` + InfoTip; click
-  opens the save-status dialog popover — see the Storage Health/Save chip rule below, no longer
-  navigation to Settings; `TopbarIcon` standardized lucide 16px/18px stroke 1.75, 28/40px hit boxes);
-  no snapshot pill or word labels. Mobile bottom nav is icon-only Builds/Codex; footer is **GitHub +
-  Owner only** (no Changelog/Wiki, tagline, disclaimer or snapshot line). **Tutorial stays removed**
-  (no route/page/links/media/scripts/tests; `/tutorial` redirects to `/builds`). This rulebook and
-  docs must not mention tutorial verification or media as current.
-- **Community videos (v5.0.0 release, 2027-01-01; live; v5.1.0 homepage/hub refinements live):**
+- **Welcome home, Builds landing, shell & removed Tutorial (v5.2.0 rule; release in progress —
+  v5.1.0 remains live until release):** `/` is the **Welcome homepage** (app-native tokens + real
+  shell topbar; reduced-motion safe, real game assets only — no fake/generated game art). Section
+  order stays **Hero** → **FilmBand** (sprite film band, unchanged) → **Your Atlas** (`#your-atlas`)
+  → **Recommended** (`#recommended`) → **More like yours** (`#more-like`) → **Community builds**
+  (`#community`) → **Videos** (`#videos`) → **Codex** (`#codex`). **Homepage uses real approved
+  Shared builds only** — curated showcase builds, Simulated showcase metrics and curated fallback
+  are removed from the homepage. **Hero** is a real-build portal: up to 5 newest approved Shared
+  builds as slides with derived real sprites/FX (aurora/embers/motes, cinema-sweep swap, **no hero
+  text labels or source chip**), 6.6s auto-advance only when >1 slide, pausing on hover/keyboard
+  `:focus-visible`/hidden tab, reduced motion static with working controls, icon-only dots/arrows
+  only when >1 slide, CTA **Open build** → `/shared/:slug`. **0 approved builds:** honest brand
+  portal with real assets, no fake build or metrics, CTAs **Submit a build** → `/builds?tab=shared`
+  and **New build** → `/builds?new=1`; Daily/Recommended/More-like hidden. **1 approved:** single
+  static hero/card (no dots/arrows/autoplay). **Multiple:** hero up to 5, Recommended up to 6,
+  Community up to 4 + Share yours tile; Daily featured is a deterministic local-date pick among
+  approved builds; More like yours matches saved builds against approved only
+  (spec>class>theme incl. tags/description/buildName; hidden at 0 saves or 0 matches); Community
+  builds is approved-only with honest loading/error/empty states + dashed **"Share yours / Submit a
+  build →"** tile `[data-community-share]` → `#/builds?tab=shared` (no curated fallback). All
+  approved home cards link `#/shared/:slug`; homepage cards have ContextMenus. **Your Atlas**
+  remains compact: Continue/Start card (relic FX; New build + Import), Daily featured (approved
+  pick), Explorer 5/5 classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios + Next
+  unlock, quick links New build → `/builds?new=1`, Import → `/builds?import=1`, Codex, Shared →
+  `/builds?tab=shared`; Recent builds shown when saved (inline "Recent builds · none yet" at zero);
+  **no Atlas totals panel**. **Recommended** compact rail (sprite/name/class · spec; whole card
+  links `#/shared/:slug`; no taglines/sim metrics/Open build text; "All builds →"). Quiet plain
+  headings **Your Atlas / Recommended / Community builds / Videos / Codex** — no `/` kickers, no
+  editorial subtitles, and no "in motion"/"constellation"/"Explore"/"Open realms"/"Explore specs"
+  copy. **Videos** section (heading "Videos" + "All videos →", no curator foot line; see the
+  Community videos rule below). **Codex gallery** keeps plain "Codex" + "Open Codex →" and the
+  **colorful look restored**: panels `[data-codex-panel]` in the same order/counts/real
+  `#/codex?entry=…` links — Classes (5 tiles, no per-card Explore), Specializations (`All 43`),
+  Spells + Relics side-by-side, Creatures, Realms, Statuses — with class-gradient tiles, class bars
+  and large glowing sprites, 46px radial FX orbs / 40px canvases, creature sprite wells + Class ·
+  Family, emblem wells and tinted panel accents; editorial copy stays banned; 390px/11px/real-assets
+  rules hold. `/showcase/:slug` + `curatedShowcase` remain **for legacy direct links only** (read-
+  only build sheet with **Copy to my builds**); `/builds?new=1` one-shot handler creates one blank
+  build and replace-navigates to the Workbench (reload/back never duplicate); zero-saved state uses
+  the welcome card; no build-JSON export. `/builds` remains the Builds landing and Builds nav is
+  active only there; `/shared` redirects to `/builds?tab=shared`; `/tutorial` and legacy `/guides/*`
+  redirect to `/builds`; lazy `#/videos` hub, `#/videos/watch/:videoId` watch page and (v5.2.0)
+  `#/videos/series/:playlistId` series page; unknown routes redirect to `/`; no Home nav link;
+  legacy `/?tab=…`, `/?shared=`, `/?import=1` redirects kept. Topbar/nav/footer are unchanged by
+  Community videos (no Videos nav item; reached from the homepage + hash routes). Topbar is 36px
+  icon-only with InfoTips/aria labels: left brand → `/` (`aria-label="Siralim Atlas — Home"`) →
+  Builds → Codex → Search (pure icon, no Ctrl K keycap; aria/InfoTip keep the shortcut) → Riddle
+  (`Alt+R`); right **Saved chip → Shortcuts (`?`) → Account → Settings** (no Jobs; one topbar Saved
+  chip, no duplicate `.wb-saved`; the Saved chip is the approved exception — icon-only at all
+  widths, 28px desktop / 40px mobile, **6px state-colored corner dot**, Saved/Saving spin/Journal 1/
+  Not saved state colors, **no visible label**, status text in aria-label `… Open save status
+  details.` + InfoTip; click opens the save-status dialog popover — see the Storage Health/Save chip
+  rule below, no longer navigation to Settings; `TopbarIcon` standardized lucide 16px/18px stroke
+  1.75, 28/40px hit boxes); no snapshot pill or word labels. Mobile bottom nav is icon-only
+  Builds/Codex; footer is **GitHub + Owner only** (no Changelog/Wiki, tagline, disclaimer or
+  snapshot line). **Tutorial stays removed** (no route/page/links/media/scripts/tests; `/tutorial`
+  redirects to `/builds`). This rulebook and docs must not mention tutorial verification or media
+  as current.
+- **Community videos (v5.0.0 release, 2027-01-01; v5.1.0 homepage/hub refinements; v5.2.0 adds
+  series/playlists + rotating Featured — release in progress, v5.1.0 remains live):**
   **YouTube only, Siralim Ultimate only, any Siralim community creator, owner-curated only** (no
   public posting form). Five categories in order **Guides, Builds & Combos, Runs & Boss Fights, News &
-  Trailers, Community**. Surfaces: homepage **Videos** section between **Community builds** and
-  **Codex gallery** (heading "Videos" + "All videos →" with no curator foot line; **Featured = newest
-  added** — `addedAt` desc, `recordedOn` tie-break; all **5 category shelves** in canonical order with
-  **no descriptions**; featured excluded from its category shelf; empty shelf shows muted "No videos
-  in this category yet."; compact cards; hidden/deferred fetch; honest empty state; explicit
-  `Curated fallback` badge/note only when using the static fallback); `#/videos` hub (heading/featured
-  newest-added, no category descriptions, featured excluded from shelves, counted All/category chips
-  with `?category=` links, fallback/loading/error/empty states, inline play); `#/videos/watch/:videoId`
-  watch page (unchanged except no category descriptions: inline click-to-play player, title,
-  category badge, creator link, recorded date/duration, description, class/spec tags, Open on
-  YouTube, signed-in **Flag** form — reasons outdated/wrong-metadata/broken-link/other + optional
-  note; signed-out disabled + InfoTip; related same-category). Lazy routes; unknown routes still
-  redirect to `/`; **no topbar/nav/footer changes** (homepage + hash routes only). Cards use real
-  YouTube thumbnails (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`) with an `onError` obsidian play
-  placeholder, duration + category chip, title link to the watch page (no description, no "Watch
-  page →" link), creator + recorded date, `Featured` chip `[data-video-featured-chip]` on the
-  featured card, and click-to-play swapping to
-  `https://www.youtube-nocookie.com/embed/<id>?autoplay=1&rel=0` **only after click** (no iframe/
-  autoplay on load, no native titles). The official Thylacine Studios trailer is badged **Official**
-  on cards/watch. **Live-empty semantics:** `fetchLiveVideos` returns `[]` for a successful empty
-  list (null only on error/invalid) and `fetchVideosWithFallback` returns `{videos: [], source:
-  'live'}` for live-empty (never resurrects the static fallback); fallback only on error/null; live
-  `/v1/videos` no-store picks up newly added owner videos on reload and a newly added video becomes
-  Featured. In-app Owner console `#/owner` has a
-  **Videos** tab (list with flags, create via YouTube URL with server oEmbed autofill, edit, delete
-  confirm, resolve flags; API accepts `youtubeUrl`/`url`/`youtubeId`; PATCH null/[] clears fields).
-  Static fallback `public/data/videos.json` seeds **18 approved real Siralim Ultimate videos** (12
-  recommended + 6 alternates verified 2027-01-01; Guides 3, Builds & Combos 4, Runs & Boss Fights 4,
-  News & Trailers 3, Community 4; 17 community channels + 1 official Thylacine Studios trailer;
-  Sisyphus Reborn appears twice — Runs + News) — **not indexed record data** (counts stay 6,609
-  records / 1,003 scenarios). Worker (live `437f324`, version `36027a1d-f3aa-4445-913f-d7eba568efa4`; previous v5.0.0 Worker `3b951e37`, version `064fe230-75bb-4d4a-83d5-fc4fbad87266`): `ATLAS_DB` migrations `0004_videos.sql` (`videos`
+  Trailers, Community**. **v5.2.0 Featured rotation:** `featuredVideo(videos, now=Date.now())` is
+  deterministic daily — pool sorted by id asc, FNV-1a over UTC `YYYY-MM-DD`; stable all day and
+  rotates daily; **videos only** (series are not eligible); Official stays in the pool with its
+  badge; `Featured` chip `[data-video-featured-chip]` only on the featured card; watch page
+  unchanged; live-empty → `null`. Both homepage and hub use it (replaces "newest added"). **Series/
+  playlists (v5.2.0):** `CommunityVideoSeries` model/parsers + feed `{videos, series, source}`
+  (live success used as-is; live-empty stays empty; fallback only on error/invalid; old Worker
+  missing `series` → `[]`); `SeriesCard` shows real thumbnail + `Playlist` / `N videos` / category
+  chips; hub has a **Series** shelf directly **after Featured and above the category shelves**
+  (hidden when empty; video counts/chips exclude series); lazy route
+  `#/videos/series/:playlistId` is click-to-play
+  (`youtube-nocookie.com/embed/videoseries?list=<id>&autoplay=1&rel=0` only after click), **Open on
+  YouTube**, related same-category videos, loading/error/not-found states. Homepage **Videos**
+  section (heading "Videos" + "All videos →", no curator foot line, between Community builds and
+  Codex gallery) has **Featured**, then **Series** shelf directly under Featured and above the
+  category shelves, then all **5 category shelves** in canonical order with **no descriptions**;
+  featured excluded from its category shelf; empty shelf shows muted "No videos in this category
+  yet."; compact cards; hidden/deferred fetch; honest empty state; explicit `Curated fallback`
+  badge/note only when using the static fallback. `#/videos` hub: heading/rotating Featured, no
+  category descriptions, featured excluded from shelves, Series shelf after Featured, counted
+  All/category chips (`?category=` links, counts exclude series), SeriesCard shelf, fallback/
+  loading/error/empty states, inline play. `#/videos/watch/:videoId` watch page: inline
+  click-to-play player, title, category badge, creator link, recorded date/duration, description,
+  class/spec tags, Open on YouTube, signed-in **Flag** form (reasons outdated/wrong-metadata/
+  broken-link/other + optional note; signed-out disabled + InfoTip), related same-category. Lazy
+  routes; unknown routes still redirect to `/`; **no topbar/nav/footer changes** (homepage + hash
+  routes only). Cards use real YouTube thumbnails (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`)
+  with an `onError` obsidian play placeholder, duration + category chip, title link to the watch
+  page (no description, no "Watch page →" link), creator + recorded date, and click-to-play
+  swapping to `https://www.youtube-nocookie.com/embed/<id>?autoplay=1&rel=0` **only after click**
+  (no iframe/autoplay on load, no native titles). The official Thylacine Studios trailer is badged
+  **Official** on cards/watch. **Live-empty semantics:** `fetchLiveVideos` returns `[]` for a
+  successful empty list (null only on error/invalid) and `fetchVideosWithFallback` returns
+  `{videos: [], series: [], source: 'live'}` for live-empty (never resurrects the static fallback);
+  fallback only on error/null; live `/v1/videos` no-store picks up newly added owner videos on
+  reload. In-app Owner console `#/owner` **Videos** tab has the video list with flags (create via
+  YouTube URL with server oEmbed autofill, edit, delete confirm, resolve flags; API accepts
+  `youtubeUrl`/`url`/`youtubeId`; PATCH null/[] clears fields) and a **Video series** section
+  (list/add/edit/delete, playlist URL autofill hints, validation). Context menus on video/series
+  cards, watch page and series page. Static fallback `public/data/videos.json` (version 1) keeps the
+  **18 approved real Siralim Ultimate videos** (12 recommended + 6 alternates verified 2027-01-01;
+  Guides 3, Builds & Combos 4, Runs & Boss Fights 4, News & Trailers 3, Community 4; 17 community
+  channels + 1 official Thylacine Studios trailer; Sisyphus Reborn appears twice — Runs + News) and
+  gains top-level `series` with the Sisyphus Reborn playlist row (`PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ`,
+  title "Siralim Ultimate (from Realm Depth 415 onwards)", category runs, videoCount 663,
+  thumbnailVideoId `zp7FOENlm0g`) — **not indexed record data** (counts stay 6,609 records / 1,003
+  scenarios). **Worker (v5.2.0 changes uncommitted until release):** existing live Worker is
+  `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4` (previous v5.0.0 Worker `3b951e37` /
+  `064fe230-75bb-4d4a-83d5-fc4fbad87266`) with `ATLAS_DB` migrations `0004_videos.sql` (`videos`
   id = 11-char YouTube ID PK, title, creator, creator_url, description, category CHECK
   guides/builds/runs/news/community, duration_seconds, recorded_on, tags JSON, created_at, updated_at;
   `video_flags` UNIQUE(video_id, account_id)) + `0005_seed_videos.sql` (idempotent INSERT OR IGNORE
-  of the 18); public `GET /v1/videos` (KV-cached, invalidated on admin writes; sorted `recorded_on
+  of the 18), public `GET /v1/videos` (KV-cached, invalidated on admin writes; sorted `recorded_on
   DESC` nulls last, `created_at DESC`; camelCase fields + additive generatedAt/cached/stale/
   ttlSeconds), `POST /v1/videos/:id/flag` (signed-in bearer, reasons outdated/wrong-metadata/
   broken-link/other, optional note, one flag/account/video upsert, rate limits 10/10 min + 40/day per
@@ -162,23 +207,35 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Bearer/`X-Admin-Token`, no-store) `GET/POST /v1/admin/videos`, `PATCH/DELETE
   /v1/admin/videos/:id`, `DELETE /v1/admin/video-flags/:flagId`; limits title 200, creator 100,
   description 2000, tags ≤12×32, note ≤500, duration 0–86400, recordedOn strict YYYY-MM-DD.
-  `BACKUP_DB` stays cloud-backup-only. Remote D1 migrations are APPLIED (`ATLAS_DB`
-  `0004_videos.sql` + `0005_seed_videos.sql`: `videos` 18 rows, no pending migrations; `BACKUP_DB`
-  `0002_backup_dedupe.sql`: `backup_builds.content_hash` present) and the Worker is LIVE
-  (`437f324`, version `36027a1d-f3aa-4445-913f-d7eba568efa4`, bindings `IRU_KV`/`ATLAS_DB`/
-  `BACKUP_DB` intact, cron preserved, no D1 migration applied/needed; `/health` 200 `turnstileRequired:true`,
-  `/v1/videos` 200 with 18 videos newest-first, `/v1/admin/videos` and
-  `/v1/videos/:id/flag` 401 without credentials). Frontend 5.0.0 is the **previous live** release
-  (released 2027-01-01; `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit
-  `ff67c9d`, verification `caddfd7`, bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0;
-  locally gated and smoke-tested 30/30 in 534.1 s, read-only live smoke 30/30 in 552.0 s, zero
-  console/script errors). **v5.1.0 release (2027-01-01; live — two-repo release: Worker redeployed
-  first as `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4` with content-filter numeric
-  hardening + 8s Turnstile siteverify timeout, no D1 migration; then frontend `gh-pages`
-  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` / bundle `assets/index-DK0ldGbw.js`, main release
-  commit `442a5c1`, live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in 556.6 s
-  with zero console/script errors)** refreshes the homepage Videos section/hub/cards with the
-  live-empty semantics above and ships the Submit/Turnstile token-reset fix.
+  **v5.2.0 Worker additions (release order: apply D1 migrations `0006_video_series.sql` +
+  `0007_seed_video_series.sql` → deploy Worker → deploy frontend):** `0006_video_series.sql`
+  (`video_series` table) + `0007_seed_video_series.sql` (INSERT OR IGNORE Sisyphus Reborn playlist
+  `PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ`, title "Siralim Ultimate (from Realm Depth 415 onwards)",
+  creator "Sisyphus Reborn", creatorUrl `https://www.youtube.com/@aiqtidar`, category runs,
+  videoCount 663, thumbnailVideoId `zp7FOENlm0g`); public `GET /v1/videos` additively returns
+  `series` array (same KV envelope bumped v1→v2; old cache backfilled / as `[]` tolerant), sorted
+  `created_at DESC, id DESC`; admin `GET/POST /v1/admin/video-series` and
+  `PATCH/DELETE /v1/admin/video-series/:id` (ADMIN_TOKEN; playlist ID parsing from
+  `playlist?v`/`watch?list`/`embed`/`videoseries`/`youtu.be`/bare; oEmbed playlist autofill when
+  title/creator missing; validation title 200, creator 100, creatorUrl ≤500 http(s), description
+  ≤2000, category 5 enum, videoCount int 0..100000 nullable, thumbnailVideoId 11-char nullable;
+  PATCH null/'' clears optional; DELETE returns `{ok:true}`; invalidates videos cache). Worker local
+  tests **290/290 across 10 files** + typecheck (v5.2.0 uncommitted). Remote D1 migrations applied
+  currently: `ATLAS_DB` `0004_videos.sql` + `0005_seed_videos.sql` (`videos` 18 rows) and `BACKUP_DB`
+  `0002_backup_dedupe.sql`; `0006`/`0007` stay **pending until v5.2.0 release** (TODO(release):
+  applied + Worker commit/version + live `/v1/videos` series). Live Worker stays `437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4` until release (bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB`
+  intact, cron preserved, `/health` 200 `turnstileRequired:true`, `/v1/videos` 200 with 18 videos
+  newest-first, admin/flag 401 without credentials). **Current live frontend is v5.1.0** (2027-01-01
+  two-repo release: Worker redeployed first as `437f324` with content-filter numeric hardening + 8s
+  Turnstile siteverify timeout, no D1 migration; then frontend `gh-pages`
+  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` / bundle `assets/index-DK0ldGbw.js`, main release commit
+  `442a5c1`, live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in 556.6 s with zero
+  console/script errors); v5.2.0 is **not live yet** — TODO(release): v5.2.0 gh-pages commit/bundle,
+  live smoke result/time, final live v5.2.0 status. Previous live frontend v5.0.0 (`gh-pages`
+  `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit `ff67c9d` + verification `caddfd7`,
+  bundle `assets/index-Xr2p2_kN.js`, live `meta.json` 5.0.0; local smoke 30/30 in 534.1 s, live smoke
+  30/30 in 552.0 s) stays history. `BACKUP_DB` stays cloud-backup-only.
 - **Submit/Turnstile (v5.1.0 locked behavior):** Turnstile tokens are single-use; the token is
   cleared and `turnstileReset` bumped after **every** submit attempt outcome (any `!res.ok` —
   content/duplicate/validation/rate-limit/Turnstile — thrown network catch, and success; supersedes
@@ -319,9 +376,10 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   limits are fixed and never close to limits or pay. The v4.8 frontend requires **Worker ≥ a802b02
   with `BACKUP_DB`** (production `database_id` bound in `wrangler.toml` by `48caed1`,
   `migrations_backup/0001_cloud_backup.sql` applied remote, Worker deployed BEFORE frontend). Live:
-  previous live frontend v5.0.0 (`gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, bundle
-  `assets/index-Xr2p2_kN.js`, released 2027-01-01; previous v4.13.0 was `d656aaa` /
-  `assets/index-Dv8QAEc2.js`) + Worker `437f324`
+  current live frontend v5.1.0 (`gh-pages` `ef4bbf746f00f4462cf3d64e825bc3190f1a9327`, main release
+  commit `442a5c1`, bundle `assets/index-DK0ldGbw.js`, released 2027-01-01; previous live v5.0.0
+  `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, bundle `assets/index-Xr2p2_kN.js`; previous
+  v4.13.0 was `d656aaa` / `assets/index-Dv8QAEc2.js`) + Worker `437f324`
   (version `36027a1d-f3aa-4445-913f-d7eba568efa4`, deployed 2027-01-01; previous v5.0.0 Worker
   `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`; `a802b02`/`48caed1`,
   version `c5fc760b-0b71-4cff-9bea-c04a261fa7c6`, was the Worker for frontend-only v4.9.0–v4.13.0).
@@ -367,6 +425,20 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   previously the v5.0.0 Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266`) is live;
   the v5.0.0 frontend deployed after it on 2027-01-01 (v5.1.0 Worker redeploy applied no D1
   migration); `BACKUP_DB` stays cloud-backup-only.
+- **Data safety & automatic cloud sync (v5.2.0 rule; release in progress — v5.1.0 live):**
+  "1 change pending" means pending **cloud backup** — local builds are already saved instantly via
+  journal + IndexedDB. Auto-push backoff retries are no longer cancelled by retryable pull/sync
+  errors (cancelled only by pause/quota/auth); `lastPullAt` advances only on success; online clears
+  retryable errors; boot anchors missing `dirtySince`/`lastEditAt` from the newest pending build's
+  `updatedAt` (clamped) so reload pushes immediately when due; sync-applied remote changes no
+  longer reset dirty anchors. Failed-hash changed builds are excluded from pending and surfaced as
+  **"not backed up"** (no repeated sync calls). An **empty-library auto-delete guard** skips mass
+  deletes when the local list is empty (reported honestly; deleting the very last local build never
+  auto-deletes the cloud copy). `saveCloudSyncState` failure surfaces as a warning; pending copy is
+  **"Backs up automatically in N min/now"** (never "use Sync now"). Storage Health matches
+  Account/Save popover (pending/retrying/not backed up/guarded counts); multi-tab re-reads fresh
+  local builds inside the lock; context menus on Settings snapshots, Account versions/trash and
+  SaveStatusPopover. Limits, cadence and Worker endpoints below are unchanged.
 - **Workbench visual boxes, notes, actions, scoped peeks & sources:** Workbench has no party-roster
   header bar/footer, no slot-row header, no group headings and no box title bars. The right dock has
   exactly three tabs **Inspector · Advisor · Checks** (no Sources tab; no open-sources plumbing/buttons).
@@ -457,16 +529,22 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   left creature block = full slot summary; Innate tile = primary creature card; Fused tile =
   fusion partner stats + fused trait only; Artifact tile = artifact + artifact trait only;
   pickers show scoped row peeks. Acquisition sources live on all entity tooltips via the shared
-  `SourcesBlock` (`src/components/SourceCard.tsx`: aggregate `Game`/`Wiki`/`Game+Wiki`/`Unknown`
-  chip + count + grouped role/title/subtitle/all claim fields, compact scrollable) rendered in
+  `SourcesBlock` (`src/components/SourceCard.tsx`: aggregate source chip + count + grouped
+  role/title/subtitle/all claim fields, compact scrollable; documented `Game`/`Wiki`/`Game+Wiki`
+  only publicly) rendered in
   `.wb-peek-sources` (full = all slot entries; innate = creature + trait-innate; fused = fusion +
   trait-fused; artifact = stat-*/trick-*/artifact-trait/artifact-spell only; Nether sources only
   while enabled; no cross-scope leakage), picker hover peeks + pinned preview bands +
   `PreviewTrait` dialogs (`PickerItem.claims` on all builders), and `SourceChip` InfoTip dialog
   popovers (`.wb-source-tip-pop`; `.source-block-group` when grouped) in Inspector trait rows,
   slot gear-line chip and Gem/Artifact/Nether editors. `claimsSourceLabel` lives in
-  `src/lib/sourceLabels.ts` (re-exported from `workbench/sources.ts`); empty claims always show
-  honest `Unknown` + “No sources recorded for this item.”. Spell Gem properties use the inline
+  `src/lib/sourceLabels.ts` (re-exported from `workbench/sources.ts`); **v5.2.0 public cleanup:**
+  `Unknown` labels/badges/claims/sections are hidden on public `SourceCard`/`SourceChip`/Codex/
+  `DataExplorer` (no fake mapping; neutral "Not documented" only where needed); empty claims render
+  no public unknown block. Acquisition public wording is “No source recorded” / “No source” /
+  “no-source left” (replacing Unknown; zero-count hidden; internal ids/data attributes unchanged).
+  Internal honesty vocabulary (`Game`, `Wiki`, `Game+Wiki`, `Unknown`, `Simulated`, `Modeled`,
+  `Proxy`) stays intact. Spell Gem properties use the inline
   searchable family-grouped combobox (multi-add, dupes/capacity disabled, verbatim effects, one
   Undo per pick). Lean copy stays lean: no reintroduced helper paragraphs/status strips. Stat/math
   explanations live in Codex (Fusion glossary rounded-down rule + Formulas `fusion-base-stats`);
@@ -488,42 +566,47 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   restart cleanly and timers/frames clean up on unmount. `prefers-reduced-motion: reduce` skips
   hooks/timers in JS and forces end states instantly in CSS. Single-step Undo, `Alt+Arrow` swap
   and drag/drop stay unchanged.
-- **Numbers Observatory Rail (`6c524b7`):** Numbers is **one continuous page with NO section
-  navigation**: no jump rail, scrollspy, tab strip/tablist/`aria-selected`/`SegmentedTabs`, no
-  presets and **no native `<select>` on the page** (shared dialogs `CandidatePoolModal` /
-  `ScenarioPickerModal` keep their own internal tablist/select only while opened). Eight sections
-  in flow order: **Overview → Timeline → Breakdown → Advisor → Coverage → Log → Optimize → Upgrade**
-  (`[data-numbers-section]`; ids `numbers-overview`, `numbers-panel-replay`,
-  `numbers-panel-breakdown`, `numbers-panel-advisor`, `numbers-panel-coverage`, `numbers-panel-log`,
-  `numbers-panel-optimize`, `numbers-panel-upgrade`). Layout is a main column (`.numbers-obs-main`)
-  + sticky right **Observatory rail** (`.numbers-obs-rail[data-numbers-rail]`, 300px;
-  `NumbersObservatoryRail` in `numbersSticky.tsx`): build identity, radial verdict dial, 4 gauges
-  (damage / turns / survivability / consistency), scenario tags, remembered-ticks chip + Reset ticks,
-  quick facts. **Timeline** is the real battle replay: `ReplayStage` arena + `ReplayControls` + turn
-  chips + active-turn detail + event strip + `BattleTimeline` lanes + event list (preview 10 + Show
-  all, `[data-filter-count]` `Showing N of M events`), with 6 event-kind filters (action/status/
-  death/proc/heal/summon) + Approx events + Enemy turns + Key events only, key badges, jump-to-event
-  input + Go, Key ‹/› prev-next and click-row seek; truncated traces offer Load full log. Breakdown
-  charts keep enemy-only Damage types labeled `Simulated damage dealt` (damageTaken separate),
-  enemies 12 / sources 10 previews; Log preview 12 + filter + active-turn emphasis. **Optimize**
-  (`OptimizeWorkspace`, lazy `React.lazy`/`Suspense`, always mounted inline): 8 goal weights as 0–10
-  tick cells synced with 8 fine sliders + value, 9 move tick groups (All/None), single-choice
-  planning caps (6 ticks, None default), gear/fusion/partner tick groups replacing selects, Advanced
-  setup `details.opt-advanced` snapshot/gear/caps and Config & session results (Reset config, Clear
+- **Numbers Observatory Rail & replay cleanup (v5.2.0 rule; release in progress — v5.1.0 live):**
+  Numbers is **one continuous page with NO section navigation**: no jump rail, scrollspy, tab
+  strip/tablist/`aria-selected`/`SegmentedTabs`, no presets and **no native `<select>` on the
+  page** (shared dialogs `CandidatePoolModal` / `ScenarioPickerModal` keep their own internal
+  tablist/select only while opened). Eight sections in flow order: **Overview → Timeline →
+  Breakdown → Advisor → Coverage → Log → Optimize → Upgrade** (`[data-numbers-section]`; ids
+  `numbers-overview`, `numbers-panel-replay`, `numbers-panel-breakdown`,
+  `numbers-panel-advisor`, `numbers-panel-coverage`, `numbers-panel-log`, `numbers-panel-optimize`,
+  `numbers-panel-upgrade`). Layout is a main column (`.numbers-obs-main`) + sticky right
+  **Observatory rail** (`.numbers-obs-rail[data-numbers-rail]`, 300px; `NumbersObservatoryRail` in
+  `numbersSticky.tsx`): **verdict hero** (sprite + big turns + Cleared/Not cleared chip),
+  full-width gold **Enemy HP removed** bar with remaining notch, thin green **Team HP** bar, stacked
+  violet **Coverage** bar (exact/approx/unmodeled), compact stat rows (Damage, Survivability,
+  Consistency, Best/worst min–max track + expected tick), scenario block, slim remembered-ticks
+  chip/note. The old circle/SVG dial/rings/legend/Quick facts are removed. **Timeline** is the real
+  battle replay with **one transport + one scrubber + turn chips + `ReplayStage` arena + HP-lane
+  `BattleTimeline` + event list** (preview 10 + Show all, `[data-filter-count]`
+  `Showing X of Y events · N hidden (R routine) · click to seek`); removed duplicate replay UI
+  (event strip, active-turn detail, extra turn/event bands/legend, `BattleTimeline` event-pip+
+  turn-band rows, 6 category filter checkboxes, Key-only/Approx/Enemy always-on row, "Open
+  full-page replay" link, mode prose). One preset toggle **Important** (default) / **All events** +
+  compact **Options** popover (Approx, Enemy turns, Jump event #, Key ‹/›); keyboard ←/→ events,
+  ↑/↓ turns, Home, Space kept. `beatImportance`: **outcome** (attacks/casts with amount or crit,
+  heals/barriers >0, death/revive/summon/extraTurn/timeline, lethal/≥3% max-HP ticks, control-
+  modified), **detail** (normal first statusApply, small ticks, zero-amount casts, non-crit dodge
+  attacks), **noise** (proc, statusExpire, zero statusTick, companion crit/dodge, refresh applies,
+  neutral other). Default Important hides noise only; the same visible set drives the playback
+  timer, event/turn stepping, scrubber snapping, Key ‹/›, jump, turn chips, list, stage snap and
+  timeline markers; truncated traces offer Load full log. Breakdown charts keep enemy-only Damage
+  types labeled `Simulated damage dealt` (damageTaken separate), enemies 12 / sources 10 previews;
+  Log preview 12 + filter + active-turn emphasis. **Optimize** (`OptimizeWorkspace`, lazy
+  `React.lazy`/`Suspense`, always mounted inline): 8 goal weights as 0–10 tick cells synced with 8
+  fine sliders + value, 9 move tick groups (All/None), single-choice planning caps (6 ticks, None
+  default), gear/fusion/partner tick groups replacing selects, Advanced setup
+  `details.opt-advanced` snapshot/gear/caps and Config & session results (Reset config, Clear
   results & pins); no goal presets. **Upgrade** (`UpgradeWorkspace`, lazy, always mounted inline):
-  **2 steps Target → Plan & Apply** with clickable indicator + Back; Target picker Saved/Shared/Paste
-  + summary/legality/counts + Next: Plan & Apply; Plan & Apply shows locked target, one unified
-  **“X of Y actions”** count (header + `Apply X of Y actions`), **Next best upgrades** top-3 as ticks
-  (real `computeUpgradeEvidence` Simulated score gain + cost/unpriced chips), Changes search +
-  section filter ticks + per-action Simulated gain/cost chips + Collapse/Expand all + per-group
-  **All/None** ticks (no plan presets), Projected impact + Before→After (diff groups collapsed,
-  expand inline), Apply/Save as new/Undo/reached panel (target-reached proof, View what changed)/
-  destructive confirm (Group None can leave prerequisite `auto` ticks when another selected action
-  requires them). Target persists in URL `?tab=upgrade&target=saved:<id>|shared:<id>` + memory;
-  invalid/self/pasted keys fall back safely and clear; pasted targets stay memory-only; simulated
-  gains stay `Simulated`. **Local-only remembered ticks:** `atlas.numbers.ticks.<buildId>.v1`
-  (sanitized/bounded; goals 0–10, moves, stageId cap, Upgrade selection scoped to `upgradeTargetKey`)
-  holds weights/moves/cap/Upgrade selection in this browser only — excluded from slim backups and
+  the 2-step Target → Plan & Apply flow below, with async evidence (never a synchronous sim wall
+  on render). Context menus on turn chips, events, lanes, Optimize results, ScoreAnatomy and
+  CandidatePool. **Local-only remembered ticks:** `atlas.numbers.ticks.<buildId>.v1`
+  (sanitized/bounded; goals 0–10, moves, stageId cap, Upgrade selection scoped to `upgradeTargetKey`,
+  and v5.2.0 `replayPreset`) holds these in this browser only — excluded from slim backups and
   cloud, orphan-cleaned, cleared by Delete everything; Reset ticks clears it. Legacy `?tab=` / hash
   deep links scroll once on load (no nav UI; `?tab=` persists except default breakdown), `?beat=`/
   `?rng=` preserved, `?run=` restored; legacy `/build/:id/optimize` → `/numbers?tab=optimize` and
@@ -532,24 +615,49 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   suppresses the fixed job toast. Empty builds render all 8 sections + Observatory rail with inline
   Optimize + Upgrade mounted/visible and no nav/presets. Reduced motion is instant; Numbers footer
   has only Playbook. Workspace nav stays **four** tabs **Sheet · Numbers · Playbook · Acquisition**.
+- **Upgrade freeze fix & async evidence (v5.2.0 rule; release in progress — v5.1.0 live):**
+  **2 steps Target → Plan & Apply** stay (clickable indicator + Back); Target picker Saved/Shared/
+  Paste + summary/legality/counts + Next: Plan & Apply; locked target, one unified **“X of Y
+  actions”** count (header + `Apply X of Y actions`), **Next best upgrades** top-3 as ticks (real
+  Simulated score gain + cost/unpriced chips), Changes search + section filter ticks + per-action
+  Simulated gain/cost chips + Collapse/Expand all + per-group **All/None** ticks (no plan presets),
+  Projected impact + Before→After (diff groups collapsed, expand inline), Apply/Save as new/Undo/
+  reached panel (target-reached proof, View what changed)/destructive confirm (Group None can
+  leave prerequisite `auto` ticks when another selected action requires them). **Root cause fixed:**
+  synchronous render memos ran (18+6N) 20-turn simulations for current/preview/target evidence and
+  next-best looping all 100–300 actions plus duplicate target evidence. Now Plan & Apply paints
+  immediately; evidence (current/target/preview) + next-best run **after paint** in a Vite Web
+  Worker (`upgradeEvidenceWorker`) with an abortable chunked `setTimeout(0)` fallback;
+  cancellation tokens on target/selection/unmount/route; loading placeholders **`Simulated ·
+  computing…`**; bounded 64-entry semantic-loadout evidence cache; next-best prefilters
+  sim-affecting non-destructive/non-downgrade actions with prerequisite closures, caps
+  **`NEXT_BEST_MAX_CANDIDATES = 24`** via deterministic category round-robin and honestly labels
+  **"Bounded scan · top 24 of N eligible actions scored"**; gains only for candidate ids; preview
+  evidence debounced 180ms; target evidence computed once; `applyUpgradeActions` optional
+  `skipValidation`/`skipExact` fast path; reached snapshot deferred; context menus on action,
+  target and next-best rows. Target persists in URL `?tab=upgrade&target=saved:<id>|shared:<id>` +
+  memory; invalid/self/pasted keys fall back safely and clear; pasted targets stay memory-only;
+  simulated gains stay `Simulated`.
 - **Acquisition expanded (Farm board default + Route command toggle, `64ee71b`):**
   `/build/:id/acquisition` opens on the source-first **Farm board** (default) over the same unified
-  tasks/ticks: slim ring summary strip (progressbar + missing/routes/unknown left + saved/snapshot/
+  tasks/ticks: slim ring summary strip (progressbar + missing/routes/no-source left + saved/snapshot/
   phase chips), Undo strip, left sidebar (Route stages filter per phase + Show all phases, Build
   budget full-build not tick-adjusted, By category bars), **Source routes** board (cards grouped from
   claim kinds/locations in `src/lib/acquisitionRoutes.ts`: route **Mark route done / Clear** with
   exact-previous-tick single-step Undo, `Show done (n)`, completed routes render last in Complete
-  state, dashed **Unknown sources** card for claim-less tasks with honest “No sources recorded — track
-  manually” + Copy unknown list), and a full-width **Shopping list** card (all Playbook groups/lines,
+  state, dashed **No source recorded** card for claim-less tasks with honest “No source recorded —
+  track manually” + Copy list), and a full-width **Shopping list** card (all Playbook groups/lines,
   explicitly full build and not reduced by ticks). A shared view toggle switches to **Route command**
   (phase-first): dashboard donut + 7-phase route map (`[data-acq-route-node]`) + KPIs + source mix,
   **Next up** spotlight (unchanged `nextAcquisitionTask` = first missing in canonical route order) +
   route-order next-3 queue, collapsible phase sections (default complete/non-active collapsed;
-  collapse memory per build) with **per-phase Mark done / Clear**, dashed Unknown group, right rail
+  collapse memory per build) with **per-phase Mark done / Clear**, dashed **No source recorded**
+  group, right rail
   (Shopping & budget, Where to find route filter, By category, Sources). Both views share search `/`,
-  state chips All/Missing/Done/Unknown with counts, category/source selects, result counts, **Copy
+  state chips All/Missing/Done/**No source** with counts (internal state id `unknown` and data
+  attributes unchanged), category/source selects, result counts, **Copy
   menu** (Copy remaining default locked plaintext `buildName — Acquisition remaining (N/M left)` +
-  phase blocks; Copy shopping list / by farm route / unknown list; clipboard fallback modal), Print +
+  phase blocks; Copy shopping list / by farm route / no-source list; clipboard fallback modal), Print +
   Playbook links, richer rows with additive `entityId` + Codex deep links, real tiles/monogram
   fallback, source chip + SourcesBlock InfoTip, How to get & sources details, and per-build UI prefs
   `atlas.acquisition.ui.<buildId>.v1` (view/stage/route/sort/phaseCollapsed; legacy `hideDone`
@@ -559,7 +667,25 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Cancel** (Workbench duplicate, Home saved duplicate rail/menu/context, shared Save a copy, Compare
   save copy, Upgrade Save as new, submission edit clone; zero-tick copies skip;
   `duplicateBuild(buildId, { resetAcquisitionProgress })`). Multi-build overview and focus mode were
-  not shipped; no Hide done toggle.
+  not shipped; no Hide done toggle. **v5.2.0 public wording:** Acquisition surfaces replace public
+  Unknown wording with “No source recorded” / “No source” / “no-source left” (zero-count hidden;
+  internal ids/data attributes unchanged); context menus cover Acquisition tasks, route cards,
+  shopping, queue, route map, phases and where-to-find.
+- **Public Codex & data cleanup (v5.2.0 rule; release in progress — v5.1.0 live):** the public
+  Codex **Data** tab is **Data explorer only** — removed Overview/coverage tables/trust tiles/
+  registry/shared/snapshot provenance/"About" details/`SegmentedTabs`; legacy
+  `dataView=overview` / overview `dataSection` URLs alias to `explorer:all`; `/data` redirect
+  normalizes legacy. `DataOverview`/`dataSections` overview helpers remain unused/hidden (not
+  public). **Private provenance removed from public surfaces:** `DataExplorer` (Source URL, raw
+  record JSON, snapshot/build note), `CodexDetail` (scenario "Provenance & sources" disclosure,
+  raw JSON, build stamp labels, Reference sources box), `SharedBuildPage` (Snapshot chip,
+  Submission reviewer/ID card, Sources/provenance links/hints, Source Unknown line; Details heading
+  **"Party loadout & team setup"**). Artifact rules links retarget glossary `term:artifact`;
+  `commandSearch` data sublabel updated. **Unknown source labels/badges/claims/sections are hidden
+  publicly** in `SourceCard`/`SourceChip`/Codex/`DataExplorer` (no fake mapping; neutral "Not
+  documented" only where needed); `DataExplorer` drops the Unknown filter chip; the honesty label
+  vocabulary (`Game`, `Wiki`, `Game+Wiki`, `Unknown`, `Simulated`, `Modeled`, `Proxy`) is preserved
+  internally. Public counts/scenarios unchanged; no fabrication.
 - **Simulator accuracy & documented limits (shipped v4.12.0 `5811c57` + `506be02`; pass 3 shipped v4.13.0 `57ea3b8`):** fixed gem
   tier/trigger/socket scope, trigger counting/battle-start triggers, status duration/potency/
   lasts-forever, enemy Burning healing leak, zero/negative card tiers, replay status-tick healing
@@ -604,7 +730,17 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   Unknown in Route, exact-previous-tick Undo, Copy menu/copy prompt); Welcome homepage Director's
   Cut Living Portal routing + reduced-motion carousel + `/showcase/:slug` copy + `/builds?new=1`
   one-shot; Codex all 5 class chips + collapsible rail; Builds/Shared master-detail rail + collapse
-  memory; Compare inline setup + Details rail; no GitHub Releases links. **Audit fix slice 1 locks
+  memory; Compare inline setup + Details rail; no GitHub Releases links. **v5.2.0 locks (release
+  in progress):** homepage approved-Shared-only (0/1/multi states, real-build hero rotation, no
+  curated showcase/Simulated metrics/curated fallback), colorful Codex gallery, Videos series shelf
+  after Featured/hub/series route/rotating Featured/Owner Video series, ContextMenus across surfaces
+  with native menus preserved, Codex Data explorer-only + private provenance removed + public
+  Unknown omitted + Acquisition wording, Numbers single transport+scrubber + Important/All events +
+  `beatImportance` count + Options popover + new Observatory rail visuals, Upgrade immediate paint
+  + `Simulated · computing…` placeholders + bounded top-24 scan label, data-safety cloud sync
+  (`1 change pending` copy, backoff cancellation rules, boot anchors, not-backed-up surfacing,
+  empty-library guard, save-state warning), version 5.2.0 in 5 places (`BACKUP_VERSION = 1` stays).
+  **Audit fix slice 1 locks
   (`38c7eb4`):** Compare solo shows `[data-solo-scorecard]` (Simulated) + `[data-solo-add-opponent]`
   → `.compare-picker-modal` with zero Verdict/ArenaBoard when one build is selected, solo contender
   Replay restored and scorecard before Details on mobile; Codex ≤720px keeps all 6 tabs visible in a
@@ -682,7 +818,17 @@ Never change these willy-nilly, and never reintroduce removed features/patterns:
   row/`.adv-why`/`.adv-priority*`/`.adv-foot` cards, the homepage "/" kickers/editorial subtitles/
   "in motion"/"constellation"/"Explore"/"Open realms"/"Explore specs" copy and Codex per-card
   `Explore`, video category descriptions and "Watch page →"/Details links and the curator foot
-  line, the old Save chip navigation to Settings and its hover tooltip wrapper).
+  line, the old Save chip navigation to Settings and its hover tooltip wrapper; **v5.2.0 removes**
+  old homepage curated showcase builds/Simulated metrics/curated fallback row, circular/SVG
+  Observatory verdict dial + 4 gauge tiles + rings/legend/Quick facts, duplicate replay UI (event
+  strip, active-turn detail, extra turn/event bands/legend, `BattleTimeline` event-pip/turn-band
+  rows, 6 event-kind filter checkboxes, Key-only/Approx/Enemy always-on row, "Open full-page
+  replay" link, mode prose), Codex Overview/coverage tables/trust tiles/registry/shared/snapshot
+  provenance/"About" details/`SegmentedTabs`, public/private provenance (Source URL, raw record
+  JSON, snapshot/build notes, scenario provenance disclosure, build stamp labels, Reference
+  sources box, Shared Snapshot chip + reviewer/ID card + Sources links/hints + Source Unknown
+  line), public Unknown labels/badges/claims/sections + DataExplorer Unknown filter chip, and
+  "use Sync now" pending copy (internal `unknown` ids/data attributes stay).
 
 ## Workflow
 
@@ -702,8 +848,9 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - OpenChamber memory: compact **current state**, <2KB; rewrite/condense, never append endlessly.
 - Workstream notes: ≤3000 characters; archive the user's idea verbatim; condense when stale.
 - Plans: at most **1 active plan** at a time; delete when shipped/abandoned.
-- On ship: put durable detail in `CHANGELOG.md` (current history; v5.1.0 entry 2027-01-01)
-  or `CHANGELOG-archive.md` (pre-v4), capture any new rule in `AGENTS.md`, then delete
+- On ship: put durable detail in `CHANGELOG.md` (current history; v5.2.0 entry release in
+  progress, latest live v5.1.0 entry 2027-01-01) or `CHANGELOG-archive.md` (pre-v4), capture any
+  new rule in `AGENTS.md`, then delete
   the finished workstream note/plan.
 - Todos: ≤10 workstream-level items; reword/merge, never bulk-clear; check off as done.
 
@@ -720,33 +867,49 @@ ask with at most 3 concrete options; never silently rewrite prior decisions.
 - Stage only owned files explicitly (`git add <paths>`), never `git add -A`, especially when
   other agents share the worktree.
 
-## Test ladder (measured locally 2027-01-01, Windows; Worker live `437f324` (v5.1.0 redeploy, no D1 migration; previous v5.0.0 Worker `3b951e37`), frontend v5.1.0 live 2027-01-01 (gh-pages `ef4bbf7`, bundle `assets/index-DK0ldGbw.js`; previous live frontend v5.0.0 released 2027-01-01))
+## Test ladder (v5.2.0 release in progress — gate/smoke counts are TODO(release) placeholders; current live remains Worker `437f324` (v5.1.0 redeploy, no D1 migration) + frontend v5.1.0, measured locally 2027-01-01; historical v5.1.0: gh-pages `ef4bbf7`, bundle `assets/index-DK0ldGbw.js`)
 
 | Step | Command | Measured |
 | --- | --- | --- |
 | Inner loop | `npx vitest run <changed test> --reporter=dot` | seconds |
 | Related | `npm run test:related -- <changed src files>` | fast |
 | Types | `npm run typecheck` | ~10–20s |
-| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | ~13s wall, 53 files / 975 tests |
-| Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | 4 tests |
-| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | ~13s wall, 54 files / 979 tests |
-| Owner console | `npm run test:owner` (61 Node tests) | ~1s |
-| Python fast | `npm run test:py:fast` (slow subprocess tests skip) | ~35s (178 tests, 12 skipped) |
-| Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | ~100s (178 tests) |
-| Data validation | `npm run validate:data` | ~2s (6,609 records / 1,003 scenarios) |
-| Version check | `npm run check:version` | instant (5.1.0 in 5 places) |
-| Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | minutes |
-| UI/browser | `npm run smoke` (Playwright preview suite, 30 sections; only when relevant) | ~9min (v5.1.0 full local release smoke 30/30 sections in 539.5 s, zero console/script errors; targeted runs: home/videos 8 sections 127.8 s, Wave A 11 sections 247.3 s; previous v5.0.0: 30/30 in 534.1 s local / 552.0 s live; v4.13.0 was 29 sections / 499.7 s local, 512.4 s live) |
+| Fast unit | `npm run test:fast` (excludes `optimizerStageCaps.test.ts`) | TODO(release) counts (v5.1.0 was 53 files / 975 tests) |
+| Slow stage caps | `npm run test:slow` (`src/lib/sim/optimizerStageCaps.test.ts`) | 4 tests (verify TODO(release)) |
+| All unit | `npm run test:unit` (`vitest run --reporter=dot`) | TODO(release) counts (v5.1.0 was 54 files / 979 tests) |
+| Owner console | `npm run test:owner` (Node tests) | TODO(release) count (v5.1.0 was 61) |
+| Python fast | `npm run test:py:fast` (slow subprocess tests skip) | TODO(release) counts (v5.1.0 was 178 tests, 12 skipped) |
+| Python full | `npm run test:py` (sets `SIRALUM_SLOW=1`) | TODO(release) counts/timing (v5.1.0 was 178) |
+| Data validation | `npm run validate:data` | 6,609 records / 1,003 scenarios (verify TODO(release)) |
+| Version check | `npm run check:version` | 5.2.0 in 5 places (TODO(release) verify) |
+| Release gate | `npm run test:gate` (unit + owner + full py + validate + version + build) | TODO(release) final gate + build precache entries/KiB |
+| UI/browser | `npm run smoke` (Playwright preview suite; only when relevant) | TODO(release) section count/full local smoke result/time (v5.1.0 was 30 sections, 30/30 local in 539.5 s; live 30/30 in 556.6 s) |
 
 Notes: `npm test` remains the full Vitest alias. Python slow tests in
 `pipeline/test_build_shared_library.py` (`TestValidatorDirectShardEdits`) and
 `pipeline/test_publish_submission.py` (`TestApproveFlow`, `TestBackendApiApprove`) run only
 with `SIRALUM_SLOW=1`. `optimizerStageCaps.test.ts` is the designated `test:slow` module.
-The Vitest suite is consolidated into behavior-focused domain suites (54 files / 979 tests; fast 53 / 975; no per-module micro-test
+The Vitest suite is consolidated into behavior-focused domain suites (v5.2.0 counts
+TODO(release); v5.1.0 was 54 files / 979 tests, fast 53 / 975; no per-module micro-test
 files) with assertions auto-scaled from committed data; the small curated locked-invariant guard set lives
 in `src/styles/uiGuards.test.ts` (native-title AST ban, 11px/12px typography floor/contrast, honesty labels,
 brand/copy, mobile scroll). `scripts/smoke.mjs` (`npm run smoke`, `BASE_URL` for a local production preview,
-optional `SMOKE_ONLY`) covers v4.5–v5.1: Welcome homepage at `/` (Lean Director's Cut curated-only 5-slide hero +
+optional `SMOKE_ONLY`) covers v4.5–v5.2 (v5.2.0 assertions release in progress; section count/result
+TODO(release)): **v5.2.0 assertions** — approved-Shared-only homepage at `/` (0/1/multi states,
+real-build hero slides up to 5 newest approved, derived real sprites/FX no curated showcase/Simulated
+metrics, no curated fallback, 6.6s only >1 slide, hover/focus/reduced-motion, CTA `/shared/:slug` or
+brand portal CTAs Submit a build/New build, Daily deterministic local-date pick, Recommended up to 6,
+More-like saved-vs-approved matches hidden 0, Community up to 4 + Share yours tile, all cards
+`#/shared/:slug`, colorful Codex panels restored), Videos Series shelf after Featured/hub/owner Video
+series/lazy `#/videos/series/:playlistId` click-to-play + Open on YouTube + related, deterministic
+rotating Featured (not newest-added) with Featured chip only on featured card, Codex Data explorer-only
++ legacy overview alias + public provenance removed + public Unknown omitted + Acquisition wording,
+ContextMenus across new surfaces with native menus preserved on inputs/modals, Numbers single
+transport+scrubber+HP-lane timeline + Important/All events toggle + Options popover + `beatImportance`
+count + new Observatory rail visuals (no dial/4 gauges) + remembered `replayPreset`, Upgrade immediate
+paint + async placeholders + bounded top-24 scan label, data-safety cloud sync pending copy/backoff/
+not-backed-up/guard/warning, version 5.2.0. **Historical v5.1.0 smoke coverage (previous live):**
+Welcome homepage at `/` (Lean Director's Cut curated-only 5-slide hero +
 3 atlas FX canvases, real sprites, Simulated metrics, dots/arrows, 6.6s auto-advance
 paused on hover then resumes, no source chip/text labels, film band, Your Atlas zero-saved + saved states with Daily
 featured / Explorer 5/5 + 1,362/43/1,003 counts / quick action anchors / NO Atlas totals, Recommended compact rail,
@@ -765,7 +928,7 @@ promotion/collapse, Anointments promotion, Change spec, live draft preview in Sh
 **Save-status popover** (open/aria-modal/focus/Tab/Esc restore/rows/Storage Health link) + hotkeys visibility fix +
 scoped hover cards + gem-property combobox + contextual picker Keywords filter (no standalone keyword browse),
 Workbench motion pack, Spec & Perks box, 3-tab dock Inspector/Advisor/Checks (zero Sources), scoped SourcesBlock on
-hover cards/picker peeks/previews/SourceChip InfoTip popovers + honest Unknown empty sources, blank-corner whole-box
+hover cards/picker peeks/previews/SourceChip InfoTip popovers (historical v5.1 honest Unknown empty sources; v5.2 hides public Unknown/empty claims), blank-corner whole-box
 click + dashed empty placeholders, lean-copy prose checks, Compare inline setup/rail + solo Simulated scorecard +
 Add opponent picker + zero verdict/ArenaBoard + solo Replay + 390px order, Playbook 3-format export, import
 flows, Settings storage (numbered Storage Health flow, collapsed advanced details, 16-row table, usage meter, Free
@@ -779,8 +942,8 @@ scroll-once + /optimize//upgrade redirects + target URL/popstate/back-forward, e
 tick cells + fine sliders + planning caps + remembered ticks store restore/reset + inline cancel UI/no Jobs popover,
 Upgrade 2-step Target → Plan & Apply + unified X of Y count + Next-best ticks + group All/None + Projected impact +
 Before→After + Apply/Undo/reached flow + invalid/self/pasted fallback), Acquisition expanded (Farm board default:
-summary/route cards/Unknown card/shopping list/Copy menu/route bulk + completed-last/Show done/exact Undo + filters,
-Route command toggle persisted with route map/Next up/queue/Unknown group/Where-to-find filter/phase collapse/
+summary/route cards/No source recorded card/shopping list/Copy menu/route bulk + completed-last/Show done/exact Undo + filters,
+Route command toggle persisted with route map/Next up/queue/No source group/Where-to-find filter/phase collapse/
 per-phase bulk Undo/category+source selects/Copy remaining, view prefs, Cancel/Reset/Keep copy prompt), PWA update
 prompt (never on first install, only with controller + waiting worker, sessionStorage dismiss, mobile below topbar),
 keyboard shortcuts
@@ -803,10 +966,12 @@ guards with external API mocked; v5.0.0 added the **videos** section (homepage V
 **30/30** live (552.0 s, zero console errors; live meta 5.0.0 + bundle `assets/index-Xr2p2_kN.js`). The v4.13.0 smoke suite passed **29/29 sections** locally
 against a fresh production preview (499.7 s, zero console errors) and **29/29** live (512.4 s, zero console
 errors); v4.12.0 was **30/30** locally (476.5 s) and live (490.4 s). Worker repo tests live locally at
-`C:\Windows\Temp\opencode\iru-api` (**273/273 tests across 9 files** + typecheck; read-only unless explicitly
-scoped; live Worker `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`, v5.1.0 redeploy with no D1
-migration — content-filter numeric hardening + 8s Turnstile siteverify timeout; previous v5.0.0 Worker `3b951e37`
-/ version `064fe230-75bb-4d4a-83d5-fc4fbad87266` had 270/270; previous `a802b02`/`48caed1` was 236 tests across 8 files). **v5.0.0 release (2027-01-01; live as previous live frontend, two-repo release:
+`C:\Windows\Temp\opencode\iru-api` (v5.2.0 uncommitted: **290/290 tests across 10 files** + typecheck;
+read-only unless explicitly scoped; **live Worker remains `437f324` / version
+`36027a1d-f3aa-4445-913f-d7eba568efa4`**, v5.1.0 redeploy with no D1 migration — content-filter
+numeric hardening + 8s Turnstile siteverify timeout; v5.1.0 was 273/273 across 9 files; previous
+v5.0.0 Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266` had 270/270; previous
+`a802b02`/`48caed1` was 236 tests across 8 files). **v5.0.0 release (2027-01-01; live as previous live frontend, two-repo release:
 Worker then frontend):** frontend `check:version` OK 5.0.0 in 5 places; Vitest **54 files / 963 tests** (fast **53 files /
 959 tests**); owner **61**; Python full **178** (100.3 s); `validate:data` **6,609 records / 10 shards + 0
 shared builds / 1,003 scenarios** (`public/data/videos.json` is not counted by the validator); production build
@@ -827,7 +992,14 @@ version `36027a1d-f3aa-4445-913f-d7eba568efa4`; no D1 migrations applied/needed;
 content-filter numeric hardening + 8s Turnstile siteverify timeout); smoke suite still **30 sections** with updated
 assertions (full local release smoke passed **30/30 sections** in **539.5 s** with zero console/script errors;
 targeted: home/videos 8 sections 127.8 s; Wave A 11 sections 247.3 s; read-only live smoke **30/30 sections** in
-**556.6 s** with zero console/script errors). Never run `npm run data` for verification.
+**556.6 s** with zero console/script errors). **v5.2.0 release in progress (NOT live yet):** version
+5.2.0 is bumped in all five places (`BACKUP_VERSION = 1` stays); gate counts, full local smoke
+result/time, gh-pages commit/bundle, Worker v5.2.0 commit/version (migrations `0006_video_series.sql`
++ `0007_seed_video_series.sql` applied + redeploy), live smoke result/time and final live v5.2.0
+status are all **TODO(release)** placeholders until the release finishes. Worker local v5.2.0 tests
+are 290/290 across 10 files + typecheck; Live Worker remains `437f324` / version
+`36027a1d-f3aa-4445-913f-d7eba568efa4` and live frontend remains v5.1.0 until release. Never claim
+v5.2.0 is live before the deploy/verify completes. Never run `npm run data` for verification.
 
 ## Delegation protocol
 
@@ -857,15 +1029,16 @@ targeted: home/videos 8 sections 127.8 s; Wave A 11 sections 247.3 s; read-only 
   `README.md` (`iru-api`) is backend source of truth with `docs/BACKEND.md` mirroring the
   Atlas-facing API; `tools/owner-console/README.md` local console/backend fallback behaviour;
   `docs/SIMULATOR.md`, `docs/USAGE.md`, `docs/screenshots/README.md`, `docs/PLANNER_IMPORT.md` for their domains.
-  Docs must reflect the live release accurately (**live v5.1.0**, released 2027-01-01 in a two-repo
-  release: Worker first, then frontend; `gh-pages` `ef4bbf746f00f4462cf3d64e825bc3190f1a9327`,
-  main release commit `442a5c1`, bundle `assets/index-DK0ldGbw.js`, live `meta.json` 5.1.0
-  confirmed, read-only live smoke 30/30 in 556.6 s with zero console/script errors; **Worker
-  live `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4`** — redeployed 2027-01-01 for
-  v5.1.0 before the frontend with content-filter numeric hardening and an 8s Turnstile siteverify
-  timeout (parent `3b951e37`; bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact; cron preserved;
-  273/273 local tests across 9 files + typecheck; no D1 migration applied or needed) — with
-  `BACKUP_DB` `migrations_backup/0002_backup_dedupe.sql` and `ATLAS_DB` `0004_videos.sql` +
+  Docs must reflect the live release accurately. **Current live is v5.1.0** (released 2027-01-01
+  in a two-repo release: Worker first, then frontend; `gh-pages`
+  `ef4bbf746f00f4462cf3d64e825bc3190f1a9327`, main release commit `442a5c1`, bundle
+  `assets/index-DK0ldGbw.js`, live `meta.json` 5.1.0 confirmed, read-only live smoke 30/30 in
+  556.6 s with zero console/script errors; **Worker live `437f324` / version
+  `36027a1d-f3aa-4445-913f-d7eba568efa4`** — redeployed 2027-01-01 for v5.1.0 before the frontend
+  with content-filter numeric hardening and an 8s Turnstile siteverify timeout (parent `3b951e37`;
+  bindings `IRU_KV`/`ATLAS_DB`/`BACKUP_DB` intact; cron preserved; 273/273 local tests across 9
+  files + typecheck; no D1 migration applied or needed) — with `BACKUP_DB`
+  `migrations_backup/0002_backup_dedupe.sql` and `ATLAS_DB` `0004_videos.sql` +
   `0005_seed_videos.sql` applied remotely, `/health` 200, `/v1/videos` 200 with 18 videos;
   previous v5.0.0 Worker `3b951e37` / version `064fe230-75bb-4d4a-83d5-fc4fbad87266` and previous
   live frontend v5.0.0: `gh-pages` `0251fd1dc3e8be24da3c09aba8f64582f21d219a`, main release commit
@@ -877,8 +1050,19 @@ targeted: home/videos 8 sections 127.8 s; Wave A 11 sections 247.3 s; read-only 
   `ef4bbf746f00f4462cf3d64e825bc3190f1a9327` (main release commit `442a5c1`, bundle
   `assets/index-DK0ldGbw.js`), and live-verified (`meta.json` 5.1.0 confirmed, read-only live smoke
   30/30 in 556.6 s with zero console/script errors). Worker `437f324` was redeployed first on 2027-01-01 with no D1 migration.
-  Never claim an undeployed change is live in future releases; future releases require a matching Worker deploy/migration first
-  when the backend changes; screenshots keep the v4.1 caveat (they also predate v5.0.0 and v5.1.0).
+  **v5.2.0 release in progress (NOT live yet; docs must use TODO(release) for final facts):**
+  v5.2.0 changes are Data safety & automatic cloud sync, approved-Shared-only homepage + colorful
+  Codex gallery, Videos series/playlists + deterministic rotating Featured (Worker migrations
+  `0006_video_series.sql` + `0007_seed_video_series.sql` + Worker redeploy before frontend),
+  ContextMenus everywhere, Codex/Data/public cleanup + Unknown omission, Numbers replay cleanup +
+  smart event filtering + new Observatory visuals, Upgrade freeze fix with async evidence, and
+  version 5.2.0 in five places (`BACKUP_VERSION = 1` stays). Release order:
+  TODO(release) apply D1 migrations 0006+0007 → Worker tests/deploy + commit/version → frontend
+  5.2.0 gate (TODO(release) counts) → local full smoke (TODO(release) result/time) → deploy
+  `gh-pages` (TODO(release) commit/bundle) → live smoke (TODO(release) result/time) → final live
+  v5.2.0 status. Never claim an undeployed change is live in future releases; future releases require a matching Worker deploy/migration first
+  when the backend changes; screenshots keep the v4.1 caveat (they also predate v5.0.0, v5.1.0
+  and v5.2.0).
   **v5.0.0 release (2027-01-01; previous live frontend):** frontend version 5.0.0 is bumped in 5 places
   (`BACKUP_VERSION = 1` stays), locally gated, preview-smoked (30/30, 534.1 s) and deployed
   (release order: D1 migrations [applied] → Worker deploy [live `3b951e37`] → frontend 5.0.0

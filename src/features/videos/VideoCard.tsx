@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import {
   VIDEO_CATEGORY_LABEL, youtubeEmbedUrl, youtubeThumbnailUrl, type CommunityVideo,
 } from '../../lib/videos';
 import { isOfficialVideo, videoDateLabel, videoDurationLabel, videoWatchPath } from './videoModel';
+import { useVideoContextMenu, videoMenuItems } from './videoMenu';
 
 /* --------------------------------------------------------------------------
    Poster — real YouTube thumbnail with an honest obsidian placeholder on error
@@ -147,6 +148,9 @@ export function VideoCard({
   video, variant = 'default', headingLevel = 3,
 }: VideoCardProps) {
   const [playing, setPlaying] = useState(false);
+  const navigate = useNavigate();
+  const getMenuItems = useCallback(() => videoMenuItems(video, (to) => navigate(to)), [video, navigate]);
+  const { menu, triggerProps } = useVideoContextMenu(getMenuItems);
   const duration = videoDurationLabel(video);
   const date = videoDateLabel(video);
   const categoryLabel = VIDEO_CATEGORY_LABEL[video.category];
@@ -161,6 +165,7 @@ export function VideoCard({
       data-video-card={video.id}
       data-video-category={video.category}
       data-video-playing={playing ? 'true' : 'false'}
+      {...triggerProps}
     >
       <div className="video-card-media">
         <VideoPlayFrame
@@ -197,6 +202,7 @@ export function VideoCard({
           ) : null}
         </p>
       </div>
+      {menu}
     </article>
   );
 }

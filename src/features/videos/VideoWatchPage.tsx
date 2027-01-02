@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useMemo } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ExternalLink, RefreshCw } from 'lucide-react';
 import {
   VIDEO_CATEGORY_LABEL, youtubeWatchUrl, type CommunityVideo,
@@ -13,6 +13,7 @@ import {
   videoCategoryPath, videoDurationLabel, videoRecordedDateLabel, videoTags, watchPageState,
   type VideoSource, type VideoWatchState,
 } from './videoModel';
+import { useVideoContextMenu, videoMenuItems } from './videoMenu';
 import './videos.css';
 
 export interface VideoWatchViewProps {
@@ -39,6 +40,12 @@ function WatchBackLink() {
 export function VideoWatchView({
   state, video, videos, source, error, signedIn, onRetry, flagFetcher,
 }: VideoWatchViewProps) {
+  const navigate = useNavigate();
+  const getMenuItems = useCallback(
+    () => (video ? videoMenuItems(video, (to) => navigate(to)) : []),
+    [video, navigate],
+  );
+  const { menu, triggerProps } = useVideoContextMenu(getMenuItems);
   const related = useMemo(
     () => (video ? relatedVideos(videos, video, RELATED_VIDEO_LIMIT) : []),
     [videos, video],
@@ -132,7 +139,7 @@ export function VideoWatchView({
             <span className="videos-fallback-badge" data-videos-fallback-badge>Curated fallback</span>
           ) : null}
         </div>
-        <article className="video-watch">
+        <article className="video-watch" {...triggerProps}>
           <div className="video-watch-player">
             <VideoPlayer videoId={video.id} title={video.title} variant="hero" duration={duration} />
           </div>
@@ -203,6 +210,7 @@ export function VideoWatchView({
               />
             </div>
           </div>
+          {menu}
         </article>
 
         {related.length > 0 ? (

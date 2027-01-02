@@ -55,6 +55,10 @@ import {
   type BuildsBroadcastFactory,
   type LockManagerLike,
 } from './buildsSync';
+import { createIndexedDbBuildsBackend, parseBuildsDbRaw, type BuildsIdbBackend } from './buildsIdb';
+import { applyBuildsJournal, readBuildsJournal } from './buildsJournal';
+
+const LEGACY_BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
 
 /** Stored under the `siralim-atlas.iru.*` namespace so it is excluded from backups. */
 export const CLOUD_SYNC_STORAGE_KEY = 'siralim-atlas.iru.cloudSync.v1';
@@ -181,6 +185,8 @@ export interface PendingChanges {
   newIds: string[];
   changedIds: string[];
   deleteIds: string[];
+  /** Active cloud ids that would be deleted by an empty local library — never auto-deleted. */
+  guardedDeleteIds: string[];
   pendingCount: number;
 }
 
@@ -427,15 +433,26 @@ export function loadCloudSyncState(
   }
 }
 
+export interface CloudSyncPersistResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Persists sync anchors/outbox state. Returns an honest result so callers can warn instead
+ * of silently losing the schedule when browser storage is full or blocked.
+ */
 export function saveCloudSyncState(
   state: CloudSyncState,
   storage: CacheStorage | null = defaultStorage(),
-): void {
-  if (!storage) return;
+): CloudSyncPersistResult {
+  if (!storage) return { ok: false, error: 'Browser storage is unavailable.' };
   try {
     storage.setItem(CLOUD_SYNC_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Quota/blocked storage: keep syncing in memory; never throw into the UI.
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error && err.message ? err.message : 'Browser storage is full or blocked.';
+    return { ok: false, error: message };
   }
 }
 
@@ -545,6 +562,114 @@ export function computeAutoPushDelayMs(
   return Math.max(0, due - now);
 }
 
+/** Exponential retry backoff for retryable auto-push failures (15s → 30s → 60s cap). */
+export function autoPushRetryDelayMs(attempt: number): number {
+  const safe = Number.isFinite(attempt) ? Math.max(0, Math.min(Math.floor(attempt), 4)) : 0;
+  return Math.min(AUTO_RETRY_MAX_MS, AUTO_RETRY_MS * 2 ** safe);
+}
+
+export interface AutoPushArmInput {
+  enabled: boolean;
+  syncing: boolean;
+  pauseActive: boolean;
+  lastError: { retryable: boolean } | null;
+  pendingCount: number;
+  dirtySince: string | null;
+  lastEditAt: string | null;
+  retryAttempt?: number;
+  now?: number;
+}
+
+export interface AutoPushArmDecision {
+  action: 'cancel' | 'arm';
+  reason?: 'inactive' | 'syncing' | 'paused' | 'error' | 'nothing-pending' | 'missing-anchors';
+  delayMs?: number;
+  retryBackoff?: boolean;
+}
+
+/**
+ * Pure decision for the auto-push timer. Retryable failures never cancel the timer: pending
+ * local changes are re-armed with exponential backoff. Only pause/quota, non-retryable
+ * errors, active syncs or nothing pending cancel it — local edits never need manual Sync now.
+ */
+export function armAutoPush(input: AutoPushArmInput): AutoPushArmDecision {
+  if (!input.enabled) return { action: 'cancel', reason: 'inactive' };
+  if (input.syncing) return { action: 'cancel', reason: 'syncing' };
+  if (input.pauseActive) return { action: 'cancel', reason: 'paused' };
+  if (input.lastError && !input.lastError.retryable) return { action: 'cancel', reason: 'error' };
+  if (input.pendingCount <= 0) return { action: 'cancel', reason: 'nothing-pending' };
+  const now = input.now ?? Date.now();
+  const dueDelay = computeAutoPushDelayMs(input.dirtySince, input.lastEditAt, now);
+  if (dueDelay === null) return { action: 'cancel', reason: 'missing-anchors' };
+  if (input.lastError?.retryable) {
+    const backoff = autoPushRetryDelayMs(input.retryAttempt ?? 0);
+    return { action: 'arm', delayMs: Math.max(dueDelay, backoff), retryBackoff: true };
+  }
+  return { action: 'arm', delayMs: dueDelay };
+}
+
+/** Newest `updatedAt` (epoch ms) among locally pending builds, or null when none parse. */
+export function newestPendingLocalUpdatedAtMs(state: CloudSyncState, localBuilds: readonly Build[]): number | null {
+  const pending = derivePendingChanges(state, localBuilds);
+  const pendingIds = new Set<string>([...pending.newIds, ...pending.changedIds]);
+  let newest: number | null = null;
+  for (const build of localBuilds) {
+    if (!build || !pendingIds.has(build.id)) continue;
+    const ms = parseIsoMs(typeof build.updatedAt === 'string' ? build.updatedAt : null);
+    if (ms !== null && (newest === null || ms > newest)) newest = ms;
+  }
+  return newest;
+}
+
+/**
+ * Reconciles persisted dirty anchors with pending local changes on boot/reload. Missing anchors
+ * are derived from the newest pending local build `updatedAt` (clamped ≤ now) so a reload can
+ * push immediately when the idle/max window already elapsed instead of restarting a fresh wait.
+ */
+export function reconcileBootAnchors(
+  state: CloudSyncState,
+  localBuilds: readonly Build[],
+  now: number = Date.now(),
+): CloudSyncState {
+  if (state.autoBackup !== 'enabled') {
+    return state.dirtySince === null && state.lastEditAt === null ? state : clearDirtyState(state);
+  }
+  const pending = derivePendingChanges(state, localBuilds);
+  if (pending.pendingCount <= 0) {
+    return state.dirtySince === null && state.lastEditAt === null ? state : clearDirtyState(state);
+  }
+  if (state.dirtySince && state.lastEditAt) return state;
+  const newest = newestPendingLocalUpdatedAtMs(state, localBuilds);
+  const anchorMs = Math.min(newest ?? now, now);
+  const iso = new Date(anchorMs).toISOString();
+  const lastEditAt = state.lastEditAt ?? iso;
+  const dirtySince = state.dirtySince ?? earlierIso(iso, lastEditAt) ?? iso;
+  if (state.dirtySince === dirtySince && state.lastEditAt === lastEditAt) return state;
+  return { ...state, dirtySince, lastEditAt };
+}
+
+/**
+ * Applies a local build-library change to the persisted dirty anchors. Real local edits refresh
+ * the trailing idle clock; sync-applied/pulled changes keep existing anchors (never re-anchor a
+ * remote pull) and only fill missing ones from pending build timestamps.
+ */
+export function nextDirtyAnchor(
+  state: CloudSyncState,
+  localBuilds: readonly Build[],
+  options: { now?: number; syncApplied?: boolean } = {},
+): CloudSyncState {
+  const now = options.now ?? Date.now();
+  if (state.autoBackup !== 'enabled') {
+    return state.dirtySince === null && state.lastEditAt === null ? state : clearDirtyState(state);
+  }
+  const pending = derivePendingChanges(state, localBuilds);
+  if (pending.pendingCount <= 0) {
+    return state.dirtySince === null && state.lastEditAt === null ? state : clearDirtyState(state);
+  }
+  if (options.syncApplied) return reconcileBootAnchors(state, localBuilds, now);
+  return markDirtyState(state, now);
+}
+
 /** Latest persisted sync activity used by the 5-minute background pull rate limit. */
 export function latestSyncActivityMs(state: Pick<CloudSyncState, 'lastSyncedAt' | 'lastPullAt'>): number | null {
   const synced = parseIsoMs(state.lastSyncedAt);
@@ -589,9 +714,15 @@ export class CloudAutoPushTimer {
     this.clearTimer = host.clearTimeout ?? ((handle) => { globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>); });
   }
 
-  arm(dirtySince: string | null | undefined, lastEditAt: string | null | undefined): number | null {
+  arm(
+    dirtySince: string | null | undefined,
+    lastEditAt: string | null | undefined,
+    overrideDelayMs?: number,
+  ): number | null {
     this.cancel();
-    const delay = computeAutoPushDelayMs(dirtySince, lastEditAt, this.now());
+    const delay = overrideDelayMs !== undefined && Number.isFinite(overrideDelayMs)
+      ? Math.max(0, overrideDelayMs)
+      : computeAutoPushDelayMs(dirtySince, lastEditAt, this.now());
     if (delay === null) return null;
     this.handle = this.setTimer(() => {
       this.handle = null;
@@ -722,12 +853,15 @@ export interface LockedCloudSyncInput {
   /** Return true to skip network work after reloading the latest persisted state inside the lock. */
   skip?: (fresh: CloudSyncState) => boolean;
   onFreshState?: (fresh: CloudSyncState) => void;
+  /** Re-read local builds from the store/IndexedDB inside the lock before enqueueing/merging. */
+  refreshLocalBuilds?: () => void | Promise<void>;
   execute: (fresh: CloudSyncState) => Promise<CloudSyncRunResult | null>;
 }
 
 /**
- * Runs one sync pass inside the cross-tab cloud-sync lock after reloading persisted state, so two
- * tabs can't both send the same pending mutations.
+ * Runs one sync pass inside the cross-tab cloud-sync lock after reloading persisted state (and
+ * refreshing local builds), so two tabs can't both send the same pending mutations or push stale
+ * local content.
  */
 export async function runCloudSyncLocked(input: LockedCloudSyncInput): Promise<CloudSyncRunResult | null> {
   return withCloudSyncLock(async () => {
@@ -735,9 +869,94 @@ export async function runCloudSyncLocked(input: LockedCloudSyncInput): Promise<C
     const persisted = readPersistedCloudSyncState(storage, input.accountId);
     const fresh = persisted ?? ensureSyncStateForAccount(input.state, input.accountId);
     if (fresh !== input.state) input.onFreshState?.(fresh);
+    if (input.refreshLocalBuilds) {
+      try { await input.refreshLocalBuilds(); } catch { /* best-effort: keep in-memory builds */ }
+    }
     if (input.skip?.(fresh)) return null;
     return input.execute(fresh);
   }, { locks: input.locks });
+}
+
+function parseLegacyBuildsJson(raw: string | null): Build[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const builds: Build[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const candidate = item as Partial<Build>;
+      if (typeof candidate.id !== 'string' || !candidate.id || !Array.isArray(candidate.party)) continue;
+      if (seen.has(candidate.id)) continue;
+      seen.add(candidate.id);
+      builds.push(item as Build);
+    }
+    return builds;
+  } catch {
+    return null;
+  }
+}
+
+export interface FreshLocalBuildsOptions {
+  storage?: Pick<Storage, 'getItem'> | null;
+  backend?: BuildsIdbBackend | null;
+}
+
+/**
+ * Reads the authoritative local build library fresh (IndexedDB builds DB, legacy localStorage
+ * fallback, plus applied write-ahead journal) so a sync pass under the lock never enqueues stale
+ * content from a tab whose React state lags behind another tab. Returns null when unreadable.
+ */
+export async function readFreshLocalBuilds(options: FreshLocalBuildsOptions = {}): Promise<Build[] | null> {
+  const storage = options.storage === undefined ? defaultStorage() : options.storage;
+  let builds: Build[] | null = null;
+  let order: string[] = [];
+  let ownedBackend: BuildsIdbBackend | null = null;
+  try {
+    const backend = options.backend !== undefined ? options.backend : createIndexedDbBuildsBackend();
+    if (options.backend === undefined && backend) ownedBackend = backend;
+    if (backend) {
+      const raw = await backend.readRaw();
+      const parsed = parseBuildsDbRaw(raw);
+      if (parsed.status === 'ready') {
+        builds = parsed.builds;
+        order = parsed.ids;
+      } else if (parsed.status === 'empty') {
+        builds = [];
+        order = [];
+      }
+    }
+  } catch {
+    builds = null;
+  } finally {
+    if (ownedBackend) {
+      try { ownedBackend.close?.(); } catch { /* ignore */ }
+    }
+  }
+  if (builds === null || builds.length === 0) {
+    let legacy: Build[] | null = null;
+    try {
+      legacy = parseLegacyBuildsJson(storage?.getItem(LEGACY_BUILDS_STORAGE_KEY) ?? null);
+    } catch {
+      legacy = null;
+    }
+    if (legacy && legacy.length > 0) {
+      builds = legacy;
+      order = legacy.map((build) => build.id);
+    }
+  }
+  if (builds === null) return null;
+  try {
+    const journal = readBuildsJournal(storage as Storage | null);
+    if (journal && Object.keys(journal.tabs).length > 0) {
+      const applied = applyBuildsJournal(builds, order, journal);
+      if (applied.applied) builds = applied.builds;
+    }
+  } catch {
+    // Journal is best-effort; IDB/localStorage snapshot remains authoritative.
+  }
+  return builds;
 }
 
 // ---------------------------------------------------------------------------
@@ -1091,21 +1310,24 @@ export function derivePendingChanges(state: CloudSyncState, localBuilds: readonl
   const newIds: string[] = [];
   const changedIds: string[] = [];
   const deleteIds: string[] = [];
+  const guardedDeleteIds: string[] = [];
+  const localEmpty = localBuilds.length === 0;
   for (const [id, build] of localById) {
     if (state.conflicts[id]) continue;
     const meta = state.builds[id];
     const hash = hashBuild(build);
+    const failure = state.failed[id];
     if (meta) {
       if (meta.deleted) {
         // A local build whose cloud row was deleted (e.g. undo before refresh): needs attention.
-        if (hash !== '') changedIds.push(id);
+        if (hash !== '' && !(failure && failure.hash === hash)) changedIds.push(id);
         continue;
       }
-      if (meta.hash !== hash) changedIds.push(id);
+      if (meta.hash !== hash && !(failure && failure.hash === hash)) changedIds.push(id);
       continue;
     }
     if (state.dismissed[id]) continue;
-    if (state.failed[id] && state.failed[id].hash === hash) continue;
+    if (failure && failure.hash === hash) continue;
     newIds.push(id);
   }
   for (const [id, meta] of Object.entries(state.builds)) {
@@ -1114,14 +1336,37 @@ export function derivePendingChanges(state: CloudSyncState, localBuilds: readonl
     if (localById.has(id)) continue;
     const failure = state.failed[id];
     if (failure && failure.hash === '') continue;
+    // Never auto-delete cloud builds when the local library is empty (unhydrated/fallback tab).
+    if (localEmpty) {
+      guardedDeleteIds.push(id);
+      continue;
+    }
     deleteIds.push(id);
   }
   return {
     newIds,
     changedIds,
     deleteIds,
+    guardedDeleteIds,
     pendingCount: newIds.length + changedIds.length + deleteIds.length,
   };
+}
+
+/** Local builds whose current content failed cloud upload (too large/invalid/etc.), not pending. */
+export function deriveNotBackedUpIds(state: CloudSyncState, localBuilds: readonly Build[]): string[] {
+  const out: string[] = [];
+  for (const build of localBuilds) {
+    if (!build || typeof build.id !== 'string') continue;
+    if (state.conflicts[build.id]) continue;
+    const failure = state.failed[build.id];
+    if (!failure) continue;
+    const hash = hashBuild(build);
+    if (failure.hash !== hash) continue;
+    const meta = state.builds[build.id];
+    if (meta && !meta.deleted && meta.hash === hash) continue;
+    out.push(build.id);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1589,11 +1834,13 @@ function reconcileAutoIntents(
   localBuilds: readonly Build[],
   now: number,
   limits: AccountLimits,
-): { state: CloudSyncState; failed: number; unchanged: number } {
+): { state: CloudSyncState; failed: number; unchanged: number; blockedDeletes: number } {
   const localById = new Map<string, Build>();
   for (const build of localBuilds) if (build && typeof build.id === 'string') localById.set(build.id, build);
+  const localEmpty = localBuilds.length === 0;
   let failed = 0;
   let unchanged = 0;
+  let blockedDeletes = 0;
   const iso = new Date(now).toISOString();
   const outbox: CloudOutboxEntry[] = [];
   for (const entry of state.outbox) {
@@ -1605,6 +1852,11 @@ function reconcileAutoIntents(
     const meta = state.builds[entry.buildId];
     if (entry.op === 'delete') {
       if (!local) {
+        // Empty local library: never mass-delete cloud builds from an unhydrated/stale tab.
+        if (localEmpty) {
+          blockedDeletes += 1;
+          continue;
+        }
         outbox.push(entry);
         continue;
       }
@@ -1620,6 +1872,10 @@ function reconcileAutoIntents(
     // put
     if (!local) {
       if (meta && !meta.deleted) {
+        if (localEmpty) {
+          blockedDeletes += 1;
+          continue;
+        }
         outbox.push(makeOutboxEntry({
           op: 'delete', buildId: entry.buildId, baseVersion: meta.version, hash: '', title: entry.title, source: 'auto', clientMutationId: entry.clientMutationId,
         }, now));
@@ -1655,7 +1911,7 @@ function reconcileAutoIntents(
       clientMutationId: entry.clientMutationId,
     }, now));
   }
-  return { state: { ...state, outbox }, failed, unchanged };
+  return { state: { ...state, outbox }, failed, unchanged, blockedDeletes };
 }
 
 /** Enqueues auto intents for every pending local change (dedupes per build). */
@@ -1664,15 +1920,17 @@ function enqueueAutoIntents(
   localBuilds: readonly Build[],
   now: number,
   limits: AccountLimits,
-): { state: CloudSyncState; failed: number; unchanged: number } {
+): { state: CloudSyncState; failed: number; unchanged: number; blockedDeletes: number } {
   let state = stateInput;
   let failed = 0;
   const reconciled = reconcileAutoIntents(state, localBuilds, now, limits);
   state = reconciled.state;
   failed += reconciled.failed;
   const unchanged = reconciled.unchanged;
+  let blockedDeletes = reconciled.blockedDeletes;
   const iso = new Date(now).toISOString();
   const pending = derivePendingChanges(state, localBuilds);
+  blockedDeletes += pending.guardedDeleteIds.length;
   const outboxIds = new Set(state.outbox.map((entry) => entry.buildId));
   const localById = new Map(localBuilds.map((build) => [build.id, build]));
   const push = (entry: CloudOutboxEntry) => {
@@ -1715,7 +1973,7 @@ function enqueueAutoIntents(
       source: 'auto',
     }, now));
   }
-  return { state, failed, unchanged };
+  return { state, failed, unchanged, blockedDeletes };
 }
 
 // ---------------------------------------------------------------------------
@@ -1772,6 +2030,8 @@ export interface CloudSyncRunResult {
   failed: number;
   /** Auto puts skipped because the server already has the same content, or `unchanged: true` results. */
   unchanged: number;
+  /** Cloud deletes skipped because the local library is empty (never mass-delete). */
+  blockedDeletes: number;
   promptPending: boolean;
   paused: boolean;
   outboxPending: number;
@@ -1824,6 +2084,7 @@ export async function runCloudSync(
     conflicts: 0,
     failed: 0,
     unchanged: 0,
+    blockedDeletes: 0,
     promptPending: state.autoBackup === 'unset',
     paused: false,
     outboxPending: state.outbox.length,
@@ -1856,6 +2117,7 @@ export async function runCloudSync(
     state = enqueued.state;
     result.failed += enqueued.failed;
     result.unchanged += enqueued.unchanged;
+    result.blockedDeletes += enqueued.blockedDeletes;
     commit();
   }
 
@@ -1896,8 +2158,8 @@ export async function runCloudSync(
         const applied = await host.applyMutations(merged.mutations);
         if (!applied) return { state: mergedState, applied: false };
         result.pulled += merged.imported + merged.updated;
-        result.conflicts += merged.conflictCount;
       }
+      result.conflicts += merged.conflictCount;
       mergedState = {
         ...merged.state,
         outbox: mergedState.outbox,

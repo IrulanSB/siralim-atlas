@@ -1,12 +1,17 @@
 import React, { useEffect, useId, useReducer, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Copy, Pencil, Trash2 } from 'lucide-react';
 import type { AppData, PersonalityRule, PersonalityStat } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
 import { formulaCodexHref } from '../../lib/formulaCodex';
 import {
   PERSONALITY_STATS, PERSONALITY_STAT_LABELS, personalityEffectText, personalityRuleOf, personalityRulesOf,
+  personalityStatShort,
 } from '../../lib/personality';
 import { getTopmostModalDialog, hasOpenMenu, isEscapeKeyEvent } from '../../lib/hotkeys';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 
 /** Compact 3-letter stat labels used in the 5×5 matrix axes (11px floor). */
 export const PERSONALITY_MATRIX_SHORT_LABELS: Record<PersonalityStat, string> = {
@@ -23,6 +28,50 @@ export const PERSONALITY_GLOSSARY_HREF = formulaCodexHref('stat-level-growth');
 /** Preview/tooltip string shared by the picker cells, preview line and row InfoTip. */
 export function personalityPreviewText(rule: Pick<PersonalityRule, 'name' | 'boostStat' | 'penaltyStat'>): string {
   return `${rule.name}: ${personalityEffectText(rule)}`;
+}
+
+/** Clipboard text for the personality copy actions (e.g. `Careful (Health ↑ / Attack ↓)`). */
+export function personalityClipboardText(rule: Pick<PersonalityRule, 'name' | 'boostStat' | 'penaltyStat'>): string {
+  return `${rule.name} (${personalityStatShort(rule)})`;
+}
+
+export interface PersonalityTriggerMenuInput {
+  hasValue: boolean;
+  isDisabled: boolean;
+  onOpen: () => void;
+  onClear: () => void;
+  onCopy: () => void;
+}
+
+export function personalityTriggerMenuItems(input: PersonalityTriggerMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('open', 'Change personality…', input.onOpen, { icon: <Pencil size={12} />, disabled: input.isDisabled }),
+    menuItem('clear', 'Clear personality', input.onClear, {
+      icon: <Trash2 size={12} />, danger: true, disabled: input.isDisabled || !input.hasValue,
+    }),
+    menuSeparator('copy'),
+    menuItem('copy', 'Copy personality', input.onCopy, { icon: <Copy size={12} />, disabled: !input.hasValue }),
+  ];
+}
+
+export interface PersonalityCellMenuInput {
+  name: string;
+  hasValue: boolean;
+  isDisabled: boolean;
+  onSet: () => void;
+  onCopy: () => void;
+  onClear: () => void;
+}
+
+export function personalityCellMenuItems(input: PersonalityCellMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('set', `Set ${input.name}`, input.onSet, { icon: <Pencil size={12} />, disabled: input.isDisabled }),
+    menuItem('copy', 'Copy personality', input.onCopy, { icon: <Copy size={12} /> }),
+    menuSeparator('clear'),
+    menuItem('clear', 'Clear personality', input.onClear, {
+      icon: <Trash2 size={12} />, danger: true, disabled: input.isDisabled || !input.hasValue,
+    }),
+  ];
 }
 
 export interface PersonalityMatrixCell {
@@ -128,6 +177,51 @@ export function PersonalityStatPair({
   );
 }
 
+function PersonalityOptionCell({
+  rule, cell, selected, hasValue, isDisabled, onSelect, onHover, onLeave,
+}: {
+  rule: PersonalityRule;
+  cell: PersonalityMatrixCell;
+  selected: boolean;
+  hasValue: boolean;
+  isDisabled: boolean;
+  onSelect: (value: string | null) => void;
+  onHover: (id: string) => void;
+  onLeave: (id: string) => void;
+}) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => personalityCellMenuItems({
+    name: rule.name,
+    hasValue,
+    isDisabled,
+    onSet: () => onSelect(rule.id),
+    onCopy: () => { void copyTextToClipboard(personalityClipboardText(rule)); },
+    onClear: () => onSelect(null),
+  }), { disabled: isDisabled });
+  return (
+    <>
+      <button
+        type="button"
+        className={`wb-pers-cell is-option${selected ? ' is-selected' : ''}`}
+        aria-pressed={selected}
+        aria-label={cell.preview ?? cell.ariaLabel}
+        data-personality-id={rule.id}
+        data-boost={cell.boostStat}
+        data-penalty={cell.penaltyStat}
+        onClick={() => onSelect(rule.id)}
+        onMouseEnter={() => onHover(rule.id)}
+        onMouseLeave={() => onLeave(rule.id)}
+        onFocus={() => onHover(rule.id)}
+        onBlur={() => onLeave(rule.id)}
+        {...trigger}
+      >
+        <PersonalityStatPair rule={rule} />
+      </button>
+      {menu.menu}
+    </>
+  );
+}
+
 export interface PersonalityPickerProps {
   data: AppData | Pick<AppData, 'rules'>;
   value: string | null | undefined;
@@ -177,6 +271,8 @@ export function PersonalityPicker({
       const root = rootRef.current;
       if (!root) return;
       const target = event.target;
+      // Menus portal to <body>: clicking a context-menu item is not an outside click.
+      if (target instanceof Element && target.closest('.ctx-menu')) return;
       if (target instanceof Node && root.contains(target)) return;
       const active = typeof document !== 'undefined' ? document.activeElement : null;
       const focusWasInside = !!(active && root.contains(active));
@@ -218,6 +314,16 @@ export function PersonalityPicker({
     dispatch({ type: 'select' });
   };
 
+  const triggerMenu = useContextMenu();
+  const triggerTrigger = useContextMenuTrigger(triggerMenu, () => personalityTriggerMenuItems({
+    hasValue: !!currentRule,
+    isDisabled,
+    onOpen: () => { if (!open) dispatch({ type: 'toggle' }); },
+    onClear: () => handleSelect(null),
+    onCopy: () => { if (currentRule) void copyTextToClipboard(personalityClipboardText(currentRule)); },
+  }), { disabled: isDisabled });
+  const clearHover = (id: string) => setHoveredId((cur) => (cur === id ? null : cur));
+
   const triggerLabel = currentRule
     ? `Personality: ${currentRule.name} (${personalityEffectText(currentRule)}). Change personality.`
     : 'Personality: Unset / Global baseline. Change personality.';
@@ -238,6 +344,7 @@ export function PersonalityPicker({
           if (isDisabled) return;
           dispatch({ type: 'toggle' });
         }}
+        {...triggerTrigger}
       >
         {currentRule ? (
           <>
@@ -249,6 +356,7 @@ export function PersonalityPicker({
         )}
         <ChevronDown size={12} aria-hidden="true" className="wb-pers-chev" />
       </button>
+      {triggerMenu.menu}
       {open ? (
         <div
           className="wb-pers-pop"
@@ -298,23 +406,17 @@ export function PersonalityPicker({
                   const rule = cell.rule;
                   const selected = rule.id === currentId;
                   return (
-                    <button
+                    <PersonalityOptionCell
                       key={rule.id}
-                      type="button"
-                      className={`wb-pers-cell is-option${selected ? ' is-selected' : ''}`}
-                      aria-pressed={selected}
-                      aria-label={cell.preview ?? cell.ariaLabel}
-                      data-personality-id={rule.id}
-                      data-boost={boostStat}
-                      data-penalty={penaltyStat}
-                      onClick={() => handleSelect(rule.id)}
-                      onMouseEnter={() => setHoveredId(rule.id)}
-                      onMouseLeave={() => setHoveredId((cur) => (cur === rule.id ? null : cur))}
-                      onFocus={() => setHoveredId(rule.id)}
-                      onBlur={() => setHoveredId((cur) => (cur === rule.id ? null : cur))}
-                    >
-                      <PersonalityStatPair rule={rule} />
-                    </button>
+                      rule={rule}
+                      cell={cell}
+                      selected={selected}
+                      hasValue={!!currentRule}
+                      isDisabled={isDisabled}
+                      onSelect={handleSelect}
+                      onHover={setHoveredId}
+                      onLeave={clearHover}
+                    />
                   );
                 })}
               </React.Fragment>

@@ -1,4 +1,8 @@
 import { CheckCircle2, Trophy } from 'lucide-react';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../../components/ContextMenu';
+import { copyTextToClipboard } from '../../../lib/submissions';
 import type { CompareEntry } from '../../../lib/compare';
 import type { ResolvedCompareScenarioPick } from '../../../lib/sim/compareScenarios';
 import { COMPARE_OUTCOME_LABELS, type CompareOutcomeStatus } from '../../../lib/sim/compareEvaluate';
@@ -11,6 +15,7 @@ import type { ScenarioPanelData } from './types';
  */
 export function ScenarioMatrix({
   entries, picks, panelByKey, embeddedIds, activeKey, onSelectScenario,
+  onOpenBuild, onRemoveBuild, onSaveCopy, onRemoveScenario,
 }: {
   entries: CompareEntry[];
   picks: ResolvedCompareScenarioPick[];
@@ -18,11 +23,47 @@ export function ScenarioMatrix({
   embeddedIds: Set<string>;
   activeKey: string;
   onSelectScenario: (key: string) => void;
+  onOpenBuild?: (index: number) => void;
+  onRemoveBuild?: (entry: CompareEntry, index: number) => void;
+  onSaveCopy?: (entry: CompareEntry) => void;
+  onRemoveScenario?: (key: string) => void;
 }) {
+  const menu = useContextMenu();
+  const ctx = useContextMenuDelegation(menu, (target) => {
+    if (target.closest('input,textarea,select')) return null;
+    const headerTh = target.closest<HTMLElement>('thead th[data-scenario-key]');
+    if (headerTh) {
+      const pick = picks.find((item) => item.key === headerTh.dataset.scenarioKey);
+      if (!pick) return null;
+      const items: ContextMenuEntry[] = [
+        menuItem('matrix-scenario-open', 'Open scenario', () => onSelectScenario(pick.key)),
+        menuItem('matrix-scenario-copy', 'Copy scenario name', () => { void copyTextToClipboard(pick.label); }),
+      ];
+      if (onRemoveScenario) {
+        items.push(menuSeparator('matrix-scenario-sep'));
+        items.push(menuItem('matrix-scenario-remove', 'Remove scenario', () => onRemoveScenario(pick.key), { danger: true }));
+      }
+      return { label: `Scenario actions: ${pick.label}`, anchor: headerTh, items };
+    }
+    const row = target.closest<HTMLElement>('tbody tr[data-build-key]');
+    if (!row) return null;
+    const index = entries.findIndex((entry) => entry.key === row.dataset.buildKey);
+    const entry = index >= 0 ? entries[index] : null;
+    if (!entry) return null;
+    const items: ContextMenuEntry[] = [];
+    if (onOpenBuild) items.push(menuItem('matrix-build-open', 'Open build details', () => onOpenBuild(index)));
+    items.push(menuItem('matrix-build-copy', 'Copy build name', () => { void copyTextToClipboard(entry.name); }));
+    if (onSaveCopy) items.push(menuItem('matrix-build-save-copy', 'Save a copy', () => onSaveCopy(entry)));
+    if (onRemoveBuild) {
+      items.push(menuSeparator('matrix-build-sep'));
+      items.push(menuItem('matrix-build-remove', 'Remove from compare', () => onRemoveBuild(entry, index), { danger: true }));
+    }
+    return { label: `Build actions: ${entry.name}`, anchor: row, items };
+  });
   return (
     <>
       <p className="compare-scroll-hint" aria-hidden="true">Swipe sideways to see every scenario →</p>
-      <div className="sim-table-wrap compare-table-wrap compare-overview-wrap" tabIndex={0} role="group" aria-label="Scenario overview matrix; scroll horizontally for more scenario columns">
+      <div className="sim-table-wrap compare-table-wrap compare-overview-wrap" tabIndex={0} role="group" aria-label="Scenario overview matrix; scroll horizontally for more scenario columns" {...ctx}>
         <table className="sim-table compare-table compare-overview-table">
           <thead>
             <tr>
@@ -51,7 +92,7 @@ export function ScenarioMatrix({
           </thead>
           <tbody>
             {entries.map((entry, i) => (
-              <tr key={entry.key} className="compare-matrix-row" data-build-key={entry.key}>
+              <tr key={entry.key} className="compare-matrix-row" data-build-key={entry.key} tabIndex={0}>
                 <th scope="row">
                   <span className="compare-th-name">{entry.name}</span>
                   <span className="compare-th-sub">
@@ -90,6 +131,7 @@ export function ScenarioMatrix({
           </tbody>
         </table>
       </div>
+      {menu.menu}
     </>
   );
 }

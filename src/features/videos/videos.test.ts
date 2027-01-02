@@ -9,20 +9,26 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import {
-  VIDEO_CATEGORIES, VIDEO_FLAG_REASONS, fetchFallbackVideos, formatVideoDate, formatVideoDuration,
-  youtubeEmbedUrl, youtubeThumbnailUrl, youtubeWatchUrl, type CommunityVideo,
+  VIDEO_CATEGORIES, VIDEO_FLAG_REASONS, fetchFallbackVideos, fetchLiveVideos, fetchVideosWithFallback,
+  formatVideoDate, formatVideoDuration, parseVideoSeriesList, parseYouTubePlaylistId,
+  youtubeEmbedUrl, youtubePlaylistEmbedUrl, youtubePlaylistUrl, youtubeThumbnailUrl, youtubeWatchUrl,
+  type CommunityVideo, type CommunityVideoSeries,
 } from '../../lib/videos';
+import { SeriesCard } from './SeriesCard';
 import { VideoCard, VideoPlayFrame, VideoPlayer, VideoPoster } from './VideoCard';
 import { VideoFlagControl, VideoFlagForm, submitVideoFlag, videoFlagErrorMessage } from './VideoFlag';
 import { VideosHubPage, VideosHubView } from './VideosHubPage';
+import { SeriesPlayFrame, VideoSeriesPage, VideoSeriesView } from './VideoSeriesPage';
 import { VideoWatchPage, VideoWatchView } from './VideoWatchPage';
 import {
-  RELATED_VIDEO_LIMIT, categoryShelves, featuredVideo, filterVideosByCategory, homeVideoShelves,
-  hubVideoShelves, isOfficialVideo, parseVideoCategory, relatedVideos, resolveWatchVideo,
-  sortVideosNewest, videoCategoryCounts, videoDateLabel, videoDurationLabel,
-  videoRecordedDateLabel, videoTags, watchPageState,
+  RELATED_VIDEO_LIMIT, categoryShelves, featuredDateKey, featuredVideo, filterVideosByCategory,
+  fnv1aHash, homeVideoShelves, hubVideoShelves, isOfficialVideo, parseVideoCategory,
+  relatedVideos, relatedVideosForSeries, resolveVideoSeries, resolveWatchVideo, seriesPageState,
+  seriesPath, seriesVideoCountLabel, sortSeriesNewest, sortVideosNewest, videoCategoryCounts,
+  videoDateLabel, videoDurationLabel, videoRecordedDateLabel, videoTags, watchPageState,
 } from './videoModel';
 import { feedStateFromError, feedStateFromResult, loadVideosFeed } from './videoFeed';
+import { isEditableContextTarget, seriesMenuItems, videoMenuItems } from './videoMenu';
 
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -59,15 +65,39 @@ const VIDEOS: CommunityVideo[] = [
   vid({ id: 'commAA00008', title: 'Community Clip', category: 'community', recordedOn: '2025-01-05', addedAt: T(2025, 1, 6) }),
 ];
 
+const FIXED_DAY = Date.UTC(2025, 5, 2, 12, 0, 0);
+const OTHER_DAY = Date.UTC(2025, 5, 1, 12, 0, 0);
+const SERIES_ID = 'PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ';
+
+function ser(overrides: Partial<CommunityVideoSeries> = {}): CommunityVideoSeries {
+  return {
+    id: SERIES_ID,
+    title: 'Siralim Ultimate (from Realm Depth 415 onwards)',
+    creator: 'Sisyphus Reborn',
+    creatorUrl: 'https://www.youtube.com/@aiqtidar',
+    category: 'runs',
+    description: 'Long-running realm depth playthrough.',
+    videoCount: 663,
+    thumbnailVideoId: 'zp7FOENlm0g',
+    createdAt: '2027-01-02T00:00:00.000Z',
+    updatedAt: '2027-01-02T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const SERIES: CommunityVideoSeries[] = [ser()];
+
 const render = (node: ReturnType<typeof createElement>, entries: string[] = ['/']) =>
   renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: entries }, node));
 
 const hubProps = (overrides: Partial<Parameters<typeof VideosHubView>[0]> = {}) => ({
   status: 'ready' as const,
   videos: VIDEOS,
+  series: [] as CommunityVideoSeries[],
   source: 'live' as const,
   error: null,
   activeCategory: null,
+  now: FIXED_DAY,
   ...overrides,
 });
 
@@ -81,31 +111,58 @@ const watchProps = (overrides: Partial<Parameters<typeof VideoWatchView>[0]> = {
   ...overrides,
 });
 
+const seriesProps = (overrides: Partial<Parameters<typeof VideoSeriesView>[0]> = {}) => ({
+  state: 'ready' as const,
+  series: SERIES[0],
+  videos: VIDEOS,
+  source: 'live' as const,
+  error: null,
+  ...overrides,
+});
+
 /* ==========================================================================
    Pure model: newest sort, category shelves, featured, related, deep-link parsing
    ========================================================================== */
 
-describe('video model (newest sort, shelves, deep links, related)', () => {
-  it('features the most recently added video (addedAt desc, recordedOn tie-break) with stable tie-breaks', () => {
-    expect(featuredVideo(VIDEOS)?.id).toBe('buildAA0004');
-    // A later addedAt wins even when its recorded date is older.
+describe('video model (newest sort, rotating featured, shelves, deep links, related)', () => {
+  it('rotates Featured deterministically by UTC day (id-sorted pool, order-independent, newest sort kept separate)', () => {
+    expect(featuredVideo(VIDEOS, FIXED_DAY)?.id).toBe('buildAA0004');
+    // Stable across the whole UTC day (same date key).
+    expect(featuredVideo(VIDEOS, Date.UTC(2025, 5, 2, 0, 0, 1))?.id).toBe('buildAA0004');
+    expect(featuredVideo(VIDEOS, Date.UTC(2025, 5, 2, 23, 59, 59))?.id).toBe('buildAA0004');
+    // Another day rotates to a different video from the pool.
+    expect(featuredVideo(VIDEOS, OTHER_DAY)?.id).toBe('buildBB0005');
+    expect(featuredVideo(VIDEOS, OTHER_DAY)?.id).not.toBe(featuredVideo(VIDEOS, FIXED_DAY)?.id);
+    // Order-independent (pool sorted by id asc before hashing).
+    expect(featuredVideo([...VIDEOS].reverse(), FIXED_DAY)?.id).toBe('buildAA0004');
+    expect(featuredVideo([...VIDEOS].reverse(), OTHER_DAY)?.id).toBe('buildBB0005');
+    // Hash/date-key helpers.
+    expect(featuredDateKey(FIXED_DAY)).toBe('2025-06-02');
+    expect(fnv1aHash('2025-06-02')).toBe(1254236672);
+    expect(fnv1aHash('2025-06-02') % VIDEOS.length).toBe(0);
+    // Single video always wins; empty list → null.
+    expect(featuredVideo([VIDEOS[3]], FIXED_DAY)?.id).toBe('buildAA0004');
+    expect(featuredVideo([], FIXED_DAY)).toBeNull();
+    // Every pick comes from the video pool and rotates over a month.
+    const picks = new Set<string>();
+    for (let day = 1; day <= 30; day += 1) {
+      const id = featuredVideo(VIDEOS, Date.UTC(2025, 5, day, 12))?.id;
+      expect(VIDEOS.some((video) => video.id === id)).toBe(true);
+      if (id) picks.add(id);
+    }
+    expect(picks.size).toBeGreaterThan(1);
+
+    // Newest sort order stays independent from Featured rotation.
     const addedLater = [
       vid({ id: 'addedAA0001', title: 'Added Newer', recordedOn: '2023-01-01', addedAt: T(2025, 7, 1) }),
       vid({ id: 'recorded001', title: 'Recorded Newer', recordedOn: '2025-06-30', addedAt: T(2025, 1, 1) }),
     ];
-    expect(featuredVideo(addedLater)?.id).toBe('addedAA0001');
-    // Same addedAt falls back to recordedOn desc.
+    expect(sortVideosNewest(addedLater)[0].id).toBe('addedAA0001');
     const recordedTie = [
       vid({ id: 'recordedA01', title: 'Old Recording', recordedOn: '2024-01-01', addedAt: T(2025, 5, 5) }),
       vid({ id: 'recordedB01', title: 'New Recording', recordedOn: '2025-09-09', addedAt: T(2025, 5, 5) }),
     ];
-    expect(featuredVideo(recordedTie)?.id).toBe('recordedB01');
-    const addedOnly = [
-      vid({ id: 'addedAA0001', title: 'Added Newer', recordedOn: null, addedAt: T(2025, 7, 1) }),
-      vid({ id: 'recorded001', title: 'Recorded Older', recordedOn: '2025-06-30', addedAt: T(2025, 1, 1) }),
-    ];
-    expect(featuredVideo(addedOnly)?.id).toBe('addedAA0001');
-    expect(featuredVideo([])).toBeNull();
+    expect(sortVideosNewest(recordedTie)[0].id).toBe('recordedB01');
     const tie = [
       vid({ id: 'tieBB000002', title: 'Beta', recordedOn: '2025-05-05', addedAt: T(2025, 5, 5) }),
       vid({ id: 'tieAA000001', title: 'Alpha', recordedOn: '2025-05-05', addedAt: T(2025, 5, 5) }),
@@ -116,21 +173,23 @@ describe('video model (newest sort, shelves, deep links, related)', () => {
     expect(VIDEOS[0].id).toBe('guideAA0001');
   });
 
-  it('promotes a newly added video (later addedAt) to Featured and keeps it in shelves once it is not Featured', () => {
+  it('keeps a newly added video in the rotating pool and shows it in shelves unless it is the Featured pick', () => {
     const newer = vid({ id: 'newestAA001', title: 'Brand New Run', category: 'runs', recordedOn: '2024-01-01', addedAt: T(2026, 1, 1) });
     const withNew = [...VIDEOS, newer];
-    expect(featuredVideo(withNew)?.id).toBe('newestAA001');
-    const home = homeVideoShelves(withNew);
-    expect(home.find((shelf) => shelf.category === 'runs')?.total).toBe(2);
-    expect(home.find((shelf) => shelf.category === 'runs')?.videos.some((video) => video.id === 'newestAA001')).toBe(false);
-    // Once an even newer video is Featured, the previous addition shows in its category shelf first.
-    const evenNewer = vid({ id: 'newestBB002', title: 'Even Newer Guide', category: 'guides', recordedOn: '2024-02-01', addedAt: T(2026, 2, 1) });
-    const withTwo = [...withNew, evenNewer];
-    expect(featuredVideo(withTwo)?.id).toBe('newestBB002');
-    const runsShelf = homeVideoShelves(withTwo).find((shelf) => shelf.category === 'runs');
-    expect(runsShelf?.videos[0]?.id).toBe('newestAA001');
+    const pick = featuredVideo(withNew, FIXED_DAY)!;
+    // A later addedAt no longer auto-features; the pick comes from the whole pool.
+    expect(pick.id).not.toBe('newestAA001');
+    expect(pick.id).toBe('commAA00008');
+    const home = homeVideoShelves(withNew, pick.id);
+    const runsShelf = home.find((shelf) => shelf.category === 'runs')!;
+    expect(runsShelf.total).toBe(2);
+    expect(runsShelf.videos.map((video) => video.id)).toEqual(['newestAA001', 'runsAA00006']);
+    expect(home.flatMap((shelf) => shelf.videos.map((video) => video.id))).not.toContain(pick.id);
+    // The newest added video is still eligible to be Featured on another day.
+    const found = Array.from({ length: 30 }, (_, i) => featuredVideo(withNew, Date.UTC(2025, 5, i + 1, 12))?.id);
+    expect(found).toContain('newestAA001');
     // Category-filtered results include the newest added video too.
-    expect(filterVideosByCategory(withTwo, 'runs')[0].id).toBe('newestAA001');
+    expect(filterVideosByCategory(withNew, 'runs')[0].id).toBe('newestAA001');
   });
 
   it('parses ?category= deep links strictly and falls back to All', () => {
@@ -148,7 +207,8 @@ describe('video model (newest sort, shelves, deep links, related)', () => {
     const counts = videoCategoryCounts(VIDEOS);
     expect(counts).toEqual({ guides: 3, builds: 2, runs: 1, news: 1, community: 1 });
 
-    const home = homeVideoShelves(VIDEOS);
+    // Explicit Featured id keeps shelf expectations independent of the rotating date pick.
+    const home = homeVideoShelves(VIDEOS, 'buildAA0004');
     expect(home.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
     expect(home.map((shelf) => shelf.total)).toEqual([3, 2, 1, 1, 1]);
     expect(home[0].videos.map((video) => video.id)).toEqual(['guideCC0003', 'guideBB0002', 'guideAA0001']);
@@ -158,40 +218,45 @@ describe('video model (newest sort, shelves, deep links, related)', () => {
     const homeBuilds = home.find((shelf) => shelf.category === 'builds')!;
     expect(homeBuilds.total).toBe(2);
     expect(homeBuilds.videos.map((video) => video.id)).toEqual(['buildBB0005']);
-    const homeCardIds = [featuredVideo(VIDEOS)!.id, ...home.flatMap((shelf) => shelf.videos.map((video) => video.id))];
+    const homeCardIds = [
+      featuredVideo(VIDEOS, FIXED_DAY)!.id,
+      ...home.flatMap((shelf) => shelf.videos.map((video) => video.id)),
+    ];
     expect(new Set(homeCardIds).size).toBe(VIDEOS.length);
+    // Passing the rotating pick excludes it from its category shelf.
+    expect(homeVideoShelves(VIDEOS, featuredVideo(VIDEOS, FIXED_DAY)!.id)
+      .flatMap((shelf) => shelf.videos).some((video) => video.id === 'buildAA0004')).toBe(false);
 
     // Empty categories stay present on the homepage with an empty list.
     const onlyGuides = VIDEOS.filter((video) => video.category === 'guides');
-    const emptyShelves = homeVideoShelves(onlyGuides);
+    const emptyShelves = homeVideoShelves(onlyGuides, 'guideCC0003');
     expect(emptyShelves).toHaveLength(5);
     expect(emptyShelves.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
-    expect(featuredVideo(onlyGuides)?.id).toBe('guideCC0003');
+    expect(featuredVideo(onlyGuides, FIXED_DAY)).not.toBeNull();
     expect(emptyShelves[0].videos.map((video) => video.id)).toEqual(['guideBB0002', 'guideAA0001']);
     expect(emptyShelves.slice(1).every((shelf) => shelf.videos.length === 0 && shelf.total === 0)).toBe(true);
 
     const manyGuides = Array.from({ length: 6 }, (_, i) => vid({
       id: `guideZZ000${i}`, title: `Guide ${i}`, category: 'guides', recordedOn: `2025-01-0${i + 1}`,
     }));
-    const capped = homeVideoShelves(manyGuides);
+    const capped = homeVideoShelves(manyGuides, 'guideZZ0005');
     expect(capped).toHaveLength(5);
     expect(capped[0].total).toBe(6);
-    // One of the six is Featured (guideZZ0005 by recordedOn tie-break), leaving four shelf cards + one featured.
+    // One of the six is Featured (explicit id), leaving four shelf cards + one featured.
     expect(capped[0].videos).toHaveLength(4);
     expect(capped[0].videos.map((video) => video.id)).toEqual([
       'guideZZ0004', 'guideZZ0003', 'guideZZ0002', 'guideZZ0001',
     ]);
-    expect(featuredVideo(manyGuides)?.id).toBe('guideZZ0005');
 
-    const hub = hubVideoShelves(VIDEOS);
+    const hub = hubVideoShelves(VIDEOS, 'buildAA0004');
     expect(hub.map((shelf) => shelf.category)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
     expect(hub.every((shelf) => !('description' in shelf))).toBe(true);
     const hubBuilds = hub.find((shelf) => shelf.category === 'builds')!;
     expect(hubBuilds.videos.map((video) => video.id)).toEqual(['buildBB0005']);
     expect(categoryShelves([], {})).toEqual([]);
     // Hub skips categories that only contained the Featured video.
-    expect(hubVideoShelves(onlyGuides).map((shelf) => shelf.category)).toEqual(['guides']);
-    expect(hubVideoShelves(onlyGuides)[0].videos.map((video) => video.id)).toEqual(['guideBB0002', 'guideAA0001']);
+    expect(hubVideoShelves(onlyGuides, 'guideCC0003').map((shelf) => shelf.category)).toEqual(['guides']);
+    expect(hubVideoShelves(onlyGuides, 'guideCC0003')[0].videos.map((video) => video.id)).toEqual(['guideBB0002', 'guideAA0001']);
   });
 
   it('filters by category and keeps related same-category videos excluding the current one', () => {
@@ -815,18 +880,100 @@ describe('video flagging (signed out vs signed in, validation, inline errors, su
    Feed helper: mocked fetchers, fallback/live/error mapping, no throw
    ========================================================================== */
 
+describe('series model + playlist helpers', () => {
+  it('parses playlist ids/URLs and builds playlist/embed URLs', () => {
+    expect(parseYouTubePlaylistId(SERIES_ID)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`  ${SERIES_ID}  `)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`https://www.youtube.com/playlist?list=${SERIES_ID}`)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`https://youtube.com/playlist?list=${SERIES_ID}&si=abc`)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`https://www.youtube.com/watch?v=zp7FOENlm0g&list=${SERIES_ID}`)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`https://www.youtube.com/embed/videoseries?list=${SERIES_ID}`)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`https://youtu.be/zp7FOENlm0g?list=${SERIES_ID}`)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(`www.youtube.com/playlist?list=${SERIES_ID}`)).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId('zp7FOENlm0g')).toBeNull(); // 11-char video id is not a playlist id
+    expect(parseYouTubePlaylistId('https://www.youtube.com/watch?v=zp7FOENlm0g')).toBeNull();
+    expect(parseYouTubePlaylistId('https://vimeo.com/playlist?list=abcdefghijkl')).toBeNull();
+    expect(parseYouTubePlaylistId('')).toBeNull();
+    expect(parseYouTubePlaylistId('not a playlist')).toBeNull();
+    expect(youtubePlaylistUrl(SERIES_ID)).toBe(`https://www.youtube.com/playlist?list=${SERIES_ID}`);
+    expect(youtubePlaylistEmbedUrl(SERIES_ID))
+      .toBe(`https://www.youtube-nocookie.com/embed/videoseries?list=${SERIES_ID}&autoplay=1&rel=0`);
+  });
+
+  it('normalizes series lists strictly and tolerantly (drops invalid entries, never throws)', () => {
+    const valid = parseVideoSeriesList(SERIES);
+    expect(valid).toEqual(SERIES);
+    expect(parseVideoSeriesList({ series: [SERIES[0], SERIES[0]] })).toHaveLength(1);
+    expect(parseVideoSeriesList(null)).toEqual([]);
+    expect(parseVideoSeriesList('nope')).toEqual([]);
+    expect(parseVideoSeriesList([null, 42, [], 'x'])).toEqual([]);
+
+    const loose = parseVideoSeriesList([
+      { ...SERIES[0], creatorUrl: 'ftp://bad', videoCount: 12.9, thumbnailVideoId: 'bad' },
+      { ...SERIES[0], id: 'short', title: 'Bad id' },
+      { ...SERIES[0], id: 'PLbadbadbadbadbad', category: 'bogus' },
+      { ...SERIES[0], id: 'PLmissingTitle', title: '   ' },
+      { ...SERIES[0], id: 'PLmissingCreator', creator: '' },
+      { ...SERIES[0], id: 'PLnegativeCount', videoCount: -3, description: 7, createdAt: 'nope' },
+      { ...SERIES[0], id: 'PLstringCount', videoCount: '100' },
+      { ...SERIES[0], id: 'PLtimestampNum', createdAt: 1767225600000, updatedAt: 1767225600000 },
+    ]);
+    expect(loose.map((entry) => entry.id)).toEqual([
+      SERIES_ID, 'PLnegativeCount', 'PLstringCount', 'PLtimestampNum',
+    ]);
+    expect(loose[0]).toMatchObject({
+      creatorUrl: null, videoCount: 12, thumbnailVideoId: null,
+    });
+    expect(loose[1]).toMatchObject({
+      creatorUrl: 'https://www.youtube.com/@aiqtidar',
+      videoCount: null, description: '', createdAt: '',
+      updatedAt: '2027-01-02T00:00:00.000Z',
+    });
+    expect(loose[2].videoCount).toBeNull();
+    expect(loose[3].createdAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('resolves series ids, sorts series newest, formats counts and picks related videos', () => {
+    const second = ser({
+      id: 'PLsecond000000000000000000000001',
+      title: 'Second Series', category: 'guides', videoCount: 1,
+      createdAt: '2027-02-01T00:00:00.000Z', updatedAt: '2027-02-01T00:00:00.000Z',
+    });
+    expect(sortSeriesNewest([SERIES[0], second]).map((entry) => entry.id)).toEqual([second.id, SERIES_ID]);
+    expect(sortSeriesNewest([SERIES[0], second]).map((entry) => entry.id)).toEqual([second.id, SERIES_ID]);
+    expect(seriesPath(SERIES_ID)).toBe(`/videos/series/${SERIES_ID}`);
+    expect(resolveVideoSeries(SERIES, SERIES_ID)?.title).toBe(SERIES[0].title);
+    expect(resolveVideoSeries(SERIES, encodeURIComponent(SERIES_ID))?.id).toBe(SERIES_ID);
+    expect(resolveVideoSeries(SERIES, 'PLmissing')).toBeNull();
+    expect(resolveVideoSeries(SERIES, '')).toBeNull();
+    expect(seriesPageState('loading', null)).toBe('loading');
+    expect(seriesPageState('error', null)).toBe('error');
+    expect(seriesPageState('ready', null)).toBe('not-found');
+    expect(seriesPageState('ready', SERIES[0])).toBe('ready');
+    expect(seriesVideoCountLabel(SERIES[0])).toBe('663 videos');
+    expect(seriesVideoCountLabel(ser({ videoCount: 1 }))).toBe('1 video');
+    expect(seriesVideoCountLabel(ser({ videoCount: 0 }))).toBe('0 videos');
+    expect(seriesVideoCountLabel(ser({ videoCount: null }))).toBe('');
+    const guides = relatedVideosForSeries(VIDEOS, { id: 'PLx', category: 'guides' });
+    expect(guides.map((video) => video.id)).toEqual(['guideCC0003', 'guideBB0002', 'guideAA0001']);
+    expect(relatedVideosForSeries(VIDEOS, { id: 'PLx', category: 'guides' }, 0)).toEqual([]);
+  });
+});
+
 describe('video feed loader (mocked fetchers)', () => {
-  it('loads public/data/videos.json through fetchFallbackVideos with all 18 videos and the Official trailer', async () => {
+  it('loads public/data/videos.json through fetchFallbackVideos with all 18 videos, the Official trailer and the seed series', async () => {
     const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/videos.json'), 'utf8')) as {
-      version: number; videos: unknown[];
+      version: number; videos: unknown[]; series: unknown[];
     };
     expect(raw.version).toBe(1);
     expect(raw.videos).toHaveLength(18);
+    expect(raw.series).toHaveLength(1);
     const fetchImpl = (async (input: RequestInfo | URL) => {
       expect(String(input)).toContain('data/videos.json');
       return { ok: true, status: 200, json: async () => raw };
     }) as unknown as typeof fetch;
-    const videos = await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl });
+    const catalog = await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl });
+    const { videos, series } = catalog;
     expect(videos).toHaveLength(18);
     expect(new Set(videos.map((video) => video.id)).size).toBe(18);
     for (const video of videos) {
@@ -846,31 +993,437 @@ describe('video feed loader (mocked fetchers)', () => {
     expect(trailer?.tags).toContain('Official');
     expect(isOfficialVideo(trailer!)).toBe(true);
     expect(videos.filter((video) => isOfficialVideo(video))).toHaveLength(1);
+    expect(series).toHaveLength(1);
+    expect(series[0]).toEqual({
+      id: SERIES_ID,
+      title: 'Siralim Ultimate (from Realm Depth 415 onwards)',
+      creator: 'Sisyphus Reborn',
+      creatorUrl: 'https://www.youtube.com/@aiqtidar',
+      category: 'runs',
+      description: '',
+      videoCount: 663,
+      thumbnailVideoId: 'zp7FOENlm0g',
+      createdAt: '2027-01-02T00:00:00.000Z',
+      updatedAt: '2027-01-02T00:00:00.000Z',
+    });
   });
 
-  it('maps live, fallback, none and thrown feeds honestly', async () => {
-    const live = await loadVideosFeed(async () => ({ videos: VIDEOS, source: 'live' }));
-    expect(live).toEqual({ status: 'ready', videos: VIDEOS, source: 'live', error: null });
+  it('extends live/fallback fetchers with series, tolerant of old Workers and invalid series entries', async () => {
+    const jsonResponse = (body: unknown, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: new Headers(),
+      json: async () => body,
+    }) as unknown as Response;
+    const jsonFetch = (body: unknown, status = 200) =>
+      (async () => jsonResponse(body, status)) as unknown as typeof fetch;
+
+    // Live payload with valid + invalid + duplicate series entries.
+    const live = await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: jsonFetch({
+        ok: true,
+        videos: [VIDEOS[0]],
+        series: [
+          SERIES[0],
+          SERIES[0],
+          { ...SERIES[0], id: 'PLbadbadbadbadbad', category: 'nope' },
+          { ...SERIES[0], id: 'PLsecond000000000000000000000001', title: 'Second', category: 'builds' },
+        ],
+      }),
+    });
+    expect(live?.videos.map((video) => video.id)).toEqual([VIDEOS[0].id]);
+    expect(live?.series.map((entry) => entry.id)).toEqual([SERIES_ID, 'PLsecond000000000000000000000001']);
+
+    // Old Worker: no series field → series [].
+    const oldWorker = await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: jsonFetch({ ok: true, videos: [VIDEOS[0]] }),
+    });
+    expect(oldWorker?.videos).toHaveLength(1);
+    expect(oldWorker?.series).toEqual([]);
+
+    // Invalid series shape never throws; videos still load.
+    for (const badSeries of ['nope', { id: SERIES_ID }, [null, 5]]) {
+      const tolerant = await fetchLiveVideos({
+        apiBaseUrl: 'https://api.example',
+        fetchImpl: jsonFetch({ ok: true, videos: [VIDEOS[0]], series: badSeries }),
+      });
+      expect(tolerant?.series).toEqual([]);
+      expect(tolerant?.videos).toHaveLength(1);
+    }
+
+    // Legacy bare-array body still works (no series).
+    const legacyArray = await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: jsonFetch([VIDEOS[0]]),
+    });
+    expect(legacyArray?.videos).toHaveLength(1);
+    expect(legacyArray?.series).toEqual([]);
+
+    // Live-empty: valid empty videos + empty series stays live; fallback is never fetched.
+    const liveEmptyCatalog = await fetchLiveVideos({
+      apiBaseUrl: 'https://api.example',
+      fetchImpl: jsonFetch({ ok: true, videos: [] }),
+    });
+    expect(liveEmptyCatalog).toEqual({ videos: [], series: [] });
+    const emptyFeed = await fetchVideosWithFallback({
+      apiBaseUrl: 'https://api.example',
+      baseUrl: 'https://site.test/',
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/v1/videos')) return jsonResponse({ ok: true, videos: [], series: [] });
+        throw new Error('fallback should not be fetched for live-empty');
+      }) as unknown as typeof fetch,
+    });
+    expect(emptyFeed).toEqual({ videos: [], series: [], source: 'live' });
+
+    // Live success with empty videos but non-empty series preserves live series (no resurrection).
+    const seriesOnlyLive = await fetchVideosWithFallback({
+      apiBaseUrl: 'https://api.example',
+      baseUrl: 'https://site.test/',
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/v1/videos')) return jsonResponse({ ok: true, videos: [], series: [SERIES[0]] });
+        throw new Error('fallback should not be fetched for live response');
+      }) as unknown as typeof fetch,
+    });
+    expect(seriesOnlyLive.source).toBe('live');
+    expect(seriesOnlyLive.videos).toEqual([]);
+    expect(seriesOnlyLive.series).toEqual(SERIES);
+
+    // Invalid live payloads → null.
+    expect(await fetchLiveVideos({ apiBaseUrl: 'https://api.example', fetchImpl: jsonFetch({ ok: true }) })).toBeNull();
+    expect(await fetchLiveVideos({ apiBaseUrl: 'https://api.example', fetchImpl: jsonFetch({ ok: true, videos: 'nope' }) })).toBeNull();
+    expect(await fetchLiveVideos({ apiBaseUrl: 'https://api.example', fetchImpl: jsonFetch({ ok: false }, 503) })).toBeNull();
+
+    // Live failure → static fallback videos + series.
+    const fallbackFeed = await fetchVideosWithFallback({
+      apiBaseUrl: 'https://api.example',
+      baseUrl: 'https://site.test/',
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/v1/videos')) return jsonResponse({ ok: false }, 500);
+        return jsonResponse({ version: 1, videos: [VIDEOS[0]], series: [SERIES[0]] });
+      }) as unknown as typeof fetch,
+    });
+    expect(fallbackFeed.source).toBe('fallback');
+    expect(fallbackFeed.videos.map((video) => video.id)).toEqual([VIDEOS[0].id]);
+    expect(fallbackFeed.series).toEqual(SERIES);
+
+    // Fallback missing series → series []; errors → empty catalog.
+    const oldFallback = await fetchFallbackVideos({
+      baseUrl: 'https://site.test/',
+      fetchImpl: jsonFetch({ version: 1, videos: [VIDEOS[0]] }),
+    });
+    expect(oldFallback).toEqual({ videos: [oldFallback.videos[0]], series: [] });
+    expect(await fetchFallbackVideos({
+      baseUrl: 'https://site.test/',
+      fetchImpl: jsonFetch({}, 404),
+    })).toEqual({ videos: [], series: [] });
+    expect(await fetchFallbackVideos({
+      baseUrl: 'https://site.test/',
+      fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch,
+    })).toEqual({ videos: [], series: [] });
+
+    // Both live and fallback empty → none.
+    const none = await fetchVideosWithFallback({
+      apiBaseUrl: 'https://api.example',
+      baseUrl: 'https://site.test/',
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/v1/videos')) return jsonResponse({ ok: false }, 500);
+        return jsonResponse({ version: 1, videos: [] });
+      }) as unknown as typeof fetch,
+    });
+    expect(none).toEqual({ videos: [], series: [], source: 'none' });
+  });
+
+  it('maps live, fallback, none and thrown feeds honestly (including series)', async () => {
+    const live = await loadVideosFeed(async () => ({ videos: VIDEOS, series: SERIES, source: 'live' }));
+    expect(live).toEqual({ status: 'ready', videos: VIDEOS, series: SERIES, source: 'live', error: null });
 
     const fallback = await loadVideosFeed(async () => ({ videos: VIDEOS.slice(0, 2), source: 'fallback' }));
     expect(fallback.status).toBe('ready');
     expect(fallback.source).toBe('fallback');
     expect(fallback.videos).toHaveLength(2);
+    expect(fallback.series).toEqual([]);
 
     const none = await loadVideosFeed(async () => ({ videos: [], source: 'none' }));
-    expect(none).toEqual({ status: 'ready', videos: [], source: 'none', error: null });
+    expect(none).toEqual({ status: 'ready', videos: [], series: [], source: 'none', error: null });
 
     const unknown = feedStateFromResult({ videos: [], source: 'mystery' as never });
     expect(unknown.source).toBe('none');
+    expect(unknown.series).toEqual([]);
 
     const failed = await loadVideosFeed(async () => {
       throw new Error('offline');
     });
-    expect(failed).toEqual({ status: 'error', videos: [], source: 'none', error: 'offline' });
+    expect(failed).toEqual({ status: 'error', videos: [], series: [], source: 'none', error: 'offline' });
     expect(feedStateFromError(null)).toEqual({
-      status: 'error', videos: [], source: 'none', error: 'Videos could not be loaded.',
+      status: 'error', videos: [], series: [], source: 'none', error: 'Videos could not be loaded.',
     });
     expect(feedStateFromError('nope').error).toBe('nope');
+  });
+});
+
+/* ==========================================================================
+   Series: SeriesCard, hub Series shelf, series page
+   ========================================================================== */
+
+describe('Video series (SeriesCard, hub shelf, series page)', () => {
+  it('renders SeriesCard with real thumbnail, Playlist/count/category chips and series link (no iframe)', () => {
+    const html = render(createElement(SeriesCard, { series: SERIES[0] }));
+    expect(html).toContain(`data-series-card="${SERIES_ID}"`);
+    expect(html).toContain('data-series-category="runs"');
+    expect(html).toContain('data-series-thumbnail-link');
+    expect(html).toContain(`href="/videos/series/${SERIES_ID}"`);
+    expect(html).toContain('src="https://i.ytimg.com/vi/zp7FOENlm0g/hqdefault.jpg"');
+    expect(html).toContain('data-series-playlist-chip');
+    expect(html).toContain('>Playlist<');
+    expect(html).toContain('data-series-count-chip');
+    expect(html).toContain('>663 videos<');
+    expect(html).toContain('data-series-category-chip');
+    expect(html).toContain('Runs &amp; Boss Fights');
+    expect(html).toContain('data-series-title-link');
+    expect(html).toContain('Siralim Ultimate (from Realm Depth 415 onwards)');
+    expect(html).toContain('data-series-creator');
+    expect(html).toContain('Sisyphus Reborn');
+    expect(html).not.toContain('data-video-card=');
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('youtube-nocookie');
+    expect(html).not.toMatch(/\stitle=/);
+    expect(html).not.toMatch(/\bautoPlay\b/i);
+
+    const unknownCount = render(createElement(SeriesCard, {
+      series: ser({ videoCount: null, thumbnailVideoId: null }),
+    }));
+    expect(unknownCount).not.toContain('data-series-count-chip');
+    expect(unknownCount).toContain('data-video-thumb-fallback');
+    expect(unknownCount).not.toContain('<img');
+  });
+
+  it('adds a quiet Series shelf above category shelves without touching chips/featured/counts', () => {
+    const html = render(createElement(VideosHubView, hubProps({ series: SERIES })));
+    expect(html).toContain('data-video-series-shelf');
+    const seriesStart = html.indexOf('data-video-series-shelf');
+    const guidesStart = html.indexOf('data-video-shelf="guides"');
+    const featuredStart = html.indexOf('data-videos-featured');
+    expect(featuredStart).toBeGreaterThan(0);
+    expect(seriesStart).toBeGreaterThan(featuredStart);
+    expect(guidesStart).toBeGreaterThan(seriesStart);
+    const seriesHtml = html.slice(seriesStart, guidesStart);
+    expect(seriesHtml).toContain('>Series</h2>');
+    expect(seriesHtml).toContain(`data-series-card="${SERIES_ID}"`);
+    expect(seriesHtml).not.toContain('videos-shelf-desc');
+    expect(seriesHtml).not.toContain('data-video-card=');
+    // Chips still count videos only; series cards are not video cards and carry no Featured chip.
+    const allChip = /<a[^>]*data-video-filter="all"[^>]*>[\s\S]*?<\/a>/.exec(html)?.[0] ?? '';
+    expect(allChip).toContain('>8<');
+    expect((html.match(/data-video-card="/g) ?? []).length).toBe(8);
+    const seriesCardsWithFeatured = [...html.matchAll(/data-series-card[\s\S]*?<\/article>/g)]
+      .filter((match) => match[0].includes('data-video-featured-chip'));
+    expect(seriesCardsWithFeatured).toHaveLength(0);
+
+    // Hidden when empty; hidden on category-filtered views.
+    expect(render(createElement(VideosHubView, hubProps()))).not.toContain('data-video-series-shelf');
+    const filtered = render(createElement(VideosHubView, hubProps({ series: SERIES, activeCategory: 'guides' })));
+    expect(filtered).not.toContain('data-video-series-shelf');
+    expect(filtered).not.toContain('data-series-card');
+    // Series still show when videos are empty (live videos [] + live series).
+    const seriesOnly = render(createElement(VideosHubView, hubProps({ videos: [], series: SERIES, source: 'live' })));
+    expect(seriesOnly).toContain('data-videos-empty');
+    expect(seriesOnly).toContain('data-video-series-shelf');
+    // Live-empty with no series and no videos shows the empty state, never resurrecting fallback series.
+    const liveEmpty = render(createElement(VideosHubView, hubProps({ videos: [], series: [], source: 'live' })));
+    expect(liveEmpty).not.toContain('data-video-series-shelf');
+  });
+
+  it('rotates the hub Featured video daily without featuring series', () => {
+    const day2 = render(createElement(VideosHubView, hubProps({ now: OTHER_DAY, series: SERIES })));
+    const featuredStart = day2.indexOf('data-videos-featured');
+    const seriesStart = day2.indexOf('data-video-series-shelf');
+    const featuredHtml = day2.slice(featuredStart, seriesStart);
+    expect(featuredHtml).toContain('data-video-card="buildBB0005"');
+    expect(featuredHtml).toContain('data-video-featured-chip');
+    expect(featuredHtml).not.toContain('data-series-card');
+    const buildsShelf = day2.slice(day2.indexOf('data-video-shelf="builds"'), day2.indexOf('data-video-shelf="runs"'));
+    expect(buildsShelf).not.toContain('data-video-card="buildBB0005"');
+    expect(buildsShelf).toContain('data-video-card="buildAA0004"');
+    // The other day's pick (buildAA0004) is back in its shelf.
+    const day1 = render(createElement(VideosHubView, hubProps({ now: FIXED_DAY, series: SERIES })));
+    const day1Featured = day1.slice(day1.indexOf('data-videos-featured'), day1.indexOf('data-video-series-shelf'));
+    expect(day1Featured).toContain('data-video-card="buildAA0004"');
+  });
+
+  it('renders the series page with click-to-play playlist player, metadata, creator and related videos', () => {
+    const html = render(createElement(VideoSeriesView, seriesProps()));
+    expect(html).toContain('data-video-series');
+    expect(html).toContain('data-video-series-state="ready"');
+    expect(html).toContain(`data-video-series-id="${SERIES_ID}"`);
+    expect(html).toContain('data-video-back');
+    expect(html).toContain('href="/videos"');
+    expect(html).toContain('All videos');
+    expect(html).toContain('data-series-player');
+    expect(html).toContain('data-playing="false"');
+    expect(html).toContain('src="https://i.ytimg.com/vi/zp7FOENlm0g/hqdefault.jpg"');
+    expect(html).toContain('aria-label="Play Siralim Ultimate (from Realm Depth 415 onwards) playlist"');
+    expect(html).toContain('Play playlist');
+    expect(html).not.toContain('<iframe');
+    expect(html).not.toContain('youtube-nocookie');
+    expect(html).toContain('<h1 class="video-watch-title" data-series-title="true">Siralim Ultimate (from Realm Depth 415 onwards)</h1>');
+    expect(html).toContain('data-series-playlist-chip');
+    expect(html).toContain('data-series-category');
+    expect(html).toContain('href="/videos?category=runs"');
+    expect(html).toContain('Runs &amp; Boss Fights');
+    expect(html).toContain('data-series-creator');
+    expect(html).toContain('href="https://www.youtube.com/@aiqtidar"');
+    expect(html).toContain('Sisyphus Reborn');
+    expect(html).toContain('data-series-count');
+    expect(html).toContain('663 videos');
+    expect(html).toContain('data-series-description');
+    expect(html).toContain('Long-running realm depth playthrough.');
+    expect(html).toContain('data-series-youtube-link');
+    expect(html).toContain(`href="${youtubePlaylistUrl(SERIES_ID)}"`);
+    expect(html).toContain('Open on YouTube');
+    expect(html).toContain('data-series-related');
+    const related = html.slice(html.indexOf('data-series-related'));
+    expect(related).toContain('Related videos');
+    expect(related).toContain('data-video-card="runsAA00006"');
+    expect(related).not.toContain('data-video-card="buildAA0004"');
+    expect(related).not.toContain('data-video-card="guideAA0001"');
+    expect(html).not.toContain('data-video-featured-chip');
+  });
+
+  it('swaps in the youtube-nocookie playlist iframe only after play and hides unknown metadata', () => {
+    const idle = renderToStaticMarkup(createElement(SeriesPlayFrame, { series: SERIES[0], playing: false }));
+    expect(idle).toContain('data-playing="false"');
+    expect(idle).not.toContain('<iframe');
+    const playing = renderToStaticMarkup(createElement(SeriesPlayFrame, { series: SERIES[0], playing: true }));
+    expect(playing).toContain('data-playing="true"');
+    expect(playing).toContain('<iframe');
+    expect(playing).toContain(`src="${youtubePlaylistEmbedUrl(SERIES_ID).replace(/&/g, '&amp;')}"`);
+    expect(playing).toContain('https://www.youtube-nocookie.com/embed/videoseries?list=');
+    expect(playing).toMatch(/allowFullScreen=""/i);
+    expect(playing).toContain('aria-label="Siralim Ultimate (from Realm Depth 415 onwards) — YouTube playlist player"');
+    expect(playing).not.toContain('<img');
+    expect(playing).not.toMatch(/\stitle=/);
+
+    const sparse = render(createElement(VideoSeriesView, seriesProps({
+      series: ser({ creatorUrl: null, videoCount: null, thumbnailVideoId: null, description: '' }),
+      videos: VIDEOS.filter((video) => video.category !== 'runs'),
+    })));
+    expect(sparse).not.toContain('data-series-count');
+    expect(sparse).not.toContain('663 videos');
+    expect(sparse).not.toContain('data-series-description');
+    expect(sparse).not.toContain('data-series-related');
+    expect(sparse).not.toContain('href="https://www.youtube.com/@aiqtidar"');
+    expect(sparse).toContain('<span data-series-creator="true">Sisyphus Reborn</span>');
+    expect(sparse).toContain('data-video-thumb-fallback');
+    expect(sparse).toContain('Open on YouTube');
+  });
+
+  it('renders loading/error/not-found series states, fallback badge and lazy route wiring', () => {
+    const loading = render(createElement(VideoSeriesView, seriesProps({ state: 'loading', series: null })));
+    expect(loading).toContain('data-video-series-state="loading"');
+    expect(loading).toContain('data-video-loading');
+    expect(loading).toContain('aria-busy="true"');
+    expect(loading).toContain('Loading series…');
+    expect(loading).toContain('href="/videos"');
+    expect(loading).not.toContain('<iframe');
+
+    const error = render(createElement(VideoSeriesView, seriesProps({
+      state: 'error', series: null, error: 'Videos could not be loaded.', onRetry: () => undefined,
+    })));
+    expect(error).toContain('data-video-series-state="error"');
+    expect(error).toContain('data-video-error');
+    expect(error).toContain('role="alert"');
+    expect(error).toContain('Series could not load');
+    expect(error).toContain('Videos could not be loaded.');
+    expect(error).toContain('data-videos-retry');
+
+    const notFound = render(createElement(VideoSeriesView, seriesProps({ state: 'not-found', series: null })));
+    expect(notFound).toContain('data-video-series-state="not-found"');
+    expect(notFound).toContain('data-series-not-found');
+    expect(notFound).toContain('Series not found');
+    expect(notFound).toContain('data-series-notfound-back');
+    expect(notFound).toContain('href="/videos"');
+    expect(notFound).toContain('Back to all videos');
+    expect(notFound).not.toContain('data-series-player');
+    expect(notFound).not.toContain('<iframe');
+
+    const fallback = render(createElement(VideoSeriesView, seriesProps({ source: 'fallback' })));
+    expect(fallback).toContain('data-videos-source="fallback"');
+    expect(fallback).toContain('data-videos-fallback-badge');
+    expect(fallback).toContain('>Curated fallback<');
+    const live = render(createElement(VideoSeriesView, seriesProps()));
+    expect(live).not.toContain('Curated fallback');
+
+    const source = featureSource('VideoSeriesPage.tsx');
+    expect(source).toContain('useParams<{ playlistId: string }>()');
+    expect(source).toContain('useVideosFeed()');
+    expect(source).toContain('resolveVideoSeries(');
+    expect(source).toContain('seriesPageState(');
+    expect(source).toContain('youtubePlaylistEmbedUrl(series.id)');
+    expect(source).toMatch(/const \[playing, setPlaying\] = useState\(false\);/);
+    expect(source).not.toMatch(/\bautoPlay\b/);
+    expect(source).toContain('export function VideoSeriesPage');
+    const appSource = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+    expect(appSource).toContain("const VideoSeriesPage = lazy(() => import('./features/videos/VideoSeriesPage').then((m) => ({ default: m.VideoSeriesPage })));");
+    expect(appSource).toContain('<Route path="/videos/series/:playlistId" element={<VideoSeriesPage />} />');
+
+    // Deep-linked route lands on the loading state in SSR (no effects).
+    const routed = render(createElement(VideoSeriesPage), [`/videos/series/${SERIES_ID}`]);
+    expect(routed).toContain('data-video-series');
+    expect(routed).toContain('data-video-series-state="loading"');
+    expect(routed).toContain('href="/videos"');
+  });
+});
+
+describe('context menus (video card, series card, watch page, series page)', () => {
+  it('builds shared menu entries for videos and series with open/copy/YouTube actions', () => {
+    const opened: string[] = [];
+    const navigate = (to: string) => { opened.push(to); };
+    const videoItems = videoMenuItems(VIDEOS[3], navigate);
+    const labels = (items: ReturnType<typeof videoMenuItems>) =>
+      items.map((entry) => (entry.kind === 'separator' ? '---' : entry.label));
+    expect(labels(videoItems)).toEqual([
+      'Open watch page', 'Copy link', 'Open on YouTube', '---', 'Copy title', 'Copy creator',
+    ]);
+    const seriesItems = seriesMenuItems(SERIES[0], navigate);
+    expect(labels(seriesItems)).toEqual([
+      'Open series page', 'Copy link', 'Open on YouTube', '---', 'Copy title', 'Copy creator',
+    ]);
+    for (const entry of videoItems) {
+      if (entry.kind === 'item' && entry.id === 'open-watch') entry.onSelect();
+    }
+    for (const entry of seriesItems) {
+      if (entry.kind === 'item' && entry.id !== 'open-youtube') entry.onSelect();
+    }
+    expect(opened).toEqual([`/videos/watch/${VIDEOS[3].id}`, `/videos/series/${SERIES_ID}`]);
+    expect(isEditableContextTarget(null)).toBe(false);
+  });
+
+  it('wires ContextMenu triggers on cards and detail pages without native titles or iframe attachment', () => {
+    const cardSource = featureSource('VideoCard.tsx');
+    expect(cardSource).toContain('useVideoContextMenu(getMenuItems)');
+    expect(cardSource).toContain('videoMenuItems(video');
+    expect(cardSource).toContain('{...triggerProps}');
+    expect(cardSource).toContain('{menu}');
+    const seriesCardSource = featureSource('SeriesCard.tsx');
+    expect(seriesCardSource).toContain('useVideoContextMenu(getMenuItems)');
+    expect(seriesCardSource).toContain('seriesMenuItems(series');
+    expect(seriesCardSource).toContain('{...triggerProps}');
+    const watchSource = featureSource('VideoWatchPage.tsx');
+    expect(watchSource).toContain('useVideoContextMenu(getMenuItems)');
+    expect(watchSource).toContain('videoMenuItems(video');
+    expect(watchSource).toContain('<article className="video-watch" {...triggerProps}>');
+    const seriesSource = featureSource('VideoSeriesPage.tsx');
+    expect(seriesSource).toContain('useVideoContextMenu(getMenuItems)');
+    expect(seriesSource).toContain('seriesMenuItems(series');
+    expect(seriesSource).toContain('{...triggerProps}');
+    const menuSource = featureSource('videoMenu.ts');
+    expect(menuSource).toContain("from '../../components/ContextMenu'");
+    expect(menuSource).toContain('copyTextToClipboard');
+    expect(menuSource).toContain('isEditableContextTarget');
+    expect(menuSource).toContain("input, textarea, select, option, [contenteditable=\"\"], [contenteditable=\"true\"]");
+    expect(menuSource).not.toMatch(/<[a-z][a-z0-9-]*\b[^>]*\stitle=/);
   });
 });
 
@@ -879,9 +1432,10 @@ describe('video feed loader (mocked fetchers)', () => {
    ========================================================================== */
 
 describe('videos accessibility + source guards', () => {
-  it('renders no native title attribute across hub/watch/card/player/flag markup', () => {
+  it('renders no native title attribute across hub/watch/series/card/player/flag markup', () => {
     const htmls = [
       render(createElement(VideosHubView, hubProps())),
+      render(createElement(VideosHubView, hubProps({ series: SERIES }))),
       render(createElement(VideosHubView, hubProps({ activeCategory: 'builds' }))),
       render(createElement(VideosHubView, hubProps({ status: 'loading', videos: [], source: 'none' }))),
       render(createElement(VideosHubView, hubProps({ status: 'error', videos: [], source: 'none', error: 'x' }))),
@@ -889,7 +1443,11 @@ describe('videos accessibility + source guards', () => {
       render(createElement(VideoWatchView, watchProps({ signedIn: true }))),
       render(createElement(VideoWatchView, watchProps({ state: 'not-found', video: null }))),
       render(createElement(VideoCard, { video: VIDEOS[3], variant: 'featured' })),
+      render(createElement(SeriesCard, { series: SERIES[0] })),
+      render(createElement(VideoSeriesView, seriesProps())),
+      render(createElement(VideoSeriesView, seriesProps({ state: 'not-found', series: null }))),
       render(createElement(VideoPlayFrame, { videoId: 'buildAA0004', title: 'Builds Newest', playing: true })),
+      renderToStaticMarkup(createElement(SeriesPlayFrame, { series: SERIES[0], playing: true })),
       renderToStaticMarkup(createElement(VideoFlagControl, { videoId: 'buildAA0004', signedIn: true, defaultOpen: true })),
     ];
     for (const html of htmls) {
@@ -898,7 +1456,7 @@ describe('videos accessibility + source guards', () => {
   });
 
   it('keeps feature sources free of native titles, autoplay attributes and generated art', () => {
-    const files = ['VideoCard.tsx', 'VideosHubPage.tsx', 'VideoWatchPage.tsx', 'VideoFlag.tsx'];
+    const files = ['VideoCard.tsx', 'SeriesCard.tsx', 'VideoSeriesPage.tsx', 'VideosHubPage.tsx', 'VideoWatchPage.tsx', 'VideoFlag.tsx', 'videoMenu.ts'];
     for (const file of files) {
       const source = featureSource(file);
       expect(source, `${file} native title`).not.toMatch(/<[a-z][a-z0-9-]*\b[^>]*\stitle=/);

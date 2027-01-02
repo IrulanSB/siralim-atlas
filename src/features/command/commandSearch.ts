@@ -301,7 +301,7 @@ const PLACE_DEFS: readonly PlaceDef[] = [
   { id: 'builds', label: 'Builds', sublabel: 'Saved builds, shared builds and compare', to: '/builds', icon: 'hammer', keywords: 'saved library shared builds compare' },
   { id: 'compare', label: 'Compare', sublabel: 'Builds → Compare tab', to: '/builds?tab=compare', icon: 'scale', keywords: 'compare versus arena builds' },
   { id: 'codex', label: 'Codex', sublabel: 'Creatures, traits, spells, relics, perks, reference', to: '/codex', icon: 'library', keywords: 'codex creatures traits spells relics perks reference' },
-  { id: 'data', label: 'Data', sublabel: 'Coverage, sources, scenarios, materials', to: '/codex?tab=data', icon: 'database', keywords: 'data explorer coverage sources trust scenarios materials records' },
+  { id: 'data', label: 'Data', sublabel: 'Search records, sources and scenarios', to: '/codex?tab=data', icon: 'database', keywords: 'data explorer search records sources scenarios materials creatures traits relics' },
   { id: 'settings', label: 'Settings', sublabel: 'Backup, sim, optimizer, playbook, shortcuts, updates', to: '/settings', icon: 'settings', keywords: 'settings preferences config options backup storage updates about' },
 ];
 

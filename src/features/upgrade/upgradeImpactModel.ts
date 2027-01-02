@@ -92,8 +92,9 @@ export function computeUpgradeEvidence(
   data: AppData,
   build: Build,
   index: DataIndexes,
+  options: { cache?: boolean; generatedAt?: string } = {},
 ): SharedBuildEvidence | null {
-  return computeSimulatedEvidence(data, build, { index });
+  return computeSimulatedEvidence(data, build, { index, ...options });
 }
 
 /** Read one metric from a SharedBuildEvidence snapshot; null when unavailable. */

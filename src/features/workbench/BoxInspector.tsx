@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, Plus, Trash2,
+  AlertTriangle, Check, ChevronDown, Copy, Pencil, Plus, Sparkles, Trash2,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
@@ -24,11 +24,115 @@ import { GlossaryText } from './glossary';
 import { canAttuneRelicToSlot, relicBearerLabel, relicBearerOccupants } from './pickerConfig';
 import { sameBuildForWorkbench } from '../../lib/buildFingerprint';
 import type { BoxFocus, BoxKind, MaxPulse, OpenPicker, PatchSlot } from './types';
+import {
+  menuItem, menuSeparator, menuSubmenu, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+function isNativeContextTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('input, textarea, select, label, a, button, [contenteditable="true"]');
+}
+
+function isEditableContextTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"]');
+}
+
+export interface RelicBearerSlotOption {
+  index: number;
+  label: string;
+  disabled: boolean;
+  current: boolean;
+}
+
+export interface RelicRowMenuInput {
+  hasRelicChoice: boolean;
+  hasRelicName: boolean;
+  canAttuneActive: boolean;
+  hasBearer: boolean;
+  bearerOptions: RelicBearerSlotOption[];
+  onChange: () => void;
+  onAttuneActive: () => void;
+  onSetBearer: (slotIndex: number) => void;
+  onClearBearer: () => void;
+  onCopyName: () => void;
+  onRemove: () => void;
+}
+
+export function relicRowMenuItems(input: RelicRowMenuInput): ContextMenuEntry[] {
+  const items: ContextMenuEntry[] = [
+    menuItem('change', input.hasRelicChoice ? 'Change Relic…' : 'Choose Relic…', input.onChange, { icon: <Pencil size={12} /> }),
+  ];
+  if (input.canAttuneActive) {
+    items.push(menuItem('attune-active', 'Attune to active slot', input.onAttuneActive, { icon: <Sparkles size={12} /> }));
+  }
+  if (input.bearerOptions.length > 0) {
+    items.push(menuSubmenu('attune-slot', 'Attune to slot', input.bearerOptions.map((slot) => menuItem(
+      `attune-slot-${slot.index}`,
+      `${slot.label}${slot.current ? ' (current)' : ''}`,
+      () => input.onSetBearer(slot.index),
+      { disabled: slot.disabled || slot.current },
+    ))));
+  }
+  items.push(
+    menuItem('clear-bearer', 'Clear bearer', input.onClearBearer, { disabled: !input.hasBearer }),
+    menuSeparator('copy'),
+    menuItem('copy-name', 'Copy relic name', input.onCopyName, { icon: <Copy size={12} />, disabled: !input.hasRelicName }),
+    menuSeparator('remove'),
+    menuItem('remove', 'Remove Relic', input.onRemove, { icon: <Trash2 size={12} />, danger: true }),
+  );
+  return items;
+}
+
+export interface CardRowMenuInput {
+  isKnown: boolean;
+  tiers: number[];
+  target: number;
+  onSetTier: (tier: number) => void;
+  onRemove: () => void;
+  onCopyName: () => void;
+}
+
+export function cardRowMenuItems(input: CardRowMenuInput): ContextMenuEntry[] {
+  const items: ContextMenuEntry[] = [];
+  if (input.isKnown) {
+    items.push(menuSubmenu('set-tier', 'Set target tier', [0, ...input.tiers].map((n) => menuItem(
+      `tier-${n}`,
+      n === 0 ? 'None' : ROMAN[n] ?? `Tier ${n}`,
+      () => input.onSetTier(n),
+      { disabled: input.target === n },
+    ))));
+  }
+  items.push(
+    menuItem('copy-name', 'Copy set name', input.onCopyName, { icon: <Copy size={12} /> }),
+    menuSeparator('remove'),
+    menuItem('remove', 'Remove card set', input.onRemove, { icon: <Trash2 size={12} />, danger: true }),
+  );
+  return items;
+}
+
+export interface GuildRowMenuInput {
+  rank: number;
+  onSetRank: (rank: number) => void;
+  onCopyName: () => void;
+}
+
+export function guildRowMenuItems(input: GuildRowMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('max-rank', 'Set rank to 50', () => input.onSetRank(50), {
+      icon: <Check size={12} />, disabled: input.rank >= 50,
+    }),
+    menuItem('clear-rank', 'Clear target rank', () => input.onSetRank(0), {
+      icon: <Trash2 size={12} />, disabled: input.rank <= 0,
+    }),
+    menuSeparator('copy'),
+    menuItem('copy-name', 'Copy guild name', input.onCopyName, { icon: <Copy size={12} /> }),
+  ];
 }
 
 export interface BoxInspectorProps {
@@ -204,8 +308,46 @@ function RelicsDetail({ build, data, index, boxFocus, activeSlot, onOpenPicker, 
   const removeRelic = (planId: string, name: string) => {
     onUpdate((b) => ({ ...b, relics: b.relics.filter((r) => r.id !== planId) }), `Removed ${name}.`);
   };
+  const relicMenu = useContextMenu();
+  const relicHandlers = useContextMenuDelegation(relicMenu, (target) => {
+    if (isEditableContextTarget(target)) return null;
+    const card = target.closest<HTMLElement>('[data-relic-plan]');
+    const planId = card?.dataset.relicPlan;
+    const rp = planId ? build.relics.find((r) => r.id === planId) : null;
+    if (!card || !rp) return null;
+    const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
+    const name = relic?.name ?? 'Relic';
+    const occupancy = relicBearerOccupants(build, rp.id);
+    const occupantNames = (slotIndex: number): string => (occupancy.get(slotIndex) ?? []).map(relicNameOfPlan).join(', ');
+    const canAttuneActive = rp.bearer !== activeIdx && canAttuneRelicToSlot(build, activeIdx, rp.id);
+    const bearerOptions: RelicBearerSlotOption[] = build.party.map((_, si) => ({
+      index: si,
+      label: relicBearerLabel(build, index, si),
+      disabled: !!occupantNames(si) && si !== rp.bearer,
+      current: rp.bearer === si,
+    }));
+    const items = relicRowMenuItems({
+      hasRelicChoice: !!rp.relicId,
+      hasRelicName: !!relic,
+      canAttuneActive,
+      hasBearer: rp.bearer != null,
+      bearerOptions,
+      onChange: () => onOpenPicker({ kind: 'teamRelic', slotIndex: 0, planId: rp.id }),
+      onAttuneActive: () => updateRelic(
+        rp.id,
+        { bearer: activeIdx },
+        `Attuned ${name} to ${relicBearerLabel(build, index, activeIdx)}.`,
+      ),
+      onSetBearer: (si) => updateRelic(rp.id, { bearer: si }),
+      onClearBearer: () => updateRelic(rp.id, { bearer: null }),
+      onCopyName: () => { if (relic) void copyTextToClipboard(relic.name); },
+      onRemove: () => removeRelic(rp.id, relic?.name ?? 'relic'),
+    });
+    return { items, label: 'Relic actions' };
+  });
   return (
     <div className="wbxd-stack">
+      {relicMenu.menu}
       <div className="wbxd-toolbar">
         <div className="wbxd-toolbar-meta">
           <span className="wbxd-kicker">Relics</span>
@@ -236,7 +378,13 @@ function RelicsDetail({ build, data, index, boxFocus, activeSlot, onOpenPicker, 
       {build.relics.length === 0 ? (
         <p className="wbxd-empty">No Relics planned.</p>
       ) : (
-        <div className="wbxd-list">
+        <div
+          className="wbxd-list"
+          onContextMenu={(e) => { if (!isNativeContextTarget(e.target)) relicHandlers.onContextMenu(e); }}
+          onPointerDown={(e) => { if (!isNativeContextTarget(e.target)) relicHandlers.onPointerDown(e); }}
+          onKeyDown={relicHandlers.onKeyDown}
+          onClickCapture={relicHandlers.onClickCapture}
+        >
           {build.relics.map((rp) => {
             const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
             const cost = relicCostTotal(rp.rank, data);
@@ -416,8 +564,29 @@ function CardsDetail({ build, index, onOpenPicker, onUpdate, onRunMax, onItemNot
       return { ...b, cardTargets: next };
     }, `Removed ${label} target.`);
   };
+  const cardMenu = useContextMenu();
+  const cardHandlers = useContextMenuDelegation(cardMenu, (target) => {
+    if (isEditableContextTarget(target)) return null;
+    const card = target.closest<HTMLElement>('[data-card-set]');
+    const cid = card?.dataset.cardSet;
+    if (!card || !cid) return null;
+    const set = index.cardById.get(cid) ?? null;
+    const tiers = set ? [...set.tiers].sort((a, b) => a.tier - b.tier).map((t) => t.tier) : [];
+    const targetTier = Math.max(0, Math.round(build.cardTargets[cid] ?? 0));
+    const label = set ? `${set.family} cards` : cid;
+    const items = cardRowMenuItems({
+      isKnown: !!set,
+      tiers,
+      target: targetTier,
+      onSetTier: (tier) => setCardTarget(cid, tier),
+      onRemove: () => removeCardSet(cid, label),
+      onCopyName: () => { void copyTextToClipboard(label); },
+    });
+    return { items, label: 'Card set actions' };
+  });
   return (
     <div className="wbxd-stack">
+      {cardMenu.menu}
       <div className="wbxd-toolbar">
         <div className="wbxd-toolbar-meta">
           <span className="wbxd-kicker">Cards</span>
@@ -443,12 +612,18 @@ function CardsDetail({ build, index, onOpenPicker, onUpdate, onRunMax, onItemNot
       {cardEntries.length === 0 ? (
         <p className="wbxd-empty">No card sets targeted.</p>
       ) : (
-        <div className="wbxd-list">
+        <div
+          className="wbxd-list"
+          onContextMenu={(e) => { if (!isNativeContextTarget(e.target)) cardHandlers.onContextMenu(e); }}
+          onPointerDown={(e) => { if (!isNativeContextTarget(e.target)) cardHandlers.onPointerDown(e); }}
+          onKeyDown={cardHandlers.onKeyDown}
+          onClickCapture={cardHandlers.onClickCapture}
+        >
           {cardEntries.map(([cid, rawTier]) => {
             const set = index.cardById.get(cid);
             if (!set) {
               return (
-                <article key={cid} className="teamw-card-set wbxd-card">
+                <article key={cid} className="teamw-card-set wbxd-card" data-card-set={cid}>
                   <div className="teamw-row-head">
                     <h4>Unknown card set</h4>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeCardSet(cid, cid)}>
@@ -532,8 +707,24 @@ function GuildsDetail({ build, data, onUpdate, onRunMax, onItemNoteChange }: {
       return { ...b, guildTargets: next };
     });
   };
+  const guildMenu = useContextMenu();
+  const guildHandlers = useContextMenuDelegation(guildMenu, (target) => {
+    if (isEditableContextTarget(target)) return null;
+    const card = target.closest<HTMLElement>('[data-guild]');
+    const guildId = card?.dataset.guild;
+    const guild = guildId ? data.reference.guilds.find((g) => g.id === guildId) ?? null : null;
+    if (!card || !guild) return null;
+    const rank = Math.max(0, Math.min(50, Math.round(build.guildTargets[guild.id] ?? 0)));
+    const items = guildRowMenuItems({
+      rank,
+      onSetRank: (nextRank) => setGuildTarget(guild.id, nextRank),
+      onCopyName: () => { void copyTextToClipboard(guild.name); },
+    });
+    return { items, label: 'Guild actions' };
+  });
   return (
     <div className="wbxd-stack">
+      {guildMenu.menu}
       <div className="wbxd-toolbar">
         <div className="wbxd-toolbar-meta">
           <span className="wbxd-kicker">Guilds</span>
@@ -554,7 +745,13 @@ function GuildsDetail({ build, data, onUpdate, onRunMax, onItemNoteChange }: {
           </button>
         </div>
       </div>
-      <div className="wbxd-list">
+      <div
+        className="wbxd-list"
+        onContextMenu={(e) => { if (!isNativeContextTarget(e.target)) guildHandlers.onContextMenu(e); }}
+        onPointerDown={(e) => { if (!isNativeContextTarget(e.target)) guildHandlers.onPointerDown(e); }}
+        onKeyDown={guildHandlers.onKeyDown}
+        onClickCapture={guildHandlers.onClickCapture}
+      >
         {data.reference.guilds.map((g) => {
           const raw = build.guildTargets[g.id] ?? 0;
           const rank = Math.max(0, Math.min(50, Math.round(raw || 0)));

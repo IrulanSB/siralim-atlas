@@ -23,7 +23,10 @@ import {
   targetSnapshotDate, targetSpecLabel, targetStateFromTarget, targetStateFromTargetKey, targetUrlKey,
   toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, UPGRADE_CATEGORY_ORDER,
 } from './upgradeModel';
-import { computeNextBestUpgrades, formatScoreGain, scoreDeltaBetween } from './upgradeNextBest';
+import {
+  NEXT_BEST_MAX_CANDIDATES, computeNextBestUpgrades, formatScoreGain, isSimulationAffectingAction, scoreDeltaBetween,
+  selectNextBestCandidatePlan,
+} from './upgradeNextBest';
 import {
   buildUpgradeDiff, collectUpgradeDiffChanges, diffFieldKeysForAction, diffFieldKind, filterUpgradeDiffSlots,
   groupUpgradeDiffByCost, groupUpgradeDiffByKind,
@@ -826,8 +829,20 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
     expect(plan.actions.length).toBeGreaterThan(0);
 
     const result = computeNextBestUpgrades(current, targetBuild, plan, core.data, core.index, { limit: 3 });
-    expect(result.gains.size).toBe(plan.actions.length);
-    for (const action of plan.actions) expect(result.gains.has(action.id)).toBe(true);
+    // Bounded honest scope: only sim-affecting safe candidates are scored (no fabricated gains for meta actions).
+    expect(result.selection.totalActions).toBe(plan.actions.length);
+    expect(result.selection.candidateIds.length).toBeGreaterThan(0);
+    expect(result.selection.candidateIds.length).toBeLessThanOrEqual(NEXT_BEST_MAX_CANDIDATES);
+    expect(result.selection.candidateIds.length).toBeLessThanOrEqual(result.selection.eligibleCount);
+    expect(result.gains.size).toBe(result.selection.candidateIds.length);
+    for (const id of result.selection.candidateIds) expect(result.gains.has(id)).toBe(true);
+    for (const action of plan.actions) {
+      if (!isSimulationAffectingAction(action) || action.destructive || action.downgrade) {
+        expect(result.gains.has(action.id)).toBe(false);
+      }
+    }
+    const selectionAgain = selectNextBestCandidatePlan(plan);
+    expect(selectionAgain.candidateIds).toEqual(result.selection.candidateIds);
     if (result.available) {
       expect(result.currentScore).not.toBeNull();
       expect(result.items.length).toBeLessThanOrEqual(3);
@@ -841,9 +856,11 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
         const action = plan.actions.find((a) => a.id === item.actionId)!;
         expect(action.destructive).toBe(false);
         expect(action.downgrade).toBe(false);
+        expect(isSimulationAffectingAction(action)).toBe(true);
+        expect(result.gains.get(item.actionId)).toBe(item.gain);
         expect(item.costChips.length + item.unpricedCount).toBeGreaterThan(0);
       }
-      const gainsForRows = plan.actions.map((a) => result.gains.get(a.id));
+      const gainsForRows = result.selection.candidateIds.map((id) => result.gains.get(id));
       expect(gainsForRows.some((g) => typeof g === 'number')).toBe(true);
     }
 
@@ -904,7 +921,15 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
     expect(planHtml).toContain('aria-label="Search upgrade actions"');
     expect(planHtml).toContain('aria-label="Filter actions by section"');
     expect(planHtml).not.toContain('<select');
-    expect(planHtml).toContain('up-gain-chip');
+    // Plan & Apply paints immediately: heavy Simulated evidence + next-best run async with lean placeholders.
+    expect(planHtml).toContain('data-testid="upgrade-impact-computing"');
+    expect(planHtml).toContain('data-testid="upgrade-next-best-computing"');
+    expect(planHtml).toContain('data-testid="upgrade-next-best-progress"');
+    expect(planHtml).toContain('data-testid="upgrade-gain-computing"');
+    expect(planHtml).toContain('Simulated · computing…');
+    expect(planHtml).toContain('Simulated</span> computing…');
+    expect(planHtml).toContain('Simulated</span> gain · computing…');
+    expect(planHtml).not.toContain('up-gain-chip');
     expect(planHtml).toContain('data-testid="upgrade-apply-bar"');
     expect(planHtml).toContain('data-testid="upgrade-back-target"');
     expect(planHtml).toContain('data-testid="upgrade-apply-primary"');
@@ -914,7 +939,9 @@ describe('upgrade diff, impact helpers, cost compaction and stage routes', () =>
     // Every group exposes All/None helpers; next-best rows are tickable and synced to actions.
     expect(planHtml).toMatch(/data-testid="group-all-[a-z-]+"/);
     expect(planHtml).toMatch(/data-testid="group-none-[a-z-]+"/);
-    expect(planHtml).toContain('data-proxy-action=');
+    // Action rows are focusable for Shift+F10 / ContextMenu keyboard invocation.
+    expect(planHtml).toMatch(/<li class="upgrade-action[^"]*" tabindex="0" data-action-id="/);
+    expect(planHtml).toContain('Next best upgrades');
     expect(planHtml).not.toContain('data-testid="upgrade-step-review"');
     expect(planHtml).not.toContain('data-testid="upgrade-step-apply"');
     expect(planHtml).not.toContain('data-testid="upgrade-next-review"');

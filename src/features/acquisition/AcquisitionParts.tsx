@@ -13,6 +13,12 @@ import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
 import { SourcesBlock } from '../../components/SourceCard';
 import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
+  type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
+import {
+  acquisitionDisplaySourceLabel,
   acquisitionTaskSource,
   type AcquisitionClaimView,
   type AcquisitionSourceCounts,
@@ -64,9 +70,10 @@ export function AcqTile({ visual, size = 'md', className = '' }: AcqTileProps) {
   );
 }
 
-/** Aggregate source badge (Game / Wiki / Game + Wiki / Unknown) opening shared SourcesBlock in an InfoTip dialog. */
+/** Aggregate source badge (Game / Wiki / Game + Wiki / No source recorded) opening shared SourcesBlock in an InfoTip dialog. */
 export function TaskSourceChip({ task }: { task: AcquisitionTask }) {
   const info = acquisitionTaskSource(task);
+  const display = acquisitionDisplaySourceLabel(info.label);
   return (
     <InfoTip
       plain
@@ -76,7 +83,7 @@ export function TaskSourceChip({ task }: { task: AcquisitionTask }) {
       maxWidth={380}
       contentClassName="wb-source-tip-pop acq-source-tip-pop"
       triggerClassName="acq-source-trigger"
-      label={`Sources for ${task.title}: ${info.label}`}
+      label={`Sources for ${task.title}: ${display}`}
       content={(
         <SourcesBlock
           claims={task.claims}
@@ -88,7 +95,7 @@ export function TaskSourceChip({ task }: { task: AcquisitionTask }) {
       )}
     >
       <span className={`acq-source acq-source-${info.tone}`} data-acq-source={info.label}>
-        {info.label}
+        {display}
       </span>
     </InfoTip>
   );
@@ -153,16 +160,43 @@ export function AcqTaskRow({
   const info = acquisitionTaskSource(task);
   const visual = acquisitionTaskVisual(task, data, index);
   const claimCount = info.claimCount;
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => {
+    const items: ContextMenuEntry[] = [
+      menuItem('task-toggle', checked ? 'Mark not done' : 'Mark done', () => onToggle(task.id)),
+      menuSeparator('task-sep-1'),
+      menuItem('task-copy-name', 'Copy name', () => { void copyTextToClipboard(task.title); }),
+      menuItem('task-copy-details', 'Copy task details', () => {
+        const lines = [
+          `${task.title}${task.qty ? ` ${task.qty}` : ''}`,
+          task.subtitle,
+          task.where,
+          task.cost,
+          task.gate,
+          ...task.steps,
+        ].filter((line): line is string => typeof line === 'string' && line.trim().length > 0);
+        void copyTextToClipboard(lines.join('\n'));
+      }),
+    ];
+    if (visual.codexUrl) {
+      items.push(menuItem('task-open-codex', 'Open in Codex', () => {
+        window.location.hash = visual.codexUrl as string;
+      }));
+    }
+    return items;
+  });
   return (
     <li
       className={`acq-row acq-task${checked ? ' is-done' : ''}${isNext ? ' is-next' : ''}${hidden ? ' is-row-hidden' : ''}${className ? ` ${className}` : ''}`}
       hidden={hidden || undefined}
+      tabIndex={0}
       data-acq-id={task.id}
       data-acq-entity={task.entityId}
       data-acq-category={task.category}
       data-acq-type={task.type}
       data-acq-phase={task.phase}
       data-acq-source={info.label}
+      {...trigger}
     >
       <button
         type="button"
@@ -205,7 +239,7 @@ export function AcqTaskRow({
         ) : null}
         <details className="acq-details">
           <summary className="acq-details-summary">
-            How to get &amp; sources{claimCount > 0 ? ` (${claimCount})` : ' · unknown source'}
+            How to get &amp; sources{claimCount > 0 ? ` (${claimCount})` : ' · no source recorded'}
           </summary>
           <div className="acq-details-body">
             {task.uses.length > 0 ? (
@@ -240,6 +274,7 @@ export function AcqTaskRow({
           </div>
         </details>
       </div>
+      {menu.menu}
     </li>
   );
 }
@@ -313,7 +348,7 @@ const COPY_ITEMS: { kind: AcquisitionCopyKind; label: string }[] = [
   { kind: 'remaining', label: 'Copy remaining' },
   { kind: 'shopping', label: 'Copy shopping list' },
   { kind: 'byRoute', label: 'Copy by farm route' },
-  { kind: 'unknown', label: 'Copy unknown list' },
+  { kind: 'unknown', label: 'Copy no-source list' },
 ];
 
 /** Copy ▾ menu (default action remains Copy remaining with the locked plaintext format). */
@@ -531,7 +566,7 @@ export function MixBar({
     { key: 'game', label: 'Game', color: '#7fa891' },
     { key: 'wiki', label: 'Wiki', color: '#c0a25c' },
     { key: 'both', label: 'Game + Wiki', color: '#e2c47a' },
-    { key: 'unknown', label: 'Unknown', color: '#6f766a' },
+    { key: 'unknown', label: 'No source recorded', color: '#6f766a' },
   ];
   const summary = order.map((item) => `${item.label} ${counts[item.key]}`).join(', ');
   return (
@@ -552,15 +587,15 @@ export function MixLegend({ counts }: { counts: AcquisitionSourceCounts }) {
     { key: 'game', label: 'Game', color: '#7fa891' },
     { key: 'wiki', label: 'Wiki', color: '#c0a25c' },
     { key: 'both', label: 'Game + Wiki', color: '#e2c47a' },
-    { key: 'unknown', label: 'Unknown', color: '#6f766a' },
+    { key: 'unknown', label: 'No source recorded', color: '#6f766a' },
   ];
   return (
     <div className="acq-mix-legend">
-      {order.map((item) => (
+      {order.map((item) => (item.key === 'unknown' && counts.unknown === 0 ? null : (
         <span className="acq-mix-item" key={item.key}>
           <i className="acq-dot" style={{ background: item.color }} />{item.label}<b>{counts[item.key]}</b>
         </span>
-      ))}
+      )))}
     </div>
   );
 }
@@ -573,8 +608,8 @@ export function SourceInfoTip() {
       title="Source labels"
       content={(
         <>
-          <p>Game = recorded in installed 2.0 game data; Wiki = recorded on the Siralim Wiki; Game + Wiki = both agree; Unknown = no source claim recorded in the snapshot.</p>
-          <p>Labels stay Game, Wiki, Game + Wiki and Unknown — nothing is averaged or upgraded.</p>
+          <p>Game = recorded in installed 2.0 game data; Wiki = recorded on the Siralim Wiki; Game + Wiki = both agree; No source recorded = no source claim recorded in the snapshot.</p>
+          <p>Labels stay Game, Wiki, Game + Wiki and No source recorded — nothing is averaged or upgraded.</p>
         </>
       )}
     />

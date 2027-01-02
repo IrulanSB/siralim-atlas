@@ -9,6 +9,10 @@ import { useAppData } from '../../lib/data';
 import { getIruApiConfig, invalidateAtlasPendingCache, invalidateAtlasSubmissionCache } from '../../lib/iruApi';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { diffSubmissionRevision, type DiffSourceInput, type RevisionDiff } from '../../lib/submissionDiff';
+import { copyTextToClipboard } from '../../lib/submissions';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
 import { CreatureSprite, Modal } from '../../components/ui';
 import {
   OWNER_QUEUE_TABS, OWNER_REMEMBER_DEFAULT,
@@ -178,6 +182,7 @@ interface NoticeState {
 
 export function OwnerPage() {
   const { data, index } = useAppData();
+  const ownerMenu = useContextMenu();
 
   const [apiBase, setApiBase] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -760,6 +765,93 @@ export function OwnerPage() {
     });
   };
 
+  const copyOwnerValue = (value: string, label: string) => {
+    void copyTextToClipboard(value).then((ok) => {
+      setNotice({ text: ok ? `Copied ${label}.` : 'Clipboard blocked — copy manually.' });
+    });
+  };
+
+  const ownerCtx = useContextMenuDelegation(ownerMenu, (target, container) => {
+    if (target.closest('input,textarea,select,label')) return null;
+    const revCard = target.closest<HTMLElement>('.owner-rev-card[data-revision-id]');
+    if (revCard && container.contains(revCard)) {
+      const rev = (revQueue?.revisions ?? []).find((row) => row.id === revCard.dataset.revisionId);
+      if (rev) {
+        const title = str(rev.title) || submissionTitle(rev.submission);
+        return {
+          label: `Pending edit actions: ${title}`,
+          anchor: revCard,
+          items: [
+            menuItem('rev-card-open', 'Open pending edit', () => setSelectedRevId(rev.id)),
+            menuSeparator('rev-card-sep'),
+            menuItem('rev-card-copy-id', 'Copy revision ID', () => copyOwnerValue(rev.id, 'revision ID')),
+            menuItem('rev-card-copy-title', 'Copy title', () => copyOwnerValue(title, 'title')),
+          ],
+        };
+      }
+    }
+    const queueCard = target.closest<HTMLElement>('.owner-queue-card[data-owner-submission-id]');
+    if (queueCard && container.contains(queueCard)) {
+      const sub = (queue?.submissions ?? []).find((row) => row.id === queueCard.dataset.ownerSubmissionId);
+      if (sub) {
+        const title = submissionTitle(sub);
+        const slug = str(sub.slug);
+        const items: ContextMenuEntry[] = [
+          menuItem('queue-card-open', 'Open for review', () => setSelectedId(sub.id)),
+          menuSeparator('queue-card-sep'),
+          menuItem('queue-card-copy-id', 'Copy submission ID', () => copyOwnerValue(sub.id, 'submission ID')),
+          menuItem('queue-card-copy-title', 'Copy title', () => copyOwnerValue(title, 'title')),
+        ];
+        if (slug) items.push(menuItem('queue-card-copy-slug', 'Copy slug', () => copyOwnerValue(slug, 'slug')));
+        return { label: `Submission actions: ${title}`, anchor: queueCard, items };
+      }
+    }
+    const revDetailEl = target.closest<HTMLElement>('.owner-rev-detail');
+    if (revDetailEl && container.contains(revDetailEl) && revDetail) {
+      const busy = Boolean(actionBusy);
+      const title = str(revDetail.revision.title) || submissionTitle(revDetail.submission);
+      const open = isOpenOwnerRevisionStatus(str(revDetail.revision.status) || 'pending');
+      const liveSlug = str(revDetail.submission.slug);
+      const items: ContextMenuEntry[] = [
+        menuItem('rev-detail-copy-rev-id', 'Copy revision ID', () => copyOwnerValue(revDetail.revision.id, 'revision ID')),
+        menuItem('rev-detail-copy-live-id', 'Copy live submission ID', () => copyOwnerValue(revDetail.submission.id, 'live submission ID')),
+        menuItem('rev-detail-copy-title', 'Copy title', () => copyOwnerValue(title, 'title')),
+      ];
+      if (liveSlug) items.push(menuItem('rev-detail-copy-slug', 'Copy slug', () => copyOwnerValue(liveSlug, 'slug')));
+      items.push(menuSeparator('rev-detail-sep-1'));
+      items.push(menuItem('rev-detail-approve', 'Approve revision', onApproveRevision, { disabled: busy || !open }));
+      items.push(menuItem('rev-detail-changes', 'Request changes', () => onRevisionDecision('needs_changes'), { disabled: busy || !open }));
+      items.push(menuItem('rev-detail-decline', 'Decline revision', () => onRevisionDecision('declined'), { disabled: busy || !open, danger: true }));
+      return { label: `Pending edit actions: ${title}`, anchor: revDetailEl, items };
+    }
+    const detailEl = target.closest<HTMLElement>('.owner-detail');
+    if (detailEl && container.contains(detailEl) && detail) {
+      const busy = Boolean(actionBusy);
+      const title = submissionTitle(detail);
+      const slug = str(detail.slug);
+      const items: ContextMenuEntry[] = [
+        menuItem('detail-copy-id', 'Copy submission ID', () => copyOwnerValue(detail.id, 'submission ID')),
+        menuItem('detail-copy-title', 'Copy title', () => copyOwnerValue(title, 'title')),
+      ];
+      if (slug) items.push(menuItem('detail-copy-slug', 'Copy slug', () => copyOwnerValue(slug, 'slug')));
+      items.push(menuItem('detail-copy-json', 'Copy raw JSON', () => copyOwnerValue(JSON.stringify(detail, null, 2), 'raw JSON')));
+      items.push(menuSeparator('detail-sep-1'));
+      items.push(menuItem(
+        'detail-approve',
+        detail.status === 'approved' ? 'Save changes & republish' : 'Approve & publish',
+        onApprove,
+        { disabled: busy },
+      ));
+      items.push(menuItem('detail-changes', 'Request changes', () => onReviewDecision('needs_changes'), { disabled: busy }));
+      items.push(menuItem('detail-decline', 'Decline', () => onReviewDecision('declined'), { disabled: busy, danger: true }));
+      items.push(menuSeparator('detail-sep-2'));
+      items.push(menuItem('detail-merge', 'Merge duplicate', onMerge, { disabled: busy, danger: true }));
+      items.push(menuItem('detail-delete', 'Delete submission', onDelete, { disabled: busy, danger: true }));
+      return { label: `Submission actions: ${title}`, anchor: detailEl, items };
+    }
+    return null;
+  });
+
   const statsCells = useMemo(() => {
     const c = counts ?? {};
     const reviewCount = typeof c.review === 'number' ? c.review : intOrZero(c.pending) + intOrZero(c.in_review);
@@ -957,6 +1049,7 @@ export function OwnerPage() {
           className={`owner-queue-card${selected ? ' is-selected' : ''}`}
           onClick={() => setSelectedId(sub.id)}
           aria-pressed={selected}
+          data-owner-submission-id={sub.id}
         >
           <span className="owner-card-top">
             <span className="owner-card-title">{title}</span>
@@ -1707,7 +1800,7 @@ export function OwnerPage() {
     : '';
 
   return (
-    <div className="owner-page">
+    <div className="owner-page" {...ownerCtx}>
       <div className="page-wrap owner-wrap">
         <nav className="owner-crumb" aria-label="Breadcrumb">
           <Link to="/" className="shared-back-link"><ArrowLeft size={13} aria-hidden="true" /> Back to Atlas</Link>
@@ -1975,6 +2068,7 @@ export function OwnerPage() {
           {(confirm?.lines ?? []).map((line, i) => <p key={i}>{line}</p>)}
         </div>
       </Modal>
+      {ownerMenu.menu}
     </div>
   );
 }

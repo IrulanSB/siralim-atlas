@@ -124,9 +124,12 @@ import {
 } from '../../lib/sim/instability';
 import { EmptyState, Modal } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
 import { Accordion, Chip, SectionHead } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
-import { copyTextToClipboard } from '../../lib/submissions';
+import { copyTextToClipboard, sharedPageUrl } from '../../lib/submissions';
 import { renderStatusText } from '../../lib/statusText';
 import { ReplayModal } from './replay';
 import { ArenaBoard } from './compare/ArenaBoard';
@@ -545,6 +548,12 @@ function safeExternalUrl(url: string | null | undefined): string | null {
   return /^https?:\/\//i.test(clean) ? clean : null;
 }
 
+function buildPageUrl(buildId: string): string {
+  const hash = `#/build/${encodeURIComponent(buildId)}`;
+  if (typeof window === 'undefined') return hash;
+  return `${window.location.origin}${window.location.pathname}${hash}`;
+}
+
 function SharedLinks({ record, className = 'compare-shared-links' }: { record: SharedBuildRecord; className?: string }) {
   const sourceUrl = safeExternalUrl(record.sourceUrl);
   const plannerUrl = safeExternalUrl(record.plannerUrl);
@@ -852,6 +861,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const copyPrompt = useAcquisitionCopyPrompt();
+  const pageMenu = useContextMenu();
   const { data, index } = useAppData();
   const { builds, createBuild, importBuild } = useBuilds();
   const anchorBuild = useBuild(id);
@@ -2287,6 +2297,128 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
   };
 
   // -------------------------------------------------------------------------
+  // Context menus (right-click / Shift+F10 / long-press)
+  // -------------------------------------------------------------------------
+  const removeScenarioByKey = (key: string) => {
+    const idx = resolvedScenarios.picks.findIndex((pick) => pick.key === key);
+    if (idx >= 0) removeScenarioAt(idx);
+  };
+
+  const entryMenuItems = (entry: CompareEntry): ContextMenuEntry[] => {
+    const indexInList = entries.findIndex((item) => item.key === entry.key);
+    const isEmbed = entry.source === 'mine' && embeddedIds.has(entry.build.id);
+    const rec = entry.record;
+    const items: ContextMenuEntry[] = [];
+    if (entry.source === 'mine' && !isEmbed) {
+      items.push(menuItem('entry-open', 'Open build', () => navigate(`/build/${encodeURIComponent(entry.build.id)}`)));
+    } else if (rec?.slug) {
+      items.push(menuItem('entry-open', 'Open shared page', () => navigate(`/shared/${encodeURIComponent(rec.slug)}`)));
+    }
+    if (indexInList >= 0) {
+      items.push(menuItem('entry-details', 'View details', () => {
+        setDetailsSection('build');
+        setDetailsBuildIndex(indexInList);
+        setRailCollapsed(false);
+      }));
+      items.push(menuItem('entry-swap', 'Swap build…', () => openPicker({ mode: 'swap', index: indexInList })));
+    }
+    items.push(menuItem('entry-copy-name', 'Copy build name', () => { void copyTextToClipboard(entry.name); }));
+    if (entry.source === 'mine' && !isEmbed) {
+      items.push(menuItem('entry-copy-link', 'Copy build link', () => { void copyTextToClipboard(buildPageUrl(entry.build.id)); }));
+    } else if (rec?.slug) {
+      items.push(menuItem('entry-copy-link', 'Copy shared link', () => { void copyTextToClipboard(sharedPageUrl(rec.slug)); }));
+    }
+    if (rec || isEmbed) {
+      items.push(menuItem('entry-save-copy', 'Save a copy', () => saveCopy(entry)));
+    }
+    items.push(menuSeparator('entry-sep'));
+    items.push(menuItem('entry-remove', 'Remove from compare', () => removeEntry(entry), { danger: true }));
+    return items;
+  };
+
+  const pickerMenuItems = (source: 'mine' | 'library', id: string): ContextMenuEntry[] => {
+    let entry: CompareEntry | null = null;
+    let name = '';
+    let rec: SharedBuildRecord | null = null;
+    let build: Build | null = null;
+    if (source === 'library') {
+      rec = sharedRecords.find((item) => item.id === id) ?? sharedBuildById(data, id) ?? null;
+      if (!rec) return [];
+      entry = sharedEntry(rec);
+      name = rec.name;
+    } else {
+      build = builds.find((item) => item.id === id) ?? null;
+      if (!build) return [];
+      entry = myBuildEntry(build);
+      name = build.name || 'Untitled build';
+    }
+    const availability = availabilityFor(entry.key, pickerTargetIndex);
+    const items: ContextMenuEntry[] = [
+      menuItem(
+        'pick-primary',
+        picker?.mode === 'swap' ? `Swap in ${name}` : `Add ${name}`,
+        () => pickCandidate(entry as CompareEntry),
+        { disabled: !availability.ok },
+      ),
+    ];
+    if (source === 'library' && rec) {
+      if (rec.slug) {
+        items.push(menuItem('pick-open', 'Open shared page', () => navigate(`/shared/${encodeURIComponent(rec!.slug)}`)));
+        items.push(menuItem('pick-copy-link', 'Copy shared link', () => { void copyTextToClipboard(sharedPageUrl(rec!.slug)); }));
+      }
+      items.push(menuItem('pick-copy-name', 'Copy build name', () => { void copyTextToClipboard(name); }));
+    } else if (build) {
+      items.push(menuItem('pick-open', 'Open build', () => navigate(`/build/${encodeURIComponent(build!.id)}`)));
+      items.push(menuItem('pick-copy-name', 'Copy build name', () => { void copyTextToClipboard(name); }));
+      items.push(menuItem('pick-copy-link', 'Copy build link', () => { void copyTextToClipboard(buildPageUrl(build.id)); }));
+    }
+    return items;
+  };
+
+  const contenderMenuCtx = useContextMenuDelegation(pageMenu, (target, container) => {
+    if (target.closest('input,textarea,select')) return null;
+    if (target.closest('.compare-party-tile:not(.is-empty)')) return null;
+    const card = target.closest<HTMLElement>('article.compare-contender-card[data-build-key]');
+    if (!card || !container.contains(card)) return null;
+    const entry = entries.find((item) => item.key === card.dataset.buildKey);
+    if (!entry) return null;
+    return { label: `Build actions: ${entry.name}`, anchor: card, items: entryMenuItems(entry) };
+  });
+
+  const pickerMenuCtx = useContextMenuDelegation(pageMenu, (target, container) => {
+    if (target.closest('input,textarea,select')) return null;
+    const row = target.closest<HTMLElement>('[data-compare-pick-id]');
+    if (!row || !container.contains(row)) return null;
+    const source = row.dataset.comparePickSource === 'mine' ? 'mine' : 'library';
+    const id = row.dataset.comparePickId ?? '';
+    const items = pickerMenuItems(source, id);
+    if (items.length === 0) return null;
+    return { label: 'Build picker actions', anchor: row, items };
+  });
+
+  const railMenuCtx = useContextMenuDelegation(pageMenu, (target) => {
+    if (target.closest('input,textarea,select')) return null;
+    if (target.closest('.compare-party-tile:not(.is-empty), .compare-overview-wrap')) return null;
+    const next = target.closest<HTMLElement>('.compare-next-build[data-compare-entry-key]');
+    if (next) {
+      const entry = entries.find((item) => item.key === next.dataset.compareEntryKey);
+      if (!entry) return null;
+      return {
+        label: `Build actions: ${entry.name}`,
+        anchor: next.querySelector<HTMLElement>('summary') ?? next,
+        items: entryMenuItems(entry),
+      };
+    }
+    const head = target.closest<HTMLElement>('.compare-build-drawer-head');
+    if (head) {
+      const entry = entries[Math.max(0, Math.min(entries.length - 1, detailsBuildIndex))];
+      if (!entry) return null;
+      return { label: `Build actions: ${entry.name}`, anchor: head, items: entryMenuItems(entry) };
+    }
+    return null;
+  });
+
+  // -------------------------------------------------------------------------
   // Missing per-build anchor with no resolvable picks
   // -------------------------------------------------------------------------
   if (isBuildRoute && !anchorBuild && entries.length === 0) {
@@ -2660,6 +2792,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
             tabs={scenarioTabs}
             activeKey={effectiveActiveKey}
             onChange={(key) => setActiveScenarioKey(key)}
+            onRemove={removeScenarioByKey}
           />
           <div className="compare-scenario-actions">
             <button type="button" className="btn btn-sm" onClick={repickAuto} aria-label="Re-pick scenarios automatically">
@@ -2834,7 +2967,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
           </section>
         ) : (
           <>
-            <section className="compare-contenders" aria-label="Contenders">
+            <section className="compare-contenders" aria-label="Contenders" {...contenderMenuCtx}>
               {entries.map((entry, i) => {
                 const isAnchorSlot = i === 0;
                 const isEmbedded = entry.source === 'mine' && embeddedIds.has(entry.build.id);
@@ -2862,6 +2995,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                     key={entry.key}
                     className={`compare-contender-card${isAnchorSlot ? ' is-anchor' : ''}${errorsForEntry.length > 0 ? ' is-error' : ''}`}
                     data-build-key={entry.key}
+                    tabIndex={0}
                     aria-label={`${isAnchorSlot ? 'Starting build' : `Slot ${i + 1}`}: ${entry.name}`}
                   >
                     <header className="compare-contender-head">
@@ -3079,7 +3213,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                     <PanelRightClose size={14} aria-hidden="true" />
                   </button>
                 </div>
-                <div id="compare-rail-detail" className="compare-drawer-body compare-rail-body">
+                <div id="compare-rail-detail" className="compare-drawer-body compare-rail-body" {...railMenuCtx}>
             <div className="compare-details-tabs" role="tablist" aria-label="Details sections">
               {([
                 ['why', 'Why'],
@@ -3165,6 +3299,14 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                       embeddedIds={embeddedIds}
                       activeKey={effectiveActiveKey}
                       onSelectScenario={selectScenarioFromRail}
+                      onOpenBuild={(index) => {
+                        setDetailsSection('build');
+                        setDetailsBuildIndex(Math.max(0, index));
+                        setRailCollapsed(false);
+                      }}
+                      onRemoveBuild={(entry) => removeEntry(entry)}
+                      onSaveCopy={(entry) => saveCopy(entry)}
+                      onRemoveScenario={removeScenarioByKey}
                     />
                   </Accordion>
                   <div className="compare-definitions-tip">
@@ -3302,6 +3444,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                           role="tab"
                           aria-selected={idx === bi}
                           className={`compare-details-build-btn${idx === bi ? ' is-active' : ''}`}
+                          data-compare-details-build={idx}
                           onClick={() => openDetails('build', idx)}
                         >
                           {item.name}
@@ -3668,6 +3811,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
           aria-labelledby={`compare-picker-tab-${activeTab}`}
           className="compare-picker-panel"
           tabIndex={0}
+          {...pickerMenuCtx}
         >
           {activeTab === 'library' && (
             <div className="compare-picker-controls">
@@ -3737,7 +3881,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                   const missing = rec.extras?.missing ?? [];
                   const info = pickerCoverageInfo[rec.id] ?? null;
                   return (
-                    <div className={`compare-picker-row compare-suggest-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id}>
+                    <div className={`compare-picker-row compare-suggest-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id} data-compare-pick-source="library" data-compare-pick-id={rec.id} tabIndex={0}>
                       <div className="compare-picker-main">
                         <div className="compare-picker-title-row">
                           <strong className="compare-picker-title">{rec.name}</strong>
@@ -3812,7 +3956,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                 const missing = rec.extras?.missing ?? [];
                 const info = pickerCoverageInfo[rec.id] ?? null;
                 return (
-                  <div className={`compare-picker-row compare-lib-row compare-shared-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id}>
+                  <div className={`compare-picker-row compare-lib-row compare-shared-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id} data-compare-pick-source="library" data-compare-pick-id={rec.id} tabIndex={0}>
                     <div className="compare-picker-main">
                       <div className="compare-picker-title-row">
                         <strong className="compare-picker-title">{rec.name}</strong>
@@ -3899,7 +4043,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
                     const missing = missingPlanItems(build, index);
                     const info = pickerCoverageInfo[build.id] ?? null;
                     return (
-                      <div className={`compare-picker-row compare-mine-row${availability.ok ? '' : ' is-disabled'}`} key={build.id}>
+                      <div className={`compare-picker-row compare-mine-row${availability.ok ? '' : ' is-disabled'}`} key={build.id} data-compare-pick-source="mine" data-compare-pick-id={build.id} tabIndex={0}>
                         <div className="compare-picker-main">
                           <strong className="compare-picker-title">{name}</strong>
                           <span className="compare-picker-meta">{savedMetaForBuild(build, index, data)}</span>
@@ -4110,6 +4254,7 @@ export function ComparePage({ embedded = false }: { embedded?: boolean } = {}) {
       </Portal>
 
       {copyPrompt.dialog}
+      {pageMenu.menu}
 
       {notice && (
         <div className="toast compare-toast" role="status">

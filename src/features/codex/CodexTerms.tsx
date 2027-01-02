@@ -47,6 +47,9 @@ function TermCard({
   return (
     <button
       type="button"
+      data-entry-tab="terms"
+      data-entry-id={entry.id}
+      data-entry-name={entry.title}
       className={`codex-term-card ${categoryToneClass(entry.category)}`}
       onClick={() => onOpen({ tab: 'terms', id: entry.id })}
       aria-label={`Open glossary entry ${entry.title} (${entry.kind})`}

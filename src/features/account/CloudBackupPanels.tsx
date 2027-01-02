@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Clock, History, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { Modal } from '../../components/ui';
 import { InfoTip } from '../../components/obsidian';
+import { useContextMenu, useContextMenuTrigger, menuItem, menuSeparator } from '../../components/ContextMenu';
 import { formatDateTime, formatNumber, pluralize } from '../../lib/format';
 import { formatByteSize } from '../../lib/cloudSync';
 import type {
@@ -10,8 +11,132 @@ import type {
 import { useBuilds } from '../../lib/store';
 import { useCloudSync } from './CloudSyncProvider';
 import {
-  formatRelativeTime, formatResetsAt, trashExpiryLabel, trashItemActive, versionMetaLabel,
+  copyTextToClipboard, formatRelativeTime, formatResetsAt, trashExpiryLabel, trashItemActive, versionMetaLabel,
 } from './accountHelpers';
+
+function VersionRow({ entryId, entryTitle, version, currentVersion, backupBusy, menuApi, onPreview, onRestore }: {
+  entryId: string;
+  entryTitle: string;
+  version: CloudBuildVersionMeta;
+  currentVersion?: number;
+  backupBusy: boolean;
+  menuApi: ReturnType<typeof useContextMenu>;
+  onPreview: () => void;
+  onRestore: () => void;
+}) {
+  const title = version.title || entryTitle;
+  const label = `${title} ${versionMetaLabel(version)}`;
+  const restoreDisabled = version.current || backupBusy
+    || (version.version > (currentVersion ?? version.version) && version.version === currentVersion);
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('preview', 'Preview version', onPreview),
+    menuItem('restore', 'Restore version…', onRestore, { disabled: restoreDisabled }),
+    menuSeparator(),
+    menuItem('copy-label', 'Copy version label', () => { void copyTextToClipboard(label); }),
+    menuItem('copy-status', 'Copy status', () => {
+      void copyTextToClipboard(`${label} · ${formatDateTime(version.updatedAt)} · ${formatByteSize(version.sizeBytes)}`);
+    }),
+    menuItem('copy-id', 'Copy build id', () => { void copyTextToClipboard(entryId); }),
+  ]);
+  return (
+    <li className="account-version-row" data-version-number={version.version} tabIndex={0} {...trigger}>
+      <div className="account-version-row-main">
+        <span className="account-version-row-title">
+          {title}
+          <span className="account-version-tag">{versionMetaLabel(version)}</span>
+        </span>
+        <span className="account-version-row-meta">
+          {formatDateTime(version.updatedAt)} · {formatByteSize(version.sizeBytes)}
+        </span>
+      </div>
+      <div className="account-version-row-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-label={`Preview ${entryTitle} version ${version.version}`}
+          onClick={onPreview}
+        >
+          Preview
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={restoreDisabled}
+          aria-label={`Restore ${entryTitle} version ${version.version}`}
+          onClick={onRestore}
+        >
+          <RotateCcw size={12} aria-hidden="true" /> Restore
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function TrashRow({ item, active, busy, backupBusy, note, menuApi, onRestore, onPurge }: {
+  item: CloudTrashItem;
+  active: boolean;
+  busy: boolean;
+  backupBusy: boolean;
+  note: { id: string; kind: 'error' | 'info'; message: string } | null;
+  menuApi: ReturnType<typeof useContextMenu>;
+  onRestore: () => void;
+  onPurge: () => void;
+}) {
+  const title = item.title || item.id;
+  const statusLine = `${title} · v${item.version} · ${formatByteSize(item.sizeBytes)} · deleted ${formatDateTime(item.deletedAt)} · ${trashExpiryLabel(item.expiresAt)}`;
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('restore', 'Restore from trash', onRestore, { disabled: busy || !active || backupBusy }),
+    menuItem('purge', 'Delete forever…', onPurge, { disabled: busy || backupBusy, danger: true }),
+    menuSeparator(),
+    menuItem('copy-label', 'Copy label', () => { void copyTextToClipboard(title); }),
+    menuItem('copy-status', 'Copy status', () => { void copyTextToClipboard(statusLine); }),
+    menuItem('copy-id', 'Copy build id', () => { void copyTextToClipboard(item.id); }),
+  ]);
+  return (
+    <li
+      className={`account-trash-row${active ? '' : ' is-expired'}`}
+      data-trash-id={item.id}
+      tabIndex={0}
+      {...trigger}
+    >
+      <div className="account-trash-main">
+        <span className="account-trash-title">{title}</span>
+        <span className="account-trash-meta">
+          v{item.version} · {formatByteSize(item.sizeBytes)} · deleted {formatDateTime(item.deletedAt)} ·{' '}
+          <span className={active ? 'account-trash-countdown' : 'account-trash-expired'}>
+            <Clock size={11} aria-hidden="true" /> {trashExpiryLabel(item.expiresAt)}
+            {item.expiresAt ? ` (${formatDateTime(item.expiresAt)})` : ''}
+          </span>
+        </span>
+        {note?.id === item.id ? (
+          <span className={note.kind === 'error' ? 'account-inline-error' : 'account-hint'} role={note.kind === 'error' ? 'alert' : 'status'}>
+            {note.message}
+          </span>
+        ) : null}
+      </div>
+      <div className="account-trash-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-gold"
+          disabled={busy || !active || backupBusy}
+          aria-label={`Restore ${title} from trash`}
+          onClick={onRestore}
+        >
+          <RotateCcw size={12} aria-hidden="true" /> {busy ? 'Restoring…' : 'Restore'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          disabled={busy || backupBusy}
+          aria-label={`Delete ${title} forever`}
+          onClick={onPurge}
+        >
+          <Trash2 size={12} aria-hidden="true" /> Delete forever
+        </button>
+      </div>
+    </li>
+  );
+}
 
 export interface RestoreConflictState {
   id: string;
@@ -24,6 +149,7 @@ export interface RestoreConflictState {
 export function CloudVersionsPanel() {
   const cloud = useCloudSync();
   const { builds } = useBuilds();
+  const menu = useContextMenu();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [lists, setLists] = useState<Record<string, CloudBuildVersionList | null>>({});
   const [loading, setLoading] = useState<Record<string, boolean>>({});
@@ -202,36 +328,17 @@ export function CloudVersionsPanel() {
                     {list && list.items.length > 0 ? (
                       <ul className="account-version-list" aria-label={`Versions for ${entry.title}`}>
                         {list.items.map((version) => (
-                          <li key={version.version} className="account-version-row" data-version-number={version.version}>
-                            <div className="account-version-row-main">
-                              <span className="account-version-row-title">
-                                {version.title || entry.title}
-                                <span className="account-version-tag">{versionMetaLabel(version)}</span>
-                              </span>
-                              <span className="account-version-row-meta">
-                                {formatDateTime(version.updatedAt)} · {formatByteSize(version.sizeBytes)}
-                              </span>
-                            </div>
-                            <div className="account-version-row-actions">
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                aria-label={`Preview ${entry.title} version ${version.version}`}
-                                onClick={() => { void openPreview(entry.id, version, version.title || entry.title); }}
-                              >
-                                Preview
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                disabled={version.current || cloud.busyAction === 'backup' || version.version > (list.currentVersion ?? version.version) && version.version === list.currentVersion}
-                                aria-label={`Restore ${entry.title} version ${version.version}`}
-                                onClick={() => openRestore(entry.id, version.version, version.title || entry.title)}
-                              >
-                                <RotateCcw size={12} aria-hidden="true" /> Restore
-                              </button>
-                            </div>
-                          </li>
+                          <VersionRow
+                            key={version.version}
+                            entryId={entry.id}
+                            entryTitle={entry.title}
+                            version={version}
+                            currentVersion={list.currentVersion}
+                            backupBusy={cloud.busyAction === 'backup'}
+                            menuApi={menu}
+                            onPreview={() => { void openPreview(entry.id, version, version.title || entry.title); }}
+                            onRestore={() => openRestore(entry.id, version.version, version.title || entry.title)}
+                          />
                         ))}
                       </ul>
                     ) : null}
@@ -249,6 +356,7 @@ export function CloudVersionsPanel() {
         </ul>
       )}
 
+      {menu.menu}
       <Modal
         open={!!preview}
         onClose={() => setPreview(null)}
@@ -347,6 +455,7 @@ export function CloudVersionsPanel() {
 /** Cloud trash (30-day retention): countdown, restore, and purge with confirmation. */
 export function CloudTrashPanel() {
   const cloud = useCloudSync();
+  const menu = useContextMenu();
   const [items, setItems] = useState<CloudTrashItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -512,47 +621,22 @@ export function CloudTrashPanel() {
             const active = trashItemActive(item);
             const busy = busyId === item.id;
             return (
-              <li key={item.id} className={`account-trash-row${active ? '' : ' is-expired'}`} data-trash-id={item.id}>
-                <div className="account-trash-main">
-                  <span className="account-trash-title">{item.title || item.id}</span>
-                  <span className="account-trash-meta">
-                    v{item.version} · {formatByteSize(item.sizeBytes)} · deleted {formatDateTime(item.deletedAt)} ·{' '}
-                    <span className={active ? 'account-trash-countdown' : 'account-trash-expired'}>
-                      <Clock size={11} aria-hidden="true" /> {trashExpiryLabel(item.expiresAt)}
-                      {item.expiresAt ? ` (${formatDateTime(item.expiresAt)})` : ''}
-                    </span>
-                  </span>
-                  {rowNote?.id === item.id ? (
-                    <span className={rowNote.kind === 'error' ? 'account-inline-error' : 'account-hint'} role={rowNote.kind === 'error' ? 'alert' : 'status'}>
-                      {rowNote.message}
-                    </span>
-                  ) : null}
-                </div>
-                <div className="account-trash-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-gold"
-                    disabled={busy || !active || cloud.busyAction === 'backup'}
-                    aria-label={`Restore ${item.title || item.id} from trash`}
-                    onClick={() => { void restore(item, item.version); }}
-                  >
-                    <RotateCcw size={12} aria-hidden="true" /> {busy ? 'Restoring…' : 'Restore'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    disabled={busy || cloud.busyAction === 'backup'}
-                    aria-label={`Delete ${item.title || item.id} forever`}
-                    onClick={() => openPurge(item)}
-                  >
-                    <Trash2 size={12} aria-hidden="true" /> Delete forever
-                  </button>
-                </div>
-              </li>
+              <TrashRow
+                key={item.id}
+                item={item}
+                active={active}
+                busy={busy}
+                backupBusy={cloud.busyAction === 'backup'}
+                note={rowNote?.id === item.id ? rowNote : null}
+                menuApi={menu}
+                onRestore={() => { void restore(item, item.version); }}
+                onPurge={() => openPurge(item)}
+              />
             );
           })}
         </ul>
       ) : null}
+      {menu.menu}
       <div className="account-actions">
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => { void loadTrash(); }} disabled={loading}>
           <RefreshCw size={12} aria-hidden="true" className={loading ? 'is-spinning' : undefined} /> {loading ? 'Refreshing…' : 'Refresh trash'}

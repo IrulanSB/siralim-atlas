@@ -62,6 +62,9 @@ export function CodexFormulas({
                 >
                   <button
                     type="button"
+                    data-entry-tab="formulas"
+                    data-entry-id={id}
+                    data-entry-name={entry.title}
                     className="codex-formula-open"
                     onClick={() => onOpen({ tab: 'formulas', id })}
                     aria-label={`Open formula ${entry.title}`}

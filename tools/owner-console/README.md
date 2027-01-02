@@ -28,6 +28,8 @@
 > and never resurrects the static fallback; fallback only on error/null) and adds
 > the Submit/Turnstile token-reset fix.
 > This local fallback console is unchanged and has no video tools.
+>
+> **v5.2.0 release in progress (2027-01-02; NOT live yet — current live remains v5.1.0):** the in-app Owner page (`#/owner`) adds a **Video series** section in the Videos tab (list/add/edit/delete, playlist URL autofill hints, validation) backed by the uncommitted Worker `/v1/admin/video-series` GET/POST/PATCH/DELETE endpoints and pending `ATLAS_DB` migrations `0006_video_series.sql` + `0007_seed_video_series.sql` (release order: apply migrations → deploy Worker → deploy frontend; **TODO(release)** markers for applied migrations, Worker deploy commit/version, final live status). The in-app Owner page also gains ContextMenus on queue/pending edits/detail/revisions and video/series cards; shared codex/data public cleanup and homepage/video UI changes do not affect this local console. Worker local v5.2.0 tests are 290/290 across 10 files + typecheck; live Worker remains `437f324` / version `36027a1d-f3aa-4445-913f-d7eba568efa4` until release. Refresh `docs/screenshots` / final counts after release (**TODO(release)**).
 
 A PC-only review console for the owner. It wraps the live `iru-api` admin API
 (`https://iru-api.iru-api.workers.dev`) and the existing publish pipeline behind
@@ -241,7 +243,7 @@ The console never includes the upstream response body verbatim; messages are san
 node --test tools/owner-console
 ```
 
-Uses Node's built-in test runner (`lib.test.mjs` + `server.test.mjs`, 61 tests) covering
+Uses Node's built-in test runner (`lib.test.mjs` + `server.test.mjs`; v5.1.0 61 tests, v5.2.0 final count **TODO(release)**) covering
 token resolution precedence, API URL/port/Python selection, Python interpreter resolution
 (env override with launcher args, project venvs, `py -3`, PATH search skipping Windows Store
 aliases and `.cmd`/`.bat` shims, `uv python find`, failure diagnostics), launch-failure

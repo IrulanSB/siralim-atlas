@@ -6,6 +6,7 @@
  * options as the owner pipeline. Every surface labels the output "Simulated".
  */
 import type { AppData, Build, DataIndexes, SharedBuildEvidence } from './types';
+import { buildSemanticFingerprint } from './buildFingerprint';
 import { ASSUMPTION_LINES } from './sim/assumptions';
 import { buildIndexes } from './sim/dataCore';
 import { evaluateQuick } from './sim/evaluate';
@@ -59,6 +60,59 @@ function roundTurns(value: number | null | undefined): number | null {
 export interface SimEvidenceOptions {
   generatedAt?: string;
   index?: DataIndexes;
+  /** Set false to bypass the bounded semantic-loadout evidence cache. Defaults to true. */
+  cache?: boolean;
+}
+
+/**
+ * Bounded in-memory evidence cache keyed by the build's semantic loadout fingerprint
+ * (identity/name/notes/timestamps excluded). Reused across the Upgrade impact snapshots,
+ * bounded next-best action candidates and repeated Shared/Submit previews so identical
+ * loadouts are never simulated twice. Evicts oldest entries past the cap.
+ */
+export const SIMULATED_EVIDENCE_CACHE_MAX = 64;
+const evidenceCache = new Map<string, SharedBuildEvidence>();
+const dataObjectIds = new WeakMap<object, number>();
+let nextDataObjectId = 1;
+
+function dataObjectId(data: object): number {
+  const existing = dataObjectIds.get(data);
+  if (existing != null) return existing;
+  const id = nextDataObjectId;
+  nextDataObjectId += 1;
+  dataObjectIds.set(data, id);
+  return id;
+}
+
+function evidenceCacheKey(data: AppData, build: Build, options: SimEvidenceOptions): string | null {
+  try {
+    // Strip identity-only id so equal loadouts across builds/candidates share cache entries.
+    const fingerprint = buildSemanticFingerprint({ ...build, id: '' }, data);
+    return `${dataObjectId(data)}:${fingerprint}:${options.generatedAt ?? ''}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Clear the bounded Simulated evidence cache (tests / diagnostics). */
+export function clearSimulatedEvidenceCache(): void {
+  evidenceCache.clear();
+}
+
+/** Current number of cached evidence snapshots (tests / diagnostics). */
+export function simulatedEvidenceCacheSize(): number {
+  return evidenceCache.size;
+}
+
+function rememberEvidence(key: string, evidence: SharedBuildEvidence): SharedBuildEvidence {
+  if (evidenceCache.has(key)) evidenceCache.delete(key);
+  evidenceCache.set(key, evidence);
+  while (evidenceCache.size > SIMULATED_EVIDENCE_CACHE_MAX) {
+    const oldest = evidenceCache.keys().next().value;
+    if (oldest == null) break;
+    evidenceCache.delete(oldest);
+  }
+  return evidence;
 }
 
 /**
@@ -71,6 +125,17 @@ export function computeSimulatedEvidence(
   options: SimEvidenceOptions = {},
 ): SharedBuildEvidence | null {
   if (!data || !build || !Array.isArray(build.party)) return null;
+  const useCache = options.cache !== false;
+  const cacheKey = useCache ? evidenceCacheKey(data, build, options) : null;
+  if (cacheKey != null) {
+    const cached = evidenceCache.get(cacheKey);
+    if (cached) {
+      // Refresh recency so active snapshots stay cached while old plan candidates evict.
+      evidenceCache.delete(cacheKey);
+      evidenceCache.set(cacheKey, cached);
+      return cached;
+    }
+  }
   try {
     const index = options.index ?? buildIndexes(data);
     const sim = DEFAULT_SIM_OPTIONS;
@@ -151,7 +216,7 @@ export function computeSimulatedEvidence(
       for (const unmodeled of run.derived.resolvedScenario?.unmodeled ?? []) assumptionLines.add(`Unmodeled: ${unmodeled}`);
     }
 
-    return {
+    const evidence: SharedBuildEvidence = {
       kind: 'simulated',
       generatedAt: options.generatedAt ?? new Date().toISOString(),
       dataVersion: String(data.meta?.snapshot ?? ''),
@@ -161,6 +226,8 @@ export function computeSimulatedEvidence(
       score,
       assumptionsCount: assumptionLines.size,
     };
+    if (cacheKey != null) return rememberEvidence(cacheKey, evidence);
+    return evidence;
   } catch {
     return null;
   }

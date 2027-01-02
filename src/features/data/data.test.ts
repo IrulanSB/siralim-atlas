@@ -16,13 +16,10 @@ import traitsJson from '../../../public/data/traits.json';
 import type { AppData } from '../../lib/types';
 import { buildTrustSummary, proseTeaser, visibleSnapshotNotes } from './DataOverview';
 import {
-  DATA_OVERVIEW_SECTIONS,
   dataRedirectTarget,
-  dataSectionToView,
   defaultDataSection,
   explorerCategoryForSection,
   explorerSectionForCategory,
-  isDataOverviewSectionId,
   isDataSectionId,
   parseDataSection,
 } from './dataSections';
@@ -148,41 +145,40 @@ describe('DataOverview notes, prose and trust summary', () => {
   });
 });
 
-describe('Data section fold helpers and legacy /data redirects', () => {
-  it('round-trips every overview section and explorer category', () => {
-    for (const section of DATA_OVERVIEW_SECTIONS) {
-      expect(isDataOverviewSectionId(section.id), section.id).toBe(true);
-      expect(isDataSectionId(section.id), section.id).toBe(true);
-      expect(dataSectionToView(section.id)).toBe('overview');
-      expect(explorerCategoryForSection(section.id)).toBeNull();
-    }
+describe('Data explorer sections and legacy /data redirects', () => {
+  it('round-trips explorer categories and aliases legacy overview URLs to explorer:all', () => {
     expect(isDataSectionId('explorer:all')).toBe(true);
+    expect(explorerCategoryForSection('explorer:all')).toBe('all');
     for (const category of EXPLORER_CATEGORIES) {
       const section = explorerSectionForCategory(category.id);
       expect(section).toBe(`explorer:${category.id}`);
       expect(isDataSectionId(section)).toBe(true);
-      expect(dataSectionToView(section)).toBe('explorer');
       expect(explorerCategoryForSection(section)).toBe(category.id);
+    }
+    for (const legacy of ['overview', 'coverage', 'sources', 'matches', 'gaps', 'rules', 'registry', 'shared', 'snapshot']) {
+      expect(isDataSectionId(legacy), legacy).toBe(false);
     }
     for (const invalid of ['explorer:bogus', 'nope', null, undefined]) expect(isDataSectionId(invalid)).toBe(false);
 
-    expect(defaultDataSection('overview')).toBe('overview');
     expect(defaultDataSection('explorer')).toBe('explorer:all');
+    expect(defaultDataSection('overview' as never)).toBe('explorer:all');
     for (const [section, view, expected] of [
       [null, null, { dataView: 'explorer', dataSection: 'explorer:all' }],
-      [null, 'overview', { dataView: 'overview', dataSection: 'overview' }],
-      ['coverage', null, { dataView: 'overview', dataSection: 'coverage' }],
+      [null, 'overview', { dataView: 'explorer', dataSection: 'explorer:all' }],
+      ['coverage', null, { dataView: 'explorer', dataSection: 'explorer:all' }],
+      ['registry', 'overview', { dataView: 'explorer', dataSection: 'explorer:all' }],
       ['explorer:creatures', 'overview', { dataView: 'explorer', dataSection: 'explorer:creatures' }],
-      ['bogus', 'overview', { dataView: 'overview', dataSection: 'overview' }],
+      ['bogus', 'overview', { dataView: 'explorer', dataSection: 'explorer:all' }],
       ['bogus', 'x', { dataView: 'explorer', dataSection: 'explorer:all' }],
     ] as const) {
       expect(parseDataSection(section, view)).toEqual(expected);
     }
 
     expect(dataRedirectTarget('')).toBe('/codex?tab=data');
-    const target = new URLSearchParams(dataRedirectTarget('?dataView=overview&utm=keep').split('?')[1]);
+    const target = new URLSearchParams(dataRedirectTarget('?dataView=overview&dataSection=snapshot&utm=keep').split('?')[1]);
     expect(target.get('tab')).toBe('data');
-    expect(target.get('dataView')).toBe('overview');
+    expect(target.get('dataView')).toBeNull();
+    expect(target.get('dataSection')).toBeNull();
     expect(target.get('utm')).toBe('keep');
     const section = new URLSearchParams(dataRedirectTarget('?dataSection=explorer%3Acreatures&q=x').split('?')[1]);
     expect(section.get('tab')).toBe('data');
@@ -263,6 +259,11 @@ describe('Data explorer record builder', () => {
         expect(text, record.key).not.toMatch(banned);
       }
       for (const detail of record.details) expect(detail.value, `${record.key} ${detail.label}`).not.toMatch(banned);
+      expect(record.details.map((detail) => detail.label), record.key).not.toContain('Source URL');
+      for (const claim of record.claims) {
+        expect(claim.sourceTone, `${record.key} claim`).not.toBe('unknown');
+        expect(claim.source, `${record.key} claim`).not.toBe('Unknown');
+      }
     }
 
     const trait = records.find((r) => r.category === 'traits' && r.refId === 'trait:flesh-rot');

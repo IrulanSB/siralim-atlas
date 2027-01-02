@@ -38,7 +38,7 @@ import {
   isPointNearTraitPreviewCluster, previewTriggerKindForFocus, previewTriggerKindForPointer, traitPreviewHasName,
   traitPreviewOpenDelay, traitPreviewRectsOverlap, traitPreviewSource, traitPreviewText, type TraitPreviewAnchor,
 } from './codexTraitPreview';
-import { Highlight, TextConfidence, Disclosure } from './CodexBits';
+import { Highlight, TextConfidence, Disclosure, CodexSourceChip, PrimarySourceSection } from './CodexBits';
 import { CreatureResults } from './CodexResults';
 import { TraitPreviewCard } from './CodexTraitPreviewView';
 import { normalizeCodexClaims } from './codexUtils';
@@ -377,8 +377,11 @@ describe('codex tabs, URL state and preferences', () => {
     const scenarios = parseCodexUrl(new URLSearchParams('tab=scenarios&scCat=gate&scPolicy=proxy&scSort=depth'));
     expect(scenarios).toMatchObject({ tab: 'scenarios', scenarioCategory: 'gate', scenarioPolicy: 'proxy', scenarioSort: 'depth' });
     expect(parseCodexUrl(new URLSearchParams('tab=data&dataView=explorer'))).toMatchObject({ tab: 'data', dataView: 'explorer', dataSection: 'explorer:all' });
-    expect(parseCodexUrl(new URLSearchParams('tab=data&dataView=overview'))).toMatchObject({ dataView: 'overview', dataSection: 'overview' });
-    expect(parseCodexUrl(new URLSearchParams('tab=data&dataSection=coverage'))).toMatchObject({ tab: 'data', dataView: 'overview', dataSection: 'coverage' });
+    expect(parseCodexUrl(new URLSearchParams('tab=data&dataView=overview'))).toMatchObject({ dataView: 'explorer', dataSection: 'explorer:all' });
+    expect(parseCodexUrl(new URLSearchParams('tab=data&dataSection=coverage'))).toMatchObject({ tab: 'data', dataView: 'explorer', dataSection: 'explorer:all' });
+    expect(parseCodexUrl(new URLSearchParams('tab=data&dataSection=registry&dataView=overview'))).toMatchObject({ tab: 'data', dataView: 'explorer', dataSection: 'explorer:all' });
+    expect(parseCodexUrl(new URLSearchParams('tab=materials&mSrc=unknown'))).toMatchObject({ materialSource: 'all' });
+    expect(parseCodexUrl(new URLSearchParams('tab=creatures&cSrc=unknown'))).toMatchObject({ creatureSource: 'all' });
     expect(parseCodexUrl(new URLSearchParams('entry=god%3Aaeolian'))).toMatchObject({ tab: 'reference', entry: { tab: 'reference', id: 'god:aeolian' } });
     expect(parseCodexUrl(new URLSearchParams('tab=formulas&entry=formula%3Aspell-gem-capacity'))).toMatchObject({
       tab: 'formulas', entry: { tab: 'formulas', id: 'formula:spell-gem-capacity' },
@@ -408,10 +411,10 @@ describe('codex tabs, URL state and preferences', () => {
     expect(filterParams.get('dataView')).toBe('explorer');
     filterParams.set('dataView', 'overview');
     writeCodexFilters(filterParams, {
-      ...filterState, creatureFamily: '', creatureRace: '', realmBand: 'all', creatureSource: 'all', dataView: 'overview',
+      ...filterState, creatureFamily: '', creatureRace: '', realmBand: 'all', creatureSource: 'all',
     });
     for (const key of ['family', 'race', 'rdBand', 'cSrc']) expect(filterParams.get(key)).toBeNull();
-    expect(filterParams.get('dataView')).toBe('overview');
+    expect(filterParams.get('dataView')).toBeNull();
 
     expect(parseCodexUrl(new URLSearchParams('tab=materials&entryTab=materials&entry=artmod%3Aattackdamage'))).toMatchObject({
       tab: 'artifacts', entry: { tab: 'artifacts', id: 'artmod:attackdamage' },
@@ -428,12 +431,12 @@ describe('codex tabs, URL state and preferences', () => {
     expect(writeState.materialSource).toBe('both');
     writeCodexFilters(writeParams, {
       ...writeState, materialSource: 'all', materialAcquisition: 'all', scenarioCategory: 'all',
-      scenarioPolicy: 'all', scenarioSort: 'name', dataView: 'overview',
+      scenarioPolicy: 'all', scenarioSort: 'name',
     });
     expect(writeParams.get('utm')).toBe('keep');
     expect(writeParams.get('tab')).toBe('data');
     for (const key of ['mSrc', 'mAcq', 'scCat', 'scPolicy', 'scSort']) expect(writeParams.get(key)).toBeNull();
-    expect(writeParams.get('dataView')).toBe('overview');
+    expect(writeParams.get('dataView')).toBeNull();
 
     expect(parseCodexUrl(new URLSearchParams('tab=creatures&sort=health-asc')).sort).toBe('health-asc');
     expect(parseCodexUrl(new URLSearchParams('tab=creatures&sort=name-desc')).sort).toBe('name-desc');
@@ -892,11 +895,12 @@ describe('codex entry coverage and formulas', () => {
     expect(formulaHonestyTone('Simulated')).toBe('simulated');
     expect(formulaHonestyTone('Proxy')).toBe('proxy');
 
-    const plainParams = new URLSearchParams('tab=data');
+    const plainParams = new URLSearchParams('tab=data&dataSection=coverage');
     const state = parseCodexUrl(plainParams);
-    state.dataSection = 'coverage';
+    expect(state).toMatchObject({ tab: 'data', dataView: 'explorer', dataSection: 'explorer:all' });
+    state.dataSection = 'explorer:all';
     writeCodexFilters(plainParams, state);
-    expect(plainParams.get('dataSection')).toBe('coverage');
+    expect(plainParams.get('dataSection')).toBeNull();
     const explorerParams = new URLSearchParams('tab=data');
     const explorerState = parseCodexUrl(explorerParams);
     explorerState.dataSection = 'explorer:gemProps';
@@ -1007,6 +1011,17 @@ describe('codex trait preview and drawer helpers', () => {
     expect(html).toContain('Death');
     expect(html).toContain('codex-creature-trait');
     expect(html).not.toMatch(/\stitle=/);
+  });
+
+  it('hides undocumented source chips and placeholder claims publicly while keeping real labels', () => {
+    expect(renderToStaticMarkup(createElement(CodexSourceChip, { label: 'Unknown', tone: 'unknown' }))).toBe('');
+    expect(renderToStaticMarkup(createElement(CodexSourceChip, { tone: 'unknown', value: 'none' }))).toBe('');
+    expect(renderToStaticMarkup(createElement(CodexSourceChip, { label: 'Game', tone: 'game' }))).toContain('Game');
+    expect(renderToStaticMarkup(createElement(TextConfidence, { value: 'unknown' as Trait['textConfidence'] }))).toBe('');
+    const unknownClaim: SourceClaim = { kind: 'unknown', label: 'No verified source yet', evidence: 'none', confidence: 'unknown' };
+    const primary = renderToStaticMarkup(createElement(PrimarySourceSection, { claims: [unknownClaim] }));
+    expect(primary).toContain('Not documented');
+    expect(primary).not.toMatch(/Unknown|No verified source yet|No direct source/);
   });
 
   it('selects honest trait preview source/text and renders passive card, bits and drawer helpers', () => {

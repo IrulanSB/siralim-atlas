@@ -160,62 +160,154 @@ export function isLogLineActiveTurn(line: string, activeTurn: number | null | un
 }
 
 /* --------------------------------------------------------------------------
- * Replay event-kind filters, key events and jump-to-event
+ * Smart event importance + replay filtering, key events and jump-to-event
  * -------------------------------------------------------------------------- */
 
-export type ReplayEventCategory = 'action' | 'status' | 'death' | 'proc' | 'heal' | 'summon';
+export type BeatImportance = 'outcome' | 'detail' | 'noise';
+export type ReplayImportancePreset = 'important' | 'all';
 
-export const REPLAY_EVENT_CATEGORIES: readonly { id: ReplayEventCategory; label: string }[] = [
-  { id: 'action', label: 'Actions & casts' },
-  { id: 'status', label: 'Statuses' },
-  { id: 'death', label: 'Deaths & revives' },
-  { id: 'proc', label: 'Triggers' },
-  { id: 'heal', label: 'Heal & barrier' },
-  { id: 'summon', label: 'Summons & turns' },
+export const REPLAY_IMPORTANCE_PRESETS: readonly { id: ReplayImportancePreset; label: string }[] = [
+  { id: 'important', label: 'Important' },
+  { id: 'all', label: 'All events' },
 ];
 
 export interface ReplayEventFilters {
-  action: boolean;
-  status: boolean;
-  death: boolean;
-  proc: boolean;
-  heal: boolean;
-  summon: boolean;
+  /** `important` hides routine noise; `all` shows every beat. */
+  preset: ReplayImportancePreset;
   /** Include approximate-modeling events (`beat.approx`). */
   approx: boolean;
   /** Include enemy-phase actions (`beat.enemyPhase`). */
   enemy: boolean;
-  /** Show only key events. */
-  keyOnly: boolean;
 }
 
 export const DEFAULT_REPLAY_FILTERS: ReplayEventFilters = {
-  action: true,
-  status: true,
-  death: true,
-  proc: true,
-  heal: true,
-  summon: true,
+  preset: 'important',
   approx: true,
   enemy: true,
-  keyOnly: false,
 };
 
-const CATEGORY_KINDS: Readonly<Record<Exclude<ReplayEventCategory, 'proc'>, readonly string[]>> = {
-  action: ['attack', 'cast', 'crit'],
-  status: ['statusApply', 'statusTick', 'statusExpire'],
-  death: ['death', 'revive'],
-  heal: ['heal', 'barrier', 'dodge'],
-  summon: ['summon', 'extraTurn', 'timeline'],
-};
+export type BeatImportanceInput = Pick<ReplayBeat, 'kind'> & Partial<Pick<ReplayBeat,
+  | 'amount' | 'isDamage' | 'isHeal' | 'isBarrier' | 'crit' | 'dodge' | 'causalKind'
+  | 'statusId' | 'targetKey' | 'deadAfter' | 'hpAfter' | 'event'
+>>;
 
-export function replayBeatCategory(beat: Pick<ReplayBeat, 'kind' | 'isHeal' | 'isDamage'>): ReplayEventCategory {
-  if (beat.kind === 'proc') return 'proc';
-  if (beat.kind === 'other') return beat.isHeal ? 'heal' : beat.isDamage ? 'action' : 'proc';
-  for (const [category, kinds] of Object.entries(CATEGORY_KINDS) as [Exclude<ReplayEventCategory, 'proc'>, readonly string[]][]) {
-    if (kinds.includes(beat.kind)) return category;
+export interface BeatImportanceContext {
+  /** Target max HP when known (status ticks ≥3% max HP count as outcome). */
+  targetMaxHp?: number | null;
+  /** True when this status application refreshes a status already active on the target. */
+  refresh?: boolean;
+  /** Override lethal detection (defaults to deadAfter / target HP 0). */
+  lethal?: boolean;
+  /** Override control-modified detection (defaults to causalKind / event.control). */
+  control?: boolean;
+}
+
+function beatAmount(beat: BeatImportanceInput): number | null {
+  return typeof beat.amount === 'number' && Number.isFinite(beat.amount) ? beat.amount : null;
+}
+
+function beatIsLethal(beat: BeatImportanceInput): boolean {
+  if (!beat.targetKey) return false;
+  if (beat.deadAfter?.includes(beat.targetKey)) return true;
+  const hp = beat.hpAfter?.[beat.targetKey];
+  return typeof hp === 'number' && Number.isFinite(hp) && hp <= 0;
+}
+
+function beatIsControl(beat: BeatImportanceInput): boolean {
+  if (beat.causalKind != null) return true;
+  const ev = beat.event as { control?: unknown } | undefined;
+  return typeof ev?.control === 'string' && ev.control.trim().length > 0;
+}
+
+/**
+ * Pure importance rule: `outcome` changes the fight (actions, casts, significant
+ * heals/barriers, deaths/revives/summons/extra turns/timeline, lethal or ≥3% max-HP
+ * ticks, control-modified beats), `detail` is useful context (normal statuses, small
+ * ticks, zero-amount casts), `noise` is routine bookkeeping (procs, refreshes,
+ * expiries, zero ticks, companion crit/dodge, neutral other).
+ */
+export function beatImportance(beat: BeatImportanceInput, ctx: BeatImportanceContext = {}): BeatImportance {
+  const amount = beatAmount(beat);
+  if (ctx.control ?? beatIsControl(beat)) return 'outcome';
+  switch (beat.kind) {
+    case 'attack':
+    case 'cast':
+      if (beat.dodge === true) return 'detail';
+      return beat.crit === true || (amount != null && amount > 0) ? 'outcome' : 'detail';
+    case 'heal':
+    case 'barrier':
+      return amount != null && amount > 0 ? 'outcome' : 'detail';
+    case 'death':
+    case 'revive':
+    case 'summon':
+    case 'extraTurn':
+    case 'timeline':
+      return 'outcome';
+    case 'statusTick': {
+      if (amount == null || amount <= 0) return 'noise';
+      if (ctx.lethal ?? beatIsLethal(beat)) return 'outcome';
+      const maxHp = ctx.targetMaxHp;
+      if (typeof maxHp === 'number' && maxHp > 0 && amount >= maxHp * 0.03) return 'outcome';
+      return 'detail';
+    }
+    case 'statusApply':
+      return ctx.refresh === true ? 'noise' : 'detail';
+    case 'statusExpire':
+    case 'proc':
+    case 'crit':
+    case 'dodge':
+      return 'noise';
+    case 'other': {
+      const impactful = (beat.isDamage === true || beat.isHeal === true) && amount != null && amount > 0;
+      return impactful ? 'outcome' : 'noise';
+    }
+    default:
+      return 'noise';
   }
-  return 'action';
+}
+
+export type ReplayMaxHpMap = Readonly<Record<string, number>> | ReadonlyMap<string, number>;
+
+function maxHpFor(map: ReplayMaxHpMap | null | undefined, key: string | null): number | null {
+  if (!map || !key) return null;
+  if (typeof (map as ReadonlyMap<string, number>).get === 'function') {
+    const v = (map as ReadonlyMap<string, number>).get(key);
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+  }
+  const v = (map as Readonly<Record<string, number>>)[key];
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/**
+ * Classify a whole beat list with state tracking: the first status apply on a target
+ * is detail, refreshes are noise; lethal / ≥3% max-HP ticks are outcome.
+ */
+export function computeReplayImportance(
+  beats: readonly ReplayBeat[],
+  maxHpByKey?: ReplayMaxHpMap | null,
+): BeatImportance[] {
+  const activeStatuses = new Map<string, Set<string>>();
+  const out: BeatImportance[] = [];
+  for (const beat of beats) {
+    const targetKey = beat.targetKey;
+    let refresh = false;
+    if (beat.kind === 'statusApply' && beat.statusId && targetKey) {
+      let set = activeStatuses.get(targetKey);
+      if (!set) { set = new Set(); activeStatuses.set(targetKey, set); }
+      refresh = set.has(beat.statusId);
+      set.add(beat.statusId);
+    } else if (beat.kind === 'statusExpire' && beat.statusId && targetKey) {
+      activeStatuses.get(targetKey)?.delete(beat.statusId);
+    } else if ((beat.kind === 'death' || beat.kind === 'revive') && targetKey) {
+      activeStatuses.delete(targetKey);
+    }
+    const targetMaxHp = maxHpFor(maxHpByKey, targetKey);
+    out.push(beatImportance(beat, {
+      ...(targetMaxHp != null ? { targetMaxHp } : {}),
+      ...(refresh ? { refresh: true } : {}),
+    }));
+  }
+  return out;
 }
 
 export const KEY_REPLAY_KINDS: readonly string[] = [
@@ -228,14 +320,17 @@ export function isKeyReplayBeat(beat: Pick<ReplayBeat, 'kind' | 'crit' | 'dodge'
 }
 
 export function beatPassesReplayFilters(
-  beat: Pick<ReplayBeat, 'kind' | 'isHeal' | 'isDamage' | 'approx' | 'enemyPhase' | 'crit' | 'dodge'>,
+  beat: Pick<ReplayBeat, 'kind' | 'approx' | 'enemyPhase'> & Partial<Pick<ReplayBeat,
+    'amount' | 'isDamage' | 'isHeal' | 'isBarrier' | 'crit' | 'dodge' | 'causalKind' | 'statusId'
+    | 'targetKey' | 'deadAfter' | 'hpAfter' | 'event'
+  >>,
   filters: ReplayEventFilters,
+  importance?: BeatImportance,
 ): boolean {
-  const category = replayBeatCategory(beat);
-  if (!filters[category]) return false;
+  const level = importance ?? beatImportance(beat);
+  if (filters.preset === 'important' && level === 'noise') return false;
   if (!filters.approx && beat.approx) return false;
   if (!filters.enemy && beat.enemyPhase) return false;
-  if (filters.keyOnly && !isKeyReplayBeat(beat)) return false;
   return true;
 }
 
@@ -244,24 +339,46 @@ export interface FilteredReplayBeat {
   index: number;
   beat: ReplayBeat;
   key: boolean;
+  importance: BeatImportance;
 }
 
 /** Visible replay beats with their original plan indices (preserves seek targets under filters). */
 export function filterReplayBeats(
   beats: readonly ReplayBeat[],
   filters: ReplayEventFilters,
+  importance?: readonly BeatImportance[],
 ): FilteredReplayBeat[] {
+  const levels = importance ?? computeReplayImportance(beats);
   const out: FilteredReplayBeat[] = [];
   for (let i = 0; i < beats.length; i += 1) {
     const beat = beats[i]!;
-    if (!beatPassesReplayFilters(beat, filters)) continue;
-    out.push({ index: i, beat, key: isKeyReplayBeat(beat) });
+    const level = levels[i] ?? beatImportance(beat);
+    if (!beatPassesReplayFilters(beat, filters, level)) continue;
+    out.push({ index: i, beat, key: isKeyReplayBeat(beat), importance: level });
   }
   return out;
 }
 
 export function countHiddenReplayBeats(total: number, visibleCount: number): number {
   return Math.max(0, total - Math.max(0, visibleCount));
+}
+
+/** Count noise-level beats still passing approx/enemy filters (the "routine hidden" count). */
+export function countHiddenRoutineBeats(
+  beats: readonly ReplayBeat[],
+  importance: readonly BeatImportance[],
+  filters: ReplayEventFilters,
+): number {
+  if (filters.preset !== 'important') return 0;
+  let hidden = 0;
+  for (let i = 0; i < beats.length; i += 1) {
+    const beat = beats[i]!;
+    if ((importance[i] ?? beatImportance(beat)) !== 'noise') continue;
+    if (!filters.approx && beat.approx) continue;
+    if (!filters.enemy && beat.enemyPhase) continue;
+    hidden += 1;
+  }
+  return hidden;
 }
 
 /** Next/previous key event index from a beat index (exclusive of `fromIndex`, clamped, no wrap). */
@@ -287,6 +404,87 @@ export function parseReplayJumpEvent(raw: string, total: number): number | null 
   const n = Number(text);
   if (!Number.isFinite(n) || n < 1 || n > total) return null;
   return n - 1;
+}
+
+/* --------------------------------------------------------------------------
+ * Visible-set playback navigation (keeps playback inside the filtered events)
+ * -------------------------------------------------------------------------- */
+
+/** Next/previous visible (filtered) beat index from a beat index (exclusive, clamped, no wrap). */
+export function nextVisibleReplayIndex(
+  visibleIndices: readonly number[],
+  fromIndex: number,
+  delta: -1 | 1,
+): number | null {
+  if (visibleIndices.length === 0) return null;
+  if (delta > 0) {
+    for (const idx of visibleIndices) if (idx > fromIndex) return idx;
+    return null;
+  }
+  for (let i = visibleIndices.length - 1; i >= 0; i -= 1) {
+    const idx = visibleIndices[i]!;
+    if (idx < fromIndex) return idx;
+  }
+  return null;
+}
+
+/** First visible index at/after `index` (falls back to the last visible index when none follow). */
+export function nearestVisibleReplayIndex(visibleIndices: readonly number[], index: number): number | null {
+  if (visibleIndices.length === 0) return null;
+  for (const idx of visibleIndices) {
+    if (idx >= index) return idx;
+  }
+  return visibleIndices[visibleIndices.length - 1]!;
+}
+
+/** First visible index in a turn (turn chip seek / ↑↓ turn stepping). */
+export function visibleTurnStartIndex(
+  filtered: readonly { index: number; beat: Pick<ReplayBeat, 'turn'> }[],
+  turn: number,
+): number | null {
+  for (const entry of filtered) if (entry.beat.turn === turn) return entry.index;
+  return null;
+}
+
+/** Next/previous visible turn start (mirrors replayStepTurnIndex over the visible beats). */
+export function replayStepVisibleTurnIndex(
+  filtered: readonly { index: number; beat: Pick<ReplayBeat, 'turn'> }[],
+  currentIndex: number,
+  delta: -1 | 1,
+): number {
+  if (filtered.length === 0) return Math.max(0, currentIndex);
+  let currentTurn: number | null = null;
+  for (const entry of filtered) {
+    if (entry.index <= currentIndex) currentTurn = entry.beat.turn;
+    else break;
+  }
+  if (currentTurn == null) currentTurn = filtered[0]!.beat.turn;
+  const turnStarts: { turn: number; first: number }[] = [];
+  for (const entry of filtered) {
+    const last = turnStarts[turnStarts.length - 1];
+    if (last && last.turn === entry.beat.turn) continue;
+    turnStarts.push({ turn: entry.beat.turn, first: entry.index });
+  }
+  const pos = turnStarts.findIndex((t) => t.turn === currentTurn);
+  if (pos < 0) return filtered[0]!.index;
+  if (delta < 0) {
+    const group = turnStarts[pos]!;
+    if (currentIndex > group.first) return group.first;
+    const prev = turnStarts[pos - 1];
+    return prev ? prev.first : group.first;
+  }
+  const next = turnStarts[pos + 1];
+  return next ? next.first : currentIndex;
+}
+
+/** Next/previous visible key-event original index (exclusive, no wrap). */
+export function nextVisibleKeyReplayIndex(
+  filtered: readonly { index: number; key: boolean }[],
+  fromIndex: number,
+  delta: -1 | 1,
+): number | null {
+  const keys = filtered.filter((e) => e.key).map((e) => e.index);
+  return nextVisibleReplayIndex(keys, fromIndex, delta);
 }
 
 /* --------------------------------------------------------------------------

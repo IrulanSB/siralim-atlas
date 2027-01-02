@@ -1,7 +1,7 @@
 import { useEffect, useDeferredValue, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  BookOpen, Check, Copy, Database, Dna, ExternalLink, FlaskConical, Gem, Hammer, Layers, Map, Search, Shield,
+  BookOpen, Database, Dna, ExternalLink, FlaskConical, Gem, Hammer, Layers, Map as MapIcon, Search, Shield,
   Sparkles, Star, Wand2, X,
 } from 'lucide-react';
 import type { AppData } from '../../lib/types';
@@ -9,9 +9,13 @@ import { CreatureSprite } from '../../components/ui';
 import { SourceBadge } from '../../components/SourceCard';
 import { GameIcon } from '../../components/GameIcon';
 import { Chip, EmptyDiorama, TraitBlock } from '../../components/obsidian';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation,
+} from '../../components/ContextMenu';
 import { formatNumber } from '../../lib/format';
 import { highlightText } from '../../lib/searchText';
 import { renderStatusText } from '../../lib/statusText';
+import { copyTextToClipboard } from '../../lib/submissions';
 import {
   EXPLORER_CATEGORY_LABELS, EXPLORER_SORT_OPTIONS, buildExplorerRecords, explorerCategoryCounts,
   explorerReferenceCounts, explorerSourceCounts, explorerSourceFilterLabel,
@@ -33,7 +37,7 @@ const CATEGORY_ICONS: Record<ExplorerCategoryId, typeof Database> = {
   cards: Layers,
   artifactMods: Hammer,
   gemProps: Sparkles,
-  scenarios: Map,
+  scenarios: MapIcon,
   reference: BookOpen,
 };
 
@@ -42,8 +46,14 @@ const SOURCE_FILTERS: ReadonlyArray<{ id: ExplorerSourceFilter; label: string }>
   { id: 'game', label: 'Game' },
   { id: 'wiki', label: 'Wiki' },
   { id: 'both', label: 'Game + Wiki' },
-  { id: 'unknown', label: 'Unknown' },
 ];
+
+function SourceCell({ record, small = false }: { record: ExplorerRecord; small?: boolean }) {
+  if (record.sourceTone === 'unknown') {
+    return <span className="data-ex-source-none">Not documented</span>;
+  }
+  return <SourceBadge source={record.source} small={small} />;
+}
 
 function RecordGlyph({ record }: { record: ExplorerRecord }) {
   if (record.category === 'creatures') {
@@ -76,22 +86,6 @@ function RecordDetailPanel({
   query: string;
   onClose: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setCopied(false);
-  }, [record.key]);
-
-  const copyRaw = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(record.raw, null, 2));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <div className="data-record-panel" data-record-key={record.key}>
       <header className="data-drawer-head data-record-head">
@@ -114,7 +108,7 @@ function RecordDetailPanel({
           </div>
         </div>
         <div className="data-drawer-badges">
-          <SourceBadge source={record.source} />
+          <SourceCell record={record} />
           {record.badges.map((badge) => (
             <span className="data-ex-badge" key={badge}>{badge}</span>
           ))}
@@ -131,7 +125,7 @@ function RecordDetailPanel({
               : record.text}
             klass={record.klass}
           >
-            <SourceBadge source={record.source} small />
+            {record.sourceTone !== 'unknown' && <SourceBadge source={record.source} small />}
           </TraitBlock>
         )}
 
@@ -179,19 +173,8 @@ function RecordDetailPanel({
               <BookOpen size={13} aria-hidden="true" /> Open in Codex
             </Link>
           )}
-          <span className="data-drawer-shard">Shard record · <code>{record.refId}</code></span>
+          <span className="data-drawer-shard">Record id · <code>{record.refId}</code></span>
         </div>
-
-        <details className="data-drawer-raw">
-          <summary>Raw record JSON</summary>
-          <div className="data-drawer-raw-actions">
-            <button type="button" className="btn btn-sm btn-ghost" onClick={copyRaw}>
-              {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-              {copied ? 'Copied' : 'Copy JSON'}
-            </button>
-          </div>
-          <pre className="data-json-pre">{JSON.stringify(record.raw, null, 2)}</pre>
-        </details>
       </div>
     </div>
   );
@@ -205,6 +188,7 @@ export interface DataExplorerProps {
 }
 
 export function DataExplorer({ data, category: categoryProp, onCategoryChange }: DataExplorerProps) {
+  const navigate = useNavigate();
   const [localCategory, setLocalCategory] = useState<ExplorerFilterCategory>('all');
   const category = categoryProp ?? localCategory;
   const setCategory = onCategoryChange ?? setLocalCategory;
@@ -217,6 +201,7 @@ export function DataExplorer({ data, category: categoryProp, onCategoryChange }:
   const deferredQuery = useDeferredValue(query);
 
   const records = useMemo(() => buildExplorerRecords(data), [data]);
+  const recordByKey = useMemo(() => new Map(records.map((record) => [record.key, record])), [records]);
   const counts = useMemo(() => explorerCategoryCounts(records), [records]);
   const refCounts = useMemo(() => explorerReferenceCounts(data), [data]);
   const sourceCounts = useMemo(() => explorerSourceCounts(records, category), [records, category]);
@@ -228,6 +213,29 @@ export function DataExplorer({ data, category: categoryProp, onCategoryChange }:
     () => (selectedKey ? records.find((record) => record.key === selectedKey) ?? null : null),
     [records, selectedKey],
   );
+
+  const explorerMenu = useContextMenu();
+  const explorerMenuHandlers = useContextMenuDelegation(explorerMenu, (target) => {
+    if (target.closest('a, input, textarea, select, option, [contenteditable=""], [contenteditable="true"]')) return null;
+    const holder = target.closest<HTMLElement>('[data-record-key]');
+    const key = holder?.getAttribute('data-record-key');
+    const record = key ? recordByKey.get(key) : null;
+    if (!record || !holder) return null;
+    const link = record.codexHref
+      ? (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}#${record.codexHref}` : `#${record.codexHref}`)
+      : null;
+    return {
+      label: record.name,
+      anchor: holder,
+      items: [
+        menuItem('open-details', 'Open details', () => setSelectedKey(record.key)),
+        ...(record.codexHref ? [menuItem('open-codex', 'Open in Codex', () => navigate(record.codexHref!))] : []),
+        menuSeparator('copy'),
+        menuItem('copy-name', 'Copy name', () => { void copyTextToClipboard(record.name); }),
+        ...(link ? [menuItem('copy-link', 'Copy link', () => { void copyTextToClipboard(link); })] : []),
+      ],
+    };
+  });
 
   useEffect(() => {
     setVisible(PAGE_SIZE);
@@ -281,7 +289,8 @@ export function DataExplorer({ data, category: categoryProp, onCategoryChange }:
       : EXPLORER_CATEGORY_LABELS[category];
 
   return (
-    <div className="data-explorer">
+    <div className="data-explorer" {...explorerMenuHandlers}>
+      {explorerMenu.menu}
       <div className="data-explorer-md">
         <div className="data-explorer-browse">
           <header className="data-explorer-head">
@@ -448,7 +457,7 @@ export function DataExplorer({ data, category: categoryProp, onCategoryChange }:
                           </span>
                         </td>
                         <td className="data-ex-source-cell">
-                          <SourceBadge source={record.source} small />
+                          <SourceCell record={record} small />
                         </td>
                       </tr>
                     );
@@ -483,7 +492,7 @@ export function DataExplorer({ data, category: categoryProp, onCategoryChange }:
             <div className="data-rail-placeholder">
               <span className="data-rail-placeholder-icon" aria-hidden="true"><Database size={18} /></span>
               <h3>Select a record</h3>
-              <p>Choose a row in the table to read its full fields, source claims and raw JSON here. Records with a Codex entry link straight to it.</p>
+              <p>Choose a row in the table to read its full fields and source claims here. Records with a Codex entry link straight to it.</p>
             </div>
           )}
         </aside>

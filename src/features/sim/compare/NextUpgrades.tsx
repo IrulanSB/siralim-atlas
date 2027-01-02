@@ -63,6 +63,7 @@ export function NextUpgradesDetails({
   return (
     <details
       className="compare-next-build compare-print-expand"
+      data-compare-entry-key={entry.key}
       open={open}
       onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
     >

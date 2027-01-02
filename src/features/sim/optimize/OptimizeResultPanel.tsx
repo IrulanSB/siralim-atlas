@@ -20,6 +20,10 @@ import type { AdviceAction } from '../../../lib/advisor/types';
 import { CreatureSprite } from '../../../components/ui';
 import { Chip, Panel } from '../../../components/obsidian';
 import {
+  useContextMenu, useContextMenuTrigger, menuItem, type UseContextMenuApi,
+} from '../../../components/ContextMenu';
+import { copyTextToClipboard } from '../../../lib/submissions';
+import {
   conciseChangeLine, fmtInt, fmtPct, fmtScore, fusionPolicyLabel, gearCapsSummary, gearPolicyNote, paretoSet,
   parseChangeRows, replayBenchmarkSpec, type ChangeArea, type ChangeRow, type ReplayBenchmark,
   type ResultSnapshot,
@@ -450,8 +454,88 @@ function TopChangesPanel({ rows, isNoChange }: { rows: ChangeRow[]; isNoChange: 
 /* Alternatives — compact bar list (top 3 + show all)                          */
 /* -------------------------------------------------------------------------- */
 
+function AlternativeRow({
+  r, idx, selected, pinned, isPareto, menuApi, onSelect, onTogglePin, onSave,
+}: {
+  r: OptimizerCandidateResultV2;
+  idx: number;
+  selected: boolean;
+  pinned: boolean;
+  isPareto: boolean;
+  menuApi: UseContextMenuApi;
+  onSelect: (candidate: OptimizerCandidateResultV2 | null) => void;
+  onTogglePin: (sig: string) => void;
+  onSave: (candidate: OptimizerCandidateResultV2) => void;
+}) {
+  const rD = r.benchmarks.dummy.metrics;
+  const rE = r.benchmarks.enemy.metrics;
+  const summary = `#${idx + 1} ${r.label} — score ${fmtScore(r.score)} · dummy ${formatDamage(rD.expectedDamage)} · team ${fmtPct(rE.survivabilityPct)}% HP`;
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('select-candidate', selected ? `Viewing candidate #${idx + 1}` : `View candidate #${idx + 1}`, () => onSelect(r), { disabled: selected }),
+    menuItem('toggle-pin', pinned ? `Unpin candidate #${idx + 1}` : `Pin candidate #${idx + 1}`, () => onTogglePin(r.signature)),
+    menuItem('save-candidate', `Save candidate #${idx + 1} as new build`, () => onSave(r)),
+    menuItem('copy-candidate', 'Copy candidate summary', () => { void copyTextToClipboard(summary); }),
+  ]);
+  return (
+    <article
+      className={`opt-alt-row${selected ? ' is-selected' : ''}${pinned ? ' is-pinned' : ''}${isPareto ? ' is-pareto' : ''}`}
+      tabIndex={0}
+      {...trigger}
+    >
+      <button
+        type="button"
+        className="opt-alt-select"
+        onClick={() => onSelect(r)}
+        aria-pressed={selected}
+        aria-label={`View candidate ${idx + 1}: score ${fmtScore(r.score)}, dummy ${formatDamage(rD.expectedDamage)}, team ${fmtPct(rE.survivabilityPct)}% HP`}
+      >
+        <span className="opt-alt-rank">#{idx + 1}</span>
+        <span className="opt-alt-main">
+          <span className="opt-alt-topline">
+            <strong className="opt-alt-label">{r.label}</strong>
+            <span className="opt-alt-pills">
+              {isPareto && <Chip tone="success" className="opt-mini-chip">Pareto</Chip>}
+              {pinned && <Chip tone="gold" className="opt-mini-chip">Pinned</Chip>}
+              {selected && <span className="opt-alt-viewing">Viewing</span>}
+            </span>
+          </span>
+          <span className="opt-alt-change">{conciseChangeLine(r.changes)}</span>
+          <span className="opt-alt-metrics">
+            <span className="opt-alt-metric"><em>Score</em><strong>{fmtScore(r.score)}</strong></span>
+            <span className="opt-alt-metric"><em>Dummy dmg</em><strong>{formatDamage(rD.expectedDamage)}</strong></span>
+            <span className="opt-alt-metric"><em>Team HP</em><strong>{fmtPct(rE.survivabilityPct)}%</strong></span>
+            <span className="opt-alt-metric"><em>Enemy control</em><strong>{rE.controlQuality.toFixed(2)}</strong></span>
+            {selected && (
+              <span className="opt-alt-metric"><em>Coverage E/A/U</em><strong>{r.coverageTiers.exact}/{r.coverageTiers.approx}/{r.coverageTiers.unmodeled}</strong></span>
+            )}
+          </span>
+        </span>
+      </button>
+      <div className="opt-alt-actions">
+        <button
+          type="button"
+          className={`btn btn-sm opt-row-icon opt-pin-btn${pinned ? ' is-pinned' : ''}`}
+          aria-label={pinned ? `Unpin candidate ${idx + 1}` : `Pin candidate ${idx + 1}`}
+          aria-pressed={pinned}
+          onClick={() => onTogglePin(r.signature)}
+        >
+          <Star size={13} fill={pinned ? 'currentColor' : 'none'} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm opt-row-icon"
+          aria-label={`Save candidate ${idx + 1} as new build`}
+          onClick={() => onSave(r)}
+        >
+          <Save size={13} aria-hidden="true" />
+        </button>
+      </div>
+    </article>
+  );
+}
+
 function AlternativesPanel({
-  rows, frontier, view, pins, onSelect, onTogglePin, onSave, hasAlternatives,
+  rows, frontier, view, pins, onSelect, onTogglePin, onSave, hasAlternatives, menuApi,
 }: {
   rows: OptimizerCandidateResultV2[];
   frontier: Set<OptimizerCandidateResultV2>;
@@ -461,6 +545,7 @@ function AlternativesPanel({
   onTogglePin: (sig: string) => void;
   onSave: (candidate: OptimizerCandidateResultV2) => void;
   hasAlternatives: boolean;
+  menuApi: UseContextMenuApi;
 }) {
   const [altsExpanded, setAltsExpanded] = useState(false);
   const visibleRows = previewAlternativeRows(rows, altsExpanded);
@@ -478,62 +563,19 @@ function AlternativesPanel({
         {visibleRows.map((r, idx) => {
           const selected = r === view;
           const pinned = pins.has(r.signature);
-          const rD = r.benchmarks.dummy.metrics;
-          const rE = r.benchmarks.enemy.metrics;
           return (
-            <article
+            <AlternativeRow
               key={`${r.rank}-${r.signature}`}
-              className={`opt-alt-row${selected ? ' is-selected' : ''}${pinned ? ' is-pinned' : ''}${frontier.has(r) ? ' is-pareto' : ''}`}
-            >
-              <button
-                type="button"
-                className="opt-alt-select"
-                onClick={() => onSelect(r)}
-                aria-pressed={selected}
-                aria-label={`View candidate ${idx + 1}: score ${fmtScore(r.score)}, dummy ${formatDamage(rD.expectedDamage)}, team ${fmtPct(rE.survivabilityPct)}% HP`}
-              >
-                <span className="opt-alt-rank">#{idx + 1}</span>
-                <span className="opt-alt-main">
-                  <span className="opt-alt-topline">
-                    <strong className="opt-alt-label">{r.label}</strong>
-                    <span className="opt-alt-pills">
-                      {frontier.has(r) && <Chip tone="success" className="opt-mini-chip">Pareto</Chip>}
-                      {pinned && <Chip tone="gold" className="opt-mini-chip">Pinned</Chip>}
-                      {selected && <span className="opt-alt-viewing">Viewing</span>}
-                    </span>
-                  </span>
-                  <span className="opt-alt-change">{conciseChangeLine(r.changes)}</span>
-                  <span className="opt-alt-metrics">
-                    <span className="opt-alt-metric"><em>Score</em><strong>{fmtScore(r.score)}</strong></span>
-                    <span className="opt-alt-metric"><em>Dummy dmg</em><strong>{formatDamage(rD.expectedDamage)}</strong></span>
-                    <span className="opt-alt-metric"><em>Team HP</em><strong>{fmtPct(rE.survivabilityPct)}%</strong></span>
-                    <span className="opt-alt-metric"><em>Enemy control</em><strong>{rE.controlQuality.toFixed(2)}</strong></span>
-                    {selected && (
-                      <span className="opt-alt-metric"><em>Coverage E/A/U</em><strong>{r.coverageTiers.exact}/{r.coverageTiers.approx}/{r.coverageTiers.unmodeled}</strong></span>
-                    )}
-                  </span>
-                </span>
-              </button>
-              <div className="opt-alt-actions">
-                <button
-                  type="button"
-                  className={`btn btn-sm opt-row-icon opt-pin-btn${pinned ? ' is-pinned' : ''}`}
-                  aria-label={pinned ? `Unpin candidate ${idx + 1}` : `Pin candidate ${idx + 1}`}
-                  aria-pressed={pinned}
-                  onClick={() => onTogglePin(r.signature)}
-                >
-                  <Star size={13} fill={pinned ? 'currentColor' : 'none'} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm opt-row-icon"
-                  aria-label={`Save candidate ${idx + 1} as new build`}
-                  onClick={() => onSave(r)}
-                >
-                  <Save size={13} aria-hidden="true" />
-                </button>
-              </div>
-            </article>
+              r={r}
+              idx={idx}
+              selected={selected}
+              pinned={pinned}
+              isPareto={frontier.has(r)}
+              menuApi={menuApi}
+              onSelect={onSelect}
+              onTogglePin={onTogglePin}
+              onSave={onSave}
+            />
           );
         })}
       </div>
@@ -849,6 +891,7 @@ export function OptimizeResultPanel({
 }: OptimizeResultPanelProps) {
   const { data, index } = useAppData();
   const { builds } = useBuilds();
+  const resultMenu = useContextMenu();
   const { result, request } = snapshot;
   const baseline = result.baseline;
   const snapSim = request.sim;
@@ -1047,7 +1090,16 @@ export function OptimizeResultPanel({
         onReplay={handleReplay}
       />
 
-      <ScoreAnatomy result={result} view={view} rows={rows} onSelect={onSelect} />
+      <ScoreAnatomy
+        result={result}
+        view={view}
+        rows={rows}
+        onSelect={onSelect}
+        pins={pins}
+        onTogglePin={onTogglePin}
+        onSave={onSave}
+        menuApi={resultMenu}
+      />
 
       <PartyStrip build={view.build} index={index} filled={bestFilled} fused={bestFused} />
 
@@ -1062,6 +1114,7 @@ export function OptimizeResultPanel({
         onTogglePin={onTogglePin}
         onSave={onSave}
         hasAlternatives={result.alternatives.length > 0}
+        menuApi={resultMenu}
       />
 
       <details
@@ -1312,6 +1365,7 @@ export function OptimizeResultPanel({
         <Info size={14} aria-hidden="true" />
         <p>Nothing changes automatically — Save creates a separate copy.</p>
       </div>
+      {resultMenu.menu}
     </>
   );
 }

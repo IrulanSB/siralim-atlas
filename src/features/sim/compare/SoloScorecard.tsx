@@ -1,5 +1,7 @@
 import { AlertTriangle, Info, Loader2, Plus, Sparkles } from 'lucide-react';
 import { InfoTip } from '../../../components/InfoTip';
+import { menuItem, useContextMenu, useContextMenuTrigger } from '../../../components/ContextMenu';
+import { copyTextToClipboard } from '../../../lib/submissions';
 import type { SoloScorecard as SoloScorecardModel } from './arenaModel';
 
 /**
@@ -17,9 +19,23 @@ export function SoloScorecard({
 }) {
   const hasScenario = !scorecard.noScenario;
   const showMetrics = hasScenario && !scorecard.pending && !scorecard.error && !scorecard.empty;
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => [
+    menuItem('solo-copy-scenario', 'Copy scenario name', () => {
+      void copyTextToClipboard(scorecard.scenarioLabel);
+    }),
+    menuItem('solo-copy-summary', 'Copy scorecard summary', () => {
+      const lines = [
+        scorecard.scenarioLabel,
+        scorecard.actorSummary,
+        ...scorecard.metrics.map((metric) => `${metric.label}: ${metric.valueText}`),
+      ].filter((line) => line.trim().length > 0);
+      void copyTextToClipboard(lines.join('\n'));
+    }),
+  ]);
 
   return (
-    <section className="compare-solo" data-solo-scorecard aria-label="Single-build scorecard">
+    <section className="compare-solo" data-solo-scorecard aria-label="Single-build scorecard" tabIndex={0} {...trigger}>
       <header className="compare-solo-head">
         <div className="compare-solo-head-main">
           <span className="obs-kicker">Single-build scorecard</span>
@@ -154,6 +170,7 @@ export function SoloScorecard({
           <span>Pick a saved or shared build to compare side by side</span>
         </span>
       </button>
+      {menu.menu}
     </section>
   );
 }

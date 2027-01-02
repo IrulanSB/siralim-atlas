@@ -2501,9 +2501,9 @@ describe('InspectorPanel + Checks + source blocks', () => {
     expect(checks).not.toContain('Combat numbers live');
     expect(checks).not.toContain('Checks cover legality');
     const sources = render(inRouter(createElement(SourcesBlock, { claims: [] })));
-    expect(sources).toContain('data-source-label="Unknown"');
-    expect(sources).toContain('0 sources');
-    expect(sources).toContain('No sources recorded for this item.');
+    expect(sources).toBe('');
+    expect(sources).not.toContain('Unknown');
+    expect(sources).not.toContain('No sources recorded for this item.');
     expect(sources).not.toContain('Pick a creature or item');
     const relicDetail = renderInspectorWithBox(createEmptyBuild(data.meta.snapshot, 'Relic Detail'), { box: 'relics', slotIndex: 0 });
     expect(relicDetail).toContain('No Relics planned.');
@@ -2545,7 +2545,7 @@ describe('InspectorPanel + Checks + source blocks', () => {
 });
 
 describe('source blocks, SourceChip and picker row claims', () => {
-  it('renders aggregate label, count, every claim field and honest Unknown empty wording', () => {
+  it('renders aggregate label, count, every claim field and hides undocumented Unknown sources', () => {
     const claims: SourceClaim[] = [
       {
         kind: 'realm', label: 'Realm drop', detail: 'Found in test chamber', evidence: 'wiki', confidence: 'community',
@@ -2569,25 +2569,30 @@ describe('source blocks, SourceChip and picker row claims', () => {
     expect(noLinks).toContain('example.com');
 
     const empty = render(inRouter(createElement(SourcesBlock, { claims: [] })));
-    expect(empty).toContain('data-source-label="Unknown"');
-    expect(empty).toContain('data-source-count="0"');
-    expect(empty).toContain('0 sources');
-    expect(empty).toContain('source-badge-unknown');
-    expect(empty).toContain('No sources recorded for this item.');
+    expect(empty).toBe('');
+    expect(empty).not.toContain('Unknown');
 
     const unknownClaim = render(inRouter(createElement(SourcesBlock, {
       claims: [{ kind: 'unknown', label: 'No place', evidence: 'none', confidence: 'unknown' }],
     })));
-    expect(unknownClaim).toContain('data-source-label="Unknown"');
-    expect(unknownClaim).toContain('1 source');
+    expect(unknownClaim).toBe('');
+    expect(unknownClaim).not.toContain('No place');
 
     const missingEntry = render(inRouter(createElement(SourcesBlock, {
       entries: [{ key: 'creature', role: 'Creature', title: 'Unknown creature', claims: [] }],
     })));
-    expect(missingEntry).toContain('data-source-group="creature"');
-    expect(missingEntry).toContain('Unknown creature');
-    expect(missingEntry).toContain('No sources recorded for this item.');
-    expect(missingEntry).toContain('source-badge-unknown');
+    expect(missingEntry).toBe('');
+    expect(missingEntry).not.toContain('No sources recorded for this item.');
+
+    const mixed = render(inRouter(createElement(SourcesBlock, {
+      entries: [
+        { key: 'unknown-entry', role: 'Creature', title: 'Undocumented', claims: [] },
+        { key: 'known-entry', role: 'Trait', title: 'Documented', claims: [{ kind: 'innate', label: 'Innate source', evidence: 'game-files', confidence: 'verified' }] },
+      ],
+    })));
+    expect(mixed).toContain('data-source-group="known-entry"');
+    expect(mixed).not.toContain('unknown-entry');
+    expect(mixed).not.toContain('Undocumented');
   });
 
   it('keeps grouped entry order and populates picker row claims', () => {
@@ -2613,8 +2618,14 @@ describe('source blocks, SourceChip and picker row claims', () => {
     expect(html).toContain('info-tip');
     expect(html).not.toContain('title="');
     const empty = render(inRouter(createElement(SourceChip, { claims: [], title: 'Empty' })));
-    expect(empty).toContain('data-src="Unknown"');
-    expect(empty).toContain('Sources for Empty: Unknown');
+    expect(empty).toBe('');
+    expect(empty).not.toContain('Unknown');
+    const hiddenUnknown = render(inRouter(createElement(SourceChip, {
+      claims: [{ kind: 'unknown', label: 'No place', evidence: 'none', confidence: 'unknown' }],
+      title: 'Empty',
+    })));
+    expect(hiddenUnknown).toBe('');
+    expect(hiddenUnknown).not.toContain('Sources for Empty');
   });
 });
 

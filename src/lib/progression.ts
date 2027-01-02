@@ -1314,6 +1314,13 @@ export function expandPrerequisites(
 export interface ApplyUpgradeOptions {
   /** Override updatedAt for deterministic tests; defaults to now. */
   now?: string | Date;
+  /**
+   * Skip validateBuild (simulation candidates only need the applied loadout). Validation arrays
+   * stay empty and ok=true; default false keeps full legality output.
+   */
+  skipValidation?: boolean;
+  /** Skip the semantic loadout equality check (`exact` stays false); default false. */
+  skipExact?: boolean;
 }
 
 export interface ApplyUpgradeResult {
@@ -1481,10 +1488,10 @@ export function applyUpgradeActions(
   const now = opts.now instanceof Date ? opts.now.toISOString() : (opts.now ?? new Date().toISOString());
   build.updatedAt = now;
 
-  const validation = validateBuild(build, data, index);
+  const validation = opts.skipValidation ? [] : validateBuild(build, data, index);
   const errors = validation.filter((v) => v.severity === 'error').map((v) => v.message);
   const warnings = validation.filter((v) => v.severity === 'warning');
-  const exact = buildsShareLoadout(build, target, data);
+  const exact = opts.skipExact ? false : buildsShareLoadout(build, target, data);
 
   return {
     build,

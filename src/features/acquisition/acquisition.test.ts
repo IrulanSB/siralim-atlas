@@ -554,7 +554,7 @@ describe('acquisition UI preferences and integration', () => {
     expect(filled).not.toContain('data-acq-nextup=');
     expect(filled).toContain('Copy remaining');
     expect(filled).toContain(`href="/build/${build.id}/playbook"`);
-    expect(filled).toContain('Unknown sources');
+    expect(filled).toContain('No source recorded');
     expect(filled).toContain('No sources recorded — track manually');
     expect(filled).toContain('data-acq-route-card="unknown"');
     expect(filled).toContain('data-acq-route-card="relic"');
@@ -617,7 +617,7 @@ describe('acquisition UI preferences and integration', () => {
     expect(allDoneRouteHtml).toContain('acq-caught-up');
   });
 
-  it('groups claim-less tasks in Unknown sources with honest labels and totals', () => {
+  it('groups claim-less tasks in No source recorded with honest labels and totals', () => {
     const build = demoHkBuild();
     const tasks = buildAcquisitionTasks(build, testData, testIndex);
     // Farm board Unknown route card (default view).
@@ -627,24 +627,24 @@ describe('acquisition UI preferences and integration', () => {
     expect(farmHtml).toContain('data-acq-id="artifact-type:sword"');
     expect(farmHtml).toMatch(/data-acq-id="artifact-type:sword"[^>]*data-acq-source="Unknown"/);
     expect(farmHtml).toContain('0 claims');
-    expect(farmHtml).toContain('Copy unknown list');
-    // Phase-first Route command keeps the dashed Unknown sources group below phases.
+    expect(farmHtml).toContain('Copy no-source list');
+    // Phase-first Route command keeps the dashed No source recorded group below phases.
     const html = renderPanel({ build, data: testData, index: testIndex, storage: viewStorage(build.id, 'route') });
     expect(html).toContain('data-acq-unknown-group');
-    expect(html).toContain('Unknown sources');
+    expect(html).toContain('No source recorded');
     expect(html).toContain('No sources recorded — track manually');
     expect((html.match(/data-acq-id="artifact-type:sword"/g) ?? []).length).toBe(1);
     expect(html).toContain('data-acq-id="artifact-type:sword"');
     expect(html).toMatch(/data-acq-id="artifact-type:sword"[^>]*data-acq-source="Unknown"/);
     expect(html).toContain('0 claims');
-    expect(html).toContain('1 unknown source');
+    expect(html).toContain('1 no-source');
     // Claim-less result stays in the Unknown group, not inside a phase section.
     const unknownIndex = html.indexOf('data-acq-unknown-group');
     const swordIndex = html.indexOf('data-acq-id="artifact-type:sword"');
     expect(swordIndex).toBeGreaterThan(unknownIndex);
     // Totals include claim-less tasks and an aggregate source badge + claim count is shown per row.
     const counts = summarizeAcquisitionSourceCounts(tasks);
-    expect(html).toContain(`${counts.unknown} unknown source${counts.unknown === 1 ? '' : 's'}`);
+    expect(html).toContain(`${counts.unknown} no-source`);
     expect(html).toContain('data-acq-source="Game + Wiki"');
     expect(html).toMatch(/\d+ claims?<\/span>/);
     // Ticking the claim-less item updates counts and keeps it in the group.
@@ -738,7 +738,8 @@ describe('acquisition UI preferences and integration', () => {
     expect(workspace).toContain('Reset progress');
     expect(workspace).toContain('Farm run board');
     expect(workspace).toContain('Route command');
-    expect(workspace).toContain('Unknown sources');
+    expect(workspace).toContain('No source recorded');
+    expect(workspace).not.toContain('Unknown sources');
     expect(workspace).toContain('Mark route done');
     expect(workspace).toContain('Clear');
     expect(workspace).toContain('Copy remaining');
@@ -750,7 +751,7 @@ describe('acquisition UI preferences and integration', () => {
     expect(workspace).toContain('Shopping list');
     expect(workspace).toContain('Source routes');
     expect(workspace).toContain('Build budget');
-    expect(workspace).toContain('Copy unknown list');
+    expect(workspace).toContain('Copy no-source list');
     expect(workspace).toContain('0/');
     expect(workspace).toContain(' done');
     expect(workspace).not.toMatch(/\stitle="/);

@@ -725,7 +725,8 @@ span.numbers-tl-turnband { cursor: default; }
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint);
 }
 .numbers-tl-group-label.is-enemy { color: #e3a199; }
-.numbers-tl-lane { --lane-rgb: var(--klass-rgb, 196, 201, 188); }
+.numbers-tl-lane { --lane-rgb: var(--klass-rgb, 196, 201, 188); border-radius: var(--radius-sm); }
+.numbers-tl-lane:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
 .numbers-tl-lane.is-ally { --lane-rgb: var(--klass-rgb, 143, 179, 127); }
 .numbers-tl-lane.is-enemy { --lane-rgb: var(--klass-rgb, 215, 118, 106); }
 .numbers-tl-lane .numbers-tl-track {

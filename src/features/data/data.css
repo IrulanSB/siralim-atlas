@@ -393,6 +393,7 @@
 }
 .data-ex-badge.is-more { color: var(--faint); }
 .data-ex-source-cell { text-align: right; white-space: nowrap; }
+.data-ex-source-none { font-size: 11px; color: var(--faint); }
 .data-explorer-more { display: flex; justify-content: center; margin-top: 12px; }
 .data-more-remaining { margin-left: 5px; font-family: var(--font-mono); font-size: 11px; color: var(--faint); }
 

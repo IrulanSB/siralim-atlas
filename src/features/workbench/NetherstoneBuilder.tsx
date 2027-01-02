@@ -1,7 +1,8 @@
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import {
-  AlertTriangle, BookOpen, Check, ChevronDown, Info, Lock, Minus, Plus, Sparkles, X,
+  AlertTriangle, BookOpen, Check, ChevronDown, Copy, Info, Lock, Minus, Pencil, Plus, Sparkles, Trash2, X,
 } from 'lucide-react';
-import type { AppData, DataIndexes, PartySlot } from '../../lib/types';
+import type { AppData, DataIndexes, PartySlot, Spell, Trait } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
 import { NETHER_RARITY_CAP, NETHER_RARITY_SPELL_COST, NETHER_RARITY_TRAIT_COST } from '../../lib/maximize';
 import { artifactTierRules, netherSlotUnlocked } from '../../lib/build';
@@ -13,10 +14,243 @@ import { GameIcon } from '../../components/GameIcon';
 import { SourceChip } from './Card';
 import { GlossaryText } from './glossary';
 import type { OpenPicker } from './types';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 
 function clampTier(tier: number, maxTier: number): number {
   const n = Number.isFinite(tier) ? Math.round(tier) : 1;
   return Math.max(1, Math.min(maxTier, n));
+}
+
+function isNativeMenuTarget(target: EventTarget | null, root: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('input, textarea, select, label, a, [contenteditable="true"]')) return true;
+  const btn = target.closest('button');
+  return !!btn && btn !== root;
+}
+
+function isTypingMenuTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"]');
+}
+
+function guardMenuTrigger(trigger: ReturnType<typeof useContextMenuTrigger>) {
+  return {
+    onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+      if (isNativeMenuTarget(e.target, e.currentTarget)) return;
+      trigger.onContextMenu(e);
+    },
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (isNativeMenuTarget(e.target, e.currentTarget)) return;
+      trigger.onPointerDown(e);
+    },
+    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (isTypingMenuTarget(e.target)) return;
+      trigger.onKeyDown(e);
+    },
+    onClickCapture: trigger.onClickCapture,
+  };
+}
+
+export interface NetherTileMenuInput {
+  kind: 'trait' | 'spell';
+  hasValue: boolean;
+  entityName?: string | null;
+  entityText?: string | null;
+  onChange: () => void;
+  onClear: () => void;
+  onCopyName: () => void;
+  onCopyText: () => void;
+}
+
+export function netherTileMenuItems(input: NetherTileMenuInput): ContextMenuEntry[] {
+  const noun = input.kind === 'trait' ? 'trait' : 'spell';
+  const changeLabel = input.kind === 'trait'
+    ? (input.hasValue ? 'Change trait…' : 'Choose trait…')
+    : (input.hasValue ? 'Change spell…' : 'Choose spell…');
+  return [
+    menuItem('change', changeLabel, input.onChange, { icon: <Pencil size={12} /> }),
+    menuItem('clear', 'Clear', input.onClear, { icon: <Trash2 size={12} />, danger: true, disabled: !input.hasValue }),
+    menuSeparator('copy'),
+    menuItem('copy-name', `Copy ${noun} name`, input.onCopyName, {
+      icon: <Copy size={12} />, disabled: !input.hasValue || !input.entityName,
+    }),
+    menuItem('copy-text', `Copy ${noun} text`, input.onCopyText, {
+      icon: <Copy size={12} />, disabled: !input.hasValue || !input.entityText,
+    }),
+  ];
+}
+
+export interface NetherHeaderMenuInput {
+  enabled: boolean;
+  canMatchRarity: boolean;
+  canMatchAction: boolean;
+  canMaxExtraSlots: boolean;
+  canMaxAction: boolean;
+  onSetEnabled: (enabled: boolean) => void;
+  onMatchRarity: () => void;
+  onMaxExtraSlots: () => void;
+}
+
+export function netherHeaderMenuItems(input: NetherHeaderMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('toggle', input.enabled ? 'Turn blueprint off' : 'Turn blueprint on', () => input.onSetEnabled(!input.enabled), {
+      icon: input.enabled ? <X size={12} /> : <Check size={12} />,
+    }),
+    menuItem('match-rarity', 'Match rarity to estimate', input.onMatchRarity, {
+      disabled: !input.canMatchAction || !input.canMatchRarity,
+    }),
+    menuItem('max-extra', 'Max extra Spell Gem slots', input.onMaxExtraSlots, {
+      disabled: !input.canMaxAction || !input.canMaxExtraSlots,
+    }),
+  ];
+}
+
+function NetherTraitTile({
+  i, valueId, trait, onChange, onClear,
+}: {
+  i: number;
+  valueId: string | null;
+  trait: Trait | null;
+  onChange: () => void;
+  onClear: () => void;
+}) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => netherTileMenuItems({
+    kind: 'trait',
+    hasValue: !!valueId,
+    entityName: trait?.name ?? null,
+    entityText: trait?.text ?? null,
+    onChange,
+    onClear,
+    onCopyName: () => { if (trait) void copyTextToClipboard(trait.name); },
+    onCopyText: () => { if (trait?.text) void copyTextToClipboard(trait.text); },
+  }));
+  return (
+    <>
+      <div className={`wbn-tile${valueId ? ' has-value' : ''}`} {...guardMenuTrigger(trigger)}>
+        <div className="wbn-tile-head">
+          <span className="wbn-tile-label">Trait {i + 1}</span>
+        </div>
+        {valueId && trait ? (
+          <>
+            <div className="wbn-tile-name">
+              <GameIcon kind="material" id={trait.materialId || trait.id} size={16} decorative />
+              <span>{trait.name}</span>
+              {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+              <SourceChip
+                claims={trait.acquisition}
+                role={`Nether Stone trait ${i + 1} · random roll`}
+                title={trait.name}
+              />
+            </div>
+            <div className="wbn-tile-sub">Material · {trait.materialName || 'not documented'}</div>
+            <p className="wbn-tile-text"><GlossaryText text={trait.text} iconSize={12} /></p>
+            <div className="wbn-tile-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onChange}>
+                Change trait
+              </button>
+              <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether trait ${i + 1}`}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : valueId ? (
+          <>
+            <div className="wbn-tile-name"><span>Unknown trait</span></div>
+            <p className="wb-hint is-warn">Not found in this data snapshot.</p>
+            <div className="wbn-tile-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onChange}>
+                Change trait
+              </button>
+              <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether trait ${i + 1}`}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="wb-pickbtn wbn-pick" onClick={onChange} {...trigger}>
+            <Plus size={13} aria-hidden="true" /> Choose trait
+          </button>
+        )}
+      </div>
+      {menu.menu}
+    </>
+  );
+}
+
+function NetherSpellTile({
+  i, valueId, spell, onChange, onClear,
+}: {
+  i: number;
+  valueId: string | null;
+  spell: Spell | null;
+  onChange: () => void;
+  onClear: () => void;
+}) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => netherTileMenuItems({
+    kind: 'spell',
+    hasValue: !!valueId,
+    entityName: spell?.name ?? null,
+    entityText: spell?.text ?? null,
+    onChange,
+    onClear,
+    onCopyName: () => { if (spell) void copyTextToClipboard(spell.name); },
+    onCopyText: () => { if (spell?.text) void copyTextToClipboard(spell.text); },
+  }));
+  return (
+    <>
+      <div className={`wbn-tile${valueId ? ' has-value' : ''}`} {...guardMenuTrigger(trigger)}>
+        <div className="wbn-tile-head">
+          <span className="wbn-tile-label">Spell {i + 1}</span>
+        </div>
+        {valueId && spell ? (
+          <>
+            <div className="wbn-tile-name">
+              {spell.klass ? <GameIcon kind="class" id={spell.klass} size={15} decorative /> : null}
+              <span>{spell.name}</span>
+              {spell.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
+              <SourceChip
+                claims={spell.acquisition}
+                role={`Nether Stone spell ${i + 1} · random trigger`}
+                title={spell.name}
+              />
+            </div>
+            <div className="wbn-tile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div>
+            {spell.text ? <p className="wbn-tile-text"><GlossaryText text={spell.text} iconSize={12} /></p> : null}
+            <div className="wbn-tile-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onChange}>
+                Change spell
+              </button>
+              <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether spell ${i + 1}`}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : valueId ? (
+          <>
+            <div className="wbn-tile-name"><span>Unknown spell</span></div>
+            <p className="wb-hint is-warn">Not found in this data snapshot.</p>
+            <div className="wbn-tile-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onChange}>
+                Change spell
+              </button>
+              <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether spell ${i + 1}`}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="wb-pickbtn wbn-pick" onClick={onChange} {...trigger}>
+            <Plus size={13} aria-hidden="true" /> Choose spell
+          </button>
+        )}
+      </div>
+      {menu.menu}
+    </>
+  );
 }
 
 export interface NetherstoneBuilderProps {
@@ -91,9 +325,21 @@ export function NetherstoneBuilder({
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
   const extra = Math.max(0, Math.min(maxExtra, nether.extraGemSlots || 0));
 
+  const headerMenu = useContextMenu();
+  const headerTrigger = useContextMenuTrigger(headerMenu, () => netherHeaderMenuItems({
+    enabled: nether.enabled,
+    canMatchRarity,
+    canMatchAction: !!onRequestMax,
+    canMaxExtraSlots,
+    canMaxAction: !!onRequestMax,
+    onSetEnabled: setEnabled,
+    onMatchRarity: () => onRequestMax?.('estimate-nether-rarity', slotIndex),
+    onMaxExtraSlots: () => onRequestMax?.('max-nether-extra-gems', slotIndex),
+  }));
+
   return (
     <div className={`wbn${nether.enabled ? ' is-on' : ''}${unlocked ? '' : ' is-locked'}`}>
-      <header className="wbn-frame">
+      <header className="wbn-frame" tabIndex={0} aria-label="Nether Stone blueprint actions" {...guardMenuTrigger(headerTrigger)}>
         <div className="wbn-frame-main">
           <span className="wbn-stone-ico" aria-hidden="true"><Sparkles size={18} /></span>
           <div className="wbn-frame-id">
@@ -111,6 +357,7 @@ export function NetherstoneBuilder({
           <span className={`wbn-badge${nether.enabled ? ' is-on' : ''}`}>{nether.enabled ? 'ON' : 'OFF'}</span>
         </div>
       </header>
+      {headerMenu.menu}
 
       <label className="wb-toggle wb-toggle-nether wbn-toggle">
         <input
@@ -201,52 +448,14 @@ export function NetherstoneBuilder({
                 const valueId = nether.traitIds[i] ?? null;
                 const trait = valueId ? index.traitById.get(valueId) ?? null : null;
                 return (
-                  <div className={`wbn-tile${valueId ? ' has-value' : ''}`} key={`trait-${i}`}>
-                    <div className="wbn-tile-head">
-                      <span className="wbn-tile-label">Trait {i + 1}</span>
-                    </div>
-                    {valueId && trait ? (
-                      <>
-                        <div className="wbn-tile-name">
-                          <GameIcon kind="material" id={trait.materialId || trait.id} size={16} decorative />
-                          <span>{trait.name}</span>
-                          {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-                          <SourceChip
-                            claims={trait.acquisition}
-                            role={`Nether Stone trait ${i + 1} · random roll`}
-                            title={trait.name}
-                          />
-                        </div>
-                        <div className="wbn-tile-sub">Material · {trait.materialName || 'not documented'}</div>
-                        <p className="wbn-tile-text"><GlossaryText text={trait.text} iconSize={12} /></p>
-                        <div className="wbn-tile-actions">
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
-                            Change trait
-                          </button>
-                          <button type="button" className="icon-btn wb-clear-btn" onClick={() => setTraitAt(i, null)} aria-label={`Clear Nether trait ${i + 1}`}>
-                            <X size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </>
-                    ) : valueId ? (
-                      <>
-                        <div className="wbn-tile-name"><span>Unknown trait</span></div>
-                        <p className="wb-hint is-warn">Not found in this data snapshot.</p>
-                        <div className="wbn-tile-actions">
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
-                            Change trait
-                          </button>
-                          <button type="button" className="icon-btn wb-clear-btn" onClick={() => setTraitAt(i, null)} aria-label={`Clear Nether trait ${i + 1}`}>
-                            <X size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <button type="button" className="wb-pickbtn wbn-pick" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
-                        <Plus size={13} aria-hidden="true" /> Choose trait
-                      </button>
-                    )}
-                  </div>
+                  <NetherTraitTile
+                    key={`trait-${i}`}
+                    i={i}
+                    valueId={valueId}
+                    trait={trait}
+                    onChange={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}
+                    onClear={() => setTraitAt(i, null)}
+                  />
                 );
               })}
             </div>
@@ -267,52 +476,14 @@ export function NetherstoneBuilder({
                 const valueId = nether.spellIds[i] ?? null;
                 const spell = valueId ? index.spellById.get(valueId) ?? null : null;
                 return (
-                  <div className={`wbn-tile${valueId ? ' has-value' : ''}`} key={`spell-${i}`}>
-                    <div className="wbn-tile-head">
-                      <span className="wbn-tile-label">Spell {i + 1}</span>
-                    </div>
-                    {valueId && spell ? (
-                      <>
-                        <div className="wbn-tile-name">
-                          {spell.klass ? <GameIcon kind="class" id={spell.klass} size={15} decorative /> : null}
-                          <span>{spell.name}</span>
-                          {spell.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-                          <SourceChip
-                            claims={spell.acquisition}
-                            role={`Nether Stone spell ${i + 1} · random trigger`}
-                            title={spell.name}
-                          />
-                        </div>
-                        <div className="wbn-tile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div>
-                        {spell.text ? <p className="wbn-tile-text"><GlossaryText text={spell.text} iconSize={12} /></p> : null}
-                        <div className="wbn-tile-actions">
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
-                            Change spell
-                          </button>
-                          <button type="button" className="icon-btn wb-clear-btn" onClick={() => setSpellAt(i, null)} aria-label={`Clear Nether spell ${i + 1}`}>
-                            <X size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </>
-                    ) : valueId ? (
-                      <>
-                        <div className="wbn-tile-name"><span>Unknown spell</span></div>
-                        <p className="wb-hint is-warn">Not found in this data snapshot.</p>
-                        <div className="wbn-tile-actions">
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
-                            Change spell
-                          </button>
-                          <button type="button" className="icon-btn wb-clear-btn" onClick={() => setSpellAt(i, null)} aria-label={`Clear Nether spell ${i + 1}`}>
-                            <X size={14} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <button type="button" className="wb-pickbtn wbn-pick" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
-                        <Plus size={13} aria-hidden="true" /> Choose spell
-                      </button>
-                    )}
-                  </div>
+                  <NetherSpellTile
+                    key={`spell-${i}`}
+                    i={i}
+                    valueId={valueId}
+                    spell={spell}
+                    onChange={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}
+                    onClear={() => setSpellAt(i, null)}
+                  />
                 );
               })}
             </div>

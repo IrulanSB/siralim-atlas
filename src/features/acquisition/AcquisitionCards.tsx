@@ -6,6 +6,8 @@
 import { Copy, ExternalLink, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { InfoTip } from '../../components/InfoTip';
+import { menuItem, useContextMenu, useContextMenuDelegation } from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import type { BuildGuide, GuideTotals } from '../../lib/guide';
 import type {
   AcquisitionSourceCounts,
@@ -59,13 +61,29 @@ export function BudgetTotals({ totals }: { totals: GuideTotals }) {
 }
 
 function ShoppingGroupsList({ guide }: { guide: Pick<BuildGuide, 'shopping'> }) {
+  const menu = useContextMenu();
+  const ctx = useContextMenuDelegation(menu, (target) => {
+    const item = target.closest<HTMLElement>('.acq-shop-item');
+    if (!item) return null;
+    const name = item.querySelector('.acq-shop-item-name')?.textContent?.trim() ?? '';
+    const qty = item.querySelector('.acq-shop-item-qty')?.textContent?.trim() ?? '';
+    const where = item.querySelector('.acq-shop-item-where')?.textContent?.trim() ?? '';
+    const line = `${name}${qty ? ` ${qty}` : ''}${where ? ` — ${where}` : ''}`;
+    return {
+      label: 'Shopping line actions',
+      items: [
+        menuItem('shop-copy-line', 'Copy line', () => { void copyTextToClipboard(line); }),
+        menuItem('shop-copy-name', 'Copy item name', () => { void copyTextToClipboard(name); }),
+      ],
+    };
+  });
   return (
     <>
       {guide.shopping.map((group) => (
-        <div className="acq-shop-grp" key={group.category}>
+        <div className="acq-shop-grp" key={group.category} {...ctx}>
           <h4>{group.category} · {group.items.length}</h4>
           {group.items.map((item, index) => (
-            <div className="acq-shop-item" key={`${group.category}-${item.id}-${index}`}>
+            <div className="acq-shop-item" key={`${group.category}-${item.id}-${index}`} tabIndex={0}>
               <div className="acq-shop-item-top">
                 <span className="acq-shop-item-name">{item.name}</span>
                 <span className="acq-shop-item-qty">{item.qty}</span>
@@ -77,6 +95,7 @@ function ShoppingGroupsList({ guide }: { guide: Pick<BuildGuide, 'shopping'> }) 
           ))}
         </div>
       ))}
+      {menu.menu}
     </>
   );
 }
@@ -134,7 +153,7 @@ export function ShoppingFullCard({
           <Copy size={12} aria-hidden="true" /> Copy by source route
         </button>
         <button type="button" className="acq-extra-btn" data-acq-copy-direct="unknown" onClick={() => onCopy('unknown')}>
-          <Copy size={12} aria-hidden="true" /> Copy unknown list
+          <Copy size={12} aria-hidden="true" /> Copy no-source list
         </button>
         <Link className="acq-extra-link" to={`/build/${encodeURIComponent(buildId)}/playbook`} data-acq-playbook-link="">
           <FileText size={12} aria-hidden="true" /> Playbook
@@ -221,6 +240,22 @@ export function WhereToFindCard({
   const top = withMissing.slice(0, 7);
   const topIds = new Set(top.map((route) => route.id));
   const rest = routes.filter((route) => !topIds.has(route.id));
+  const menu = useContextMenu();
+  const ctx = useContextMenuDelegation(menu, (target) => {
+    const btn = target.closest<HTMLElement>('[data-acq-route-filter]');
+    if (!btn) return null;
+    const id = btn.dataset.acqRouteFilter as AcquisitionRouteId;
+    const route = routes.find((r) => r.id === id);
+    if (!route) return null;
+    const active = activeRoute === route.id;
+    return {
+      label: 'Farm route actions',
+      items: [
+        menuItem('route-filter-toggle', active ? 'Clear route filter' : 'Filter to this route', () => onFilter(active ? 'all' : route.id)),
+        menuItem('route-filter-copy', 'Copy route name', () => { void copyTextToClipboard(route.label); }),
+      ],
+    };
+  });
 
   const row = (route: AcquisitionRoute) => {
     const active = activeRoute === route.id;
@@ -266,22 +301,23 @@ export function WhereToFindCard({
           title="Where to find"
           content={(
             <>
-              <p>Remaining tasks are grouped by their recorded source claim kind or realm location: Reliquary, Nether Slot rolls, False God, Card drops, materials, God Shops, standard spell inscriptions, wild realms, Fusion Lab, innate traits, Guilds, the perk tree and Unknown.</p>
+              <p>Remaining tasks are grouped by their recorded source claim kind or realm location: Reliquary, Nether Slot rolls, False God, Card drops, materials, God Shops, standard spell inscriptions, wild realms, Fusion Lab, innate traits, Guilds, the perk tree and items with no source recorded.</p>
               <p>Click a route to filter the checklist to it; click again to clear. Grouping never changes task ids or ticks.</p>
             </>
           )}
         />
       </div>
-      <div className="acq-route-list">{top.map(row)}</div>
+      <div className="acq-route-list" {...ctx}>{top.map(row)}</div>
       {rest.length > 0 ? (
         <details className="acq-more">
           <summary>More routes ({rest.length})</summary>
           <div className="acq-more-body">
-            <div className="acq-route-list">{rest.map(row)}</div>
+            <div className="acq-route-list" {...ctx}>{rest.map(row)}</div>
           </div>
         </details>
       ) : null}
       <p className="acq-card-sub">{withMissing.length} route{withMissing.length === 1 ? '' : 's'} with missing items · grouped from source claims (snapshot {snapshot}).</p>
+      {menu.menu}
     </section>
   );
 }
@@ -324,15 +360,15 @@ export function SourcesCard({
         <span className="acq-card-note">snapshot {snapshot}</span>
         <SourceInfoTip />
       </div>
-      <div className="acq-mix-head"><span>All {total} items</span><span>{counts.unknown} unknown</span></div>
+      <div className="acq-mix-head"><span>All {total} items</span>{counts.unknown > 0 ? <span>{counts.unknown} no-source</span> : null}</div>
       <MixBar counts={counts} total={total} label="Source mix" />
       <MixLegend counts={counts} />
       <p className="acq-card-sub">
-        Remaining {remainingTotal}: Game {remainingCounts.game} · Wiki {remainingCounts.wiki} · Game + Wiki {remainingCounts.both} · Unknown {remainingCounts.unknown}.
+        Remaining {remainingTotal}: Game {remainingCounts.game} · Wiki {remainingCounts.wiki} · Game + Wiki {remainingCounts.both}{remainingCounts.unknown > 0 ? ` · No source recorded ${remainingCounts.unknown}` : ''}.
       </p>
       <div className="acq-card-actions">
         <button type="button" className="acq-extra-btn" data-acq-copy-direct="unknown" onClick={onCopyUnknown}>
-          <Copy size={12} aria-hidden="true" /> Copy unknown list ({unknownMissing})
+          <Copy size={12} aria-hidden="true" /> Copy no-source list{unknownMissing > 0 ? ` (${unknownMissing})` : ''}
         </button>
       </div>
     </section>

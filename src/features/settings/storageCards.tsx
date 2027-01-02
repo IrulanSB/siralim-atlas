@@ -2,6 +2,8 @@ import { Download, Smartphone } from 'lucide-react';
 import type { BuildsSnapshot } from '../../lib/buildsIdb';
 import { estimateBuildsSnapshotBytes, snapshotReasonLabel } from '../../lib/buildsIdb';
 import type { InstallHintContent, InstallPromptState } from '../../lib/storageHints';
+import { useContextMenu, useContextMenuTrigger, menuItem, menuSeparator } from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../account/accountHelpers';
 import { InfoTip } from './SettingsControls';
 import { formatBytes, formatDateTime, pluralize } from './settingsUtils';
 import {
@@ -17,8 +19,55 @@ export interface SnapshotsListProps {
   onRestore: (snapshot: BuildsSnapshot) => void;
 }
 
+function snapshotStatusLabel(snap: BuildsSnapshot): string {
+  const when = formatDateTime(new Date(snap.createdAt).toISOString());
+  return `${snap.label || snapshotReasonLabel(snap.reason)} · ${when} · ${pluralize(snap.builds.length, 'build')} · ${formatBytes(estimateBuildsSnapshotBytes(snap))}`;
+}
+
+function SnapshotRow({ snap, busy, onRestore, menuApi }: {
+  snap: BuildsSnapshot;
+  busy: boolean;
+  onRestore: (snapshot: BuildsSnapshot) => void;
+  menuApi: ReturnType<typeof useContextMenu>;
+}) {
+  const when = formatDateTime(new Date(snap.createdAt).toISOString());
+  const label = snap.label || snapshotReasonLabel(snap.reason);
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('restore', 'Restore snapshot…', () => onRestore(snap), { disabled: busy }),
+    menuSeparator(),
+    menuItem('copy-label', 'Copy label', () => { void copyTextToClipboard(label); }),
+    menuItem('copy-status', 'Copy status', () => { void copyTextToClipboard(snapshotStatusLabel(snap)); }),
+    menuItem('copy-id', 'Copy snapshot id', () => { void copyTextToClipboard(snap.id); }),
+  ]);
+  return (
+    <li
+      className="settings-snapshot-row"
+      data-snapshot-id={snap.id}
+      data-snapshot-reason={snap.reason}
+      tabIndex={0}
+      {...trigger}
+    >
+      <div className="settings-snapshot-main">
+        <span className="settings-snapshot-when">{when}</span>
+        <span className="settings-snapshot-meta">
+          {pluralize(snap.builds.length, 'build')} · {label} · {formatBytes(estimateBuildsSnapshotBytes(snap))}
+        </span>
+      </div>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost settings-snapshot-restore"
+        onClick={() => onRestore(snap)}
+        disabled={!!busy}
+      >
+        Restore
+      </button>
+    </li>
+  );
+}
+
 /** Presentational build-snapshot list (newest first) used by Settings → Storage. */
 export function SnapshotsList({ snapshots, loaded, busyId, onRestore }: SnapshotsListProps) {
+  const menu = useContextMenu();
   if (!loaded) return <p className="settings-hint">Loading snapshots…</p>;
   if (snapshots.length === 0) {
     return (
@@ -28,29 +77,20 @@ export function SnapshotsList({ snapshots, loaded, busyId, onRestore }: Snapshot
     );
   }
   return (
-    <ul className="settings-snapshot-list" aria-label="Build snapshots">
-      {snapshots.map((snap) => {
-        const when = formatDateTime(new Date(snap.createdAt).toISOString());
-        return (
-          <li key={snap.id} className="settings-snapshot-row" data-snapshot-id={snap.id} data-snapshot-reason={snap.reason}>
-            <div className="settings-snapshot-main">
-              <span className="settings-snapshot-when">{when}</span>
-              <span className="settings-snapshot-meta">
-                {pluralize(snap.builds.length, 'build')} · {snap.label || snapshotReasonLabel(snap.reason)} · {formatBytes(estimateBuildsSnapshotBytes(snap))}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost settings-snapshot-restore"
-              onClick={() => onRestore(snap)}
-              disabled={!!busyId}
-            >
-              Restore
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="settings-snapshot-list" aria-label="Build snapshots">
+        {snapshots.map((snap) => (
+          <SnapshotRow
+            key={snap.id}
+            snap={snap}
+            busy={!!busyId}
+            onRestore={onRestore}
+            menuApi={menu}
+          />
+        ))}
+      </ul>
+      {menu.menu}
+    </>
   );
 }
 

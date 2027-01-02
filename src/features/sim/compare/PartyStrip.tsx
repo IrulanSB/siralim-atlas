@@ -1,6 +1,10 @@
 import type { CSSProperties } from 'react';
 import { CreatureSprite } from '../../../components/ui';
 import { GameIcon } from '../../../components/GameIcon';
+import {
+  menuItem, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../../components/ContextMenu';
+import { copyTextToClipboard } from '../../../lib/submissions';
 import type { Build, DataIndexes } from '../../../lib/types';
 
 /**
@@ -10,8 +14,29 @@ import type { Build, DataIndexes } from '../../../lib/types';
  */
 export function PartyStrip({ build, index }: { build: Build; index: DataIndexes }) {
   const slots = Array.from({ length: 6 }, (_, i) => build.party?.[i]);
+  const menu = useContextMenu();
+  const ctx = useContextMenuDelegation(menu, (target) => {
+    const tile = target.closest<HTMLElement>('.compare-party-tile:not(.is-empty)');
+    if (!tile) return null;
+    const name = tile.dataset.creatureName ?? '';
+    const fusionName = tile.dataset.fusionName ?? '';
+    const creatureId = tile.dataset.creatureId ?? '';
+    if (!name) return null;
+    const items: ContextMenuEntry[] = [
+      menuItem('party-copy-name', 'Copy creature name', () => { void copyTextToClipboard(name); }),
+    ];
+    if (fusionName) {
+      items.push(menuItem('party-copy-fusion', 'Copy fusion name', () => { void copyTextToClipboard(fusionName); }));
+    }
+    if (creatureId) {
+      items.push(menuItem('party-open-codex', 'Open in Codex', () => {
+        window.location.hash = `#/codex?entry=${encodeURIComponent(creatureId)}`;
+      }));
+    }
+    return { label: `Creature actions: ${name}`, anchor: tile, items };
+  });
   return (
-    <div className="compare-party-strip" role="list" aria-label="Party lineup (6 slots)">
+    <div className="compare-party-strip" role="list" aria-label="Party lineup (6 slots)" {...ctx}>
       {slots.map((slot, i) => {
         const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) : null;
         const fusion = slot?.fusionId ? index.creatureById.get(slot.fusionId) : null;
@@ -45,6 +70,10 @@ export function PartyStrip({ build, index }: { build: Build; index: DataIndexes 
             className={`compare-party-tile${fusionName ? ' has-fusion' : ''}`}
             aria-label={tooltip}
             data-klass={creature?.klass ?? undefined}
+            data-creature-name={primaryName}
+            data-fusion-name={fusionName ?? ''}
+            data-creature-id={slot.creatureId ?? ''}
+            tabIndex={0}
             style={style}
           >
             <span className="compare-party-slot">
@@ -73,6 +102,7 @@ export function PartyStrip({ build, index }: { build: Build; index: DataIndexes 
           </span>
         );
       })}
+      {menu.menu}
     </div>
   );
 }

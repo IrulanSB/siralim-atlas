@@ -48,7 +48,7 @@ export const ACQUISITION_STATE_FILTERS: readonly { id: AcquisitionStateFilter; l
   { id: 'all', label: 'All' },
   { id: 'missing', label: 'Missing' },
   { id: 'done', label: 'Done' },
-  { id: 'unknown', label: 'Unknown' },
+  { id: 'unknown', label: 'No source' },
 ];
 
 export const ACQUISITION_SOURCE_FILTERS: readonly { id: AcquisitionSourceFilter; label: string }[] = [
@@ -56,7 +56,7 @@ export const ACQUISITION_SOURCE_FILTERS: readonly { id: AcquisitionSourceFilter;
   { id: 'game', label: 'Game' },
   { id: 'wiki', label: 'Wiki' },
   { id: 'both', label: 'Game + Wiki' },
-  { id: 'unknown', label: 'Unknown' },
+  { id: 'unknown', label: 'No source' },
 ];
 
 export const ACQUISITION_VIEWS: readonly { id: AcquisitionView; label: string }[] = [

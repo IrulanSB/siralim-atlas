@@ -26,6 +26,23 @@ export interface CommunityVideo {
   updatedAt: number;
 }
 
+export interface CommunityVideoSeries {
+  /** YouTube playlist id (owner-curated series). */
+  id: string;
+  title: string;
+  creator: string;
+  creatorUrl: string | null;
+  category: VideoCategory;
+  description: string;
+  /** Known playlist video count, or null when unknown. */
+  videoCount: number | null;
+  /** 11-character YouTube video id used for the real playlist thumbnail, or null. */
+  thumbnailVideoId: string | null;
+  /** ISO timestamp strings. */
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface VideoFlag {
   id: string;
   videoId?: string;
@@ -131,6 +148,54 @@ export function youtubeMaxThumbnailUrl(id: string): string {
 
 export function youtubeEmbedUrl(id: string): string {
   return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`;
+}
+
+// ---------------------------------------------------------------------------
+// YouTube playlist helpers (owner-curated Series)
+// ---------------------------------------------------------------------------
+
+/** Playlist ids are longer than 11-character video ids (PL…, UU…, RD…, etc.). */
+const YOUTUBE_PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{12,80}$/;
+
+export function isYouTubePlaylistId(value: unknown): value is string {
+  return typeof value === 'string' && YOUTUBE_PLAYLIST_ID_RE.test(value);
+}
+
+/**
+ * Extracts a YouTube playlist id from youtube.com/playlist?list=…, watch/embed/live links
+ * carrying ?list=…, youtu.be links with ?list=…, or a bare playlist id. Null otherwise.
+ */
+export function parseYouTubePlaylistId(input: string): string | null {
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  if (!text) return null;
+  if (YOUTUBE_PLAYLIST_ID_RE.test(text)) return text;
+  let candidate = text;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+    if (!/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(candidate)) {
+      return null;
+    }
+    candidate = `https://${candidate}`;
+  }
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const host = url.hostname.toLowerCase().replace(/^(?:www|m|music)\./, '');
+  if (host !== 'youtube.com' && host !== 'youtube-nocookie.com' && host !== 'youtu.be') return null;
+  const list = url.searchParams.get('list');
+  return isYouTubePlaylistId(list) ? list : null;
+}
+
+export function youtubePlaylistUrl(id: string): string {
+  return `https://www.youtube.com/playlist?list=${encodeURIComponent(id)}`;
+}
+
+export function youtubePlaylistEmbedUrl(id: string): string {
+  return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(id)}&autoplay=1&rel=0`;
 }
 
 export function formatVideoDuration(seconds: number | null | undefined): string {
@@ -262,6 +327,78 @@ function parseVideosPayload(raw: unknown): CommunityVideo[] {
   return parseVideosList(raw) ?? [];
 }
 
+function normalizeSeriesTimestamp(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : '';
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value.trim());
+    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : '';
+  }
+  return '';
+}
+
+/** Strictly normalizes one series row; returns null for invalid entries (never throws). */
+export function normalizeVideoSeries(raw: unknown): CommunityVideoSeries | null {
+  if (!isRecord(raw)) return null;
+  const idRaw = typeof raw.id === 'string'
+    ? raw.id.trim()
+    : typeof raw.playlistId === 'string' ? raw.playlistId.trim() : '';
+  if (!isYouTubePlaylistId(idRaw)) return null;
+  const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+  const creator = typeof raw.creator === 'string' ? raw.creator.trim() : '';
+  if (!title || !creator) return null;
+  if (!isVideoCategory(raw.category)) return null;
+  const creatorUrlRaw = typeof raw.creatorUrl === 'string' ? raw.creatorUrl.trim() : '';
+  let creatorUrl: string | null = null;
+  if (creatorUrlRaw && /^https?:\/\//i.test(creatorUrlRaw)) {
+    try {
+      const parsed = new URL(creatorUrlRaw);
+      creatorUrl = parsed.protocol === 'https:' || parsed.protocol === 'http:' ? creatorUrlRaw : null;
+    } catch {
+      creatorUrl = null;
+    }
+  }
+  const countRaw = raw.videoCount;
+  const videoCount = typeof countRaw === 'number' && Number.isFinite(countRaw) && countRaw >= 0
+    ? Math.min(Math.floor(countRaw), 100000)
+    : null;
+  const thumbRaw = typeof raw.thumbnailVideoId === 'string' ? raw.thumbnailVideoId.trim() : '';
+  const thumbnailVideoId = thumbRaw && isYouTubeId(thumbRaw) ? thumbRaw : null;
+  return {
+    id: idRaw,
+    title,
+    creator,
+    creatorUrl,
+    category: raw.category,
+    description: typeof raw.description === 'string' ? raw.description.trim() : '',
+    videoCount,
+    thumbnailVideoId,
+    createdAt: normalizeSeriesTimestamp(raw.createdAt),
+    updatedAt: normalizeSeriesTimestamp(raw.updatedAt),
+  };
+}
+
+/** Parses a series array or `{ series: [...] }` payload; invalid/missing input → []. */
+export function parseVideoSeriesList(raw: unknown): CommunityVideoSeries[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.series)
+      ? raw.series
+      : null;
+  if (!list) return [];
+  const out: CommunityVideoSeries[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const series = normalizeVideoSeries(item);
+    if (!series || seen.has(series.id)) continue;
+    seen.add(series.id);
+    out.push(series);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Fetchers
 // ---------------------------------------------------------------------------
@@ -301,11 +438,21 @@ async function resolveVideoApiBase(options: Pick<VideoRequestOptions, 'apiBaseUr
   }
 }
 
+export interface VideoCatalog {
+  videos: CommunityVideo[];
+  series: CommunityVideoSeries[];
+}
+
+export interface VideoCatalogResult extends VideoCatalog {
+  source: 'live' | 'fallback' | 'none';
+}
+
 /**
- * GET /v1/videos — live catalog. Returns `[]` for a valid but empty live catalog;
- * returns null only when disabled, unreachable, non-OK or invalid payload.
+ * GET /v1/videos — live catalog. Returns `{videos, series}` for a valid response
+ * (including valid empty ones, and old Workers without `series`); returns null only
+ * when disabled, unreachable, non-OK or the videos payload is invalid.
  */
-export async function fetchLiveVideos(options: VideoRequestOptions = {}): Promise<CommunityVideo[] | null> {
+export async function fetchLiveVideos(options: VideoRequestOptions = {}): Promise<VideoCatalog | null> {
   const base = await resolveVideoApiBase(options);
   if (!base) return null;
   let response: Response;
@@ -326,9 +473,14 @@ export async function fetchLiveVideos(options: VideoRequestOptions = {}): Promis
   } catch {
     return null;
   }
-  if (Array.isArray(body)) return parseVideosList(body);
+  if (Array.isArray(body)) {
+    const videos = parseVideosList(body);
+    return videos ? { videos, series: [] } : null;
+  }
   if (!isRecord(body) || body.ok === false) return null;
-  return parseVideosList(body.videos);
+  const videos = parseVideosList(body.videos);
+  if (!videos) return null;
+  return { videos, series: parseVideoSeriesList(body.series) };
 }
 
 function normalizeAppBase(raw: string | undefined): string {
@@ -344,8 +496,8 @@ function normalizeAppBase(raw: string | undefined): string {
   return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
 }
 
-/** Loads the committed static fallback `data/videos.json`; [] on any error. */
-export async function fetchFallbackVideos(options: VideoRequestOptions = {}): Promise<CommunityVideo[]> {
+/** Loads the committed static fallback `data/videos.json`; `{videos: [], series: []}` on any error. */
+export async function fetchFallbackVideos(options: VideoRequestOptions = {}): Promise<VideoCatalog> {
   const url = `${normalizeAppBase(options.baseUrl)}data/videos.json`;
   try {
     const response = await fetchWithTimeout(
@@ -354,27 +506,32 @@ export async function fetchFallbackVideos(options: VideoRequestOptions = {}): Pr
       options.timeoutMs ?? DEFAULT_VIDEOS_TIMEOUT_MS,
       options.fetchImpl,
     );
-    if (!response.ok) return [];
+    if (!response.ok) return { videos: [], series: [] };
     const body: unknown = await response.json();
-    return parseVideosPayload(body);
+    return {
+      videos: parseVideosPayload(body),
+      series: parseVideoSeriesList(isRecord(body) ? body.series : null),
+    };
   } catch {
-    return [];
+    return { videos: [], series: [] };
   }
 }
 
 /**
  * Live catalog whenever the request succeeded (including a valid empty catalog),
- * otherwise the static fallback, otherwise none. A successful empty live list never
- * resurrects fallback videos.
+ * otherwise the static fallback, otherwise none. A successful live response is used
+ * as-is — an empty live list never resurrects fallback videos or fallback series.
  */
 export async function fetchVideosWithFallback(
   options: VideoRequestOptions = {},
-): Promise<{ videos: CommunityVideo[]; source: 'live' | 'fallback' | 'none' }> {
+): Promise<VideoCatalogResult> {
   const live = await fetchLiveVideos(options);
-  if (live !== null) return { videos: live, source: 'live' };
+  if (live !== null) return { videos: live.videos, series: live.series, source: 'live' };
   const fallback = await fetchFallbackVideos(options);
-  if (fallback.length > 0) return { videos: fallback, source: 'fallback' };
-  return { videos: [], source: 'none' };
+  if (fallback.videos.length > 0 || fallback.series.length > 0) {
+    return { videos: fallback.videos, series: fallback.series, source: 'fallback' };
+  }
+  return { videos: [], series: [], source: 'none' };
 }
 
 // ---------------------------------------------------------------------------

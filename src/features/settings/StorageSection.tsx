@@ -12,7 +12,7 @@ import {
   promptInstallApp, subscribeAutoPersist, subscribeInstallPrompt,
 } from '../../lib/storageHints';
 import { useCloudSync } from '../account/CloudSyncProvider';
-import { describeCloudStatus, formatResetsAt } from '../account/accountHelpers';
+import { describeCloudStatus, formatResetsAt, type CloudStatusLineInput } from '../account/accountHelpers';
 import { buildCloudHealthRows, buildStorageHealthTiles, cloudDailyLine, persistenceModeLabel, summarizeCloudUsage } from './storageHealth';
 import { cancelAllAndClearOptimizerData } from '../../lib/optimizeJobs';
 import { clearPersistedOptimizeJobsIdb } from '../../lib/optimizeJobsCore';
@@ -247,19 +247,25 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
   const exportReminder = readExportReminder(local, nowMs);
   const sessionStats = readSessionStorageStats(session);
   const saveIndicator = readSaveIndicatorFromStorage(local, saveStatuses);
-  const cloudStatus = describeCloudStatus({
+  const cloudStatusInput: CloudStatusLineInput = {
     signedIn: !!cloud.session,
     autoBackup: cloud.autoBackup,
     syncing: cloud.syncing,
     initialized: cloud.syncState.initialized,
     lastSyncedAt: cloud.syncState.lastSyncedAt,
     outboxPending: cloud.outboxPending,
+    pendingChanges: cloud.pending.pendingCount,
+    dirtySince: cloud.syncState.dirtySince,
+    lastEditAt: cloud.syncState.lastEditAt,
+    notBackedUp: cloud.notBackedUpCount,
+    guardedDeletes: cloud.pending.guardedDeleteIds.length,
     pause: cloud.syncState.pause,
     global: cloud.global,
     lastError: cloud.lastError,
     daily: cloud.daily,
     now: nowMs,
-  });
+  };
+  const cloudStatus = describeCloudStatus(cloudStatusInput);
   const persistStatus: BrowserPersistState | null = autoPersist.status !== 'unknown'
     ? autoPersist.status
     : checkedPersistStatus;
@@ -271,19 +277,7 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
     snapshotCount: snapshots.length,
     snapshotLimit: BUILDS_SNAPSHOT_LIMIT,
     exportReminder,
-    cloudStatus: {
-      signedIn: !!cloud.session,
-      autoBackup: cloud.autoBackup,
-      syncing: cloud.syncing,
-      initialized: cloud.syncState.initialized,
-      lastSyncedAt: cloud.syncState.lastSyncedAt,
-      outboxPending: cloud.outboxPending,
-      pause: cloud.syncState.pause,
-      global: cloud.global,
-      lastError: cloud.lastError,
-      daily: cloud.daily,
-      now: nowMs,
-    },
+    cloudStatus: cloudStatusInput,
     now: nowMs,
   });
   const cloudUsageRows = cloud.usage ? buildCloudHealthRows(cloud.usage, cloud.limits) : [];
@@ -887,6 +881,11 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
               </span>
             </div>
             <p className="settings-hint">{cloudStatus.detail}</p>
+            {cloud.saveStateWarning ? (
+              <p className="settings-warn" role="alert" data-cloud-save-warning>
+                <AlertTriangle size={13} aria-hidden="true" /> <span>{cloud.saveStateWarning}</span>
+              </p>
+            ) : null}
             {cloudPauseActive ? (
               <p className="settings-warn" role="status" data-cloud-paused>
                 <AlertTriangle size={13} aria-hidden="true" />
@@ -934,6 +933,11 @@ export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageS
                 {cloud.outboxPending > 0 ? (
                   <p className="settings-warn" role="status">
                     <AlertTriangle size={13} aria-hidden="true" /> <span>{pluralize(cloud.outboxPending, 'queued change')} in the local outbox — they send automatically and replay idempotently.</span>
+                  </p>
+                ) : null}
+                {cloud.pending.guardedDeleteIds.length > 0 ? (
+                  <p className="settings-warn" role="status" data-cloud-delete-guard>
+                    <AlertTriangle size={13} aria-hidden="true" /> <span>Cloud backup kept {pluralize(cloud.pending.guardedDeleteIds.length, 'cloud build')} because this device&apos;s local library is empty — nothing was deleted.</span>
                   </p>
                 ) : null}
                 <div className="settings-actions settings-cloud-actions">

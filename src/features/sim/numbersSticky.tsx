@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { CheckCircle2, Info, RotateCcw } from 'lucide-react';
 import { formatDamage } from '../../lib/sim/evaluate';
 import { BUILD_GOALS } from '../../lib/sim/buildContext';
@@ -27,6 +27,11 @@ export interface NumbersStickyStats {
 const fmtInt = (n: number) => formatNumber(Math.max(0, Math.round(n)));
 const fmtPct = (n: number) => `${formatNumber(Math.round(n * 10) / 10)}%`;
 const fmtDmg = (n: number) => formatDamage(Math.max(0, Math.round(n)));
+
+function clampPct(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, n));
+}
 
 /** Real readouts for compact stats + the Observatory rail, formatted like the hero tiles' final values. */
 export function numbersStickyStats(args: {
@@ -133,59 +138,23 @@ export function NumbersTickMemory({ buildId, onReset, showReset = true, classNam
 }
 
 /* --------------------------------------------------------------------------
- * Observatory dial + rail
+ * Observatory rail — verdict hero, linear bars, compact stat rows
  * -------------------------------------------------------------------------- */
 
-export interface ObservatoryDialProps {
-  /** Turns to clear label, e.g. "1 turn". */
-  turnsLabel: string;
-  /** Enemy HP remaining at the end (0 = removed). */
-  enemyHpRemainingPct: number;
-  teamHpRemainingPct: number;
-  coveragePct: number;
-  size?: number;
-  children?: ReactNode;
+export interface ObservatoryCoverageTiers {
+  exactPct: number;
+  approxPct: number;
+  unmodeledPct: number;
+  modeledPct?: number;
 }
 
-function dialArc(cx: number, cy: number, r: number, pct: number): { dash: string; circumference: number } {
-  const circumference = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
-  return { dash: `${(circumference * clamped) / 100} ${circumference}`, circumference };
-}
-
-/** Radial Observatory dial: gold enemy-removed ring, green team-HP ring, violet coverage ring. */
-export function ObservatoryDial({ enemyHpRemainingPct, teamHpRemainingPct, coveragePct, size = 156, children }: ObservatoryDialProps) {
-  const c = 78;
-  const rings: { r: number; pct: number; className: string; key: string }[] = [
-    { key: 'enemy', r: 70, pct: 100 - Math.max(0, Math.min(100, enemyHpRemainingPct)), className: 'is-enemy' },
-    { key: 'team', r: 59, pct: teamHpRemainingPct, className: 'is-team' },
-    { key: 'cov', r: 48, pct: coveragePct, className: 'is-coverage' },
-  ];
-  return (
-    <div className="numbers-obs-dial" style={{ width: size, height: size }}>
-      <svg className="numbers-obs-dial-svg" viewBox="0 0 156 156" width={size} height={size} aria-hidden="true">
-        <circle cx={c} cy={c} r={39} className="numbers-obs-dial-core" />
-        {rings.map((ring) => {
-          const arc = dialArc(c, c, ring.r, ring.pct);
-          return (
-            <g key={ring.key} transform={`rotate(-90 ${c} ${c})`}>
-              <circle cx={c} cy={c} r={ring.r} className="numbers-obs-dial-track" />
-              <circle
-                cx={c}
-                cy={c}
-                r={ring.r}
-                className={`numbers-obs-dial-arc ${ring.className}`}
-                strokeDasharray={arc.dash}
-                strokeDashoffset={0}
-                strokeLinecap="butt"
-              />
-            </g>
-          );
-        })}
-      </svg>
-      {children != null && <span className="numbers-obs-dial-center">{children}</span>}
-    </div>
-  );
+export interface ObservatoryMetricRange {
+  min: number;
+  max: number;
+  low: number;
+  high: number;
+  mid?: number;
+  format?: (n: number) => string;
 }
 
 export interface ObservatoryMetric {
@@ -195,6 +164,8 @@ export interface ObservatoryMetric {
   delta: string;
   tone?: 'gold' | 'success' | 'danger' | 'violet' | 'info';
   tip?: string;
+  /** Optional min–max range tick drawn on a single track (e.g. best/worst damage). */
+  range?: ObservatoryMetricRange;
 }
 
 export interface ObservatoryScenarioTag {
@@ -213,10 +184,14 @@ export interface NumbersObservatoryRailProps {
   sprite?: { name: string; sprite: string | null; klass?: string | null } | null;
   /** Empty state: show the identity + a short placeholder instead of a simulated verdict. */
   empty?: boolean;
+  /** Whether the run cleared the encounter (drives the verdict chip). */
+  cleared?: boolean;
   turnsLabel?: string;
   enemyHpRemainingPct?: number;
   teamHpRemainingPct?: number;
   coveragePct?: number;
+  /** Exact/approx/unmodeled coverage split for the stacked coverage bar. */
+  coverageTiers?: ObservatoryCoverageTiers | null;
   metrics?: ObservatoryMetric[];
   scenarioLabel?: string | null;
   scenarioDetail?: string | null;
@@ -224,15 +199,38 @@ export interface NumbersObservatoryRailProps {
   objectiveLabel?: string | null;
   objectiveTone?: 'pass' | 'fail' | 'na';
   warnings?: string[];
-  facts?: { label: string; value: string }[];
   modeLabel?: string;
   onResetTicks?: () => void;
 }
 
+function RangeTrack({ range }: { range: ObservatoryMetricRange }) {
+  const min = Number.isFinite(range.min) ? range.min : 0;
+  const max = Number.isFinite(range.max) ? range.max : min;
+  const span = max - min;
+  const pct = (v: number) => (span > 0 ? clampPct(((v - min) / span) * 100) : 0);
+  const low = span > 0 ? pct(range.low) : 0;
+  const high = span > 0 ? pct(range.high) : 100;
+  const mid = range.mid != null ? (span > 0 ? pct(range.mid) : 50) : null;
+  const fmt = range.format ?? ((n: number) => formatNumber(Math.round(n)));
+  const label = `Range ${fmt(range.low)} to ${fmt(range.high)}${range.mid != null ? `, expected ${fmt(range.mid)}` : ''}`;
+  return (
+    <span className="numbers-obs-range" role="img" aria-label={label}>
+      <span className="numbers-obs-range-track">
+        <span
+          className="numbers-obs-range-span"
+          style={{ left: `${Math.min(low, high)}%`, width: `${Math.max(0, Math.abs(high - low))}%` }}
+        />
+        {mid != null && <span className="numbers-obs-range-mid" style={{ left: `${mid}%` }} />}
+      </span>
+    </span>
+  );
+}
+
 /**
- * Sticky right-side Observatory rail (round-3 A): build identity, radial verdict dial,
- * arc/stat gauge tiles, scenario + realm tags, remembered-ticks chip and quick run facts.
- * App-native only: obsidian tokens, .obs-panel/.obs-tile/.sim-badge classes, 11px floor.
+ * Sticky right-side Observatory rail: build identity, verdict hero (turns + cleared
+ * chip), linear outcome bars (enemy HP removed with remaining notch, team HP, stacked
+ * violet coverage), compact stat rows (with a best/worst range track) and local-only
+ * remembered-ticks chip. App-native obsidian tokens, 11px floor, no circular dial.
  */
 export function NumbersObservatoryRail({
   buildId,
@@ -244,10 +242,12 @@ export function NumbersObservatoryRail({
   rdLabel,
   sprite,
   empty = false,
+  cleared: clearedProp,
   turnsLabel = '—',
   enemyHpRemainingPct = 0,
   teamHpRemainingPct = 0,
   coveragePct = 0,
+  coverageTiers = null,
   metrics = [],
   scenarioLabel,
   scenarioDetail,
@@ -255,11 +255,26 @@ export function NumbersObservatoryRail({
   objectiveLabel,
   objectiveTone,
   warnings = [],
-  facts = [],
   modeLabel = 'expected run',
   onResetTicks,
 }: NumbersObservatoryRailProps) {
   const classSlug = classLabel ? (CLASS_SLUG[classLabel] ?? 'unknown') : null;
+  const cleared = clearedProp ?? (turnsLabel !== 'Not cleared' && turnsLabel !== '—');
+  const enemyRemaining = clampPct(enemyHpRemainingPct);
+  const enemyRemoved = clampPct(100 - enemyRemaining);
+  const teamHp = clampPct(teamHpRemainingPct);
+  const modeledPct = clampPct(coverageTiers?.modeledPct ?? coveragePct);
+  const cov = coverageTiers
+    ? {
+        exactPct: clampPct(coverageTiers.exactPct),
+        approxPct: clampPct(coverageTiers.approxPct),
+        unmodeledPct: clampPct(coverageTiers.unmodeledPct),
+      }
+    : {
+        exactPct: clampPct(coveragePct),
+        approxPct: 0,
+        unmodeledPct: clampPct(100 - clampPct(coveragePct)),
+      };
   return (
     <aside className="numbers-obs-rail" aria-label="Observatory right panel" data-numbers-rail>
       <section className="obs-panel numbers-obs-panel">
@@ -284,61 +299,111 @@ export function NumbersObservatoryRail({
           {goalLabel && <span className="numbers-hero-tag">{goalLabel}</span>}
           {levelLabel && <span className="numbers-hero-tag">{levelLabel}</span>}
           {rdLabel && <span className="numbers-hero-tag">{rdLabel}</span>}
-          <span className="sim-badge is-gold">Simulated</span>
         </div>
-
         <div className="numbers-obs-head">
-          <span className="obs-kicker">Observatory</span>
           <span className="numbers-panel-meta">{modeLabel}</span>
+          <span className="sim-badge is-gold">Simulated</span>
         </div>
 
         {empty ? (
           <p className="numbers-obs-empty">
-            No simulation yet — add creatures in Edit to see the verdict, gauges and coverage here.
+            No simulation yet — add creatures in Edit to see the verdict.
           </p>
         ) : (
           <>
-            <ObservatoryDial
-              turnsLabel={turnsLabel}
-              enemyHpRemainingPct={enemyHpRemainingPct}
-              teamHpRemainingPct={teamHpRemainingPct}
-              coveragePct={coveragePct}
-            >
+            <div className={`numbers-obs-verdict${cleared ? ' is-cleared' : ' is-unclear'}`} data-observatory-verdict>
               {sprite && (
                 <CreatureSprite
                   name={sprite.name}
                   sprite={sprite.sprite}
                   klass={sprite.klass ?? undefined}
                   size="md"
-                  className="numbers-obs-dial-art"
+                  className="numbers-obs-verdict-art"
                 />
               )}
-              <b className="numbers-obs-dial-turns">{turnsLabel}</b>
-              <em>enemy HP {formatNumber(Math.round(enemyHpRemainingPct * 10) / 10)}% · team HP {formatNumber(Math.round(teamHpRemainingPct * 10) / 10)}%</em>
-            </ObservatoryDial>
-            <div className="numbers-obs-dial-legend" aria-label="Dial rings">
-              <span className="numbers-obs-leg"><i className="is-enemy" aria-hidden="true" /> Enemy HP removed {formatNumber(Math.round((100 - enemyHpRemainingPct) * 10) / 10)}%</span>
-              <span className="numbers-obs-leg"><i className="is-team" aria-hidden="true" /> Team HP {formatNumber(Math.round(teamHpRemainingPct * 10) / 10)}%</span>
-              <span className="numbers-obs-leg"><i className="is-coverage" aria-hidden="true" /> Coverage {formatNumber(Math.round(coveragePct))}%</span>
+              <div className="numbers-obs-verdict-main">
+                <span className="numbers-obs-verdict-turns">{turnsLabel}</span>
+                <span className={`numbers-obs-verdict-state${cleared ? ' is-cleared' : ' is-unclear'}`}>
+                  {cleared ? 'Cleared' : 'Not cleared'}
+                </span>
+              </div>
+            </div>
+
+            <div className="numbers-obs-bars" aria-label="Outcome bars">
+              <div className="numbers-obs-bar-row" data-observatory-bar="enemy">
+                <div className="numbers-obs-bar-head">
+                  <span>Enemy HP removed</span>
+                  <strong>{fmtPct(enemyRemoved)}</strong>
+                </div>
+                <div
+                  className="numbers-obs-bar is-enemy"
+                  role="img"
+                  aria-label={`Enemy HP removed ${fmtPct(enemyRemoved)}; ${fmtPct(enemyRemaining)} remaining`}
+                >
+                  <span className="numbers-obs-bar-fill" style={{ width: `${enemyRemoved}%` }} />
+                  <span className="numbers-obs-bar-notch" style={{ left: `${enemyRemoved}%` }} aria-hidden="true" />
+                </div>
+              </div>
+              <div className="numbers-obs-bar-row" data-observatory-bar="team">
+                <div className="numbers-obs-bar-head">
+                  <span>Team HP</span>
+                  <strong>{fmtPct(teamHp)}</strong>
+                </div>
+                <div
+                  className="numbers-obs-bar is-team"
+                  role="img"
+                  aria-label={`Team HP remaining ${fmtPct(teamHp)}`}
+                >
+                  <span className="numbers-obs-bar-fill" style={{ width: `${teamHp}%` }} />
+                </div>
+              </div>
+              <div className="numbers-obs-bar-row" data-observatory-bar="coverage">
+                <div className="numbers-obs-bar-head">
+                  <span>
+                    Coverage
+                    <InfoTip
+                      plain
+                      content={`Exact ${fmtPct(cov.exactPct)} · Approx ${fmtPct(cov.approxPct)} · Unmodeled ${fmtPct(cov.unmodeledPct)}.`}
+                      label="Coverage breakdown"
+                      placement="top"
+                    >
+                      <Info size={11} aria-hidden="true" />
+                    </InfoTip>
+                  </span>
+                  <strong>{fmtPct(modeledPct)}</strong>
+                </div>
+                <div
+                  className="numbers-obs-bar is-coverage"
+                  role="img"
+                  aria-label={`Coverage ${fmtPct(cov.exactPct)} exact, ${fmtPct(cov.approxPct)} approx, ${fmtPct(cov.unmodeledPct)} unmodeled`}
+                >
+                  <span className="is-exact" style={{ width: `${cov.exactPct}%` }} />
+                  <span className="is-approx" style={{ width: `${cov.approxPct}%` }} />
+                  <span className="is-unmodeled" style={{ width: `${cov.unmodeledPct}%` }} />
+                </div>
+              </div>
             </div>
 
             {metrics.length > 0 && (
-              <div className="numbers-obs-gauges" aria-label="Headline metrics">
+              <div className="numbers-obs-stats" aria-label="Headline metrics">
                 {metrics.map((m) => (
                   <div
                     key={m.key}
-                    className={`obs-tile numbers-obs-gauge${m.tone ? ` obs-tone-${m.tone}` : ''}`}
+                    className={`numbers-obs-stat${m.tone ? ` obs-tone-${m.tone}` : ''}`}
                     data-observatory-metric={m.key}
                   >
-                    <span className="obs-tile-label">
-                      {m.label}
-                      {m.tip && (
-                        <InfoTip plain content={m.tip} label={`${m.label} details`} placement="top">
-                          <Info size={11} aria-hidden="true" />
-                        </InfoTip>
-                      )}
-                    </span>
-                    <span className="obs-tile-value">{m.value}</span>
+                    <div className="numbers-obs-stat-main">
+                      <span className="obs-tile-label">
+                        {m.label}
+                        {m.tip && (
+                          <InfoTip plain content={m.tip} label={`${m.label} details`} placement="top">
+                            <Info size={11} aria-hidden="true" />
+                          </InfoTip>
+                        )}
+                      </span>
+                      <span className="obs-tile-value">{m.value}</span>
+                    </div>
+                    {m.range && <RangeTrack range={m.range} />}
                     <span className="obs-tile-delta">{m.delta}</span>
                   </div>
                 ))}
@@ -375,19 +440,8 @@ export function NumbersObservatoryRail({
 
             <div className="numbers-obs-remblock">
               <NumbersTickMemory buildId={buildId} onReset={onResetTicks} />
-              <span className="numbers-obs-remnote">Local only — this browser, this build. Excluded from backups and cloud.</span>
+              <span className="numbers-obs-remnote">Local only — not in backups or cloud.</span>
             </div>
-
-            {facts.length > 0 && (
-              <dl className="numbers-obs-facts" aria-label="Quick facts">
-                {facts.map((f) => (
-                  <div key={f.label}>
-                    <dt>{f.label}</dt>
-                    <dd>{f.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
           </>
         )}
 

@@ -1231,8 +1231,16 @@ export function buildAcquisitionTasks(build: Build, data: AppData, index: DataIn
    Route helpers: aggregate sources, Next up, phase bulk marks, copy text
    -------------------------------------------------------------------------- */
 
+/** Public Acquisition wording for tasks with no recorded source claims (never "Unknown"). */
+export const ACQUISITION_NO_SOURCE_LABEL = 'No source recorded';
+
+/** Map the internal shared source label to neutral Acquisition display wording. */
+export function acquisitionDisplaySourceLabel(label: SourceLabel): string {
+  return label === 'Unknown' ? ACQUISITION_NO_SOURCE_LABEL : label;
+}
+
 export interface AcquisitionTaskSourceInfo {
-  /** Aggregate honesty label: Game, Wiki, Game + Wiki or Unknown. */
+  /** Aggregate model label: Game, Wiki, Game + Wiki or Unknown (display via acquisitionDisplaySourceLabel). */
   label: SourceLabel;
   tone: SourceTone;
   /** Number of recorded source claims (0 for claim-less tasks). */
@@ -1418,7 +1426,7 @@ export function formatAcquisitionRemainingText(
     if (phaseTasks.length === 0) continue;
     lines.push('', `${phase.band} · ${phase.title}`);
     for (const task of phaseTasks) {
-      const source = claimsSourceLabel(task.claims);
+      const source = acquisitionDisplaySourceLabel(claimsSourceLabel(task.claims));
       lines.push(`- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${source}`);
     }
   }

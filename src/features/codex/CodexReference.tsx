@@ -3,7 +3,7 @@
    and Realm details). Clicking a row opens its full detail in the Codex right rail;
    no table is a dead end and every row has a deep link. */
 import {
-  ChevronRight, Coins, Crown, Dna, ExternalLink, Info, Landmark, MapPin, RotateCcw, SearchX,
+  ChevronRight, Coins, Crown, Dna, Info, Landmark, MapPin, RotateCcw, SearchX,
   ShieldAlert, Sparkles, Swords,
 } from 'lucide-react';
 import { EmptyDiorama } from '../../components/obsidian';
@@ -13,7 +13,7 @@ import {
   REFERENCE_SECTIONS, referenceEntrySectionCounts, referenceSectionMeta,
   type ReferenceEntry, type ReferenceSectionId,
 } from '../../lib/referenceEntries';
-import { CodexSourceChip, Highlight } from './CodexBits';
+import { Highlight } from './CodexBits';
 import type { DetailRef } from './codexUtils';
 
 export interface CodexReferenceProps {
@@ -52,24 +52,6 @@ export function CodexReference({
       items: entries.filter((entry) => entry.section === section.id),
     }))
     .filter((group) => group.items.length > 0);
-
-  const sourceNote = (
-    <div className="codex-ref-evidence codex-ref-evidence-compact">
-      <Info size={14} aria-hidden="true" />
-      <div className="codex-ref-evidence-body">
-        <span className="codex-ref-evidence-line">
-          <strong>Reference sources</strong>
-          <CodexSourceChip label="Game + Wiki" tone="both" />
-        </span>
-        <p>Installed 2.0 data + Wiki.</p>
-        <div className="codex-ref-links">
-          <a href="https://siralimultimate.wiki.gg/" target="_blank" rel="noreferrer noopener">
-            Siralim Ultimate Wiki <ExternalLink size={11} aria-hidden="true" />
-          </a>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div className="codex-ref codex-ref-list">
@@ -125,6 +107,9 @@ export function CodexReference({
                     <button
                       key={entry.id}
                       type="button"
+                      data-entry-tab="reference"
+                      data-entry-id={entry.id}
+                      data-entry-name={entry.name}
                       className={`codex-ref-row${active ? ' is-selected' : ''}`}
                       onClick={() => onOpen({ tab: 'reference', id: entry.id })}
                       aria-label={`Open ${referenceSectionMeta(entry.section).label} entry ${entry.name}`}
@@ -155,8 +140,6 @@ export function CodexReference({
           ))}
         </div>
       )}
-
-      {sourceNote}
     </div>
   );
 }

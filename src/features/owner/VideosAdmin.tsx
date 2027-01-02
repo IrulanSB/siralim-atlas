@@ -8,13 +8,15 @@ import { Modal } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import {
   VIDEO_CATEGORIES, VIDEO_CATEGORY_LABEL, VIDEO_FLAG_REASONS,
-  formatVideoDate, formatVideoDuration, youtubeThumbnailUrl, youtubeWatchUrl,
-  type AdminVideo, type VideoFlag,
+  formatVideoDate, formatVideoDuration, youtubePlaylistUrl, youtubeThumbnailUrl, youtubeWatchUrl,
+  type AdminVideo, type CommunityVideoSeries, type VideoFlag,
 } from '../../lib/videos';
 import {
-  buildOwnerVideoPayload, createOwnerVideo, deleteOwnerVideo, emptyOwnerVideoForm,
-  fetchOwnerVideos, ownerVideoFormFromVideo, resolveOwnerVideoFlag, updateOwnerVideo,
-  type OwnerVideoFormInput,
+  buildOwnerVideoPayload, buildOwnerVideoSeriesPayload, createOwnerVideo, createOwnerVideoSeries,
+  deleteOwnerVideo, deleteOwnerVideoSeries, emptyOwnerVideoForm, emptyOwnerVideoSeriesForm,
+  fetchOwnerVideoSeries, fetchOwnerVideos, ownerVideoFormFromVideo, ownerVideoSeriesFormFromSeries,
+  resolveOwnerVideoFlag, updateOwnerVideo, updateOwnerVideoSeries,
+  type OwnerVideoFormInput, type OwnerVideoSeriesFormInput,
 } from './ownerApi';
 
 export interface VideosAdminProps {
@@ -162,11 +164,26 @@ const FIELD_ALIASES: Record<string, string> = {
   creator_url: 'creatorUrl',
 };
 
-function mapServerFieldErrors(raw: Record<string, string>): Record<string, string> {
+const SERIES_FIELD_ALIASES: Record<string, string> = {
+  ...FIELD_ALIASES,
+  playlistUrl: 'youtubeUrl',
+  playlist_url: 'youtubeUrl',
+  playlistId: 'youtubeUrl',
+  playlist_id: 'youtubeUrl',
+  video_count: 'videoCount',
+  videoCount: 'videoCount',
+  thumbnailVideoId: 'thumbnailVideoId',
+  thumbnail_video_id: 'thumbnailVideoId',
+};
+
+function mapServerFieldErrors(
+  raw: Record<string, string>,
+  aliases: Record<string, string> = FIELD_ALIASES,
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (typeof value !== 'string' || !value.trim()) continue;
-    out[FIELD_ALIASES[key] ?? key] = value;
+    out[aliases[key] ?? key] = value;
   }
   return out;
 }
@@ -878,6 +895,13 @@ export function VideosAdmin({ apiBase, token, refreshKey = 0, onUnauthorized }: 
         </ul>
       )}
 
+      <VideoSeriesAdmin
+        apiBase={apiBase}
+        token={token}
+        refreshKey={refreshKey}
+        onUnauthorized={onUnauthorized}
+      />
+
       <Modal
         open={confirm !== null}
         onClose={() => { if (!busyAction) setConfirm(null); }}
@@ -909,5 +933,641 @@ export function VideosAdmin({ apiBase, token, refreshKey = 0, onUnauthorized }: 
         </div>
       </Modal>
     </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Video series admin section (owner-curated YouTube playlists)
+// ---------------------------------------------------------------------------
+
+function SeriesThumbnail({ series }: { series: CommunityVideoSeries }) {
+  const [failed, setFailed] = useState(false);
+  const thumbnailId = series.thumbnailVideoId;
+  return (
+    <a
+      style={thumbLinkStyle}
+      href={youtubePlaylistUrl(series.id)}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Open “${series.title}” playlist on YouTube`}
+    >
+      {failed || !thumbnailId ? (
+        <span style={thumbFallbackStyle}><Film size={22} aria-hidden="true" /></span>
+      ) : (
+        <img
+          style={thumbImgStyle}
+          src={youtubeThumbnailUrl(thumbnailId)}
+          alt={`${series.title} thumbnail`}
+          loading="lazy"
+          width={160}
+          height={90}
+          onError={() => setFailed(true)}
+        />
+      )}
+    </a>
+  );
+}
+
+function seriesCountLabel(series: CommunityVideoSeries): string {
+  const count = series.videoCount;
+  if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return 'Count unknown';
+  const n = Math.floor(count);
+  return `${n.toLocaleString('en-US')} video${n === 1 ? '' : 's'}`;
+}
+
+function VideoSeriesAdmin({ apiBase, token, refreshKey = 0, onUnauthorized }: VideosAdminProps) {
+  const [series, setSeries] = useState<CommunityVideoSeries[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+
+  const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<OwnerVideoSeriesFormInput>(emptyOwnerVideoSeriesForm);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const loadSeq = useRef(0);
+  const mountedRef = useRef(true);
+  const formRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const loadSeries = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    setLoading(true);
+    setLoadError(null);
+    const res = await fetchOwnerVideoSeries(apiBase, token);
+    if (seq !== loadSeq.current || !mountedRef.current) return;
+    setLoading(false);
+    if (res.ok) {
+      setSeries(res.data.series);
+      return;
+    }
+    if (res.status === 401) {
+      onUnauthorized('Token not accepted. Try again.');
+      return;
+    }
+    setLoadError(res.message);
+  }, [apiBase, token, onUnauthorized]);
+
+  useEffect(() => {
+    void loadSeries();
+  }, [loadSeries, refreshKey]);
+
+  useEffect(() => {
+    if (!formMode) return;
+    const node = formRef.current;
+    if (node && typeof node.scrollIntoView === 'function') {
+      try { node.scrollIntoView({ block: 'nearest' }); } catch { /* ignore */ }
+    }
+  }, [formMode, editingId]);
+
+  const editingSeries = useMemo(() => {
+    if (!editingId || !series) return null;
+    return series.find((entry) => entry.id === editingId) ?? null;
+  }, [editingId, series]);
+
+  const setFormField = (field: keyof OwnerVideoSeriesFormInput, value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      if (field === 'youtubeUrl' && next.playlistId) delete next.playlistId;
+      return next;
+    });
+  };
+
+  const startCreate = () => {
+    setFormMode('create');
+    setEditingId(null);
+    setForm(emptyOwnerVideoSeriesForm());
+    setFieldErrors({});
+    setFormError(null);
+    setNotice(null);
+    setActionError(null);
+  };
+
+  const startEdit = (entry: CommunityVideoSeries) => {
+    setFormMode('edit');
+    setEditingId(entry.id);
+    setForm(ownerVideoSeriesFormFromSeries(entry));
+    setFieldErrors({});
+    setFormError(null);
+    setNotice(null);
+    setActionError(null);
+  };
+
+  const cancelForm = () => {
+    if (saving) return;
+    setFormMode(null);
+    setEditingId(null);
+    setForm(emptyOwnerVideoSeriesForm());
+    setFieldErrors({});
+    setFormError(null);
+  };
+
+  const handleSubmit = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (saving || !formMode) return;
+    const mode = formMode;
+    const built = buildOwnerVideoSeriesPayload(form, { mode });
+    if (!built.ok) {
+      setFieldErrors(built.errors);
+      setFormError('Check the highlighted fields.');
+      return;
+    }
+    setFieldErrors({});
+    setFormError(null);
+    setSaving(true);
+    setNotice(null);
+    setActionError(null);
+    const res = mode === 'edit' && editingId
+      ? await updateOwnerVideoSeries(apiBase, token, editingId, built.payload)
+      : await createOwnerVideoSeries(apiBase, token, built.payload);
+    if (!mountedRef.current) return;
+    if (!res.ok) {
+      setSaving(false);
+      if (res.status === 401) {
+        onUnauthorized('Token not accepted. Try again.');
+        return;
+      }
+      if (res.fieldErrors) setFieldErrors(mapServerFieldErrors(res.fieldErrors, SERIES_FIELD_ALIASES));
+      setFormError(res.message);
+      return;
+    }
+    const savedTitle = typeof res.data.series?.title === 'string' && res.data.series.title.trim()
+      ? res.data.series.title.trim()
+      : (typeof built.payload.title === 'string' && built.payload.title ? built.payload.title : 'Series');
+    setSaving(false);
+    setFormMode(null);
+    setEditingId(null);
+    setForm(emptyOwnerVideoSeriesForm());
+    setFieldErrors({});
+    setFormError(null);
+    setNotice({ text: mode === 'edit' ? `Saved “${savedTitle}”.` : `Added “${savedTitle}” to video series.` });
+    await loadSeries();
+  };
+
+  const runDelete = async (entry: CommunityVideoSeries) => {
+    setBusyAction(`series-delete:${entry.id}`);
+    setActionError(null);
+    setNotice(null);
+    const res = await deleteOwnerVideoSeries(apiBase, token, entry.id);
+    if (!mountedRef.current) return;
+    setBusyAction(null);
+    if (!res.ok) {
+      if (res.status === 401) {
+        onUnauthorized('Token not accepted. Try again.');
+        return;
+      }
+      setActionError(res.message);
+      return;
+    }
+    setNotice({ text: `Deleted “${entry.title}”.` });
+    if (formMode === 'edit' && editingId === entry.id) {
+      setFormMode(null);
+      setEditingId(null);
+      setForm(emptyOwnerVideoSeriesForm());
+      setFieldErrors({});
+      setFormError(null);
+    }
+    await loadSeries();
+  };
+
+  const onDeleteSeries = (entry: CommunityVideoSeries) => {
+    if (busyAction || saving) return;
+    setConfirm({
+      title: 'Delete this series?',
+      lines: [
+        `Deletes “${entry.title}” by ${entry.creator} from video series.`,
+        `YouTube playlist: ${youtubePlaylistUrl(entry.id)}`,
+        'Cannot be undone.',
+      ],
+      confirmLabel: 'Delete series',
+      danger: true,
+      run: () => runDelete(entry),
+    });
+  };
+
+  const formOpen = formMode !== null;
+  const meta = series ? `${series.length} series` : '';
+
+  return (
+    <section
+      className="owner-video-series"
+      aria-labelledby="owner-video-series-title"
+      style={{ ...rootStyle, marginTop: 12 }}
+    >
+      <div style={toolbarStyle}>
+        <div style={toolbarTitleStyle}>
+          <h2 id="owner-video-series-title" style={toolbarHeadingStyle}>Video series</h2>
+          {meta ? <span className="owner-dim owner-mono">{meta}</span> : null}
+        </div>
+        <div style={toolbarActionsStyle}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={startCreate}
+            disabled={saving || formMode === 'create'}
+          >
+            <Plus size={13} aria-hidden="true" /> Add series
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void loadSeries()}
+            disabled={loading}
+          >
+            <RefreshCw size={13} className={loading ? 'spin' : ''} aria-hidden="true" /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {notice ? (
+        <div className="owner-banner is-ok" role="status">
+          <CheckCircle2 size={14} aria-hidden="true" />
+          <span>{notice.text}</span>
+          <button type="button" className="owner-banner-close" onClick={() => setNotice(null)} aria-label="Dismiss message">×</button>
+        </div>
+      ) : null}
+
+      {actionError ? (
+        <div className="owner-banner is-error" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>{actionError}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActionError(null)}>Dismiss</button>
+        </div>
+      ) : null}
+
+      {loadError && series !== null ? (
+        <div className="owner-banner is-error" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>{loadError}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadSeries()} disabled={loading}>Retry</button>
+        </div>
+      ) : null}
+
+      {formOpen ? (
+        <section
+          ref={formRef}
+          className="obs-panel owner-video-form"
+          aria-label={formMode === 'edit' ? 'Edit series' : 'Add series'}
+          style={formPanelStyle}
+        >
+          <div className="owner-section-head">
+            <h3>{formMode === 'edit' ? 'Edit series' : 'Add series'}</h3>
+            <span className="owner-dim">
+              {formMode === 'edit'
+                ? 'Changes appear on the public video series list.'
+                : 'Title and creator auto-fill from YouTube when left blank.'}
+            </span>
+          </div>
+          {formError ? (
+            <p className="owner-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {formError}</p>
+          ) : null}
+          {saving ? (
+            <p className="owner-busy" role="status">
+              <RefreshCw size={13} className="spin" aria-hidden="true" /> {formMode === 'edit' ? 'Saving…' : 'Adding…'}
+            </p>
+          ) : null}
+          <form style={formStyle} onSubmit={(event) => void handleSubmit(event)} noValidate>
+            <div style={formGridStyle}>
+              {formMode === 'edit' ? (
+                <div className="owner-field">
+                  <span className="owner-field-label">YouTube playlist</span>
+                  {editingSeries ? (
+                    <span style={lockedLinkRowStyle}>
+                      <a
+                        style={linkStyle}
+                        href={youtubePlaylistUrl(editingSeries.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span className="owner-mono">{youtubePlaylistUrl(editingSeries.id)}</span>
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </a>
+                      <span className="owner-dim">Link is locked when editing.</span>
+                    </span>
+                  ) : (
+                    <span className="owner-dim owner-mono">{editingId ?? ''}</span>
+                  )}
+                </div>
+              ) : (
+                <div className="owner-field">
+                  <div style={labelRowStyle}>
+                    <label className="owner-field-label" htmlFor="owner-series-youtube">YouTube playlist URL</label>
+                    <InfoTip
+                      content="Paste a youtube.com/playlist?list=… link or the playlist ID. Siralim Ultimate playlists only."
+                      label="About YouTube playlist URL"
+                    />
+                  </div>
+                  <input
+                    id="owner-series-youtube"
+                    className="input"
+                    type="url"
+                    inputMode="url"
+                    value={form.youtubeUrl}
+                    onChange={(event) => setFormField('youtubeUrl', event.target.value)}
+                    placeholder="https://www.youtube.com/playlist?list=…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={saving}
+                    aria-invalid={Boolean(fieldErrors.youtubeUrl)}
+                    aria-describedby={fieldErrors.youtubeUrl ? 'owner-series-youtube-error' : undefined}
+                  />
+                  <FieldError id="owner-series-youtube-error" message={fieldErrors.youtubeUrl} />
+                </div>
+              )}
+
+              <div className="owner-field">
+                <label className="owner-field-label" htmlFor="owner-series-title">Title</label>
+                <input
+                  id="owner-series-title"
+                  className="input"
+                  type="text"
+                  value={form.title}
+                  onChange={(event) => setFormField('title', event.target.value)}
+                  placeholder={formMode === 'create' ? 'Auto-filled from YouTube if blank' : 'Series title'}
+                  maxLength={200}
+                  disabled={saving}
+                  aria-invalid={Boolean(fieldErrors.title)}
+                  aria-describedby={fieldErrors.title ? 'owner-series-title-error' : undefined}
+                />
+                <FieldError id="owner-series-title-error" message={fieldErrors.title} />
+              </div>
+
+              <div className="owner-field">
+                <label className="owner-field-label" htmlFor="owner-series-creator">Creator</label>
+                <input
+                  id="owner-series-creator"
+                  className="input"
+                  type="text"
+                  value={form.creator}
+                  onChange={(event) => setFormField('creator', event.target.value)}
+                  placeholder={formMode === 'create' ? 'Auto-filled from YouTube if blank' : 'Creator name'}
+                  maxLength={100}
+                  disabled={saving}
+                  aria-invalid={Boolean(fieldErrors.creator)}
+                  aria-describedby={fieldErrors.creator ? 'owner-series-creator-error' : undefined}
+                />
+                <FieldError id="owner-series-creator-error" message={fieldErrors.creator} />
+              </div>
+
+              <div className="owner-field">
+                <label className="owner-field-label" htmlFor="owner-series-creator-url">Creator link (optional)</label>
+                <input
+                  id="owner-series-creator-url"
+                  className="input"
+                  type="url"
+                  inputMode="url"
+                  value={form.creatorUrl}
+                  onChange={(event) => setFormField('creatorUrl', event.target.value)}
+                  placeholder="https://www.youtube.com/@creator"
+                  maxLength={300}
+                  disabled={saving}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(fieldErrors.creatorUrl)}
+                  aria-describedby={fieldErrors.creatorUrl ? 'owner-series-creator-url-error' : undefined}
+                />
+                <FieldError id="owner-series-creator-url-error" message={fieldErrors.creatorUrl} />
+              </div>
+
+              <div className="owner-field">
+                <label className="owner-field-label" htmlFor="owner-series-category">Category</label>
+                <select
+                  id="owner-series-category"
+                  className="input"
+                  value={form.category}
+                  onChange={(event) => setFormField('category', event.target.value)}
+                  disabled={saving}
+                  aria-invalid={Boolean(fieldErrors.category)}
+                  aria-describedby={fieldErrors.category ? 'owner-series-category-error' : undefined}
+                >
+                  <option value="">Choose a category</option>
+                  {VIDEO_CATEGORIES.map((category) => (
+                    <option key={category.id} value={category.id}>{category.label}</option>
+                  ))}
+                </select>
+                <FieldError id="owner-series-category-error" message={fieldErrors.category} />
+              </div>
+
+              <div className="owner-field">
+                <div style={labelRowStyle}>
+                  <label className="owner-field-label" htmlFor="owner-series-count">Video count (optional)</label>
+                  <InfoTip
+                    content="Whole number of videos in the playlist. Leave blank when the count is unknown."
+                    label="About video count"
+                  />
+                </div>
+                <input
+                  id="owner-series-count"
+                  className="input"
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  value={form.videoCount}
+                  onChange={(event) => setFormField('videoCount', event.target.value)}
+                  placeholder="e.g. 663"
+                  disabled={saving}
+                  aria-invalid={Boolean(fieldErrors.videoCount)}
+                  aria-describedby={fieldErrors.videoCount ? 'owner-series-count-error' : undefined}
+                />
+                <FieldError id="owner-series-count-error" message={fieldErrors.videoCount} />
+              </div>
+
+              <div className="owner-field">
+                <div style={labelRowStyle}>
+                  <label className="owner-field-label" htmlFor="owner-series-thumb">Thumbnail video ID (optional)</label>
+                  <InfoTip
+                    content="11-character YouTube video ID used for the series thumbnail. Leave blank for a placeholder."
+                    label="About thumbnail video ID"
+                  />
+                </div>
+                <input
+                  id="owner-series-thumb"
+                  className="input"
+                  type="text"
+                  value={form.thumbnailVideoId}
+                  onChange={(event) => setFormField('thumbnailVideoId', event.target.value)}
+                  placeholder="e.g. zp7FOENlm0g"
+                  maxLength={11}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={saving}
+                  aria-invalid={Boolean(fieldErrors.thumbnailVideoId)}
+                  aria-describedby={fieldErrors.thumbnailVideoId ? 'owner-series-thumb-error' : undefined}
+                />
+                <FieldError id="owner-series-thumb-error" message={fieldErrors.thumbnailVideoId} />
+              </div>
+
+              <div className="owner-field" style={fullRowStyle}>
+                <label className="owner-field-label" htmlFor="owner-series-description">Description (optional)</label>
+                <textarea
+                  id="owner-series-description"
+                  className="input"
+                  rows={3}
+                  value={form.description}
+                  onChange={(event) => setFormField('description', event.target.value)}
+                  placeholder="What the series covers."
+                  maxLength={2000}
+                  disabled={saving}
+                  aria-invalid={Boolean(fieldErrors.description)}
+                  aria-describedby={fieldErrors.description ? 'owner-series-description-error' : undefined}
+                />
+                <FieldError id="owner-series-description-error" message={fieldErrors.description} />
+              </div>
+            </div>
+            <div className="owner-action-buttons">
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {formMode === 'edit'
+                  ? <CheckCircle2 size={14} aria-hidden="true" />
+                  : <Plus size={14} aria-hidden="true" />}
+                {saving
+                  ? (formMode === 'edit' ? 'Saving…' : 'Adding…')
+                  : (formMode === 'edit' ? 'Save changes' : 'Add series')}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={cancelForm} disabled={saving}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      {series === null ? (
+        loadError && !loading ? (
+          <div className="owner-state-card obs-panel is-error" role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <div>
+              <strong>Could not load video series</strong>
+              <p>{loadError}</p>
+              <div className="owner-state-actions">
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void loadSeries()}>Retry</button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="owner-state-card obs-panel" role="status">
+            <Clock3 size={18} aria-hidden="true" />
+            <div><strong>Loading video series…</strong></div>
+          </div>
+        )
+      ) : series.length === 0 ? (
+        <div className="owner-state-card obs-panel" role="status">
+          <Film size={18} aria-hidden="true" />
+          <div>
+            <strong>No video series yet</strong>
+            <p>Add a YouTube playlist to group long-running Siralim Ultimate series.</p>
+            <div className="owner-state-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={startCreate} disabled={saving}>
+                <Plus size={13} aria-hidden="true" /> Add series
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <ul style={listStyle} aria-label="Video series">
+          {series.map((entry) => {
+            const categoryLabel = VIDEO_CATEGORY_LABEL[entry.category] ?? entry.category;
+            const deleting = busyAction === `series-delete:${entry.id}`;
+            return (
+              <li key={entry.id} className="obs-panel owner-video-card" style={cardStyle}>
+                <div style={cardMainStyle}>
+                  <SeriesThumbnail series={entry} />
+                  <div style={cardInfoStyle}>
+                    <div style={titleRowStyle}>
+                      <h3 style={titleStyle}>{entry.title}</h3>
+                      <span className="owner-chip">{categoryLabel}</span>
+                      <span className="owner-chip">{seriesCountLabel(entry)}</span>
+                    </div>
+                    <div className="owner-card-meta">
+                      {entry.creatorUrl ? (
+                        <a style={linkStyle} href={entry.creatorUrl} target="_blank" rel="noopener noreferrer">
+                          {entry.creator}
+                        </a>
+                      ) : (
+                        <span>{entry.creator}</span>
+                      )}
+                      <span className="owner-mono">{youtubePlaylistUrl(entry.id)}</span>
+                    </div>
+                    {entry.description ? <p style={descStyle}>{entry.description}</p> : null}
+                    <div style={actionsRowStyle}>
+                      <a
+                        className="btn btn-secondary btn-sm"
+                        href={youtubePlaylistUrl(entry.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink size={12} aria-hidden="true" /> Open on YouTube
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => startEdit(entry)}
+                        disabled={Boolean(busyAction) || saving}
+                        aria-label={`Edit ${entry.title}`}
+                      >
+                        <Pencil size={12} aria-hidden="true" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => onDeleteSeries(entry)}
+                        disabled={Boolean(busyAction) || saving}
+                        aria-label={`Delete ${entry.title}`}
+                      >
+                        <Trash2 size={12} aria-hidden="true" /> {deleting ? 'Deleting…' : 'Delete'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <Modal
+        open={confirm !== null}
+        onClose={() => { if (!busyAction) setConfirm(null); }}
+        title={confirm?.title}
+        size="sm"
+        footer={(
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)} disabled={Boolean(busyAction)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`btn ${confirm?.danger ? 'btn-danger' : 'btn-primary'}`}
+              onClick={() => {
+                const request = confirm;
+                if (!request) return;
+                setConfirm(null);
+                void request.run();
+              }}
+              disabled={Boolean(busyAction)}
+            >
+              {confirm?.confirmLabel || 'Confirm'}
+            </button>
+          </>
+        )}
+      >
+        <div className="owner-confirm-body">
+          {(confirm?.lines ?? []).map((line, i) => <p key={i}>{line}</p>)}
+        </div>
+      </Modal>
+    </section>
   );
 }

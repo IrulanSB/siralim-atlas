@@ -50,6 +50,11 @@ function toneClass(tone: string): string {
   }
 }
 
+/**
+ * One transport row (restart, turn/event stepping, play/pause, speeds) plus a
+ * single scrubber strip. No duplicate turn bands, hints or color legend — the
+ * replay toolbar owns filtering and the turn chips own turn jumps.
+ */
 export function ReplayControls({
   plan, beatIndex, playing, speed, totalTurns, truncated = false,
   onTogglePlay, onSeek, onStepEvent, onStepTurn, onRestart, onSpeedChange, onScrubStart,
@@ -73,8 +78,8 @@ export function ReplayControls({
   const prevTurnDisabled = singleTurn || turnIdx <= 0;
   const nextTurnDisabled = singleTurn || turnIdx < 0 || turnIdx >= plan.turns.length - 1;
   const smallTurnLabel = 'Single-turn run — step events with left/right arrows';
-  const prevTurnAria = singleTurn ? smallTurnLabel : 'Previous turn';
-  const nextTurnAria = singleTurn ? smallTurnLabel : 'Next turn';
+  const prevTurnAria = singleTurn ? smallTurnLabel : 'Previous turn (Up arrow)';
+  const nextTurnAria = singleTurn ? smallTurnLabel : 'Next turn (Down arrow)';
 
   // Keep the active beat inside the horizontally scrolled strip while playing.
   useEffect(() => {
@@ -158,42 +163,15 @@ export function ReplayControls({
               </>
             ) : 'No events'}
           </span>
-          {singleTurn && (
-            <span className="replay-tl-hint replay-tl-single-turn">
-              All {n} event{n === 1 ? '' : 's'} occurred in Turn 1 · ← / → steps events.
-            </span>
-          )}
-          <span className={`replay-tl-hint${singleTurn ? ' is-secondary' : ''}`}>
-            Drag to scrub · ←/→ events · ↑/↓ turns
-          </span>
         </div>
         <div className="replay-tl-scroll" ref={scrollRef}>
           <div className="replay-tl-inner" style={{ minWidth: minTrackPx > 0 ? `${minTrackPx}px` : undefined }}>
-            <div className="replay-tl-bands" aria-hidden="true">
-              {plan.turns.map((t) => {
-                const count = t.beatIndices.length;
-                return (
-                  <span
-                    key={`band-${t.turn}-${t.firstBeatIndex}`}
-                    className="replay-tl-band"
-                    style={{
-                      left: `${(t.firstBeatIndex / Math.max(1, n)) * 100}%`,
-                      width: `${(count / Math.max(1, n)) * 100}%`,
-                    }}
-                    onClick={() => onSeek(t.firstBeatIndex)}
-                    aria-label={`Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`}
-                  >
-                    <span>T{t.turn}</span>
-                  </span>
-                );
-              })}
-            </div>
             <div
               className="replay-tl-dots"
               ref={trackRef}
               role="slider"
               tabIndex={0}
-              aria-label="Replay timeline"
+              aria-label="Replay scrubber"
               aria-valuemin={1}
               aria-valuemax={Math.max(1, n)}
               aria-valuenow={n ? safeIndex + 1 : 1}
@@ -235,14 +213,6 @@ export function ReplayControls({
               ) : null))}
             </div>
           </div>
-        </div>
-        <div className="replay-tl-legend" aria-label="Timeline legend">
-          <span><i className="replay-dot is-damage" aria-hidden="true" /> Damage</span>
-          <span><i className="replay-dot is-heal" aria-hidden="true" /> Heal</span>
-          <span><i className="replay-dot is-status" aria-hidden="true" /> Status</span>
-          <span><i className="replay-dot is-neutral is-approx" aria-hidden="true" /> Approx</span>
-          <span><i className="replay-tl-enemy-mark is-legend" aria-hidden="true" /> Enemy turn</span>
-          <span><i className="replay-dot is-key-legend" aria-hidden="true" /> Key event</span>
         </div>
       </div>
     </div>

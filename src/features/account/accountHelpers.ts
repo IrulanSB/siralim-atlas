@@ -7,7 +7,56 @@ import {
   type BackupGlobalStatus, type CloudBuildVersionMeta, type CloudTrashItem,
 } from '../../lib/accountApi';
 import type { AutoBackupChoice, CloudPauseState, CloudSyncFailure } from '../../lib/cloudSync';
-import { formatByteSize } from '../../lib/cloudSync';
+import {
+  AUTO_PUSH_IDLE_MS, AUTO_PUSH_MAX_WAIT_MS, computeAutoPushDueAt, formatByteSize,
+} from '../../lib/cloudSync';
+
+/** Copies text to the clipboard with a selection fallback; resolves false when unavailable. */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to selection fallback
+  }
+  try {
+    if (typeof document === 'undefined') return false;
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Honest auto-backup timing for scheduled pending local changes using the same idle/max-wait
+ * schedule as the auto-push timer. Never asks the user to press Sync now.
+ */
+export function pendingAutoBackupTimingLabel(
+  dirtySince: string | null | undefined,
+  lastEditAt: string | null | undefined,
+  now: number = Date.now(),
+): string {
+  const due = computeAutoPushDueAt(dirtySince, lastEditAt);
+  if (due === null) {
+    const idleMin = Math.max(1, Math.round(AUTO_PUSH_IDLE_MS / 60_000));
+    const maxMin = Math.max(idleMin, Math.round(AUTO_PUSH_MAX_WAIT_MS / 60_000));
+    return `Backs up automatically after ${idleMin} minutes without edits (within ${maxMin} minutes of continuous editing)`;
+  }
+  if (due <= now) return 'Backs up automatically now';
+  const minutes = Math.max(1, Math.ceil((due - now) / 60_000));
+  return `Backs up automatically in ${minutes} min`;
+}
 
 export interface CloudUsageRowModel {
   id: 'builds' | 'active' | 'total' | 'history' | 'trash';
@@ -133,6 +182,13 @@ export interface CloudStatusLineInput {
   outboxPending: number;
   /** Local edits waiting for the next delayed auto-backup push (optional for older callers). */
   pendingChanges?: number;
+  /** Auto-push schedule anchors (optional; enables "Backs up automatically in N min" copy). */
+  dirtySince?: string | null;
+  lastEditAt?: string | null;
+  /** Local builds whose current content failed cloud upload (too large/invalid) — not pending. */
+  notBackedUp?: number;
+  /** Cloud deletes skipped because this device's local library is empty. */
+  guardedDeletes?: number;
   pause: CloudPauseState | null;
   global: BackupGlobalStatus | null;
   lastError?: { message: string; retryable: boolean } | null;
@@ -149,6 +205,20 @@ export interface CloudStatusLine {
 /** Cloud backup status line shared by Storage Health + Account summary. */
 export function describeCloudStatus(input: CloudStatusLineInput): CloudStatusLine {
   const now = input.now ?? Date.now();
+  const notBackedUp = input.notBackedUp ?? 0;
+  const guarded = input.guardedDeletes ?? 0;
+  const decorate = (line: CloudStatusLine, extraWarn = false): CloudStatusLine => {
+    let detail = line.detail;
+    let tone = line.tone;
+    if (extraWarn && (notBackedUp > 0 || guarded > 0) && tone === 'ok') tone = 'warn';
+    if (guarded > 0) {
+      detail += ` Cloud backup kept ${guarded} cloud build${guarded === 1 ? '' : 's'} because this device's local library is empty (nothing was deleted).`;
+    }
+    if (notBackedUp > 0 && !line.label.startsWith(`${notBackedUp} not backed up`)) {
+      detail += ` ${notBackedUp} build${notBackedUp === 1 ? '' : 's'} stay${notBackedUp === 1 ? 's' : ''} in this browser only.`;
+    }
+    return { ...line, detail, tone };
+  };
   if (!input.signedIn) {
     return { label: 'Signed out', detail: 'Sign in on Account to back up builds off-device.', tone: 'idle' };
   }
@@ -161,57 +231,66 @@ export function describeCloudStatus(input: CloudStatusLineInput): CloudStatusLin
   const pause = input.pause;
   if (pause && (pause.kind === 'quota' || (pause.until ?? 0) > now || pause.until === null)) {
     if (pause.kind === 'quota') {
-      return { label: 'Cloud full — paused', detail: `${pause.message} Local saving keeps working.`, tone: 'warn' };
+      return decorate({ label: 'Cloud full — paused', detail: `${pause.message} Local saving keeps working.`, tone: 'warn' });
     }
     const resets = formatResetsAt(pause.resetsAt ?? input.global?.resetsAt);
-    return {
+    return decorate({
       label: 'Paused',
       detail: `${pause.message}${resets ? ` Auto-retry resumes after ${resets}.` : ' Auto-retry resumes after the pause.'}`,
       tone: 'warn',
-    };
+    });
   }
   if (input.global?.paused) {
     const resets = formatResetsAt(input.global.resetsAt);
-    return {
+    return decorate({
       label: 'Paused',
       detail: `Cloud backup is temporarily paused${resets ? ` until ${resets}` : ''}. Local saving keeps working.`,
       tone: 'warn',
-    };
+    });
   }
   if (input.syncing) {
-    return { label: 'Syncing…', detail: 'Sending pending changes and checking for updates.', tone: 'idle' };
+    return decorate({ label: 'Syncing…', detail: 'Sending pending changes and checking for updates.', tone: 'idle' });
   }
   if (input.lastError) {
-    return {
+    return decorate({
       label: input.lastError.retryable ? 'Offline — pending' : 'Sync error',
       detail: input.lastError.retryable
         ? 'Network unavailable. Local saving keeps working; sync retries automatically.'
         : input.lastError.message,
       tone: input.lastError.retryable ? 'warn' : 'danger',
-    };
+    });
   }
   if (input.outboxPending > 0) {
-    return {
-      label: `${input.outboxPending} change${input.outboxPending === 1 ? '' : 's'} pending`,
-      detail: 'Queued in the local outbox; sync retries automatically and replays idempotently.',
+    return decorate({
+      label: `${input.outboxPending} queued change${input.outboxPending === 1 ? '' : 's'}`,
+      detail: 'Queued in the local outbox; sends automatically with idempotent retries.',
       tone: 'warn',
-    };
+    });
   }
   if ((input.pendingChanges ?? 0) > 0) {
     const count = input.pendingChanges ?? 0;
-    return {
+    const timing = pendingAutoBackupTimingLabel(input.dirtySince, input.lastEditAt, now);
+    return decorate({
       label: `${count} change${count === 1 ? '' : 's'} pending`,
-      detail: 'Changes are kept locally. Cloud backup runs after 5 minutes without edits (or within 30 minutes of continuous editing); use Sync now to upload immediately.',
+      detail: `${timing}. Local saving is instant; no action needed.`,
       tone: 'warn',
-    };
+    });
+  }
+  if (notBackedUp > 0) {
+    const synced = input.lastSyncedAt ? ` Other changes synced ${formatRelativeTime(input.lastSyncedAt, now)}.` : '';
+    return decorate({
+      label: `${notBackedUp} not backed up`,
+      detail: `Kept in this browser only (for example too large for cloud sync). Local saving keeps working.${synced}`,
+      tone: 'warn',
+    });
   }
   if (!input.initialized) {
-    return { label: 'Not synced yet', detail: 'Waiting for the first sync.', tone: 'idle' };
+    return decorate({ label: 'Not synced yet', detail: 'Waiting for the first sync.', tone: 'idle' });
   }
   if (input.lastSyncedAt) {
-    return { label: `Synced ${formatRelativeTime(input.lastSyncedAt, now)}`, detail: 'Cloud backup is up to date.', tone: 'ok' };
+    return decorate({ label: `Synced ${formatRelativeTime(input.lastSyncedAt, now)}`, detail: 'Cloud backup is up to date.', tone: 'ok' }, true);
   }
-  return { label: 'Synced', detail: 'Cloud backup is on.', tone: 'ok' };
+  return decorate({ label: 'Synced', detail: 'Cloud backup is on.', tone: 'ok' }, true);
 }
 
 /** Groups failure map into a small list for Account/Storage Health diagnostics. */

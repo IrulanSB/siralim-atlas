@@ -47,6 +47,9 @@ function IngredientResultsInner({ items, tokens, favorites, onOpen }: Ingredient
           <button
             key={material.id}
             type="button"
+            data-entry-tab="ingredients"
+            data-entry-id={material.id}
+            data-entry-name={material.name}
             className={`codex-row codex-collection-row codex-material-row codex-material-card${favorite ? ' is-favorite' : ''}`}
             style={{ '--row-accent': 'var(--gold)' } as CSSProperties}
             onClick={() => onOpen({ tab: 'ingredients', id: material.id })}
@@ -132,6 +135,9 @@ function ScenarioResultsInner({
             return (
               <div
                 key={scenario.id}
+                data-entry-tab="scenarios"
+                data-entry-id={scenario.id}
+                data-entry-name={scenario.name}
                 className={`codex-row codex-collection-row codex-scenario-row${favorite ? ' is-favorite' : ''}`}
                 style={{ '--row-accent': 'var(--info)' } as CSSProperties}
               >

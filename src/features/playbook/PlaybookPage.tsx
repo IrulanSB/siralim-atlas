@@ -46,6 +46,10 @@ import {
 } from './PlaybookSheets';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { InfoTip } from '../../components/InfoTip';
+import {
+  menuItem, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import { EmptyDiorama } from '../../components/obsidian';
 import { PrintSeal } from '../../components/Motion';
 import { ClassBadge, CreatureSprite, Modal } from '../../components/ui';
@@ -813,6 +817,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
                       key={key}
                       id={progressDomId('step', key)}
                       data-check-key={key}
+                      tabIndex={0}
                       onClick={() => args.onToggleStep(key)}
                     >
                       <button
@@ -895,6 +900,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
                       key={key}
                       id={progressDomId('shop', key)}
                       data-check-key={key}
+                      tabIndex={0}
                       onClick={() => args.onToggleShop(key)}
                     >
                       <button
@@ -996,7 +1002,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
             const blockId = `src-full-${group.key}-${item.key}`;
             if (claims.length === 0) {
               addBlock(srcSection, { kind: 'atomic', id: blockId, units: 2.6 }, () => (
-                <div className="plan-source-item is-full">
+                <div className="plan-source-item is-full" tabIndex={0}>
                   <h4 className="plan-source-item-title">{item.title}</h4>
                   <p className="plan-muted-line plan-source-unknown">Unknown — no source recorded for this item in the 2.0 snapshot.</p>
                 </div>
@@ -1014,7 +1020,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
               (slice) => {
                 const rows = claims.slice(slice.rowStart ?? 0, slice.rowEnd ?? 0);
                 return (
-                  <div className="plan-source-item is-full">
+                  <div className="plan-source-item is-full" tabIndex={0}>
                     <h4 className="plan-source-item-title">{item.title}{slice.continued ? ' (continued)' : ''}</h4>
                     <div className="source-list pb-full-claim-list">
                       {rows.map((claim, idx) => (
@@ -1639,6 +1645,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
 export function PlaybookPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const sheetMenu = useContextMenu();
   const { data, index } = useAppData();
   const build = useBuild(id);
   const { patchBuild } = useBuilds();
@@ -2245,6 +2252,101 @@ export function PlaybookPage() {
     setShareOpen(true);
   };
 
+  const sheetMenuCtx = useContextMenuDelegation(sheetMenu, (target) => {
+    if (target.closest('input,textarea,select,label')) return null;
+    const toc = target.closest<HTMLElement>('.pb-toc-row[data-section]');
+    if (toc) {
+      const sectionId = toc.dataset.section ?? '';
+      const label = toc.querySelector('.pb-toc-label')?.textContent?.trim() ?? '';
+      return {
+        label: `Section actions: ${label}`,
+        anchor: toc,
+        items: [
+          menuItem('pb-toc-jump', 'Jump to section', () => jumpToSection(sectionId)),
+          menuItem('pb-toc-copy', 'Copy section name', () => { void copyTextToClipboard(label); }),
+        ],
+      };
+    }
+    const stepRow = target.closest<HTMLElement>('.pb-step-row[data-check-key]');
+    if (stepRow) {
+      const key = stepRow.dataset.checkKey ?? '';
+      const checked = stepRow.classList.contains('is-done');
+      const title = stepRow.querySelector('.pb-step-main strong')?.textContent?.trim() ?? '';
+      const meta = stepRow.querySelector('.pb-step-meta')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+      const no = stepRow.querySelector('.pb-step-no')?.textContent?.trim() ?? '';
+      const text = `${no ? `${no}. ` : ''}${title}${meta ? ` · ${meta}` : ''}`.trim();
+      return {
+        label: `Step actions: ${title}`,
+        anchor: stepRow,
+        items: [
+          menuItem('pb-step-toggle', checked ? 'Mark not done' : 'Mark done', () => toggleStepRef.current(key)),
+          menuItem('pb-step-copy', 'Copy step text', () => { void copyTextToClipboard(text); }),
+        ],
+      };
+    }
+    const shopRow = target.closest<HTMLElement>('.pb-shop-row[data-check-key]');
+    if (shopRow) {
+      const key = shopRow.dataset.checkKey ?? '';
+      const checked = shopRow.classList.contains('is-done');
+      const name = shopRow.querySelector('.pb-shop-name')?.textContent?.trim() ?? '';
+      const qty = shopRow.querySelector('.pb-shop-qty')?.textContent?.trim() ?? '';
+      const where = shopRow.querySelector('.pb-shop-where')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+      const text = `${name}${qty ? ` ${qty}` : ''}${where ? ` — ${where}` : ''}`.trim();
+      return {
+        label: `Shopping item actions: ${name}`,
+        anchor: shopRow,
+        items: [
+          menuItem('pb-shop-toggle', checked ? 'Mark not done' : 'Mark done', () => toggleShopRef.current(key)),
+          menuItem('pb-shop-copy', 'Copy shopping item', () => { void copyTextToClipboard(text); }),
+        ],
+      };
+    }
+    const claim = target.closest<HTMLElement>('.pb-full-claim');
+    if (claim && claim.closest('.plan-source-item')) {
+      const item = claim.closest<HTMLElement>('.plan-source-item');
+      const title = item?.querySelector('.plan-source-item-title')?.textContent?.trim() ?? 'Source';
+      const text = (claim.innerText || claim.textContent || '').replace(/[ \t]+/g, ' ').trim();
+      const link = claim.querySelector<HTMLAnchorElement>('a[href]');
+      const items: ContextMenuEntry[] = [
+        menuItem('pb-claim-copy-text', 'Copy source text', () => { void copyTextToClipboard(text); }),
+        menuItem('pb-claim-copy-title', 'Copy item name', () => { void copyTextToClipboard(title); }),
+      ];
+      if (link?.href) items.push(menuItem('pb-claim-copy-link', 'Copy link', () => { void copyTextToClipboard(link.href); }));
+      return { label: `Source actions: ${title}`, anchor: claim, items };
+    }
+    const sourceItem = target.closest<HTMLElement>('.plan-source-item');
+    if (sourceItem) {
+      const title = sourceItem.querySelector('.plan-source-item-title')?.textContent?.trim() ?? 'Source';
+      const text = (sourceItem.innerText || sourceItem.textContent || '').replace(/[ \t]+/g, ' ').trim();
+      const link = sourceItem.querySelector<HTMLAnchorElement>('a[href]');
+      const items: ContextMenuEntry[] = [
+        menuItem('pb-source-copy-name', 'Copy item name', () => { void copyTextToClipboard(title); }),
+        menuItem('pb-source-copy-text', 'Copy source text', () => { void copyTextToClipboard(text); }),
+      ];
+      if (link?.href) items.push(menuItem('pb-source-copy-link', 'Copy link', () => { void copyTextToClipboard(link.href); }));
+      return { label: `Source actions: ${title}`, anchor: sourceItem, items };
+    }
+    const slotCard = target.closest<HTMLElement>('.plan-slot, .pb-compact-slot');
+    if (slotCard) {
+      const creatureName = slotCard.dataset.creatureName ?? '';
+      const fusionName = slotCard.dataset.fusionName ?? '';
+      const creatureId = slotCard.dataset.creatureId ?? '';
+      const items: ContextMenuEntry[] = [];
+      if (creatureName) {
+        items.push(menuItem('pb-slot-copy-creature', 'Copy creature name', () => { void copyTextToClipboard(creatureName); }));
+      }
+      if (fusionName) {
+        items.push(menuItem('pb-slot-copy-fusion', 'Copy fusion name', () => { void copyTextToClipboard(fusionName); }));
+      }
+      if (creatureId) {
+        items.push(menuItem('pb-slot-open-codex', 'Open in Codex', () => navigate(`/codex?entry=${encodeURIComponent(creatureId)}`)));
+      }
+      if (items.length === 0) return null;
+      return { label: 'Party card actions', anchor: slotCard, items };
+    }
+    return null;
+  });
+
   if (!build || !guide || !keyIndex || !sources || !docModel) {
     return (
       <div className="playbook-page pb-missing">
@@ -2794,7 +2896,7 @@ export function PlaybookPage() {
   );
 
   return (
-    <div ref={rootRef} className={paperClass} style={paperStyle}>
+    <div ref={rootRef} className={paperClass} style={paperStyle} {...sheetMenuCtx}>
       <BuildWorkspaceNav
         build={build}
         extra={(
@@ -3106,6 +3208,7 @@ export function PlaybookPage() {
           )}
         </div>
       )}
+      {sheetMenu.menu}
     </div>
   );
 }

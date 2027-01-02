@@ -4,7 +4,7 @@
  */
 import {
   VIDEO_CATEGORIES, formatVideoDate, formatVideoDuration, isVideoCategory, parseYouTubeId,
-  type CommunityVideo, type VideoCategory,
+  type CommunityVideo, type CommunityVideoSeries, type VideoCategory,
 } from '../../lib/videos';
 
 export type VideoSource = 'live' | 'fallback' | 'none';
@@ -52,9 +52,35 @@ export function sortVideosNewest(videos: readonly CommunityVideo[]): CommunityVi
   return [...videos].sort(compareVideosNewest);
 }
 
-/** Most recently added video (tie-break newest recordedOn, then title/id). */
-export function featuredVideo(videos: readonly CommunityVideo[]): CommunityVideo | null {
-  return sortVideosNewest(videos)[0] ?? null;
+/** 32-bit FNV-1a hash (stable across platforms, used for deterministic date-keyed picks). */
+export function fnv1aHash(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/** UTC day key (YYYY-MM-DD) used to rotate the Featured pick daily. */
+export function featuredDateKey(now: number = Date.now()): string {
+  const ms = Number.isFinite(now) ? now : Date.now();
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Deterministic rotating Featured pick: the pool is sorted by id (order-independent),
+ * hashed from the UTC date key so the choice is stable all day and rotates daily.
+ * Series are not eligible. Empty list → null.
+ */
+export function featuredVideo(
+  videos: readonly CommunityVideo[],
+  now: number = Date.now(),
+): CommunityVideo | null {
+  if (videos.length === 0) return null;
+  const pool = [...videos].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const index = fnv1aHash(featuredDateKey(now)) % pool.length;
+  return pool[index] ?? null;
 }
 
 export function parseVideoCategory(raw: string | null | undefined): VideoCategory | null {
@@ -221,4 +247,75 @@ export function watchPageState(status: VideosFeedStatus, video: CommunityVideo |
   if (status === 'loading') return 'loading';
   if (status === 'error') return 'error';
   return video ? 'ready' : 'not-found';
+}
+
+// ---------------------------------------------------------------------------
+// Series helpers (owner-curated YouTube playlists)
+// ---------------------------------------------------------------------------
+
+function seriesTimestamp(series: CommunityVideoSeries): number {
+  const a = Date.parse(series.createdAt || '');
+  const b = Date.parse(series.updatedAt || '');
+  return Math.max(Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 0);
+}
+
+/** Newest series first (`createdAt`/`updatedAt` desc, then title/id asc); never mutates input. */
+export function sortSeriesNewest(series: readonly CommunityVideoSeries[]): CommunityVideoSeries[] {
+  return [...series].sort((a, b) => {
+    const byTime = seriesTimestamp(b) - seriesTimestamp(a);
+    if (byTime !== 0) return byTime;
+    const byTitle = a.title.localeCompare(b.title);
+    if (byTitle !== 0) return byTitle;
+    if (a.id === b.id) return 0;
+    return a.id < b.id ? -1 : 1;
+  });
+}
+
+export function seriesPath(id: string): string {
+  return `/videos/series/${encodeURIComponent(id)}`;
+}
+
+export function normalizeSeriesId(raw: string | null | undefined): string {
+  const text = (raw ?? '').trim();
+  if (!text) return '';
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+export function resolveVideoSeries(
+  series: readonly CommunityVideoSeries[], seriesId: string | null | undefined,
+): CommunityVideoSeries | null {
+  const id = normalizeSeriesId(seriesId);
+  if (!id) return null;
+  return series.find((entry) => entry.id === id) ?? null;
+}
+
+export function seriesPageState(
+  status: VideosFeedStatus, series: CommunityVideoSeries | null,
+): VideoWatchState {
+  if (status === 'loading') return 'loading';
+  if (status === 'error') return 'error';
+  return series ? 'ready' : 'not-found';
+}
+
+/** `N videos` only when the count is known (null/unknown → ''). */
+export function seriesVideoCountLabel(series: Pick<CommunityVideoSeries, 'videoCount'>): string {
+  const count = series.videoCount;
+  if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return '';
+  const n = Math.floor(count);
+  return `${n.toLocaleString('en-US')} video${n === 1 ? '' : 's'}`;
+}
+
+/** Same-category videos for a series page (series itself is not a video). */
+export function relatedVideosForSeries(
+  videos: readonly CommunityVideo[], series: Pick<CommunityVideoSeries, 'id' | 'category'>, limit = RELATED_VIDEO_LIMIT,
+): CommunityVideo[] {
+  const cap = Math.max(0, Math.floor(limit));
+  if (cap === 0) return [];
+  return sortVideosNewest(videos)
+    .filter((video) => video.category === series.category)
+    .slice(0, cap);
 }

@@ -4,7 +4,11 @@
  * The admin token is supplied at runtime, sent as `Authorization: Bearer` to the admin
  * endpoints, and stored only when "Remember on this browser" is chosen.
  */
-import { isVideoCategory, parseYouTubeId, type AdminVideo } from '../../lib/videos';
+import {
+  isVideoCategory, isYouTubePlaylistId, normalizeVideoSeries, parseVideoSeriesList, parseYouTubeId,
+  parseYouTubePlaylistId,
+  type AdminVideo, type CommunityVideoSeries,
+} from '../../lib/videos';
 
 export const OWNER_TOKEN_LOCAL_KEY = 'siralim-atlas.owner.token.v1';
 export const OWNER_TOKEN_SESSION_KEY = 'siralim-atlas.owner.token.session.v1';
@@ -1243,5 +1247,276 @@ export function resolveOwnerVideoFlag(
     `/v1/admin/video-flags/${encodeURIComponent(key)}`,
     undefined,
     { notFoundMessage: 'Flag not found.', ...options },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Community video series admin (owner-curated YouTube playlists)
+// ---------------------------------------------------------------------------
+
+export interface OwnerVideoSeriesListResponse {
+  ok: true;
+  series: CommunityVideoSeries[];
+}
+
+export interface OwnerVideoSeriesResponse {
+  ok: true;
+  series: CommunityVideoSeries | null;
+}
+
+export interface OwnerVideoSeriesFormInput {
+  youtubeUrl: string;
+  title: string;
+  creator: string;
+  creatorUrl: string;
+  category: string;
+  description: string;
+  videoCount: string;
+  thumbnailVideoId: string;
+}
+
+export const OWNER_VIDEO_SERIES_LIMITS = {
+  title: 200,
+  creator: 100,
+  creatorUrl: 300,
+  description: 2000,
+  videoCountMax: 100000,
+} as const;
+
+export function emptyOwnerVideoSeriesForm(): OwnerVideoSeriesFormInput {
+  return {
+    youtubeUrl: '',
+    title: '',
+    creator: '',
+    creatorUrl: '',
+    category: '',
+    description: '',
+    videoCount: '',
+    thumbnailVideoId: '',
+  };
+}
+
+/** Prefills the series edit form from a series row (playlist link is locked when editing). */
+export function ownerVideoSeriesFormFromSeries(
+  series: Pick<
+    CommunityVideoSeries,
+    'title' | 'creator' | 'creatorUrl' | 'category' | 'description' | 'videoCount' | 'thumbnailVideoId'
+  >,
+): OwnerVideoSeriesFormInput {
+  const count = typeof series.videoCount === 'number' && Number.isFinite(series.videoCount) && series.videoCount >= 0
+    ? Math.floor(series.videoCount)
+    : null;
+  return {
+    youtubeUrl: '',
+    title: typeof series.title === 'string' ? series.title : '',
+    creator: typeof series.creator === 'string' ? series.creator : '',
+    creatorUrl: typeof series.creatorUrl === 'string' ? series.creatorUrl : '',
+    category: isVideoCategory(series.category) ? series.category : '',
+    description: typeof series.description === 'string' ? series.description : '',
+    videoCount: count != null ? String(count) : '',
+    thumbnailVideoId: typeof series.thumbnailVideoId === 'string' ? series.thumbnailVideoId : '',
+  };
+}
+
+/**
+ * Validates and builds the admin create (POST) or edit (PATCH) body for a video series.
+ * Create requires a valid YouTube playlist URL/id and category; title/creator may be left
+ * blank for Worker oEmbed autofill. Edit requires title/creator/category and sends null for
+ * cleared optional fields.
+ */
+export function buildOwnerVideoSeriesPayload(
+  input: Partial<OwnerVideoSeriesFormInput>,
+  { mode }: { mode: 'create' | 'edit' },
+): { ok: true; payload: Record<string, unknown> } | { ok: false; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+  const payload: Record<string, unknown> = {};
+
+  const youtubeUrl = typeof input.youtubeUrl === 'string' ? input.youtubeUrl.trim() : '';
+  if (mode === 'create') {
+    if (!youtubeUrl) errors.youtubeUrl = 'YouTube playlist URL is required.';
+    else if (!parseYouTubePlaylistId(youtubeUrl)) {
+      errors.youtubeUrl = 'Enter a valid YouTube playlist link (youtube.com/playlist?list=…) or playlist ID.';
+    } else {
+      payload.youtubeUrl = youtubeUrl;
+    }
+  }
+
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  if (!title) {
+    if (mode === 'edit') errors.title = 'Title is required.';
+  } else if (/[\r\n]/.test(title)) {
+    errors.title = 'Title must be a single line.';
+  } else if ([...title].length > OWNER_VIDEO_SERIES_LIMITS.title) {
+    errors.title = `Title must be at most ${OWNER_VIDEO_SERIES_LIMITS.title} characters.`;
+  } else if (OWNER_VIDEO_FORBIDDEN.test(title)) {
+    errors.title = 'Title contains unsupported control characters.';
+  } else {
+    payload.title = title;
+  }
+
+  const creator = typeof input.creator === 'string' ? input.creator.trim() : '';
+  if (!creator) {
+    if (mode === 'edit') errors.creator = 'Creator is required.';
+  } else if (/[\r\n]/.test(creator)) {
+    errors.creator = 'Creator must be a single line.';
+  } else if ([...creator].length > OWNER_VIDEO_SERIES_LIMITS.creator) {
+    errors.creator = `Creator must be at most ${OWNER_VIDEO_SERIES_LIMITS.creator} characters.`;
+  } else if (OWNER_VIDEO_FORBIDDEN.test(creator)) {
+    errors.creator = 'Creator contains unsupported control characters.';
+  } else {
+    payload.creator = creator;
+  }
+
+  const creatorUrl = typeof input.creatorUrl === 'string' ? input.creatorUrl.trim() : '';
+  if (creatorUrl) {
+    let validUrl = false;
+    try {
+      const parsed = new URL(creatorUrl);
+      validUrl = (parsed.protocol === 'https:' || parsed.protocol === 'http:')
+        && creatorUrl.length <= OWNER_VIDEO_SERIES_LIMITS.creatorUrl;
+    } catch {
+      validUrl = false;
+    }
+    if (!validUrl) errors.creatorUrl = 'Enter a full http(s) creator link (max 300 characters).';
+    else payload.creatorUrl = creatorUrl;
+  } else if (mode === 'edit') {
+    payload.creatorUrl = null;
+  }
+
+  const description = typeof input.description === 'string'
+    ? input.description.replace(/\r\n?/g, '\n').trim()
+    : '';
+  if (OWNER_VIDEO_FORBIDDEN.test(description)) {
+    errors.description = 'Description contains unsupported control characters.';
+  } else if ([...description].length > OWNER_VIDEO_SERIES_LIMITS.description) {
+    errors.description = `Description must be at most ${OWNER_VIDEO_SERIES_LIMITS.description} characters.`;
+  } else if (description || mode === 'edit') {
+    payload.description = description;
+  }
+
+  const category = typeof input.category === 'string' ? input.category.trim() : '';
+  if (!category) errors.category = 'Category is required.';
+  else if (!isVideoCategory(category)) errors.category = 'Choose a valid category.';
+  else payload.category = category;
+
+  const countRaw = typeof input.videoCount === 'string' ? input.videoCount.trim() : '';
+  if (countRaw) {
+    if (!/^\d+$/.test(countRaw)) {
+      errors.videoCount = 'Enter a whole number of videos (0 or more).';
+    } else {
+      const count = Number(countRaw);
+      if (!Number.isSafeInteger(count) || count < 0 || count > OWNER_VIDEO_SERIES_LIMITS.videoCountMax) {
+        errors.videoCount = `Video count must be between 0 and ${OWNER_VIDEO_SERIES_LIMITS.videoCountMax}.`;
+      } else {
+        payload.videoCount = count;
+      }
+    }
+  } else if (mode === 'edit') {
+    payload.videoCount = null;
+  }
+
+  const thumbRaw = typeof input.thumbnailVideoId === 'string' ? input.thumbnailVideoId.trim() : '';
+  if (thumbRaw) {
+    const thumbId = parseYouTubeId(thumbRaw);
+    if (!thumbId) errors.thumbnailVideoId = 'Enter an 11-character YouTube video ID (or leave blank).';
+    else payload.thumbnailVideoId = thumbId;
+  } else if (mode === 'edit') {
+    payload.thumbnailVideoId = null;
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, payload };
+}
+
+function extractOwnerSeriesList(data: Record<string, unknown>): CommunityVideoSeries[] {
+  if (Array.isArray(data.series)) return parseVideoSeriesList(data.series);
+  if (Array.isArray(data.videoSeries)) return parseVideoSeriesList(data.videoSeries);
+  return [];
+}
+
+function extractOwnerSeriesItem(data: Record<string, unknown>): CommunityVideoSeries | null {
+  const raw = data.series ?? data.videoSeries ?? data.item ?? null;
+  if (Array.isArray(raw)) return null;
+  return normalizeVideoSeries(raw);
+}
+
+export async function fetchOwnerVideoSeries(
+  apiBaseUrl: string,
+  token: string,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerVideoSeriesListResponse>> {
+  const res = await ownerApiRequest<Record<string, unknown>>(
+    apiBaseUrl,
+    token,
+    'GET',
+    '/v1/admin/video-series',
+    undefined,
+    { notFoundMessage: 'Video series not found.', ...options },
+  );
+  if (!res.ok) return res;
+  const data = res.data && typeof res.data === 'object' ? res.data : {};
+  return { ok: true, data: { ok: true, series: extractOwnerSeriesList(data) } };
+}
+
+export async function createOwnerVideoSeries(
+  apiBaseUrl: string,
+  token: string,
+  payload: Record<string, unknown>,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerVideoSeriesResponse>> {
+  const res = await ownerApiRequest<Record<string, unknown>>(
+    apiBaseUrl,
+    token,
+    'POST',
+    '/v1/admin/video-series',
+    payload,
+    { notFoundMessage: 'Video series not found.', ...options },
+  );
+  if (!res.ok) return res;
+  const data = res.data && typeof res.data === 'object' ? res.data : {};
+  return { ok: true, data: { ok: true, series: extractOwnerSeriesItem(data) } };
+}
+
+export async function updateOwnerVideoSeries(
+  apiBaseUrl: string,
+  token: string,
+  id: string,
+  patch: Record<string, unknown>,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<OwnerVideoSeriesResponse>> {
+  const key = typeof id === 'string' ? id.trim() : '';
+  if (!isYouTubePlaylistId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Series id is missing or invalid.' });
+  }
+  const res = await ownerApiRequest<Record<string, unknown>>(
+    apiBaseUrl,
+    token,
+    'PATCH',
+    `/v1/admin/video-series/${encodeURIComponent(key)}`,
+    patch,
+    { notFoundMessage: 'Video series not found.', ...options },
+  );
+  if (!res.ok) return res;
+  const data = res.data && typeof res.data === 'object' ? res.data : {};
+  return { ok: true, data: { ok: true, series: extractOwnerSeriesItem(data) } };
+}
+
+export async function deleteOwnerVideoSeries(
+  apiBaseUrl: string,
+  token: string,
+  id: string,
+  options: OwnerRequestOptions = {},
+): Promise<OwnerApiResult<{ ok: true }>> {
+  const key = typeof id === 'string' ? id.trim() : '';
+  if (!isYouTubePlaylistId(key)) {
+    return Promise.resolve({ ok: false, status: 0, error: 'invalid_id', message: 'Series id is missing or invalid.' });
+  }
+  return ownerApiRequest<{ ok: true }>(
+    apiBaseUrl,
+    token,
+    'DELETE',
+    `/v1/admin/video-series/${encodeURIComponent(key)}`,
+    undefined,
+    { notFoundMessage: 'Video series not found.', ...options },
   );
 }

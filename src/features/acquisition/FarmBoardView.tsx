@@ -10,6 +10,10 @@ import { Check, Printer, Search, X, Copy } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
 import { InfoTip } from '../../components/InfoTip';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import type { BuildGuide } from '../../lib/guide';
 import {
   type AcquisitionSourceCounts,
@@ -124,6 +128,29 @@ export function FarmBoardView({
   };
 
   const visibleRoutes = routes.filter((route) => route.tasks.some((task) => filteredIds.has(task.id)));
+  const menu = useContextMenu();
+  const routeCtx = useContextMenuDelegation(menu, (target, container) => {
+    if (target.closest('.acq-task')) return null;
+    if (target.closest('input,textarea,select,label')) return null;
+    const card = target.closest<HTMLElement>('[data-acq-route-card]');
+    if (!card || !container.contains(card)) return null;
+    const route = routes.find((item) => item.id === card.dataset.acqRouteCard);
+    if (!route) return null;
+    const missing = route.tasks.filter((task) => !doneSet.has(task.id));
+    return {
+      label: `Route actions: ${route.label}`,
+      anchor: card,
+      items: [
+        menuItem('route-mark-done', 'Mark route done', () => onRouteBulk(route, true), { disabled: route.missingCount === 0 }),
+        menuItem('route-clear', 'Clear route', () => onRouteBulk(route, false), { disabled: route.doneCount === 0 }),
+        menuSeparator('route-sep-1'),
+        menuItem('route-copy-name', 'Copy route name', () => { void copyTextToClipboard(route.label); }),
+        menuItem('route-copy-missing', 'Copy missing items in route', () => {
+          void copyTextToClipboard(missing.map((task) => task.title).join('\n'));
+        }, { disabled: missing.length === 0 }),
+      ],
+    };
+  });
 
   return (
     <div className="acq-farm">
@@ -146,7 +173,7 @@ export function FarmBoardView({
           <div className="acq-summary-title">
             <strong>Farm run board</strong>
             <span className="acq-chip acq-chip-gold">{missingCount} missing · {routesWithMissing.length} routes</span>
-            <span className="acq-chip">{remainingCounts.unknown} unknown left</span>
+            {remainingCounts.unknown > 0 ? <span className="acq-chip">{remainingCounts.unknown} no-source left</span> : null}
             <InfoTip
               placement="bottom"
               label="About the farm board"
@@ -164,7 +191,7 @@ export function FarmBoardView({
             <span className="acq-chip">Snapshot {data.meta.snapshot}</span>
             <span className="acq-chip">{completePhases}/{progress.phases.length} phases done</span>
             <span className="acq-chip acq-chip-wrap">
-              Remaining: Game {remainingCounts.game} · Wiki {remainingCounts.wiki} · Game + Wiki {remainingCounts.both} · Unknown {remainingCounts.unknown}
+              Remaining: Game {remainingCounts.game} · Wiki {remainingCounts.wiki} · Game + Wiki {remainingCounts.both}{remainingCounts.unknown > 0 ? ` · No source recorded ${remainingCounts.unknown}` : ''}
             </span>
           </div>
           <div className="acq-progress-sub">
@@ -173,8 +200,12 @@ export function FarmBoardView({
             <span>Snapshot {data.meta.snapshot}</span>
             <span aria-hidden="true"> · </span>
             <span>{missingCount} left</span>
-            <span aria-hidden="true"> · </span>
-            <span>{sourceCounts.unknown} unknown source{sourceCounts.unknown === 1 ? '' : 's'}</span>
+            {sourceCounts.unknown > 0 ? (
+              <>
+                <span aria-hidden="true"> · </span>
+                <span>{sourceCounts.unknown} no-source</span>
+              </>
+            ) : null}
           </div>
         </div>
         <div className="acq-summary-actions">
@@ -384,7 +415,7 @@ export function FarmBoardView({
               ) : null}
             </div>
           ) : (
-            <div className="acq-board-grid">
+            <div className="acq-board-grid" {...routeCtx}>
               {visibleRoutes.map((route) => {
                 const routeFiltered = route.tasks.filter((task) => filteredIds.has(task.id));
                 if (routeFiltered.length === 0) return null;
@@ -400,6 +431,7 @@ export function FarmBoardView({
                     className={`acq-route-card${route.isUnknown ? ' is-unknown' : ''}${route.complete ? ' is-complete' : ''}`}
                     data-acq-route-card={route.id}
                     data-bucket-card={route.id}
+                    tabIndex={0}
                     aria-labelledby={headingId}
                   >
                     <header className="acq-route-card-head">
@@ -458,10 +490,10 @@ export function FarmBoardView({
                     {route.isUnknown ? (
                       <div className="acq-unknown-card-bar">
                         <p className="acq-card-sub">
-                          No sources recorded — track manually. Unknown tasks stay explicit and never gain invented sources.
+                          No sources recorded — track manually. These tasks stay explicit and never gain invented sources.
                         </p>
                         <button type="button" className="acq-extra-btn" data-acq-copy-direct="unknown" onClick={() => onCopy('unknown')}>
-                          <Copy size={12} aria-hidden="true" /> Copy unknown list
+                          <Copy size={12} aria-hidden="true" /> Copy no-source list
                         </button>
                       </div>
                     ) : null}
@@ -509,6 +541,7 @@ export function FarmBoardView({
         Per-build checklist · ticks save with this build, cloud sync, share codes, backups and shared builds.
         {' '}Snapshot {data.meta.snapshot}. Farm routes group tasks by recorded source claims; task ids and ticks are unchanged.
       </p>
+      {menu.menu}
     </div>
   );
 }

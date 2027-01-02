@@ -3,6 +3,7 @@ import type { StagePresetId } from '../../lib/types';
 import { STAGE_PRESET_IDS } from '../../lib/stagePresets';
 import type { OptimizerGoalWeights } from '../../lib/sim/optimizerTypes';
 import { OPTIMIZER_MOVES } from '../../lib/sim/types';
+import type { ReplayImportancePreset } from './numbersOnePage';
 
 /* ==========================================================================
  * Remembered Numbers ticks — local-only per device, per build.
@@ -38,6 +39,8 @@ export interface NumbersTicksState {
   upgradeSelected?: string[] | null;
   /** Upgrade target key the stored selection belongs to (stale selections for other targets are ignored). */
   upgradeTargetKey?: string | null;
+  /** Remembered replay event-detail preset (`important` default; `all` shows every beat). */
+  replayPreset?: ReplayImportancePreset;
   savedAt?: number;
 }
 
@@ -127,9 +130,10 @@ export function sanitizeNumbersTicks(raw: unknown): NumbersTicksState | null {
     if (raw.upgradeTargetKey === null) out.upgradeTargetKey = null;
     else if (typeof raw.upgradeTargetKey === 'string') out.upgradeTargetKey = raw.upgradeTargetKey.trim().slice(0, 160) || null;
   }
+  if (raw.replayPreset === 'important' || raw.replayPreset === 'all') out.replayPreset = raw.replayPreset;
   if (typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt)) out.savedAt = Math.round(raw.savedAt);
   const hasData = out.goals !== undefined || out.moves !== undefined || out.stageId !== undefined
-    || out.upgradeSelected !== undefined;
+    || out.upgradeSelected !== undefined || out.replayPreset !== undefined;
   return hasData ? out : null;
 }
 
@@ -175,7 +179,7 @@ export function saveNumbersTicks(
   return clean;
 }
 
-export type NumbersTicksClearableField = 'goals' | 'moves' | 'stageId' | 'upgradeSelected' | 'upgradeTargetKey';
+export type NumbersTicksClearableField = 'goals' | 'moves' | 'stageId' | 'upgradeSelected' | 'upgradeTargetKey' | 'replayPreset';
 
 /** Remove specific remembered fields for one build (e.g. Optimize Reset config clears weights/moves/cap). */
 export function clearNumbersTicksFields(
@@ -226,6 +230,7 @@ export function countRememberedTicks(state: NumbersTicksState | null | undefined
   if (state.moves) count += Object.values(state.moves).filter(Boolean).length;
   if (state.stageId) count += 1;
   if (Array.isArray(state.upgradeSelected)) count += state.upgradeSelected.length;
+  if (state.replayPreset) count += 1;
   return count;
 }
 

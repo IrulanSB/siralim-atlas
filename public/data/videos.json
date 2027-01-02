@@ -324,5 +324,19 @@
       "addedAt": 1798812397409,
       "updatedAt": 1798812397409
     }
+  ],
+  "series": [
+    {
+      "id": "PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ",
+      "title": "Siralim Ultimate (from Realm Depth 415 onwards)",
+      "creator": "Sisyphus Reborn",
+      "creatorUrl": "https://www.youtube.com/@aiqtidar",
+      "category": "runs",
+      "description": "",
+      "videoCount": 663,
+      "thumbnailVideoId": "zp7FOENlm0g",
+      "createdAt": "2027-01-02T00:00:00.000Z",
+      "updatedAt": "2027-01-02T00:00:00.000Z"
+    }
   ]
 }

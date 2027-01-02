@@ -3,9 +3,11 @@ import { AlertTriangle, Check, RefreshCw, Save } from 'lucide-react';
 import { BUILDS_SNAPSHOT_LIMIT } from '../../lib/buildsIdb';
 import type { SaveIndicatorKind, SaveIndicatorState } from '../../lib/saveStatus';
 import { useBuilds } from '../../lib/store';
+import { useContextMenu, useContextMenuTrigger, menuItem, menuSeparator } from '../../components/ContextMenu';
 import { useCloudSync } from '../account/CloudSyncProvider';
 import {
-  describeCloudStatus, formatResetsAt, type CloudStatusLine, type CloudStatusLineInput,
+  copyTextToClipboard, describeCloudStatus, formatResetsAt, pendingAutoBackupTimingLabel,
+  type CloudStatusLine, type CloudStatusLineInput,
 } from '../account/accountHelpers';
 import { readExportReminder, type ExportReminder } from './settingsDataTools';
 import { formatDateTime, getLocalStorageSafe, pluralize } from './settingsUtils';
@@ -35,6 +37,8 @@ export interface SaveStatusPanelInput {
   snapshotLimit?: number;
   exportReminder: ExportReminder;
   cloud: CloudStatusLineInput;
+  /** Honest warning when cloud sync anchors/state could not be persisted locally. */
+  cloudSaveWarning?: string | null;
   now?: number;
 }
 
@@ -44,6 +48,12 @@ function compactCloudLabel(status: CloudStatusLine, input: CloudStatusLineInput,
     && (input.pause.kind === 'quota' || (input.pause.until ?? 0) > now || input.pause.until === null);
   const globalPaused = input.global?.paused === true;
   if (status.label === 'Paused' && resets && (pauseActive || globalPaused)) return `Paused until ${resets}`;
+  // Scheduled (not yet uploaded) local edits show the automatic timing instead of a manual hint.
+  if (!input.syncing && !input.lastError && input.outboxPending === 0 && (input.pendingChanges ?? 0) > 0) {
+    if (input.dirtySince || input.lastEditAt) {
+      return `${input.pendingChanges} pending — ${pendingAutoBackupTimingLabel(input.dirtySince, input.lastEditAt, now)}`;
+    }
+  }
   return status.label;
 }
 
@@ -60,6 +70,12 @@ export function buildSaveStatusPanelModel(input: SaveStatusPanelInput): SaveStat
     ? (input.exportReminder.overdue ? 'Overdue — export a backup' : formatDateTime(input.exportReminder.lastExport))
     : 'Never — export a backup';
   const cloud = describeCloudStatus(input.cloud);
+  let cloudValue = compactCloudLabel(cloud, input.cloud, now);
+  let cloudTone = cloud.tone;
+  if (input.cloudSaveWarning) {
+    cloudValue = `${cloudValue} · state not saved`;
+    if (cloudTone === 'ok' || cloudTone === 'idle') cloudTone = 'warn';
+  }
   return {
     kind: indicator.kind,
     label: indicator.label,
@@ -88,8 +104,8 @@ export function buildSaveStatusPanelModel(input: SaveStatusPanelInput): SaveStat
       {
         id: 'cloud',
         label: 'Cloud backup',
-        value: compactCloudLabel(cloud, input.cloud, now),
-        tone: cloud.tone,
+        value: cloudValue,
+        tone: cloudTone,
       },
     ],
   };
@@ -118,8 +134,40 @@ export interface SaveStatusPanelProps {
   onOpenStorageHealth: () => void;
 }
 
+function SaveStatusRow({ model, row, menuApi }: {
+  model: SaveStatusPanelModel;
+  row: SaveStatusRowModel;
+  menuApi: ReturnType<typeof useContextMenu>;
+}) {
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('copy-status', 'Copy status', () => {
+      void copyTextToClipboard(`${model.label}: ${model.detail}`);
+    }),
+    menuItem('copy-row', 'Copy row', () => {
+      void copyTextToClipboard(`${row.label}: ${row.value}`);
+    }),
+    menuSeparator(),
+    menuItem('copy-cloud-status', 'Copy cloud status', () => {
+      const cloudRow = model.rows.find((item) => item.id === 'cloud');
+      void copyTextToClipboard(`${model.label}: ${model.detail}${cloudRow ? ` · ${cloudRow.label}: ${cloudRow.value}` : ''}`);
+    }),
+  ]);
+  return (
+    <div
+      className={`save-status-row is-${row.tone}`}
+      data-save-status-row={row.id}
+      tabIndex={0}
+      {...trigger}
+    >
+      <span className="save-status-row-label">{row.label}</span>
+      <span className="save-status-row-value">{row.value}</span>
+    </div>
+  );
+}
+
 /** Compact status panel: state header, five scannable rows and the Storage Health link button. */
 export function SaveStatusPanel({ model, onOpenStorageHealth }: SaveStatusPanelProps) {
+  const menu = useContextMenu();
   return (
     <div className="save-status-panel" data-save-status-state={model.kind}>
       <div className={`save-status-head is-${model.tone}`} role="status">
@@ -131,10 +179,7 @@ export function SaveStatusPanel({ model, onOpenStorageHealth }: SaveStatusPanelP
       </div>
       <div className="save-status-rows">
         {model.rows.map((row) => (
-          <div key={row.id} className={`save-status-row is-${row.tone}`} data-save-status-row={row.id}>
-            <span className="save-status-row-label">{row.label}</span>
-            <span className="save-status-row-value">{row.value}</span>
-          </div>
+          <SaveStatusRow key={row.id} model={model} row={row} menuApi={menu} />
         ))}
       </div>
       <div className="save-status-foot">
@@ -147,6 +192,7 @@ export function SaveStatusPanel({ model, onOpenStorageHealth }: SaveStatusPanelP
           Open Storage Health →
         </button>
       </div>
+      {menu.menu}
     </div>
   );
 }
@@ -226,12 +272,17 @@ export function SaveStatusPopoverLive({
       lastSyncedAt: cloud.syncState.lastSyncedAt,
       outboxPending: cloud.outboxPending,
       pendingChanges: cloud.pending.pendingCount,
+      dirtySince: cloud.syncState.dirtySince,
+      lastEditAt: cloud.syncState.lastEditAt,
+      notBackedUp: cloud.notBackedUpCount,
+      guardedDeletes: cloud.pending.guardedDeleteIds.length,
       pause: cloud.syncState.pause,
       global: cloud.global,
       lastError: cloud.lastError,
       daily: cloud.daily,
       now,
     },
+    cloudSaveWarning: cloud.saveStateWarning,
     now,
   });
 

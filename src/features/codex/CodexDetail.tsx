@@ -10,12 +10,14 @@ import {
   Gem, Info, MapPin, Medal, ScrollText, SearchX, Sparkles, Star, X,
 } from 'lucide-react';
 import { CodexGameIcon } from './CodexBits';
-import { SourceList } from '../../components/SourceCard';
 import { CreatureSprite } from '../../components/ui';
 import { getClaims, useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import { classColor, formatNumber } from '../../lib/format';
-import { formatSourceRegistry, neutralizeWording } from '../../lib/sourceLabels';
+import { neutralizeWording } from '../../lib/sourceLabels';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
+} from '../../components/ContextMenu';
 import {
   codexCategoryHref, glossaryCategoryLabel, glossaryRelated, glossarySourceTone, matchGlossaryEntries,
   resolveGlossaryEntry, type GlossaryEntry,
@@ -30,9 +32,9 @@ import {
   renderCodexStatusText,
 } from './CodexBits';
 import {
-  artifactGroupLabel, artifactModGroup, artifactSlotLabel, classStatAverages, hashHue, isDuplicateEffectText,
-  normalizeCodexClaims, orderedSpecPerks, perkFullCost, perkRankLabel, specStamp, tierLabel, traitOwnerInfo,
-  type DetailRef,
+  artifactGroupLabel, artifactModGroup, artifactSlotLabel, classStatAverages, hashHue, isDocumentedClaim,
+  isDuplicateEffectText, normalizeCodexClaims, orderedSpecPerks, perkFullCost, perkRankLabel, specStamp, tierLabel,
+  traitOwnerInfo, type DetailRef,
 } from './codexUtils';
 import {
   MATERIAL_ACQUISITION_LABELS, SCENARIO_POLICY_NOTES, SCENARIO_POLICY_TONES, SCENARIO_CATEGORY_TONES,
@@ -43,7 +45,6 @@ import {
 import { entryShareUrl } from './codexUrl';
 import { gemPropertyDescription } from '../../data/propertyDescriptions';
 import { referenceEntryById, type ReferenceEntry, type ReferenceRelated } from '../../lib/referenceEntries';
-import { resolveClaimEvidenceUrl } from '../../lib/wikiLinks';
 import type { FormulaEntry } from '../../data/formulas';
 import {
   formulaByDetailId, formulaEntryId, formulaGroupFor, formulaReferenceKindLabel, formulaReferenceLink,
@@ -74,15 +75,6 @@ interface CodexDetailProps {
   onNext: () => void;
   onFollow: (ref: DetailRef) => void;
   onToggleFavorite: (ref: DetailRef) => void;
-}
-
-function codexBuildLabel(data: AppData): string {
-  const entries = formatSourceRegistry(data.meta.sourceRegistry ?? data.rules.sourceRegistry ?? []);
-  const game = entries.find((entry) => entry.tone === 'game');
-  if (game?.label) return game.label;
-  return data.meta.steamBuildId
-    ? `Installed 2.0 game files — build ${data.meta.steamBuildId}`
-    : 'Installed 2.0 game files';
 }
 
 function identityItems(items: Array<{ key: string; label: string; value: ReactNode } | null | undefined | false>): ReactNode {
@@ -141,6 +133,18 @@ export function CodexDetail({
     if (detail) onToggleFavorite(detail);
   };
 
+  const detailMenu = useContextMenu();
+  const detailTrigger = useContextMenuTrigger(detailMenu, () => {
+    if (!detail || !resolved) return [];
+    const href = typeof window !== 'undefined' ? window.location.href : 'https://siralim-atlas.local/#/codex';
+    return [
+      menuItem('toggle-favorite', favorited ? 'Remove from favorites' : 'Add to favorites', handleFavorite),
+      menuSeparator('copy'),
+      menuItem('copy-name', 'Copy name', () => { void copyToClipboard(resolved.title); }),
+      menuItem('copy-link', 'Copy link', () => { void copyToClipboard(entryShareUrl(href, detail)); }),
+    ];
+  });
+
   const scenarioDef = detail?.tab === 'scenarios' ? index.scenarioById.get(detail.id) : undefined;
   const scenarioSimulatable = scenarioDef ? isScenarioSimulatable(scenarioDef) : false;
   const simulateHref = scenarioDef && scenarioSimulatable
@@ -168,7 +172,7 @@ export function CodexDetail({
         <header className="modal-head codex-drawer-head">
           <div className="modal-title-wrap">
             <span className="obs-kicker codex-drawer-kicker">Entry not found</span>
-            <h2 id="codex-rail-title" className="modal-title">This entry isn&rsquo;t in the snapshot</h2>
+            <h2 id="codex-rail-title" className="modal-title">This entry isn&rsquo;t in the Codex</h2>
             <div className="codex-drawer-ident">
               <span className="codex-ident-item">
                 <span className="codex-ident-k">Entry id</span>
@@ -193,7 +197,7 @@ export function CodexDetail({
           <span className="codex-rail-placeholder-icon" aria-hidden="true"><SearchX size={20} /></span>
           <h3>No entry matches this ID</h3>
           <p>
-            Not in the 2.0 snapshot: <code>{detail.id}</code>.
+            No entry matches this ID: <code>{detail.id}</code>.
           </p>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
             <X size={13} aria-hidden="true" /> Clear selection
@@ -210,7 +214,12 @@ export function CodexDetail({
       aria-label={`Entry details: ${resolved.title}`}
       data-entry-tab={detail.tab}
       data-entry-id={detail.id}
+      onContextMenu={detailTrigger.onContextMenu}
+      onKeyDown={detailTrigger.onKeyDown}
+      onPointerDown={detailTrigger.onPointerDown}
+      onClickCapture={detailTrigger.onClickCapture}
     >
+      {detailMenu.menu}
       <header className="modal-head codex-drawer-head">
         <div className="modal-title-wrap">
           <span className="obs-kicker codex-drawer-kicker">{resolved.subtitle}</span>
@@ -315,7 +324,8 @@ export function CodexDetail({
 /* ------------------------------------------------------------------ */
 
 function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFollow: FollowFn): ResolvedDetail | null {
-  const buildLabel = codexBuildLabel(data);
+  /* Internal build provenance stays private; public detail sheets never print a build stamp. */
+  const buildLabel = '';
   switch (ref.tab) {
     case 'creatures': {
       const item = index.creatureById.get(ref.id);
@@ -545,7 +555,7 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
         ) : (
           <p className="codex-nostat">
             <Info size={15} aria-hidden="true" />
-            Base stats are not documented for this creature in the 2.0 snapshot.
+            Base stats are not documented for this creature.
           </p>
         )}
       </section>
@@ -580,7 +590,7 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
             </div>
             <p className="codex-traitbox-note">
               {c.traitName
-                ? 'The full trait text is not documented in this snapshot.'
+                ? 'The full trait text is not documented.'
                 : 'No innate trait is documented for this creature.'}
             </p>
           </div>
@@ -637,7 +647,7 @@ function buildTrait(t: Trait, data: AppData, index: DataIndexes, onFollow: Follo
   const moreMeta = [
     hasTags ? 'Mechanics tags' : null,
     mechanics.length > 0 ? `${mechanics.length} generic method${mechanics.length === 1 ? '' : 's'}` : null,
-    normalized.hasGameEvidence ? 'Build info' : null,
+
   ].filter(Boolean).join(' · ');
   const hasMore = hasTags || mechanics.length > 0 || (normalized.hasGameEvidence && !!buildLabel);
 
@@ -840,11 +850,6 @@ function buildArtifact(m: ArtifactMod, data: AppData, buildLabel: string, onFoll
             <Info size={14} aria-hidden="true" />
             <span>{slotExplanation}</span>
           </p>
-          <div className="codex-detail-links">
-            <Link to="/codex?tab=data" className="btn btn-secondary btn-sm">
-              Artifact rules on Data <ArrowUpRight size={13} aria-hidden="true" />
-            </Link>
-          </div>
         </section>
       )}
 
@@ -876,7 +881,9 @@ function buildGem(g: GemProp, buildLabel: string, onFollow: FollowFn): ResolvedD
     { key: 'material', label: 'Jewel material', value: g.materialName || 'Not documented' },
     { key: 'god', label: 'God', value: g.god || 'Not documented' },
     rollDiffers ? { key: 'roll', label: 'Base roll text', value: g.text } : null,
-    { key: 'effectSource', label: 'Effect source', value: <CodexSourceChip label={effect.source} tone={effect.source === 'Game' ? 'game' : 'unknown'} /> },
+    effect.source !== 'Unknown'
+      ? { key: 'effectSource', label: 'Effect source', value: <CodexSourceChip label={effect.source} tone={effect.source === 'Game' ? 'game' : 'wiki'} /> }
+      : null,
   ]);
   const body = (
     <div className="codex-detail" style={{ '--gem-hue': hue } as CSSProperties}>
@@ -887,13 +894,13 @@ function buildGem(g: GemProp, buildLabel: string, onFollow: FollowFn): ResolvedD
           <p className="codex-note">
             <Info size={14} aria-hidden="true" />
             <span>
-              Game text, installed 2.0. Rolls scale with Spell Gem tier.
+              Game text. Rolls scale with Spell Gem tier.
             </span>
           </p>
         ) : (
           <p className="codex-note is-warn">
             <Info size={14} aria-hidden="true" />
-            <span>No effect text documented. Source: Unknown.</span>
+            <span>No effect text documented.</span>
           </p>
         )}
       </section>
@@ -949,7 +956,7 @@ function buildRelic(r: Relic, data: AppData, buildLabel: string, onFollow: Follo
         ) : (
           <p className="codex-note">
             <Info size={14} aria-hidden="true" />
-            <span>Rank effects are not documented for this relic in this snapshot.</span>
+            <span>Rank effects are not documented for this relic.</span>
           </p>
         )}
       </section>
@@ -1184,13 +1191,15 @@ function buildIngredient(m: Material, data: AppData, index: DataIndexes, onFollo
   const traitByName = new Map(data.traits.map((trait) => [trait.name, trait]));
   const acquisition = materialAcquisition(m);
   const sourceTone = materialSourceTone(m);
-  const sourceClaimCount = m.acquisition.filter((claim) => claim.kind !== 'traitSlot').length;
+  const sourceClaimCount = m.acquisition.filter((claim) => claim.kind !== 'traitSlot' && isDocumentedClaim(claim)).length;
   const identity = identityItems([
     { key: 'acquisition', label: 'Acquisition', value: MATERIAL_ACQUISITION_LABELS[acquisition] },
-    { key: 'source', label: 'Source', value: <CodexSourceChip label={sourceLabelForTone(sourceTone)} tone={sourceTone} /> },
+    sourceTone !== 'unknown'
+      ? { key: 'source', label: 'Source', value: <CodexSourceChip label={sourceLabelForTone(sourceTone)} tone={sourceTone} /> }
+      : null,
     { key: 'traits', label: 'Granted traits', value: formatNumber(m.traits.length) },
     { key: 'owners', label: 'Creature owners', value: formatNumber(m.owners.length) },
-    { key: 'claims', label: 'Source claims', value: `${formatNumber(sourceClaimCount)} recorded` },
+    sourceClaimCount > 0 ? { key: 'claims', label: 'Source claims', value: `${formatNumber(sourceClaimCount)} recorded` } : null,
   ]);
   const body = (
     <div className="codex-detail">
@@ -1358,23 +1367,6 @@ function buildScenario(s: ScenarioDef, index: DataIndexes, onFollow: FollowFn, b
   const categoryTone = SCENARIO_CATEGORY_TONES[s.category] ?? '';
   const policyTone = SCENARIO_POLICY_TONES[s.statsPolicy] ?? '';
   const sourceTone = scenarioSourceTone(s);
-  const claims: SourceClaim[] = (s.provenance ?? []).map((claim) => {
-    const evidenceUrl = resolveClaimEvidenceUrl({
-      kind: claim.kind,
-      label: claim.label,
-      detail: claim.detail,
-      evidenceUrl: claim.sourceUrl,
-    });
-    return {
-      kind: claim.kind,
-      label: neutralizeWording(claim.label),
-      detail: claim.detail ? neutralizeWording(claim.detail) : undefined,
-      evidence: claim.evidence,
-      confidence: claim.confidence as SourceClaim['confidence'],
-      ...(evidenceUrl ? { evidenceUrl } : {}),
-    };
-  });
-  const normalized = normalizeCodexClaims(claims);
   const hasText = (value: string | null | undefined): value is string => !!value && value.trim().length > 0;
   const tags = s.tags ?? [];
   const waves = s.waves ?? [];
@@ -1512,30 +1504,7 @@ function buildScenario(s: ScenarioDef, index: DataIndexes, onFollow: FollowFn, b
         </Disclosure>
       )}
 
-      <Disclosure
-        className="codex-scenario-sources"
-        title="Provenance & sources"
-        meta={normalized.claims.length > 0 ? `${normalized.claims.length} claim${normalized.claims.length === 1 ? '' : 's'}` : 'No claims recorded'}
-      >
-        <div className="codex-more-body">
-          {normalized.claims.length > 0 ? (
-            <SourceList claims={normalized.claims} nativeTitle={false} />
-          ) : (
-            <p className="codex-note">
-              <Info size={14} aria-hidden="true" />
-              <span>No provenance claims are documented for this scenario.</span>
-            </p>
-          )}
-          {normalized.hasGameEvidence && buildLabel ? <CodexBuildNote label={buildLabel} /> : null}
-        </div>
-      </Disclosure>
-
       <RecordLine id={s.id} />
-
-      <details className="codex-raw-json">
-        <summary>Raw record JSON</summary>
-        <pre>{JSON.stringify(s, null, 2)}</pre>
-      </details>
     </div>
   );
   return {
@@ -1652,7 +1621,9 @@ function buildTerm(entry: GlossaryEntry, onFollow: FollowFn): ResolvedDetail {
     { key: 'category', label: 'Category', value: categoryLabel },
     { key: 'kind', label: 'Type', value: entry.kind },
     entry.duration ? { key: 'duration', label: 'Duration', value: entry.duration } : null,
-    { key: 'source', label: 'Source', value: <CodexSourceChip label={entry.source} tone={tone} /> },
+    tone !== 'unknown'
+      ? { key: 'source', label: 'Source', value: <CodexSourceChip label={entry.source} tone={tone} /> }
+      : null,
   ]);
   const body = (
     <div className="codex-detail codex-term-detail">
@@ -1791,7 +1762,9 @@ function buildReference(
     .filter((item): item is { rel: ReferenceRelated; ref: DetailRef } => item.ref != null);
   const identity = identityItems([
     { key: 'table', label: 'Table', value: entry.sectionLabel },
-    { key: 'source', label: 'Source', value: <CodexSourceChip label={entry.source} tone={entry.tone} /> },
+    entry.tone !== 'unknown'
+      ? { key: 'source', label: 'Source', value: <CodexSourceChip label={entry.source} tone={entry.tone} /> }
+      : null,
     { key: 'id', label: 'Entry id', value: <code>{entry.id}</code> },
   ]);
   const hasText = entry.text.trim().length > 0;
@@ -1861,7 +1834,7 @@ function buildReference(
         ) : (
           <p className="codex-note">
             <Info size={14} aria-hidden="true" />
-            <span>No wiki page recorded. Source: {entry.source}.</span>
+            <span>No wiki page recorded.</span>
           </p>
         )}
       </section>

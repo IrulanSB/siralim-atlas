@@ -621,14 +621,28 @@ describe('cloudSync pull, push, conflicts, pause and explicit version/trash muta
     expect((await runCloudSync(host)).pushed).toBe(1);
     expect(fake.mutations()[1]).toMatchObject({ op: 'put', buildId: ID_A, baseVersion: 1 });
     expect(host.state.builds[ID_A]).toMatchObject({ version: 2, hash: hashBuild(edited) });
+    // Empty local library: auto-delete is guarded (never mass-delete cloud builds).
     host.builds = [];
-    expect(derivePendingChanges(host.state, host.builds).deleteIds).toEqual([ID_A]);
+    const emptyPending = derivePendingChanges(host.state, host.builds);
+    expect(emptyPending.deleteIds).toEqual([]);
+    expect(emptyPending.guardedDeleteIds).toEqual([ID_A]);
+    const guardedRun = await runCloudSync(host);
+    expect(guardedRun).toMatchObject({ status: 'ok', deleted: 0, blockedDeletes: 1 });
+    expect(fake.items.get(ID_A)?.deletedAt).toBeNull();
+    expect(host.state.builds[ID_A]).toMatchObject({ version: 2, deleted: false });
+    // With another build still present locally, a single delete syncs normally.
+    const keepB = makeBuild(ID_B, 'Keep B');
+    host.builds = [cloneBuild(edited), cloneBuild(keepB)];
+    expect((await runCloudSync(host)).pushed).toBe(1);
+    host.builds = [cloneBuild(keepB)];
+    expect(derivePendingChanges(host.state, host.builds)).toMatchObject({ deleteIds: [ID_A], guardedDeleteIds: [] });
     expect((await runCloudSync(host)).deleted).toBe(1);
-    expect(fake.mutations()[2]).toMatchObject({ op: 'delete', buildId: ID_A, baseVersion: 2 });
+    expect(fake.mutations().some((m) => m.op === 'delete' && m.buildId === ID_A)).toBe(true);
     expect(fake.items.get(ID_A)?.deletedAt).not.toBeNull();
-    expect(host.state.builds[ID_A]).toMatchObject({ version: 3, deleted: true, hash: '' });
+    expect(host.state.builds[ID_A]).toMatchObject({ deleted: true, hash: '' });
+    const countAfterDelete = fake.mutations().length;
     await runCloudSync(host);
-    expect(fake.mutations()).toHaveLength(3);
+    expect(fake.mutations()).toHaveLength(countAfterDelete);
 
     // 401 session invalid.
     const unauthFake = makeFakeApi();
@@ -691,9 +705,9 @@ describe('cloudSync pull, push, conflicts, pause and explicit version/trash muta
 
     // Delete of a cloud build missing on the server (404) clears the stale sync entry.
     const goneFake = makeFakeApi();
-    const goneHost = makeHost(goneFake.api, enabledState(), [cloneBuild(makeBuild(ID_B, 'B'))]);
+    const goneHost = makeHost(goneFake.api, enabledState(), [cloneBuild(makeBuild(ID_B, 'B')), cloneBuild(makeBuild(ID_C, 'C'))]);
     await runCloudSync(goneHost);
-    goneHost.builds = [];
+    goneHost.builds = [cloneBuild(makeBuild(ID_C, 'C'))];
     goneFake.items.delete(ID_B);
     expect((await runCloudSync(goneHost)).status).toBe('ok');
     expect(goneHost.state.builds[ID_B]).toBeUndefined();
@@ -732,7 +746,7 @@ describe('cloudSync pull, push, conflicts, pause and explicit version/trash muta
     expect(expiredRun.mutationResults[expired.entry.clientMutationId]).toMatchObject({ status: 410, ok: false, error: 'version_expired' });
 
     // Delete → trash; restore fromTrash applies the payload locally; purge succeeds.
-    versionHost.builds = [];
+    versionHost.builds = [cloneBuild(keepB)];
     await runCloudSync(versionHost);
     expect(versionHost.state.builds[ID_A]).toMatchObject({ version: 5, deleted: true });
     const trashItem = versionFake.items.get(ID_A)!;
@@ -743,7 +757,7 @@ describe('cloudSync pull, push, conflicts, pause and explicit version/trash muta
     expect(trashRun.mutationResults[trashRestore.entry.clientMutationId]).toMatchObject({ status: 200, ok: true, restoredFrom: { fromTrash: true } });
     expect(versionHost.builds[0].id).toBe(ID_A);
     expect(versionHost.state.builds[ID_A]).toMatchObject({ version: 6, deleted: false });
-    versionHost.builds = [];
+    versionHost.builds = [cloneBuild(keepB)];
     await runCloudSync(versionHost);
     const purge = enqueueExplicitMutation(versionHost.state, { op: 'purge', buildId: ID_A, title: 'Version One' }, T0);
     versionHost.state = purge.state;

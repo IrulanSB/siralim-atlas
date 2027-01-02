@@ -209,6 +209,8 @@ export function SaveChip() {
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
+      // A context menu opened from a row owns Esc/Tab/arrow keys until it closes.
+      if (typeof document !== 'undefined' && document.querySelector('.ctx-menu')) return;
       const topDialog = getTopmostModalDialog();
       if (topDialog && topDialog !== popRef.current) return;
       if (handleSavePopoverKeyDown(event, {
@@ -225,7 +227,9 @@ export function SaveChip() {
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event: PointerEvent) => {
-      if (isSavePopoverOutsidePointer(event.target as Node | null, chipRef.current, popRef.current)) {
+      const target = event.target as Node | null;
+      if (target instanceof Element && target.closest('.ctx-menu')) return;
+      if (isSavePopoverOutsidePointer(target, chipRef.current, popRef.current)) {
         setOpen(false);
       }
     };

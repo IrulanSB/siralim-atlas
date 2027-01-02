@@ -8,6 +8,10 @@ import {
 } from '../../lib/riddleSolver';
 import { sourceLabel, sourceTone } from '../../lib/sourceLabels';
 import { InfoTip } from '../../components/InfoTip';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import { Kbd } from '../../components/obsidian';
 import { Modal } from '../../components/ui';
 import './riddleSolverModal.css';
@@ -55,6 +59,7 @@ function RiddleRow({
   onActivate: () => void;
   onNavigate: () => void;
 }) {
+  const copyValue = `${row.entityName} — ${row.factLabel}: ${row.answer}`;
   return (
     <Link
       id={id}
@@ -62,6 +67,10 @@ function RiddleRow({
       role="option"
       aria-selected={active}
       className={`riddle-row${active ? ' is-active' : ''}`}
+      data-riddle-href={row.href}
+      data-riddle-copy={copyValue}
+      data-riddle-answer={row.answer}
+      data-riddle-entity={row.entityName}
       onMouseMove={onActivate}
       onFocus={onActivate}
       onClick={onNavigate}
@@ -90,6 +99,12 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
   const rawId = useId();
   const idBase = rawId.replace(/[^a-zA-Z0-9_-]/g, '') || 'riddle';
   const listId = `${idBase}-list`;
+  const menu = useContextMenu();
+  const clearInput = () => {
+    setQuery('');
+    setActive(0);
+    inputRef.current?.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -155,6 +170,66 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
     return `Closest matches for “${q}”`;
   };
 
+  const ctx = useContextMenuDelegation(menu, (target) => {
+    if (target.closest('input,textarea,select,label')) return null;
+    const example = target.closest<HTMLElement>('.riddle-example');
+    if (example) {
+      const text = example.textContent?.trim() ?? '';
+      if (!text) return null;
+      return {
+        label: 'Example actions',
+        anchor: example,
+        items: [
+          menuItem('riddle-example-use', 'Use this example', () => fillExample(text)),
+          menuItem('riddle-example-copy', 'Copy example', () => { void copyTextToClipboard(text); }),
+        ],
+      };
+    }
+    const row = target.closest<HTMLElement>('.riddle-row, .riddle-answer-card');
+    if (row) {
+      const href = row.dataset.riddleHref ?? '';
+      const copyValue = row.dataset.riddleCopy ?? '';
+      const answer = row.dataset.riddleAnswer ?? '';
+      const entity = row.dataset.riddleEntity ?? '';
+      const riddleText = (result.raw || query || '').trim();
+      const items: ContextMenuEntry[] = [];
+      if (href) {
+        items.push(menuItem('riddle-open-codex', 'Open in Codex', () => {
+          onClose();
+          navigate(href);
+        }));
+      }
+      if (answer) items.push(menuItem('riddle-copy-answer', 'Copy answer', () => { void copyTextToClipboard(copyValue || answer); }));
+      if (entity) items.push(menuItem('riddle-copy-entity', 'Copy entity name', () => { void copyTextToClipboard(entity); }));
+      if (riddleText) items.push(menuItem('riddle-copy-text', 'Copy riddle text', () => { void copyTextToClipboard(riddleText); }));
+      if (query) {
+        items.push(menuSeparator('riddle-sep'));
+        items.push(menuItem('riddle-clear', 'Clear input', clearInput));
+      }
+      if (items.length === 0) return null;
+      return { label: entity ? `Answer actions: ${entity}` : 'Riddle actions', anchor: row, items };
+    }
+    const region = target.closest<HTMLElement>('.riddle-detected, .riddle-answer, .riddle-results, .riddle-notice, .riddle-empty, .riddle-hint');
+    if (region) {
+      const riddleText = (result.raw || query || '').trim();
+      const items: ContextMenuEntry[] = [];
+      const answer = result.answer;
+      if (answer) {
+        items.push(menuItem('riddle-region-copy-answer', 'Copy answer', () => {
+          void copyTextToClipboard(`${answer.entityName} — ${answer.factLabel}: ${answer.answer}`);
+        }));
+      }
+      if (riddleText) items.push(menuItem('riddle-region-copy-text', 'Copy riddle text', () => { void copyTextToClipboard(riddleText); }));
+      if (query) {
+        if (items.length > 0) items.push(menuSeparator('riddle-region-sep'));
+        items.push(menuItem('riddle-region-clear', 'Clear input', clearInput));
+      }
+      if (items.length === 0) return null;
+      return { label: 'Riddle actions', anchor: region, items };
+    }
+    return null;
+  });
+
   const renderKeywordList = (res: RiddleSolveResult, kind: 'keyword' | 'related') => {
     const kw = kind === 'related' ? res.related : res.keyword;
     if (!kw || kw.rows.length === 0) return null;
@@ -218,6 +293,7 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
         </div>
       )}
     >
+      <div className="riddle-content" {...ctx}>
       <div className="riddle-search">
         <Search size={14} aria-hidden="true" />
         <input
@@ -244,7 +320,7 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
             type="button"
             className="riddle-clear"
             aria-label="Clear input"
-            onClick={() => { setQuery(''); setActive(0); inputRef.current?.focus({ preventScroll: true }); }}
+            onClick={clearInput}
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -293,6 +369,10 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
                 role="option"
                 aria-selected
                 className="riddle-answer-card"
+                data-riddle-href={answer.href}
+                data-riddle-copy={`${answer.entityName} — ${answer.factLabel}: ${answer.answer}`}
+                data-riddle-answer={answer.answer}
+                data-riddle-entity={answer.entityName}
                 onClick={onClose}
               >
                 <span className="riddle-answer-main">
@@ -333,6 +413,8 @@ export function RiddleSolverModal({ open, onClose }: RiddleSolverModalProps) {
           )}
         </>
       )}
+      </div>
+      {menu.menu}
     </Modal>
   );
 }

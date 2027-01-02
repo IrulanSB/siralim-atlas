@@ -11,11 +11,14 @@ import { isBackupExcludedKey, isSlimBackupPrefKey, isAppPrefKey } from '../../li
 import { perBuildKeyOwner } from '../../lib/storageCleanup';
 import {
   DEFAULT_REPLAY_FILTERS, ENEMIES_PREVIEW_LIMIT, EVENTS_PREVIEW_LIMIT, KEY_REPLAY_KINDS, LOG_PREVIEW_LIMIT,
-  NUMBERS_SECTIONS, NUMBERS_SECTION_TARGETS, REPLAY_EVENT_CATEGORIES, SOURCES_PREVIEW_LIMIT,
-  beatPassesReplayFilters, filterReplayBeats, isKeyReplayBeat, isLogLineActiveTurn, logLineTurn,
-  nextKeyReplayBeatIndex, numbersSectionAnchor, numbersSectionForTab, numbersSectionFromAnchor,
-  numbersSectionScrollTarget, numbersTabForSection, parseReplayJumpEvent, previewList, readNumbersSectionRequest,
-  replayBeatCategory, replayClampBeatIndex, replaySeekTurnIndex, replayStepTurnIndex, type ReplayEventFilters,
+  NUMBERS_SECTIONS, NUMBERS_SECTION_TARGETS, REPLAY_IMPORTANCE_PRESETS, SOURCES_PREVIEW_LIMIT,
+  beatImportance, beatPassesReplayFilters, computeReplayImportance, countHiddenReplayBeats,
+  countHiddenRoutineBeats, filterReplayBeats, isKeyReplayBeat, isLogLineActiveTurn, logLineTurn,
+  nearestVisibleReplayIndex, nextKeyReplayBeatIndex, nextVisibleKeyReplayIndex, nextVisibleReplayIndex,
+  numbersSectionAnchor, numbersSectionForTab, numbersSectionFromAnchor, numbersSectionScrollTarget,
+  numbersTabForSection, parseReplayJumpEvent, previewList, readNumbersSectionRequest,
+  replayClampBeatIndex, replaySeekTurnIndex, replayStepTurnIndex, replayStepVisibleTurnIndex,
+  visibleTurnStartIndex, type BeatImportance, type ReplayEventFilters,
 } from './numbersOnePage';
 import {
   NUMBERS_TICKS_MAX_SELECTION, NUMBERS_TICKS_PREFIX, clearNumbersTicksFields, countRememberedTicks,
@@ -157,43 +160,83 @@ function beat(over: Partial<ReplayBeat> & { kind: ReplayBeat['kind'] }): ReplayB
   } as ReplayBeat;
 }
 
-describe('replay event-kind filters, key events and jump-to-event mapping', () => {
+describe('smart replay importance, presets, key events and jump-to-event mapping', () => {
   const beats = [
-    beat({ seq: 0, kind: 'proc', tone: 'neutral' }), // 0 trigger
-    beat({ seq: 1, kind: 'attack', tone: 'damage', isDamage: true }), // 1 key action
-    beat({ seq: 2, kind: 'statusApply', tone: 'status' }), // 2 status
-    beat({ seq: 3, kind: 'cast', tone: 'damage', isDamage: true, crit: true }), // 3 key crit cast
-    beat({ seq: 4, kind: 'heal', tone: 'heal', isHeal: true }), // 4 key heal
-    beat({ seq: 5, kind: 'other', tone: 'neutral', isDamage: true }), // 5 action (other damage)
-    beat({ seq: 6, kind: 'other', tone: 'neutral', isHeal: true }), // 6 heal (other heal)
-    beat({ seq: 7, kind: 'statusTick', tone: 'damage', approx: true }), // 7 status approx
-    beat({ seq: 8, kind: 'summon', tone: 'summon', enemyPhase: true }), // 8 key summon enemy phase
-    beat({ seq: 9, kind: 'death', tone: 'death' }), // 9 key death
+    beat({ seq: 0, kind: 'proc', tone: 'neutral' }), // 0 trigger (noise)
+    beat({ seq: 1, kind: 'attack', tone: 'damage', isDamage: true, amount: 100 }), // 1 key action (outcome)
+    beat({ seq: 2, kind: 'statusApply', tone: 'status', statusId: 'burning', targetKey: 'e1' }), // 2 status (detail)
+    beat({ seq: 3, kind: 'cast', tone: 'damage', isDamage: true, amount: 200, crit: true }), // 3 key crit cast (outcome)
+    beat({ seq: 4, kind: 'heal', tone: 'heal', isHeal: true, amount: 50 }), // 4 key heal (outcome)
+    beat({ seq: 5, kind: 'other', tone: 'neutral', isDamage: true, amount: 30 }), // 5 action (other damage outcome)
+    beat({ seq: 6, kind: 'other', tone: 'neutral', isHeal: true, amount: 20 }), // 6 heal (other heal outcome)
+    beat({ seq: 7, kind: 'statusTick', tone: 'damage', amount: 5, approx: true, targetKey: 'e1' }), // 7 status approx (detail)
+    beat({ seq: 8, kind: 'summon', tone: 'summon', enemyPhase: true }), // 8 key summon enemy phase (outcome)
+    beat({ seq: 9, kind: 'death', tone: 'death', targetKey: 'e1' }), // 9 key death (outcome)
   ];
 
-  it('maps every event kind onto a filter category and flags key events', () => {
-    expect(REPLAY_EVENT_CATEGORIES.map((c) => c.id)).toEqual(['action', 'status', 'death', 'proc', 'heal', 'summon']);
-    expect(beats.map((b) => replayBeatCategory(b))).toEqual([
-      'proc', 'action', 'status', 'action', 'heal', 'action', 'heal', 'status', 'summon', 'death',
+  it('classifies outcomes, details and noise with sensible defaults', () => {
+    expect(REPLAY_IMPORTANCE_PRESETS.map((p) => p.id)).toEqual(['important', 'all']);
+    expect(beats.map((b) => beatImportance(b))).toEqual([
+      'noise', 'outcome', 'detail', 'outcome', 'outcome', 'outcome', 'outcome', 'detail', 'outcome', 'outcome',
     ]);
-    expect(beats.map(isKeyReplayBeat)).toEqual([false, true, false, true, true, false, false, false, true, true]);
-    expect(KEY_REPLAY_KINDS).toContain('attack');
-    expect(KEY_REPLAY_KINDS).toContain('timeline');
-    // Crit/dodge flags make an otherwise non-key kind (e.g. proc) a key event.
-    expect(isKeyReplayBeat(beat({ kind: 'proc', crit: true }))).toBe(true);
-    expect(isKeyReplayBeat(beat({ kind: 'statusApply', dodge: true }))).toBe(true);
+    expect(beatImportance(beat({ kind: 'attack', amount: 0 }))).toBe('detail');
+    expect(beatImportance(beat({ kind: 'attack', dodge: true }))).toBe('detail');
+    expect(beatImportance(beat({ kind: 'cast' }))).toBe('detail');
+    expect(beatImportance(beat({ kind: 'cast', crit: true }))).toBe('outcome');
+    expect(beatImportance(beat({ kind: 'heal', amount: 0 }))).toBe('detail');
+    expect(beatImportance(beat({ kind: 'barrier', amount: 5 }))).toBe('outcome');
+    for (const kind of ['death', 'revive', 'summon', 'extraTurn', 'timeline'] as const) {
+      expect(beatImportance(beat({ kind }))).toBe('outcome');
+    }
+    expect(beatImportance(beat({ kind: 'statusTick', amount: 0 }))).toBe('noise');
+    expect(beatImportance(beat({ kind: 'statusTick' }))).toBe('noise');
+    expect(beatImportance(beat({ kind: 'statusTick', amount: 5, targetKey: 'e1' }))).toBe('detail');
+    // ≥3% max-HP tick is an outcome; just under stays detail.
+    expect(beatImportance(beat({ kind: 'statusTick', amount: 30, targetKey: 'e1' }), { targetMaxHp: 1000 })).toBe('outcome');
+    expect(beatImportance(beat({ kind: 'statusTick', amount: 29, targetKey: 'e1' }), { targetMaxHp: 1000 })).toBe('detail');
+    // Lethal tick is an outcome even when small.
+    expect(beatImportance(beat({ kind: 'statusTick', amount: 5, targetKey: 'e1', deadAfter: ['e1'], hpAfter: { e1: 0 } }))).toBe('outcome');
+    expect(beatImportance(beat({ kind: 'statusApply', statusId: 'burning' }))).toBe('detail');
+    expect(beatImportance(beat({ kind: 'statusApply', statusId: 'burning' }), { refresh: true })).toBe('noise');
+    for (const kind of ['statusExpire', 'proc', 'crit', 'dodge'] as const) {
+      expect(beatImportance(beat({ kind }))).toBe('noise');
+    }
+    expect(beatImportance(beat({ kind: 'other' }))).toBe('noise');
+    // Control-modified events always count as outcomes.
+    expect(beatImportance(beat({ kind: 'other', causalKind: 'confused' }))).toBe('outcome');
+    expect(beatImportance(beat({ kind: 'proc', event: { control: 'blind' } as never }))).toBe('outcome');
+    expect(beatImportance(beat({ kind: 'proc' }), { control: false })).toBe('noise');
   });
 
-  it('filters by kind, approx, enemy phase and key-only while preserving original seek indices', () => {
-    const all = filterReplayBeats(beats, DEFAULT_REPLAY_FILTERS);
+  it('tracks status refreshes, expiry and post-death re-applies per target', () => {
+    const sequence = [
+      beat({ seq: 0, kind: 'statusApply', statusId: 'burning', targetKey: 'e1' }), // first apply: detail
+      beat({ seq: 1, kind: 'statusApply', statusId: 'burning', targetKey: 'e1' }), // refresh: noise
+      beat({ seq: 2, kind: 'statusTick', statusId: 'burning', targetKey: 'e1', amount: 50 }), // outcome (≥3% of 1000)
+      beat({ seq: 3, kind: 'statusTick', statusId: 'burning', targetKey: 'e1', amount: 10 }), // detail
+      beat({ seq: 4, kind: 'statusTick', statusId: 'burning', targetKey: 'e1', amount: 0 }), // noise
+      beat({ seq: 5, kind: 'statusExpire', statusId: 'burning', targetKey: 'e1' }), // noise
+      beat({ seq: 6, kind: 'statusApply', statusId: 'burning', targetKey: 'e1' }), // re-apply after expiry: detail
+      beat({ seq: 7, kind: 'death', targetKey: 'e1', deadAfter: ['e1'], hpAfter: { e1: 0 } }), // clears statuses
+      beat({ seq: 8, kind: 'statusApply', statusId: 'burning', targetKey: 'e1' }), // first apply again: detail
+    ];
+    const levels: BeatImportance[] = computeReplayImportance(sequence, { e1: 1000 });
+    expect(levels).toEqual([
+      'detail', 'noise', 'outcome', 'detail', 'noise', 'noise', 'detail', 'outcome', 'detail',
+    ]);
+    expect(computeReplayImportance([])).toEqual([]);
+    expect(computeReplayImportance(sequence, new Map([['e1', 1000]]))).toEqual(levels);
+  });
+
+  it('filters with the Important preset by default (hides noise only), preserving original seek indices', () => {
+    expect(DEFAULT_REPLAY_FILTERS).toEqual({ preset: 'important', approx: true, enemy: true });
+    const visible = filterReplayBeats(beats, DEFAULT_REPLAY_FILTERS);
+    expect(visible.map((e) => e.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(visible.every((e) => e.importance !== 'noise')).toBe(true);
+    expect(visible.filter((e) => e.key).map((e) => e.index)).toEqual([1, 3, 4, 8, 9]);
+
+    const all = filterReplayBeats(beats, { ...DEFAULT_REPLAY_FILTERS, preset: 'all' });
     expect(all.map((e) => e.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(all.filter((e) => e.key).map((e) => e.index)).toEqual([1, 3, 4, 8, 9]);
-
-    const noProc: ReplayEventFilters = { ...DEFAULT_REPLAY_FILTERS, proc: false };
-    expect(filterReplayBeats(beats, noProc).map((e) => e.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-
-    const keyOnly: ReplayEventFilters = { ...DEFAULT_REPLAY_FILTERS, keyOnly: true };
-    expect(filterReplayBeats(beats, keyOnly).map((e) => e.index)).toEqual([1, 3, 4, 8, 9]);
 
     const noApprox: ReplayEventFilters = { ...DEFAULT_REPLAY_FILTERS, approx: false };
     expect(filterReplayBeats(beats, noApprox).map((e) => e.index)).not.toContain(7);
@@ -202,9 +245,23 @@ describe('replay event-kind filters, key events and jump-to-event mapping', () =
     expect(filterReplayBeats(beats, noEnemy).map((e) => e.index)).not.toContain(8);
     expect(beatPassesReplayFilters(beats[8]!, noEnemy)).toBe(false);
     expect(beatPassesReplayFilters(beats[1]!, noEnemy)).toBe(true);
+    expect(beatPassesReplayFilters(beats[0]!, DEFAULT_REPLAY_FILTERS)).toBe(false);
+    expect(beatPassesReplayFilters(beats[0]!, { ...DEFAULT_REPLAY_FILTERS, preset: 'all' })).toBe(true);
+
+    const levels = computeReplayImportance(beats);
+    expect(filterReplayBeats(beats, DEFAULT_REPLAY_FILTERS, levels).map((e) => e.index)).toEqual(visible.map((e) => e.index));
+    expect(countHiddenReplayBeats(beats.length, visible.length)).toBe(1);
+    expect(countHiddenRoutineBeats(beats, levels, DEFAULT_REPLAY_FILTERS)).toBe(1);
+    expect(countHiddenRoutineBeats(beats, levels, { ...DEFAULT_REPLAY_FILTERS, preset: 'all' })).toBe(0);
   });
 
-  it('steps between key events and parses strict 1-based jump targets', () => {
+  it('flags key events and steps key/visible navigation inside the filtered set', () => {
+    expect(beats.map(isKeyReplayBeat)).toEqual([false, true, false, true, true, false, false, false, true, true]);
+    expect(KEY_REPLAY_KINDS).toContain('attack');
+    expect(KEY_REPLAY_KINDS).toContain('timeline');
+    expect(isKeyReplayBeat(beat({ kind: 'proc', crit: true }))).toBe(true);
+    expect(isKeyReplayBeat(beat({ kind: 'statusApply', dodge: true }))).toBe(true);
+
     expect(nextKeyReplayBeatIndex(beats, 1, 1)).toBe(3);
     expect(nextKeyReplayBeatIndex(beats, 3, 1)).toBe(4);
     expect(nextKeyReplayBeatIndex(beats, 4, 1)).toBe(8);
@@ -214,6 +271,45 @@ describe('replay event-kind filters, key events and jump-to-event mapping', () =
     expect(nextKeyReplayBeatIndex(beats, 0, 1)).toBe(1);
     expect(nextKeyReplayBeatIndex(beats, 0, -1)).toBeNull();
     expect(nextKeyReplayBeatIndex([], 0, 1)).toBeNull();
+
+    const visibleIndices = [1, 2, 4, 8];
+    expect(nextVisibleReplayIndex(visibleIndices, 0, 1)).toBe(1);
+    expect(nextVisibleReplayIndex(visibleIndices, 2, 1)).toBe(4);
+    expect(nextVisibleReplayIndex(visibleIndices, 4, 1)).toBe(8);
+    expect(nextVisibleReplayIndex(visibleIndices, 8, 1)).toBeNull();
+    expect(nextVisibleReplayIndex(visibleIndices, 8, -1)).toBe(4);
+    expect(nextVisibleReplayIndex(visibleIndices, 1, -1)).toBeNull();
+    expect(nextVisibleReplayIndex([], 0, 1)).toBeNull();
+    expect(nearestVisibleReplayIndex(visibleIndices, 0)).toBe(1);
+    expect(nearestVisibleReplayIndex(visibleIndices, 3)).toBe(4);
+    expect(nearestVisibleReplayIndex(visibleIndices, 99)).toBe(8);
+    expect(nearestVisibleReplayIndex([], 3)).toBeNull();
+
+    const filtered = [
+      { index: 1, beat: { turn: 1 } },
+      { index: 2, beat: { turn: 1 } },
+      { index: 4, beat: { turn: 2 } },
+    ];
+    expect(visibleTurnStartIndex(filtered, 2)).toBe(4);
+    expect(visibleTurnStartIndex(filtered, 9)).toBeNull();
+    expect(replayStepVisibleTurnIndex(filtered, 1, 1)).toBe(4);
+    expect(replayStepVisibleTurnIndex(filtered, 2, 1)).toBe(4);
+    expect(replayStepVisibleTurnIndex(filtered, 4, 1)).toBe(4);
+    expect(replayStepVisibleTurnIndex(filtered, 4, -1)).toBe(1);
+    expect(replayStepVisibleTurnIndex(filtered, 2, -1)).toBe(1);
+    expect(replayStepVisibleTurnIndex(filtered, 1, -1)).toBe(1);
+    expect(replayStepVisibleTurnIndex([], 5, 1)).toBe(5);
+
+    const filteredKeys = [
+      { index: 1, key: true },
+      { index: 2, key: false },
+      { index: 4, key: true },
+    ];
+    expect(nextVisibleKeyReplayIndex(filteredKeys, 1, 1)).toBe(4);
+    expect(nextVisibleKeyReplayIndex(filteredKeys, 4, 1)).toBeNull();
+    expect(nextVisibleKeyReplayIndex(filteredKeys, 4, -1)).toBe(1);
+    expect(nextVisibleKeyReplayIndex(filteredKeys, 2, -1)).toBe(1);
+    expect(nextVisibleKeyReplayIndex([], 0, 1)).toBeNull();
 
     expect(parseReplayJumpEvent('1', 228)).toBe(0);
     expect(parseReplayJumpEvent(' 228 ', 228)).toBe(227);
@@ -253,6 +349,21 @@ describe('remembered ticks store (local-only per build)', () => {
     // selection 'all' is stored as null and preserved.
     saveNumbersTicks('b1', { upgradeSelected: null }, storage);
     expect(loadNumbersTicks('b1', storage)?.upgradeSelected).toBeNull();
+  });
+
+  it('persists the replay detail preset per build with sanitization and clearing', () => {
+    const storage = memoryStorage();
+    saveNumbersTicks('b-preset', { replayPreset: 'all' }, storage);
+    expect(loadNumbersTicks('b-preset', storage)?.replayPreset).toBe('all');
+    expect(countRememberedTicks(loadNumbersTicks('b-preset', storage))).toBe(1);
+    expect(hasNumbersTicks('b-preset', storage)).toBe(true);
+    expect(sanitizeNumbersTicks({ v: 1, replayPreset: 'bogus' })).toBeNull();
+    expect(sanitizeNumbersTicks({ v: 1, replayPreset: 'important' })?.replayPreset).toBe('important');
+    saveNumbersTicks('b-preset', { replayPreset: 'important' }, storage);
+    expect(loadNumbersTicks('b-preset', storage)?.replayPreset).toBe('important');
+    clearNumbersTicksFields('b-preset', ['replayPreset'], storage);
+    expect(loadNumbersTicks('b-preset', storage)).toBeNull();
+    expect(hasNumbersTicks('b-preset', storage)).toBe(false);
   });
 
   it('rejects corrupt payloads, bounds selection size and clears fields/reset safely', () => {
@@ -343,6 +454,15 @@ describe('Numbers Observatory Rail page structure (source guards)', () => {
     expect(numbersSrc).toContain('data-key-prev');
     expect(numbersSrc).toContain('data-key-next');
     expect(numbersSrc).toContain('Showing {visibleReplayEvents.length} of {stagePlan.beats.length} events');
+    expect(numbersSrc).toContain('data-replay-preset');
+    expect(numbersSrc).toContain('numbers-replay-toolbar');
+    expect(numbersSrc).toContain('computeReplayImportance');
+    expect(numbersSrc).toContain('ReplayEventRow');
+    expect(numbersSrc).toContain('TurnChipButton');
+    expect(numbersSrc).toContain('ContextMenu');
+    expect(numbersSrc).not.toContain('numbers-event-strip');
+    expect(numbersSrc).not.toContain('numbers-stage-turn-detail');
+    expect(numbersSrc).not.toContain('REPLAY_EVENT_CATEGORIES');
     expect(numbersSrc).toContain('handleRngChange');
     expect(numbersSrc).toContain('replay-outcome');
     // Legacy ?tab= / #anchor deep links scroll once on load (no nav UI).
@@ -353,15 +473,26 @@ describe('Numbers Observatory Rail page structure (source guards)', () => {
     expect(numbersSrc).toContain('numbers-empty-section');
     expect(numbersSrc).toContain('{optimizePanel}');
     expect(numbersSrc).toContain('{upgradePanel}');
-    // Observatory rail styling (sticky right panel, 300px column, dial/gauges/facts).
+    // Observatory rail styling (sticky right panel, 300px column, verdict hero + linear bars + stat rows).
     expect(numbersCss).toContain('.numbers-obs-layout');
     expect(numbersCss).toMatch(/\.numbers-obs-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*300px/);
     expect(numbersCss).toMatch(/\.numbers-obs-rail\s*\{[^}]*position:\s*sticky/);
-    expect(numbersCss).toContain('.numbers-obs-dial');
-    expect(numbersCss).toContain('.numbers-obs-facts');
+    expect(numbersCss).toContain('.numbers-obs-verdict');
+    expect(numbersCss).toContain('.numbers-obs-bars');
+    expect(numbersCss).toContain('.numbers-obs-stats');
+    expect(numbersCss).toContain('.numbers-obs-range-track');
+    expect(numbersCss).toContain('.numbers-replay-toolbar');
+    expect(numbersCss).not.toContain('.numbers-obs-dial');
+    expect(numbersCss).not.toContain('.numbers-obs-facts');
+    expect(stickySrc).not.toContain('ObservatoryDial');
+    expect(stickySrc).not.toContain('numbers-obs-dial');
+    expect(stickySrc).not.toContain('numbers-obs-facts');
+    expect(stickySrc).not.toContain('<svg');
     expect(stickySrc).toContain('numbers-obs-rail');
     expect(stickySrc).toContain('Observatory');
     expect(stickySrc).toContain('Simulated');
+    expect(stickySrc).toContain('data-observatory-verdict');
+    expect(stickySrc).toContain('numbers-obs-range-track');
     // Native title attributes are banned (InfoTip only).
     expect(numbersSrc).not.toMatch(/<[a-z][a-zA-Z0-9]*\b[^>]*\stitle="/);
     expect(stickySrc).not.toMatch(/<[a-z][a-zA-Z0-9]*\b[^>]*\stitle="/);

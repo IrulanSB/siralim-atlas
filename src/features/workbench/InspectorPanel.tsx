@@ -1,8 +1,9 @@
 import React from 'react';
 import {
-  AlertTriangle, ArrowLeft, Dna, Gem, Info, ListChecks, PanelRightClose, Search, Sparkles,
+  AlertTriangle, ArrowLeft, Copy, Dna, Gem, Hammer, Info, ListChecks, PanelRightClose, Pencil, Search, Sparkles,
+  Trash2,
 } from 'lucide-react';
-import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
+import type { AppData, Build, Creature, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
@@ -29,9 +30,162 @@ import { useCountRoll, useCountUp, useStampCollapse } from './motionPack';
 import {
   NOOP_HOVER_SUBSCRIBE, NULL_HOVER_SNAPSHOT, type TraitHoverStore,
 } from './traitHover';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+function isNativeMenuTarget(target: EventTarget | null, root: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('input, textarea, select, label, a, [contenteditable="true"]')) return true;
+  const btn = target.closest('button');
+  return !!btn && btn !== root;
+}
+
+function isTypingMenuTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"]');
+}
+
+/** Wrap trigger handlers so native controls inside a row keep their own context menu. */
+function guardMenuTrigger(trigger: ReturnType<typeof useContextMenuTrigger>) {
+  return {
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      if (isNativeMenuTarget(e.target, e.currentTarget)) return;
+      trigger.onContextMenu(e);
+    },
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (isNativeMenuTarget(e.target, e.currentTarget)) return;
+      trigger.onPointerDown(e);
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (isTypingMenuTarget(e.target)) return;
+      trigger.onKeyDown(e);
+    },
+    onClickCapture: trigger.onClickCapture,
+  };
+}
+
+export interface InspectorTraitMenuInput {
+  kind: TraitSlotKind;
+  hasValue: boolean;
+  hasTrait: boolean;
+  traitText?: string | null;
+  canClear: boolean;
+  onChange: () => void;
+  onClear: () => void;
+  onCopyName: () => void;
+  onCopyText: () => void;
+}
+
+export function traitChangeLabel(kind: TraitSlotKind, hasValue: boolean): string {
+  if (kind === 'innate') return hasValue ? 'Change creature…' : 'Choose creature…';
+  if (kind === 'fused') return hasValue ? 'Change fusion…' : 'Choose fusion partner…';
+  return hasValue ? 'Change artifact trait…' : 'Choose artifact trait…';
+}
+
+export function inspectorTraitMenuItems(input: InspectorTraitMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('change', traitChangeLabel(input.kind, input.hasValue), input.onChange, { icon: <Pencil size={12} /> }),
+    menuItem('clear', 'Clear', input.onClear, { icon: <Trash2 size={12} />, danger: true, disabled: !input.canClear }),
+    menuSeparator('copy'),
+    menuItem('copy-name', 'Copy trait name', input.onCopyName, { icon: <Copy size={12} />, disabled: !input.hasTrait }),
+    menuItem('copy-text', 'Copy trait text', input.onCopyText, {
+      icon: <Copy size={12} />, disabled: !input.hasTrait || !input.traitText,
+    }),
+  ];
+}
+
+export interface InspectorCreatureMenuInput {
+  canClearCreature: boolean;
+  canClearFusion: boolean;
+  onChangeCreature: () => void;
+  onChangeFusion: () => void;
+  onChangeArtifactTrait: () => void;
+  onClearCreature: () => void;
+  onClearFusion: () => void;
+  onCopyName: () => void;
+  onCopySummary: () => void;
+}
+
+export function inspectorCreatureMenuItems(input: InspectorCreatureMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('change-creature', 'Change creature…', input.onChangeCreature, { icon: <Pencil size={12} /> }),
+    menuItem('change-fusion', 'Change fusion…', input.onChangeFusion),
+    menuItem('change-artifact-trait', 'Change artifact trait…', input.onChangeArtifactTrait),
+    menuSeparator('clear'),
+    menuItem('clear-creature', 'Clear creature', input.onClearCreature, {
+      icon: <Trash2 size={12} />, danger: true, disabled: !input.canClearCreature,
+    }),
+    menuItem('clear-fusion', 'Clear fusion partner', input.onClearFusion, {
+      icon: <Trash2 size={12} />, danger: true, disabled: !input.canClearFusion,
+    }),
+    menuSeparator('copy'),
+    menuItem('copy-name', 'Copy creature name', input.onCopyName, { icon: <Copy size={12} /> }),
+    menuItem('copy-summary', 'Copy slot summary', input.onCopySummary, { icon: <Copy size={12} /> }),
+  ];
+}
+
+export interface InspectorFusionMenuInput {
+  changeLabel: string;
+  hasFusionId: boolean;
+  canClear: boolean;
+  canCopyName: boolean;
+  onChange: () => void;
+  onClear: () => void;
+  onCopyName: () => void;
+}
+
+export function inspectorFusionMenuItems(input: InspectorFusionMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('change', input.changeLabel, input.onChange, { icon: <Pencil size={12} /> }),
+    menuItem('clear', 'Clear fusion partner', input.onClear, {
+      icon: <Trash2 size={12} />, danger: true, disabled: !input.canClear || !input.hasFusionId,
+    }),
+    menuSeparator('copy'),
+    menuItem('copy-name', 'Copy partner name', input.onCopyName, { icon: <Copy size={12} />, disabled: !input.canCopyName }),
+  ];
+}
+
+export interface InspectorGearMenuInput {
+  onOpenArtifact: () => void;
+  onOpenNether: () => void;
+  onOpenGems: () => void;
+  onCopySummary: () => void;
+}
+
+export function inspectorGearMenuItems(input: InspectorGearMenuInput): ContextMenuEntry[] {
+  return [
+    menuItem('open-artifact', 'Open Artifact in Inspector', input.onOpenArtifact, { icon: <Hammer size={12} /> }),
+    menuItem('open-nether', 'Open Netherstone Builder', input.onOpenNether, { icon: <Sparkles size={12} /> }),
+    menuItem('open-gems', 'Open Spell Gems', input.onOpenGems, { icon: <Gem size={12} /> }),
+    menuSeparator('copy'),
+    menuItem('copy-gear-summary', 'Copy gear summary', input.onCopySummary, { icon: <Copy size={12} /> }),
+  ];
+}
+
+/** Plain-text slot summary for the copy action on the Inspector creature header. */
+export function inspectorSlotSummary(slot: PartySlot, slotIndex: number, index: DataIndexes): string {
+  const number = pad2(slotIndex + 1);
+  const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+  if (!creature) return `Slot ${number} — ${slot.creatureId ? 'Unknown creature' : 'Empty slot'}`;
+  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+  const hasFusion = !!fusion && fusion.id !== creature.id;
+  const klass = effectiveCreatureClass(slot, index) ?? creature.klass ?? 'Unknown';
+  const stats = effectiveBaseStats(slot, index);
+  const innate = index.traitById.get(creature.traitId);
+  const fused = hasFusion && fusion ? index.traitById.get(fusion.traitId) ?? null : null;
+  const artifact = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
+  return [
+    `Slot ${number} — ${creature.name}${hasFusion && fusion ? ` (fused with ${fusion.name})` : ''}`,
+    stats
+      ? `Class ${klass} · Base stats ${stats.health}/${stats.attack}/${stats.intelligence}/${stats.defense}/${stats.speed} (Total ${stats.total})`
+      : `Class ${klass}`,
+    `Innate: ${innate?.name ?? creature.traitName ?? '—'} · Fused: ${fused?.name ?? (hasFusion ? '—' : 'None')} · Artifact: ${artifact?.name ?? 'None'}`,
+  ].join('\n');
 }
 
 const TRAIT_KINDS: readonly TraitSlotKind[] = ['innate', 'fused', 'artifact'];
@@ -287,7 +441,7 @@ function traitInfoIdentity(info: TraitInfo): string {
 }
 
 function TraitInfoBlock({
-  info, active, timedTarget, creatureKlass, onOpenPicker, animate = false, motionFrom = null,
+  info, active, timedTarget, creatureKlass, onOpenPicker, animate = false, motionFrom = null, traitMenu,
 }: {
   info: TraitInfo;
   active: boolean;
@@ -298,6 +452,8 @@ function TraitInfoBlock({
   animate?: boolean;
   /** Pre-change trait snapshot when the Inspector remounts after a picker apply. */
   motionFrom?: { identity: string; value: TraitBlockSnapshot } | null;
+  /** Omit on preview blocks (no actions for a hovered roster trait). */
+  traitMenu?: { hasValue: boolean; canClear: boolean; onClear: () => void };
 }) {
   const identity = traitInfoIdentity(info);
   const motion = useStampCollapse<TraitBlockSnapshot>(
@@ -305,6 +461,22 @@ function TraitInfoBlock({
     { info, creatureKlass },
     { enabled: animate, initialPrevious: motionFrom },
   );
+  const traitMenuState = useContextMenu();
+  const traitTrigger = useContextMenuTrigger(traitMenuState, () => (
+    traitMenu
+      ? inspectorTraitMenuItems({
+        kind: info.kind,
+        hasValue: traitMenu.hasValue,
+        hasTrait: info.hasTrait,
+        traitText: info.trait?.text ?? null,
+        canClear: traitMenu.canClear,
+        onChange: () => onOpenPicker(info.pickerReq),
+        onClear: traitMenu.onClear,
+        onCopyName: () => { void copyTextToClipboard(info.name); },
+        onCopyText: () => { if (info.trait?.text) void copyTextToClipboard(info.trait.text); },
+      })
+      : null
+  ), { disabled: !traitMenu });
   const blockProps = timedTarget ? { 'data-insp-trait-block': info.kind } : { 'data-insp-preview': info.kind };
   if (motion.leaving) {
     return (
@@ -319,19 +491,231 @@ function TraitInfoBlock({
       </div>
     );
   }
+  const menuHandlers = traitMenu ? guardMenuTrigger(traitTrigger) : {};
   return (
-    <div
-      className={`wb-insp-trait-block is-${info.kind}${active ? ' is-active' : ''}${motion.stamping ? ' is-stamp' : ''}`}
-      {...blockProps}
-    >
-      <TraitInfoContent
-        info={info}
-        active={active}
-        creatureKlass={creatureKlass}
-        onOpenPicker={onOpenPicker}
-        motionClass={motion.stamping ? 'is-stamp' : ''}
-      />
-    </div>
+    <>
+      <div
+        className={`wb-insp-trait-block is-${info.kind}${active ? ' is-active' : ''}${motion.stamping ? ' is-stamp' : ''}`}
+        {...blockProps}
+        {...menuHandlers}
+      >
+        <TraitInfoContent
+          info={info}
+          active={active}
+          creatureKlass={creatureKlass}
+          onOpenPicker={onOpenPicker}
+          motionClass={motion.stamping ? 'is-stamp' : ''}
+        />
+      </div>
+      {traitMenu ? traitMenuState.menu : null}
+    </>
+  );
+}
+
+function EmptySlotInspector({
+  build, slot, slotIndex, number, hasSpec, onChooseSpec, onOpenPicker, onItemNoteChange,
+}: {
+  build: Build;
+  slot: PartySlot;
+  slotIndex: number;
+  number: string;
+  hasSpec: boolean;
+  onChooseSpec?: () => void;
+  onOpenPicker: (req: PickerRequest) => void;
+  onItemNoteChange?: (key: string, value: string) => void;
+}) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => {
+    const items: ContextMenuEntry[] = [
+      menuItem(
+        'choose-creature',
+        slot.creatureId ? 'Replace creature…' : 'Choose creature…',
+        () => onOpenPicker({ kind: 'creature', slotIndex }),
+        { icon: <Search size={12} /> },
+      ),
+    ];
+    if (!hasSpec && onChooseSpec) {
+      items.push(
+        menuSeparator('spec'),
+        menuItem('choose-spec', 'Choose specialization…', onChooseSpec, { icon: <Sparkles size={12} /> }),
+      );
+    }
+    return items;
+  });
+  return (
+    <>
+      <div className="wb-insp" data-slot-index={slotIndex} {...guardMenuTrigger(trigger)}>
+        <header className="wb-insp-head">
+          <span className="wb-insp-kicker">Slot {number} · Inspector</span>
+          <h3 className="wb-insp-title">{slot.creatureId ? 'Unknown creature' : 'Empty slot'}</h3>
+          <p className="wb-insp-sub">
+            {slot.creatureId
+              ? 'Not in this data snapshot. Pick a replacement.'
+              : 'Pick a creature.'}
+          </p>
+        </header>
+        <div className="wb-insp-cta-row">
+          <button type="button" className="btn btn-primary" onClick={() => onOpenPicker({ kind: 'creature', slotIndex })}>
+            <Search size={13} aria-hidden="true" /> {slot.creatureId ? 'Replace creature' : 'Choose creature'}
+          </button>
+          {!hasSpec && onChooseSpec ? (
+            <button type="button" className="btn btn-secondary" onClick={onChooseSpec}>
+              <Sparkles size={13} aria-hidden="true" /> Choose specialization
+            </button>
+          ) : null}
+        </div>
+        <div className="wb-insp-slots-hint">
+          <div><span className="wb-tslot-kicker">Innate</span><span>Primary creature trait</span></div>
+          <div><span className="wb-tslot-kicker">Fused</span><span>Partner’s innate trait · sets class</span></div>
+          <div><span className="wb-tslot-kicker">Artifact</span><span>Artifact Trait Slot trait</span></div>
+        </div>
+        <SlotNoteEditor build={build} slotIndex={slotIndex} number={number} onNoteChange={onItemNoteChange} />
+      </div>
+      {menu.menu}
+    </>
+  );
+}
+
+function CreatureIdBlock({
+  creature, effectiveKlass, rd, slot, slotIndex, slotSummary, onOpenPicker, onClearTrait,
+}: {
+  creature: Creature;
+  effectiveKlass: string;
+  rd: number | null;
+  slot: PartySlot;
+  slotIndex: number;
+  slotSummary: string;
+  onOpenPicker: (req: PickerRequest) => void;
+  onClearTrait?: (kind: TraitSlotKind) => void;
+}) {
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => inspectorCreatureMenuItems({
+    canClearCreature: !!onClearTrait && !!slot.creatureId,
+    canClearFusion: !!onClearTrait && !!slot.fusionId,
+    onChangeCreature: () => onOpenPicker({ kind: 'creature', slotIndex }),
+    onChangeFusion: () => onOpenPicker({ kind: 'fusion', slotIndex }),
+    onChangeArtifactTrait: () => onOpenPicker({ kind: 'artifactTrait', slotIndex }),
+    onClearCreature: () => onClearTrait?.('innate'),
+    onClearFusion: () => onClearTrait?.('fused'),
+    onCopyName: () => { void copyTextToClipboard(creature.name); },
+    onCopySummary: () => { void copyTextToClipboard(slotSummary); },
+  }));
+  return (
+    <>
+      <div
+        className="wb-insp-id"
+        tabIndex={0}
+        aria-label={`Slot ${pad2(slotIndex + 1)} ${creature.name} actions`}
+        {...guardMenuTrigger(trigger)}
+      >
+        <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="lg" />
+        <div className="wb-insp-id-text">
+          <h3 className="wb-insp-title">{creature.name}</h3>
+          <div className="wb-insp-meta">
+            <Chip klass={effectiveKlass} icon={<GameIcon kind="class" id={effectiveKlass} size={12} />}>
+              {effectiveKlass || 'Unknown'}
+            </Chip>
+            {creature.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
+            <span className="wb-insp-meta-line">
+              {creature.family}{creature.race !== creature.family ? ` · ${creature.race}` : ''}{rd != null ? ` · RD ${rd}` : ''}
+            </span>
+          </div>
+        </div>
+      </div>
+      {menu.menu}
+    </>
+  );
+}
+
+function FusionSideBlock({
+  slot, slotIndex, fusion, hasFusion, hasCreature, onOpenPicker, onClearTrait,
+}: {
+  slot: PartySlot;
+  slotIndex: number;
+  fusion: Creature | null;
+  hasFusion: boolean;
+  hasCreature: boolean;
+  onOpenPicker: (req: PickerRequest) => void;
+  onClearTrait?: (kind: TraitSlotKind) => void;
+}) {
+  const menu = useContextMenu();
+  const changeFusion = () => {
+    if (!hasCreature) onOpenPicker({ kind: 'creature', slotIndex });
+    else onOpenPicker({ kind: 'fusion', slotIndex });
+  };
+  const trigger = useContextMenuTrigger(menu, () => inspectorFusionMenuItems({
+    changeLabel: !hasCreature
+      ? 'Choose creature…'
+      : slot.fusionId ? 'Change fusion partner…' : 'Choose fusion partner…',
+    hasFusionId: !!slot.fusionId,
+    canClear: !!onClearTrait,
+    canCopyName: !!(hasFusion && fusion),
+    onChange: changeFusion,
+    onClear: () => onClearTrait?.('fused'),
+    onCopyName: () => { if (fusion) void copyTextToClipboard(fusion.name); },
+  }));
+  return (
+    <>
+      <div className="wb-insp-pair-side" tabIndex={0} aria-label="Fusion partner actions" {...guardMenuTrigger(trigger)}>
+        {fusion ? (
+          <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="sm" />
+        ) : (
+          <span className="wb-insp-pair-ph" aria-hidden="true"><Dna size={14} /></span>
+        )}
+        <span className="wb-insp-pair-text">
+          <span className="wb-insp-pair-role">Partner</span>
+          <strong>{hasFusion && fusion ? fusion.name : slot.fusionId && !fusion ? 'Unknown partner' : 'None'}</strong>
+          {hasFusion && fusion ? (
+            <span className="wb-insp-pair-sub">{fusion.klass} · {fusion.family}{fusion.race !== fusion.family ? ` · ${fusion.race}` : ''}</span>
+          ) : (
+            <span className="wb-insp-pair-sub">Fused trait inherits the partner’s innate trait</span>
+          )}
+        </span>
+      </div>
+      {menu.menu}
+    </>
+  );
+}
+
+function GearLineBlock({
+  slot, number, entries, onGoToTeam,
+}: {
+  slot: PartySlot;
+  number: string;
+  entries: ReturnType<typeof buildSlotSourceEntries>;
+  onGoToTeam: (section?: string) => void;
+}) {
+  const gems = slot.gems.filter((g) => !!g.spellId).length;
+  const menu = useContextMenu();
+  const trigger = useContextMenuTrigger(menu, () => inspectorGearMenuItems({
+    onOpenArtifact: () => onGoToTeam('artifact'),
+    onOpenNether: () => onGoToTeam('nether'),
+    onOpenGems: () => onGoToTeam('gems'),
+    onCopySummary: () => {
+      void copyTextToClipboard(
+        `Slot ${number} — ${gems} gems socketed${slot.nether.enabled ? ' · Nether blueprint on' : ''}`,
+      );
+    },
+  }));
+  return (
+    <>
+      <div
+        className="wb-insp-gear-line"
+        tabIndex={0}
+        aria-label={`Slot ${number} gear summary actions`}
+        {...guardMenuTrigger(trigger)}
+      >
+        <span><Gem size={12} aria-hidden="true" /> {gems} gems socketed</span>
+        {slot.nether.enabled ? <span><Sparkles size={12} aria-hidden="true" /> Nether blueprint on</span> : null}
+        <SourceChip
+          entries={entries}
+          role={`Slot ${number}`}
+          title="Collected sources"
+          placement="top"
+        />
+      </div>
+      {menu.menu}
+    </>
   );
 }
 
@@ -360,7 +744,7 @@ function SlotNoteEditor({ build, slotIndex, number, onNoteChange }: {
 
 const InspectorBody = React.memo(function InspectorBody({
   build, slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, motionCue,
-  onOpenPicker, onItemNoteChange, onPersonalityChange, onChooseSpec, hasSpec,
+  onOpenPicker, onItemNoteChange, onPersonalityChange, onClearTrait, onChooseSpec, hasSpec, onGoToTeam,
 }: {
   build: Build;
   slot: PartySlot;
@@ -374,8 +758,10 @@ const InspectorBody = React.memo(function InspectorBody({
   onOpenPicker: (req: PickerRequest) => void;
   onItemNoteChange?: (key: string, value: string) => void;
   onPersonalityChange?: (value: string | null) => void;
+  onClearTrait?: (slotIndex: number, kind: TraitSlotKind) => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
+  onGoToTeam: (section?: string) => void;
 }) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -392,33 +778,16 @@ const InspectorBody = React.memo(function InspectorBody({
 
   if (!creature) {
     return (
-      <div className="wb-insp" data-slot-index={slotIndex}>
-        <header className="wb-insp-head">
-          <span className="wb-insp-kicker">Slot {number} · Inspector</span>
-          <h3 className="wb-insp-title">{slot.creatureId ? 'Unknown creature' : 'Empty slot'}</h3>
-          <p className="wb-insp-sub">
-            {slot.creatureId
-              ? 'Not in this data snapshot. Pick a replacement.'
-              : 'Pick a creature.'}
-          </p>
-        </header>
-        <div className="wb-insp-cta-row">
-          <button type="button" className="btn btn-primary" onClick={() => onOpenPicker({ kind: 'creature', slotIndex })}>
-            <Search size={13} aria-hidden="true" /> {slot.creatureId ? 'Replace creature' : 'Choose creature'}
-          </button>
-          {!hasSpec && onChooseSpec ? (
-            <button type="button" className="btn btn-secondary" onClick={onChooseSpec}>
-              <Sparkles size={13} aria-hidden="true" /> Choose specialization
-            </button>
-          ) : null}
-        </div>
-        <div className="wb-insp-slots-hint">
-          <div><span className="wb-tslot-kicker">Innate</span><span>Primary creature trait</span></div>
-          <div><span className="wb-tslot-kicker">Fused</span><span>Partner’s innate trait · sets class</span></div>
-          <div><span className="wb-tslot-kicker">Artifact</span><span>Artifact Trait Slot trait</span></div>
-        </div>
-        <SlotNoteEditor build={build} slotIndex={slotIndex} number={number} onNoteChange={onItemNoteChange} />
-      </div>
+      <EmptySlotInspector
+        build={build}
+        slot={slot}
+        slotIndex={slotIndex}
+        number={number}
+        hasSpec={hasSpec}
+        onChooseSpec={onChooseSpec}
+        onOpenPicker={onOpenPicker}
+        onItemNoteChange={onItemNoteChange}
+      />
     );
   }
 
@@ -442,6 +811,8 @@ const InspectorBody = React.memo(function InspectorBody({
     ? index.creatureById.get(hoverSlot.creatureId) ?? null
     : null;
   const previewTraitKind = previewKind ?? activeTrait;
+  const slotSummary = inspectorSlotSummary(slot, slotIndex, index);
+  const clearTrait = onClearTrait ? (kind: TraitSlotKind) => onClearTrait(slotIndex, kind) : undefined;
 
   return (
     <div className="wb-insp" data-slot-index={slotIndex}>
@@ -449,21 +820,16 @@ const InspectorBody = React.memo(function InspectorBody({
         <span className="wb-insp-kicker">
           Slot {number} · Inspector{previewing ? ` · previewing Slot ${pad2(targetSlotIndex + 1)} ${previewTraitKind}` : ''}
         </span>
-        <div className="wb-insp-id">
-          <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="lg" />
-          <div className="wb-insp-id-text">
-            <h3 className="wb-insp-title">{creature.name}</h3>
-            <div className="wb-insp-meta">
-              <Chip klass={effectiveKlass} icon={<GameIcon kind="class" id={effectiveKlass} size={12} />}>
-                {effectiveKlass || 'Unknown'}
-              </Chip>
-              {creature.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-              <span className="wb-insp-meta-line">
-                {creature.family}{creature.race !== creature.family ? ` · ${creature.race}` : ''}{rd != null ? ` · RD ${rd}` : ''}
-              </span>
-            </div>
-          </div>
-        </div>
+        <CreatureIdBlock
+          creature={creature}
+          effectiveKlass={effectiveKlass}
+          rd={rd}
+          slot={slot}
+          slotIndex={slotIndex}
+          slotSummary={slotSummary}
+          onOpenPicker={onOpenPicker}
+          onClearTrait={clearTrait}
+        />
       </header>
 
       <section className="wb-insp-sec" aria-label="Stats">
@@ -519,6 +885,9 @@ const InspectorBody = React.memo(function InspectorBody({
         <div className="wb-insp-traits-stack">
           {traitInfos.map((info, traitIdx) => {
             const prevInfo = prevTraitInfosForMotion?.[traitIdx] ?? null;
+            const hasValue = info.kind === 'innate'
+              ? !!slot.creatureId
+              : info.kind === 'fused' ? !!slot.fusionId : !!slot.artifactTraitId;
             return (
               <TraitInfoBlock
                 key={info.kind}
@@ -532,6 +901,11 @@ const InspectorBody = React.memo(function InspectorBody({
                   identity: traitInfoIdentity(prevInfo),
                   value: { info: prevInfo, creatureKlass: prevCreatureForMotion?.klass },
                 } : null}
+                traitMenu={{
+                  hasValue,
+                  canClear: !!clearTrait && hasValue,
+                  onClear: () => clearTrait?.(info.kind),
+                }}
               />
             );
           })}
@@ -546,33 +920,22 @@ const InspectorBody = React.memo(function InspectorBody({
           </span>
         </div>
         <div className="wb-insp-pair">
-          <div className="wb-insp-pair-side">
-            {fusion ? (
-              <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="sm" />
-            ) : (
-              <span className="wb-insp-pair-ph" aria-hidden="true"><Dna size={14} /></span>
-            )}
-            <span className="wb-insp-pair-text">
-              <span className="wb-insp-pair-role">Partner</span>
-              <strong>{hasFusion && fusion ? fusion.name : slot.fusionId && !fusion ? 'Unknown partner' : 'None'}</strong>
-              {hasFusion && fusion ? (
-                <span className="wb-insp-pair-sub">{fusion.klass} · {fusion.family}{fusion.race !== fusion.family ? ` · ${fusion.race}` : ''}</span>
-              ) : (
-                <span className="wb-insp-pair-sub">Fused trait inherits the partner’s innate trait</span>
-              )}
-            </span>
-          </div>
-        </div>
-        <div className="wb-insp-gear-line">
-          <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length} gems socketed</span>
-          {slot.nether.enabled ? <span><Sparkles size={12} aria-hidden="true" /> Nether blueprint on</span> : null}
-          <SourceChip
-            entries={slotSourceEntries}
-            role={`Slot ${number}`}
-            title="Collected sources"
-            placement="top"
+          <FusionSideBlock
+            slot={slot}
+            slotIndex={slotIndex}
+            fusion={fusion}
+            hasFusion={hasFusion}
+            hasCreature
+            onOpenPicker={onOpenPicker}
+            onClearTrait={clearTrait}
           />
         </div>
+        <GearLineBlock
+          slot={slot}
+          number={number}
+          entries={slotSourceEntries}
+          onGoToTeam={onGoToTeam}
+        />
       </section>
 
       <SlotNoteEditor build={build} slotIndex={slotIndex} number={number} onNoteChange={onItemNoteChange} />
@@ -684,6 +1047,19 @@ function InspectorPanelComponent({
       })
       : undefined
   ), [patchSlot, safeSlotIndex]);
+  const onClearTrait = React.useMemo(() => (
+    patchSlot
+      ? (slotIndex: number, kind: TraitSlotKind) => {
+        if (kind === 'innate') {
+          patchSlot(slotIndex, (s) => ({ ...s, creatureId: null, fusionId: null }));
+        } else if (kind === 'fused') {
+          patchSlot(slotIndex, (s) => ({ ...s, fusionId: null }));
+        } else {
+          patchSlot(slotIndex, (s) => ({ ...s, artifactTraitId: null }));
+        }
+      }
+      : undefined
+  ), [patchSlot]);
 
   const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: AsideTab) => {
     if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -800,8 +1176,10 @@ function InspectorPanelComponent({
             onOpenPicker={onOpenPicker}
             onItemNoteChange={onItemNoteChange}
             onPersonalityChange={onPersonalityChange}
+            onClearTrait={onClearTrait}
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}
+            onGoToTeam={onGoToTeam}
           />
         ) : null}
         {activeTab === 'advisor' ? (

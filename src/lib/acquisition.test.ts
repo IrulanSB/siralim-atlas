@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CloudBuildItem } from './accountApi';
 import {
   ACQUISITION_CATEGORIES, ACQUISITION_DONE_ID_MAX, ACQUISITION_DONE_MAX, acquisitionBoxProgress,
-  acquisitionDoneShapeErrors, acquisitionProgressCount, acquisitionScopeKey, acquisitionTaskId,
+  acquisitionDisplaySourceLabel, acquisitionDoneShapeErrors, acquisitionProgressCount, acquisitionScopeKey, acquisitionTaskId,
   acquisitionTaskSource, acquisitionTaskSourceLines, applyAcquisitionCopyChoice, applyAcquisitionIdsBulk,
   applyAcquisitionPhaseBulk, buildAcquisitionTasks, clearAcquisitionDone, formatAcquisitionRemainingText,
   isAcquisitionUnknownSourceTask, needsAcquisitionCopyPrompt, nextAcquisitionTask, normalizeAcquisitionKey,
@@ -516,12 +516,12 @@ describe('acquisition farm route helpers', () => {
     const lines = text.split('\n');
     expect(lines[0]).toBe(`Demo HK — Acquisition remaining (${tasks.length - 2}/${tasks.length} left)`);
     for (const task of tasks) {
-      const line = `- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${claimsSourceLabel(task.claims)}`;
+      const line = `- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${acquisitionDisplaySourceLabel(claimsSourceLabel(task.claims))}`;
       if (done.includes(task.id)) expect(text).not.toContain(line);
       else expect(text).toContain(line);
     }
     const sword = taskById(tasks, 'artifact-type:sword');
-    expect(text).toContain(`- ${sword.title} ${sword.qty} · Unknown`);
+    expect(text).toContain(`- ${sword.title} ${sword.qty} · No source recorded`);
     const phasePositions = GUIDE_PHASES
       .map((p) => text.indexOf(`${p.band} · ${p.title}`))
       .filter((pos) => pos >= 0);
@@ -606,7 +606,7 @@ describe('acquisition v2 pure selectors and formatters', () => {
     expect(relic.label).toBe('Reliquary — Relics');
     const unknown = routes.find((route) => route.id === 'unknown')!;
     expect(unknown.isUnknown).toBe(true);
-    expect(unknown.label).toBe('Unknown sources');
+    expect(unknown.label).toBe('No source recorded');
     expect(unknown.missingCount).toBe(1);
     const nether = routes.find((route) => route.id === 'nether')!;
     expect(nether.sub).toBe('Tier-50 Artifact + extra upgrade');
@@ -725,7 +725,7 @@ describe('acquisition v2 pure selectors and formatters', () => {
     expect(formatAcquisitionByRouteText(tasks, tasks.map((t) => t.id), { buildName: 'Demo HK', data })).toContain('All caught up');
 
     const unknown = formatAcquisitionUnknownText(tasks, [], { buildName: 'Demo HK', snapshot: '2026-12-19' });
-    expect(unknown.split('\n')[0]).toBe('Demo HK — Unknown sources (1 missing, 1 total · snapshot 2026-12-19)');
+    expect(unknown.split('\n')[0]).toBe('Demo HK — No source recorded (1 missing, 1 total · snapshot 2026-12-19)');
     expect(unknown).toContain('No sources recorded — track manually; candidate for source enrichment:');
     expect(unknown).toContain('- Sword ×2 · RD 1–25 · Story opening · 0 claims');
     const unknownTicked = formatAcquisitionUnknownText(tasks, ['artifact-type:sword'], { buildName: 'Demo HK', snapshot: '2026-12-19' });

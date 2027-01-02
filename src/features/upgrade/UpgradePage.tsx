@@ -75,8 +75,12 @@ import {
   type UpgradeDiffView,
 } from './upgradeDiff';
 import { UpgradeImpact, UpgradeReachedSnapshot } from './UpgradeImpact';
-import { computeUpgradeEvidence } from './upgradeImpactModel';
-import { computeNextBestUpgrades, formatScoreGain, scoreDeltaBetween } from './upgradeNextBest';
+import { formatScoreGain, scoreDeltaBetween } from './upgradeNextBest';
+import { useUpgradePlanEvidence } from './useUpgradePlanEvidence';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import { buildForCopy, useAcquisitionCopyPrompt } from '../acquisition/copyPrompt';
 import './upgrade.css';
 
@@ -254,6 +258,7 @@ export function UpgradeWorkspace({
   const [expandedGroups, setExpandedGroups] = useState<Set<string> | null>(null);
   const [appliedProof, setAppliedProof] = useState<AppliedProof | null>(null);
   const [reachedDiffOpen, setReachedDiffOpen] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
 
   const resolvedTarget: UpgradeTarget | null = useMemo(
     () => resolveTargetState(targetState, builds, data),
@@ -413,25 +418,36 @@ export function UpgradeWorkspace({
   const showPlan = !!target && !!plan && !!selection && !isOnTarget;
   const effectiveStep = resolveUpgradeWizardStep(wizardStep, { hasTarget: !!target, onTarget: isOnTarget });
   const needImpact = showPlan && effectiveStep === 'plan';
+  const previewBuildForEvidence = needImpact && preview ? (preview.ok ? preview.build : build) : null;
 
-  const currentEvidence = useMemo(
-    () => (needImpact ? computeUpgradeEvidence(data, build, index) : null),
-    [needImpact, data, build, index],
-  );
-  const previewEvidence = useMemo(() => {
-    if (!needImpact) return null;
-    if (preview && preview.ok && preview.build !== build) return computeUpgradeEvidence(data, preview.build, index);
-    return currentEvidence;
-  }, [needImpact, preview, build, data, index, currentEvidence]);
+  // Evidence + bounded next-best scoring run asynchronously off-render (worker / cooperative fallback);
+  // the plan step paints immediately with lean Simulated computing placeholders.
+  const {
+    currentEvidence,
+    previewEvidence,
+    targetEvidence,
+    impactComputing,
+    nextBest,
+    nextBestComputing,
+    nextBestProgress,
+    nextBestSelection,
+    actionGains,
+  } = useUpgradePlanEvidence({
+    enabled: needImpact && !!plan && !!target,
+    build,
+    previewBuild: previewBuildForEvidence,
+    targetBuild: target?.build ?? null,
+    plan,
+    data,
+    index,
+    limit: 3,
+  });
+
   const previewScoreGain = useMemo(
-    () => (needImpact && !(preview && !preview.ok) ? scoreDeltaBetween(currentEvidence, previewEvidence) : null),
-    [needImpact, preview, currentEvidence, previewEvidence],
-  );
-  const nextBest = useMemo(
-    () => (needImpact && plan && target
-      ? computeNextBestUpgrades(build, target.build, plan, data, index, { currentEvidence, limit: 3 })
+    () => (needImpact && !(preview && !preview.ok) && !impactComputing
+      ? scoreDeltaBetween(currentEvidence, previewEvidence)
       : null),
-    [needImpact, plan, target, build, data, index, currentEvidence],
+    [needImpact, preview, impactComputing, currentEvidence, previewEvidence],
   );
   const actionById = useMemo(() => new Map((plan?.actions ?? []).map((a) => [a.id, a])), [plan]);
 
@@ -781,8 +797,6 @@ export function UpgradeWorkspace({
     </span>
   ));
 
-  const actionGains = nextBest?.gains;
-
   const renderActionRow = (action: UpgradeAction) => {
     if (!plan || !selection) return null;
     const checked = selection.effectiveSet.has(action.id);
@@ -793,11 +807,12 @@ export function UpgradeWorkspace({
     const unpriced = action.cost.unmodeled ?? [];
     const warnings = actionWarningLabels(action);
     const { isPerk, fromRank, toRank, perk, title } = actionDisplayMeta(action, index);
-    const gain = actionGains?.get(action.id);
+    const gain = actionGains.get(action.id);
     return (
       <li
         className={`upgrade-action${checked ? ' is-checked' : ''}${action.destructive ? ' is-destructive' : ''}${action.downgrade ? ' is-downgrade' : ''}`}
         key={action.id}
+        tabIndex={0}
         data-action-id={action.id}
         data-category={action.category}
         data-slot={typeof action.slotIndex === 'number' ? `slot-${action.slotIndex + 1}` : 'team'}
@@ -981,6 +996,126 @@ export function UpgradeWorkspace({
     const el = e.currentTarget.querySelector<HTMLElement>(`.up-target-option[data-target-key="${nextKey.replace(/"/g, '\\"')}"]`);
     el?.focus();
   };
+
+  const copyText = (text: string, what: string) => {
+    const value = text.trim();
+    if (!value) return;
+    void copyTextToClipboard(value).then((ok) => {
+      setCopyStatus(ok ? `Copied ${what}` : `Clipboard unavailable for ${what}`);
+    });
+  };
+
+  // Shared ContextMenu on Upgrade action rows (right-click / Shift+F10 / touch long-press).
+  const actionMenu = useContextMenu();
+  const actionMenuHandlers = useContextMenuDelegation(actionMenu, (targetNode) => {
+    if (targetNode.closest('input[type="search"], input[type="text"], input[type="file"], textarea, select')) return null;
+    const row = targetNode.closest<HTMLElement>('.upgrade-action[data-action-id]');
+    if (!row || !plan || !selection) return null;
+    const actionId = row.dataset.actionId;
+    const action = actionId ? actionById.get(actionId) : undefined;
+    if (!action) return null;
+    const checked = selection.effectiveSet.has(action.id);
+    const category = action.category;
+    const group = groups.find((g) => g.category === category);
+    const groupLabel = group?.label ?? category;
+    const groupActions = plan.actions.filter((a) => a.category === category);
+    const groupSelectedCount = groupActions.filter((a) => selection.effectiveSet.has(a.id)).length;
+    const collapsed = !effectiveExpandedGroups.has(category);
+    const meta = actionDisplayMeta(action, index);
+    const items: ContextMenuEntry[] = [
+      menuItem('toggle-action', checked ? 'Uncheck action' : 'Check action', () => toggleAction(action.id), {
+        icon: checked ? <X size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />,
+      }),
+      menuItem('toggle-group', collapsed ? `Expand ${groupLabel}` : `Collapse ${groupLabel}`, () => toggleGroup(category), {
+        icon: <ChevronDown size={12} aria-hidden="true" />,
+      }),
+      menuItem('group-all', `Select all ${groupLabel}`, () => setGroupSelection(category, true), {
+        icon: <Check size={12} aria-hidden="true" />, disabled: groupSelectedCount === groupActions.length,
+      }),
+      menuItem('group-none', `Clear ${groupLabel} ticks`, () => setGroupSelection(category, false), {
+        icon: <X size={12} aria-hidden="true" />, disabled: groupSelectedCount === 0,
+      }),
+      menuSeparator('copy'),
+      menuItem('copy-action-name', 'Copy action name', () => copyText(meta.title, 'action name'), {
+        icon: <Copy size={12} aria-hidden="true" />,
+      }),
+    ];
+    return { items, label: `${meta.title} actions`, anchor: row };
+  });
+
+  const revealActionInChanges = (actionId: string, category: string) => {
+    setSlotFilter('all');
+    setActionQuery('');
+    setExpandedGroups((cur) => {
+      const base = cur ?? defaultExpandedGroups;
+      const next = new Set(base);
+      next.add(category);
+      return next;
+    });
+    setTimeout(() => {
+      const rows = document.querySelectorAll<HTMLElement>('.upgrade-action[data-action-id]');
+      for (const row of rows) {
+        if (row.dataset.actionId === actionId) {
+          row.scrollIntoView({ block: 'nearest' });
+          row.focus({ preventScroll: true });
+          break;
+        }
+      }
+    }, 0);
+  };
+
+  // Shared ContextMenu on Next best tick rows.
+  const nextBestMenu = useContextMenu();
+  const nextBestMenuHandlers = useContextMenuDelegation(nextBestMenu, (targetNode) => {
+    const row = targetNode.closest<HTMLElement>('.up-nb-row[data-action-id]');
+    if (!row || !selection) return null;
+    const actionId = row.dataset.actionId;
+    const action = actionId ? actionById.get(actionId) : undefined;
+    if (!action) return null;
+    const checked = selection.effectiveSet.has(action.id);
+    const meta = actionDisplayMeta(action, index);
+    const items: ContextMenuEntry[] = [
+      menuItem('toggle-action', checked ? 'Uncheck action' : 'Check action', () => toggleAction(action.id), {
+        icon: checked ? <X size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />,
+      }),
+      menuItem('reveal-action', 'Reveal in Changes', () => revealActionInChanges(action.id, action.category), {
+        icon: <Search size={12} aria-hidden="true" />,
+      }),
+      menuSeparator('copy'),
+      menuItem('copy-action-name', 'Copy action name', () => copyText(meta.title, 'action name'), {
+        icon: <Copy size={12} aria-hidden="true" />,
+      }),
+    ];
+    return { items, label: `${meta.title} next best actions`, anchor: row };
+  });
+
+  // Shared ContextMenu on target picker rows (search/paste inputs stay native).
+  const targetMenu = useContextMenu();
+  const targetMenuHandlers = useContextMenuDelegation(targetMenu, (targetNode) => {
+    if (targetNode.closest('input, textarea, select, label')) return null;
+    const row = targetNode.closest<HTMLElement>('.up-target-option[data-target-key]');
+    if (!row) return null;
+    if (row.hasAttribute('disabled') || row.getAttribute('aria-disabled') === 'true') return null;
+    const key = row.dataset.targetKey;
+    const item = key ? targetNavItems.find((i) => i.key === key) : null;
+    const optionTarget = item?.target;
+    if (!optionTarget) return null;
+    const selected = target?.key === optionTarget.key;
+    const specText = targetSpecLabel(optionTarget, index);
+    const items: ContextMenuEntry[] = [
+      menuItem('use-target', selected ? 'Target selected' : 'Use as target', () => selectTarget(optionTarget), {
+        icon: <Check size={12} aria-hidden="true" />, disabled: selected,
+      }),
+      menuSeparator('copy'),
+      menuItem('copy-target-name', 'Copy target name', () => copyText(optionTarget.label, 'target name'), {
+        icon: <Copy size={12} aria-hidden="true" />,
+      }),
+      menuItem('copy-target-spec', 'Copy target spec', () => copyText(specText, 'target spec'), {
+        icon: <Copy size={12} aria-hidden="true" />, disabled: !specText,
+      }),
+    ];
+    return { items, label: `${optionTarget.label} target actions`, anchor: row };
+  });
 
   /* ------------------------------------------------------------------------
    * Wizard render helpers (not hooks; safe to define after all state/memos)
@@ -1288,7 +1423,13 @@ export function UpgradeWorkspace({
                       id="up-target-listbox"
                       role="listbox"
                       aria-label={`${targetTab} build targets`}
-                      onKeyDown={onTargetListKeyDown}
+                      onContextMenu={targetMenuHandlers.onContextMenu}
+                      onPointerDown={targetMenuHandlers.onPointerDown}
+                      onClickCapture={targetMenuHandlers.onClickCapture}
+                      onKeyDown={(e) => {
+                        targetMenuHandlers.onKeyDown(e);
+                        if (!e.defaultPrevented) onTargetListKeyDown(e);
+                      }}
                     >
                       {targetTab === 'saved' && savedSelfVisible && (
                         <button
@@ -1563,6 +1704,10 @@ export function UpgradeWorkspace({
       <span className="up-wiz-gain">
         <span className="up-sim-tag">Simulated</span> {formatScoreGain(previewScoreGain)}
       </span>
+    ) : impactComputing ? (
+      <span className="up-wiz-gain" data-testid="upgrade-gain-computing">
+        <span className="up-sim-tag">Simulated</span> computing…
+      </span>
     ) : (
       <span className="up-wiz-gain"><span className="up-sim-tag">Simulated</span></span>
     )
@@ -1604,67 +1749,141 @@ export function UpgradeWorkspace({
     </div>
   );
 
-  const renderNextBest = () => (
-    <section className="up-wiz-nextbest obs-panel" aria-label="Next best upgrades" data-testid="upgrade-next-best">
-      <div className="up-wiz-nextbest-head">
-        <span className="up-wiz-nextbest-title">Next best upgrades</span>
-        <span className="up-wiz-nextbest-meta"><span className="up-sim-tag">Simulated</span> score gain</span>
-      </div>
-      {nextBest && nextBest.items.length > 0 ? (
-        <ol className="up-wiz-nextbest-list">
-          {nextBest.items.map((item, idx) => {
-            const action = actionById.get(item.actionId);
-            if (!action) return null;
-            const meta = actionDisplayMeta(action, index);
-            return (
-              <li className={`up-nb-row${idx === 0 ? ' is-top' : ''}${selection?.effectiveSet.has(item.actionId) ? ' is-checked' : ''}`} key={item.actionId} data-action-id={item.actionId}>
-                <input
-                  type="checkbox"
-                  className="up-nb-check"
-                  checked={!!selection && selection.effectiveSet.has(item.actionId)}
-                  onChange={() => toggleAction(item.actionId)}
-                  aria-label={`${selection?.effectiveSet.has(item.actionId) ? 'Uncheck' : 'Check'} next best: ${meta.title}`}
-                  data-proxy-action={item.actionId}
-                />
-                <span className="up-nb-rank">{idx + 1}</span>
-                <span className="up-nb-main">
-                  <span className="up-nb-name">{meta.title}</span>
-                  {meta.isPerk && meta.fromRank != null && meta.toRank != null && (
-                    <span className="up-rank-pill">
-                      <span>{meta.fromRank}</span>
-                      <ArrowRight size={9} aria-hidden="true" />
-                      <span>{meta.toRank}</span>
-                    </span>
-                  )}
-                </span>
-                <span className="up-nb-costs">
-                  {renderCostChips(item.costChips)}
-                  {item.unpricedCount > 0 && <span className="upgrade-badge upgrade-badge-unpriced">unpriced</span>}
-                </span>
-                {renderGainChip(item.gain)}
-              </li>
-            );
-          })}
-        </ol>
-      ) : (
-        <div className="up-wiz-nextbest-empty" role="status">
-          {nextBest && nextBest.available ? 'No positive simulated score gain actions.' : 'Simulated score gain unavailable.'}
+  const renderNextBest = () => {
+    const nbSelection = nextBest?.selection ?? nextBestSelection;
+    const nbCapped = !!nbSelection && nbSelection.capped;
+    const nbProgress = nextBestProgress;
+    const progressText = nbProgress
+      ? `evaluating ${nbProgress.done}/${nbProgress.total}`
+      : 'computing…';
+    return (
+      <section
+        className="up-wiz-nextbest obs-panel"
+        aria-label="Next best upgrades"
+        data-testid="upgrade-next-best"
+        onContextMenu={nextBestMenuHandlers.onContextMenu}
+        onPointerDown={nextBestMenuHandlers.onPointerDown}
+        onClickCapture={nextBestMenuHandlers.onClickCapture}
+        onKeyDown={nextBestMenuHandlers.onKeyDown}
+      >
+        <div className="up-wiz-nextbest-head">
+          <span className="up-wiz-nextbest-title">Next best upgrades</span>
+          <span className="up-wiz-nextbest-meta">
+            <span className="up-sim-tag">Simulated</span> score gain
+            {nextBestComputing
+              ? <span className="up-nb-progress" data-testid="upgrade-next-best-progress"> · {progressText}</span>
+              : nbSelection && nextBest
+                ? (
+                  <span className="up-nb-scope" data-testid="upgrade-next-best-scope-inline">
+                    {' '}· {nbCapped
+                      ? `${nbSelection.candidateIds.length} of ${nbSelection.eligibleCount} eligible scored`
+                      : `${nbSelection.candidateIds.length} scored`}
+                  </span>
+                )
+                : null}
+          </span>
         </div>
-      )}
-    </section>
-  );
+        {nextBestComputing ? (
+          <div className="up-wiz-nextbest-computing" role="status" data-testid="upgrade-next-best-computing" aria-label="Simulated score gain computing">
+            <div className="up-nb-row is-skeleton" aria-hidden="true">
+              <span className="up-skel-block is-rank" />
+              <span className="up-skel-block is-name" />
+              <span className="up-skel-block is-chip" />
+            </div>
+            <div className="up-nb-row is-skeleton" aria-hidden="true">
+              <span className="up-skel-block is-rank" />
+              <span className="up-skel-block is-name" />
+              <span className="up-skel-block is-chip" />
+            </div>
+            <div className="up-nb-row is-skeleton" aria-hidden="true">
+              <span className="up-skel-block is-rank" />
+              <span className="up-skel-block is-name" />
+              <span className="up-skel-block is-chip" />
+            </div>
+            <div className="up-wiz-nextbest-empty">
+              <span className="up-sim-tag">Simulated</span> · computing…{nbProgress ? ` (${nbProgress.done}/${nbProgress.total})` : ''}
+            </div>
+          </div>
+        ) : nextBest && nextBest.items.length > 0 ? (
+          <ol className="up-wiz-nextbest-list">
+            {nextBest.items.map((item, idx) => {
+              const action = actionById.get(item.actionId);
+              if (!action) return null;
+              const meta = actionDisplayMeta(action, index);
+              return (
+                <li
+                  className={`up-nb-row${idx === 0 ? ' is-top' : ''}${selection?.effectiveSet.has(item.actionId) ? ' is-checked' : ''}`}
+                  key={item.actionId}
+                  data-action-id={item.actionId}
+                  tabIndex={0}
+                >
+                  <input
+                    type="checkbox"
+                    className="up-nb-check"
+                    checked={!!selection && selection.effectiveSet.has(item.actionId)}
+                    onChange={() => toggleAction(item.actionId)}
+                    aria-label={`${selection?.effectiveSet.has(item.actionId) ? 'Uncheck' : 'Check'} next best: ${meta.title}`}
+                    data-proxy-action={item.actionId}
+                  />
+                  <span className="up-nb-rank">{idx + 1}</span>
+                  <span className="up-nb-main">
+                    <span className="up-nb-name">{meta.title}</span>
+                    {meta.isPerk && meta.fromRank != null && meta.toRank != null && (
+                      <span className="up-rank-pill">
+                        <span>{meta.fromRank}</span>
+                        <ArrowRight size={9} aria-hidden="true" />
+                        <span>{meta.toRank}</span>
+                      </span>
+                    )}
+                  </span>
+                  <span className="up-nb-costs">
+                    {renderCostChips(item.costChips)}
+                    {item.unpricedCount > 0 && <span className="upgrade-badge upgrade-badge-unpriced">unpriced</span>}
+                  </span>
+                  {renderGainChip(item.gain)}
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <div className="up-wiz-nextbest-empty" role="status">
+            {nextBest && nextBest.available
+              ? (nbCapped && nbSelection
+                ? `No positive simulated score gain among the ${nbSelection.candidateIds.length} of ${nbSelection.eligibleCount} eligible actions scored.`
+                : 'No positive simulated score gain actions.')
+              : 'Simulated score gain unavailable.'}
+          </div>
+        )}
+        {!nextBestComputing && nextBest && nbCapped && nbSelection && nextBest.items.length > 0 && (
+          <p className="up-wiz-nextbest-scope" data-testid="upgrade-next-best-scope">
+            Bounded scan · top {nbSelection.candidateIds.length} of {nbSelection.eligibleCount} eligible actions scored (plan has {nbSelection.totalActions} actions).
+          </p>
+        )}
+      </section>
+    );
+  };
 
   const renderChanges = () => {
     if (!plan || !selection) return null;
     return (
-      <section className="up-changes obs-panel" aria-label="Upgrade actions" data-testid="upgrade-changes">
+      <section
+        className="up-changes obs-panel"
+        aria-label="Upgrade actions"
+        data-testid="upgrade-changes"
+        onContextMenu={actionMenuHandlers.onContextMenu}
+        onPointerDown={actionMenuHandlers.onPointerDown}
+        onClickCapture={actionMenuHandlers.onClickCapture}
+        onKeyDown={actionMenuHandlers.onKeyDown}
+      >
         <div className="up-section-head">
           <h2 className="up-section-title">Changes</h2>
           <span className="up-section-count">
             {filteredActionCount} action{filteredActionCount === 1 ? '' : 's'}
             {slotFilter !== 'all' ? ` of ${plan.actions.length} · ${activeFilterLabel}` : ''}
           </span>
-          {actionGains && <span className="up-sec-sim"><span className="up-sim-tag">Simulated</span> gain</span>}
+          <span className="up-sec-sim">
+            <span className="up-sim-tag">Simulated</span> gain{nextBestComputing ? ' · computing…' : ''}
+          </span>
           {visibleGroups.length > 0 && (
             <div className="up-section-controls">
               <button
@@ -2100,6 +2319,8 @@ export function UpgradeWorkspace({
                 onSelectSlot={setSlotFilter}
                 evidenceCurrent={currentEvidence}
                 evidencePreview={previewEvidence}
+                evidenceTarget={targetEvidence}
+                evidenceComputing={impactComputing}
               />
             )}
             {renderDiff()}
@@ -2112,6 +2333,10 @@ export function UpgradeWorkspace({
 
   return (
     <div className="upgrade-page">
+      {actionMenu.menu}
+      {nextBestMenu.menu}
+      {targetMenu.menu}
+      <span className="sr-only" role="status" aria-live="polite">{copyStatus}</span>
       <div className="upgrade-shell">
         <div className="up-topline">
           {renderStepIndicator()}

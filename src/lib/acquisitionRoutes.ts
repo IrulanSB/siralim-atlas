@@ -7,7 +7,9 @@
  */
 import type { AppData, DataIndexes } from './types';
 import type { AcquisitionTask } from './acquisition';
-import { acquisitionTaskSource, isAcquisitionUnknownSourceTask } from './acquisition';
+import {
+  ACQUISITION_NO_SOURCE_LABEL, acquisitionDisplaySourceLabel, acquisitionTaskSource, isAcquisitionUnknownSourceTask,
+} from './acquisition';
 import { CLASS_SLUG } from './format';
 import { resolveGameIcon } from './gameIcons';
 import { GUIDE_PHASES, type BuildGuide, type GuidePhaseId } from './guide';
@@ -59,7 +61,7 @@ const ROUTE_LABELS: Record<AcquisitionRouteId, string> = {
   traitSlot: 'Trait Slot materials',
   guild: 'Guilds',
   perk: 'Specialization tree',
-  unknown: 'Unknown sources',
+  unknown: ACQUISITION_NO_SOURCE_LABEL,
   other: 'Other recorded sources',
 };
 
@@ -451,7 +453,7 @@ export function formatAcquisitionByRouteText(
     lines.push('', `${route.label} (${missing.length}) — ${route.sub}`);
     for (const task of missing) {
       const band = phaseMeta.get(task.phase)?.band ?? task.phase;
-      lines.push(`- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${band} · ${claimsSourceLabel(task.claims)}`);
+      lines.push(`- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${band} · ${acquisitionDisplaySourceLabel(claimsSourceLabel(task.claims))}`);
     }
   }
   return lines.join('\n');
@@ -470,7 +472,7 @@ export function formatAcquisitionUnknownText(
   const phaseMeta = new Map(GUIDE_PHASES.map((phase) => [phase.id, phase]));
   const snapshot = options.snapshot?.trim();
   const lines = [
-    `${buildPrefix(options.buildName, 'Acquisition')} — Unknown sources (${missing.length} missing, ${unknown.length} total${snapshot ? ` · snapshot ${snapshot}` : ''})`,
+    `${buildPrefix(options.buildName, 'Acquisition')} — ${ACQUISITION_NO_SOURCE_LABEL} (${missing.length} missing, ${unknown.length} total${snapshot ? ` · snapshot ${snapshot}` : ''})`,
     '',
     'No sources recorded — track manually; candidate for source enrichment:',
   ];
@@ -480,7 +482,7 @@ export function formatAcquisitionUnknownText(
     const title = meta?.title ?? task.phase;
     lines.push(`- ${task.title}${task.qty ? ` ${task.qty}` : ''} · ${band} · ${title} · 0 claims`);
   }
-  if (missing.length === 0) lines.push('- None — every unknown-source item is ticked.');
+  if (missing.length === 0) lines.push('- None — every no-source item is ticked.');
   if (tracked.length > 0) {
     lines.push('', 'Tracked manually (ticked, 0 claims):');
     for (const task of tracked) {

@@ -2,8 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, CheckCircle2, ChevronDown, FileText,
-  FlaskConical, Gauge, HeartPulse, Play, RotateCcw, Scale, Search, Settings, ShieldAlert, Sparkles,
-  Swords, Timer, X, Zap,
+  FlaskConical, Gauge, HeartPulse, Play, RotateCcw, Scale, Search, Settings, ShieldAlert, SlidersHorizontal,
+  Sparkles, Swords, Timer, X, Zap,
 } from 'lucide-react';
 import type { ReplaySpeed } from './replay';
 import { useAppData } from '../../lib/data';
@@ -40,18 +40,27 @@ import { InfoTip } from '../../components/InfoTip';
 import { GameIcon } from '../../components/GameIcon';
 import { StatTile } from '../../components/obsidian';
 import {
+  useContextMenu, useContextMenuTrigger, menuItem, type UseContextMenuApi,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
+import {
   NumbersObservatoryRail, buildIdentityClass, buildIdentityGoal, numbersModeLabel, numbersStickyStats,
   type ObservatoryMetric, type ObservatoryScenarioTag,
 } from './numbersSticky';
 import {
   DEFAULT_REPLAY_FILTERS, ENEMIES_PREVIEW_LIMIT, EVENTS_PREVIEW_LIMIT, LOG_PREVIEW_LIMIT,
-  NUMBERS_SECTION_TARGETS, REPLAY_EVENT_CATEGORIES, SOURCES_PREVIEW_LIMIT,
-  beatPassesReplayFilters, filterReplayBeats, isKeyReplayBeat, isLogLineActiveTurn,
-  nextKeyReplayBeatIndex, numbersSectionAnchor, numbersSectionScrollTarget, parseReplayJumpEvent,
-  previewList, readNumbersSectionRequest, replayClampBeatIndex, replaySeekTurnIndex, replayStepTurnIndex,
-  type NumbersSection, type ReplayEventFilters,
+  NUMBERS_SECTION_TARGETS, REPLAY_IMPORTANCE_PRESETS, SOURCES_PREVIEW_LIMIT,
+  computeReplayImportance, countHiddenReplayBeats, countHiddenRoutineBeats, filterReplayBeats,
+  isKeyReplayBeat, isLogLineActiveTurn, nearestVisibleReplayIndex, nextVisibleKeyReplayIndex,
+  nextVisibleReplayIndex, numbersSectionAnchor, numbersSectionScrollTarget, parseReplayJumpEvent,
+  previewList, readNumbersSectionRequest, replayClampBeatIndex, replayStepVisibleTurnIndex,
+  visibleTurnStartIndex,
+  type BeatImportance, type FilteredReplayBeat, type NumbersSection, type ReplayEventFilters,
+  type ReplayImportancePreset,
 } from './numbersOnePage';
-import { resetNumbersTicks, subscribeNumbersTicks } from './numbersTicks';
+import {
+  loadNumbersTicks, resetNumbersTicks, saveNumbersTicks, subscribeNumbersTicks,
+} from './numbersTicks';
 import { renderStatusText } from '../../lib/statusText';
 import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
 import {
@@ -74,7 +83,7 @@ import {
   evaluateBenchmarkLadder, evaluateObjectiveOutcome, readFitScore, runOverrideSummary,
   suggestBenchmarkLadder, describeDifficultySetting, difficultyOptions, instabilityOptions,
   objectiveOptions, describeInstability,
-  loadReplaySpeed, normalizeReplaySpeed, replayModeDescription, replayTraceForMode, saveReplaySpeed,
+  loadReplaySpeed, normalizeReplaySpeed, replayTraceForMode, saveReplaySpeed,
   readNumbersUrlState, shortScenarioLabel, writeNumbersUrlState,
 } from './replay';
 import '../sim/sim.css';
@@ -513,6 +522,70 @@ function MiniEnemyArt({ row }: { row: EnemyRow }) {
 }
 
 /* --------------------------------------------------------------------------
+ * Replay row primitives with shared ContextMenu triggers
+ * -------------------------------------------------------------------------- */
+
+function TurnChipButton({
+  turn, count, active, menuApi, onSeek, onCopyTurn,
+}: {
+  turn: number;
+  count: number;
+  active: boolean;
+  menuApi: UseContextMenuApi;
+  onSeek: () => void;
+  onCopyTurn: () => void;
+}) {
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('seek-turn', `Seek to T${turn}`, onSeek),
+    menuItem('copy-turn', 'Copy turn summary', onCopyTurn),
+  ]);
+  return (
+    <button
+      type="button"
+      className={`numbers-turn-chip${active ? ' is-active' : ''}`}
+      aria-pressed={active}
+      aria-label={`Turn ${turn} — ${count} event${count === 1 ? '' : 's'}`}
+      onClick={onSeek}
+      {...trigger}
+    >
+      T{turn}<em>{count}</em>
+    </button>
+  );
+}
+
+function ReplayEventRow({
+  beat, index, active, isKeyBeat, menuApi, onSeek, onCopy,
+}: {
+  beat: ReplayBeat;
+  index: number;
+  active: boolean;
+  isKeyBeat: boolean;
+  menuApi: UseContextMenuApi;
+  onSeek: () => void;
+  onCopy: () => void;
+}) {
+  const trigger = useContextMenuTrigger(menuApi, () => [
+    menuItem('seek-event', `Seek to event (T${beat.turn})`, onSeek),
+    menuItem('copy-event', 'Copy event summary', onCopy),
+  ]);
+  return (
+    <button
+      type="button"
+      className={`numbers-events-row${active ? ' is-active' : ''}${isKeyBeat ? ' is-key' : ''}`}
+      aria-current={active ? 'true' : undefined}
+      data-event-index={index}
+      onClick={onSeek}
+      {...trigger}
+    >
+      <span className="numbers-events-turn">T{beat.turn}</span>
+      <span className={`numbers-events-kind is-${beat.tone}`}>{beat.kind}</span>
+      {isKeyBeat && <span className="numbers-key-badge">Key</span>}
+      <span className="numbers-events-label">{beat.label}</span>
+    </button>
+  );
+}
+
+/* --------------------------------------------------------------------------
  * Landing charts
  * -------------------------------------------------------------------------- */
 function TurnChart({
@@ -823,6 +896,7 @@ function NumbersCockpit({ id }: { id?: string }) {
   const build = useBuild(id);
   const location = useLocation();
   const navigate = useNavigate();
+  const storageBuildId = build?.id ?? id ?? '';
 
   const [initialUrl] = useState(() => readNumbersUrlState(location.search));
   const [defaults] = useState<SimOptions>(() => loadSimOptions());
@@ -868,7 +942,12 @@ function NumbersCockpit({ id }: { id?: string }) {
   const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(() => normalizeReplaySpeed(loadReplaySpeed()));
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replayBeatSeq, setReplayBeatSeq] = useState<number | null>(initialUrl.beat);
-  const [replayFilters, setReplayFilters] = useState<ReplayEventFilters>(() => ({ ...DEFAULT_REPLAY_FILTERS }));
+  const [replayFilters, setReplayFilters] = useState<ReplayEventFilters>(() => {
+    const stored = storageBuildId ? loadNumbersTicks(storageBuildId)?.replayPreset : undefined;
+    return { ...DEFAULT_REPLAY_FILTERS, preset: stored === 'all' ? 'all' : 'important' };
+  });
+  const [replayOptionsOpen, setReplayOptionsOpen] = useState(false);
+  const replayOptionsRef = useRef<HTMLDivElement>(null);
   const [jumpValue, setJumpValue] = useState('');
   const [fullResult, setFullResult] = useState<{ source: SimResult; result: SimResult } | null>(null);
   const [fullLoading, setFullLoading] = useState(false);
@@ -883,6 +962,9 @@ function NumbersCockpit({ id }: { id?: string }) {
     return scenarioKeyFromOptions(initial.options, data, index);
   });
 
+  const numbersMenu = useContextMenu();
+  const replayFiltersRef = useRef(replayFilters);
+  replayFiltersRef.current = replayFilters;
   const tabRef = useRef<NumbersTab>(initialUrl.tab);
   const rngRef = useRef<ReplayRngMode>(initialUrl.rng);
   const replayBeatSeqRef = useRef<number | null>(initialUrl.beat);
@@ -1238,9 +1320,6 @@ function NumbersCockpit({ id }: { id?: string }) {
   const stageBeatIndex = findBeatIndexBySeq(stagePlan, replayBeatSeq);
   const stageBeat = stagePlan.beats.length > 0 ? stagePlan.beats[stageBeatIndex] ?? null : null;
   const activeBeatTurn = stageBeat?.turn ?? null;
-  const stageTurnPoint = activeBeatTurn != null && e
-    ? e.perTurn.find((pt) => pt.turn === activeBeatTurn) ?? null
-    : null;
   const stageDurationMs = useMemo(
     () => stagePlan.beats.reduce((sum, beat) => sum + beat.durationMs, 0),
     [stagePlan],
@@ -1252,6 +1331,50 @@ function NumbersCockpit({ id }: { id?: string }) {
     trace: stageTrace,
     resolved: displayResolved,
   }), [replaySelection.metrics, activeResult, replayRng, stageTrace, displayResolved]);
+
+  const stageMaxHp = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const lane of stagePlan.lanes) map[lane.key] = lane.combatant.maxHp;
+    return map;
+  }, [stagePlan]);
+  const beatImportances = useMemo<BeatImportance[]>(
+    () => computeReplayImportance(stagePlan.beats, stageMaxHp),
+    [stagePlan, stageMaxHp],
+  );
+  const beatImportancesRef = useRef(beatImportances);
+  beatImportancesRef.current = beatImportances;
+  const visibleReplayEvents = useMemo<FilteredReplayBeat[]>(
+    () => filterReplayBeats(stagePlan.beats, replayFilters, beatImportances),
+    [stagePlan, replayFilters, beatImportances],
+  );
+  const visibleRef = useRef(visibleReplayEvents);
+  visibleRef.current = visibleReplayEvents;
+  const visibleIndices = useMemo(() => visibleReplayEvents.map((entry) => entry.index), [visibleReplayEvents]);
+  const visibleIndicesRef = useRef(visibleIndices);
+  visibleIndicesRef.current = visibleIndices;
+  const visibleIndexSet = useMemo(() => new Set(visibleIndices), [visibleIndices]);
+  const hiddenReplayCount = countHiddenReplayBeats(stagePlan.beats.length, visibleReplayEvents.length);
+  const hiddenRoutineCount = useMemo(
+    () => countHiddenRoutineBeats(stagePlan.beats, beatImportances, replayFilters),
+    [stagePlan, beatImportances, replayFilters],
+  );
+  const keyBeatSeqs = useMemo(
+    () => new Set(visibleReplayEvents.filter((entry) => entry.key).map((entry) => entry.beat.seq)),
+    [visibleReplayEvents],
+  );
+  const visibleReplayTurns = useMemo(() => {
+    const groups: { turn: number; firstIndex: number; beatIndices: number[] }[] = [];
+    for (const entry of visibleReplayEvents) {
+      const last = groups[groups.length - 1];
+      if (last && last.turn === entry.beat.turn) last.beatIndices.push(entry.index);
+      else groups.push({ turn: entry.beat.turn, firstIndex: entry.index, beatIndices: [entry.index] });
+    }
+    return groups;
+  }, [visibleReplayEvents]);
+  const isBeatVisible = useCallback((beat: ReplayBeat, index?: number) => {
+    const i = typeof index === 'number' ? index : beat.index;
+    return visibleIndexSet.has(i);
+  }, [visibleIndexSet]);
 
   const applyStageBeatSeq = useCallback((seq: number | null) => {
     replayBeatSeqRef.current = seq;
@@ -1270,6 +1393,12 @@ function NumbersCockpit({ id }: { id?: string }) {
     if (replayBeatSeqRef.current !== seq) applyStageBeatSeq(seq);
     syncUrlRef.current?.({ beat: seq });
   }, [applyStageBeatSeq, applyStagePlaying]);
+  const seekStageVisibleIndex = useCallback((index: number) => {
+    const indices = visibleIndicesRef.current;
+    if (indices.length === 0) { seekStageBeatIndex(index); return; }
+    const snapped = nearestVisibleReplayIndex(indices, index);
+    seekStageBeatIndex(snapped ?? index);
+  }, [seekStageBeatIndex]);
   const handleStageTogglePlay = useCallback(() => {
     const p = stagePlanRef.current;
     if (p.beats.length === 0) return;
@@ -1277,24 +1406,37 @@ function NumbersCockpit({ id }: { id?: string }) {
       applyStagePlaying(false);
       return;
     }
-    const idx = findBeatIndexBySeq(p, replayBeatSeqRef.current);
-    if (idx >= p.beats.length - 1) applyStageBeatSeq(p.beats[0]!.seq);
+    const indices = visibleIndicesRef.current;
+    if (indices.length === 0) return;
+    const cur = findBeatIndexBySeq(p, replayBeatSeqRef.current);
+    let target = cur;
+    if (!indices.includes(cur)) {
+      target = nextVisibleReplayIndex(indices, cur, 1) ?? indices[0]!;
+    } else if (nextVisibleReplayIndex(indices, cur, 1) == null) {
+      target = indices[0]!;
+    }
+    if (target !== cur) applyStageBeatSeq(p.beats[target]!.seq);
     applyStagePlaying(true);
   }, [applyStageBeatSeq, applyStagePlaying]);
   const handleStageStepEvent = useCallback((delta: -1 | 1) => {
     const p = stagePlanRef.current;
-    seekStageBeatIndex(findBeatIndexBySeq(p, replayBeatSeqRef.current) + delta);
+    const cur = findBeatIndexBySeq(p, replayBeatSeqRef.current);
+    const next = nextVisibleReplayIndex(visibleIndicesRef.current, cur, delta);
+    if (next != null) seekStageBeatIndex(next);
   }, [seekStageBeatIndex]);
   const handleStageStepTurn = useCallback((delta: -1 | 1) => {
     const p = stagePlanRef.current;
-    seekStageBeatIndex(replayStepTurnIndex(p, findBeatIndexBySeq(p, replayBeatSeqRef.current), delta));
+    const cur = findBeatIndexBySeq(p, replayBeatSeqRef.current);
+    const next = replayStepVisibleTurnIndex(visibleRef.current, cur, delta);
+    if (next !== cur) seekStageBeatIndex(next);
   }, [seekStageBeatIndex]);
   const handleStageSeekTurn = useCallback((turn: number) => {
-    const idx = replaySeekTurnIndex(stagePlanRef.current, turn);
+    const idx = visibleTurnStartIndex(visibleRef.current, turn);
     if (idx != null) seekStageBeatIndex(idx);
   }, [seekStageBeatIndex]);
   const handleStageRestart = useCallback(() => {
-    seekStageBeatIndex(0);
+    const first = visibleIndicesRef.current[0];
+    seekStageBeatIndex(first != null ? first : 0);
   }, [seekStageBeatIndex]);
   const handleSpeedChange = useCallback((next: ReplaySpeed) => {
     const normalized = normalizeReplaySpeed(next);
@@ -1303,45 +1445,77 @@ function NumbersCockpit({ id }: { id?: string }) {
     saveReplaySpeed(normalized);
   }, []);
 
-  // Playback timer — one beat per its deterministic duration (already scaled by speed).
+  const applyReplayFilters = useCallback((next: ReplayEventFilters) => {
+    setReplayFilters(next);
+    setEventsExpanded(false);
+    const p = stagePlanRef.current;
+    const visible = filterReplayBeats(p.beats, next, beatImportancesRef.current);
+    const indices = visible.map((entry) => entry.index);
+    if (indices.length === 0) return;
+    const cur = findBeatIndexBySeq(p, replayBeatSeqRef.current);
+    if (indices.includes(cur)) return;
+    const snapped = nearestVisibleReplayIndex(indices, cur);
+    if (snapped != null && snapped !== cur) seekStageBeatIndex(snapped);
+  }, [seekStageBeatIndex]);
+  const changeReplayPreset = useCallback((preset: ReplayImportancePreset) => {
+    if (replayFiltersRef.current.preset === preset) return;
+    applyReplayFilters({ ...replayFiltersRef.current, preset });
+    if (storageBuildId) saveNumbersTicks(storageBuildId, { replayPreset: preset });
+  }, [applyReplayFilters, storageBuildId]);
+  const toggleReplayOption = useCallback((key: 'approx' | 'enemy', checked: boolean) => {
+    applyReplayFilters({ ...replayFiltersRef.current, [key]: checked });
+  }, [applyReplayFilters]);
+  const resetReplayOptions = useCallback(() => {
+    applyReplayFilters({ ...replayFiltersRef.current, approx: true, enemy: true });
+  }, [applyReplayFilters]);
+  const copyEventSummary = useCallback((beat: ReplayBeat) => {
+    void copyTextToClipboard(`T${beat.turn} · ${beat.kind} · ${beat.label}`).then((ok) => {
+      if (ok) setNotice('Event copied.');
+    });
+  }, []);
+  const copyTurnSummary = useCallback((turn: number, beatIndices: readonly number[]) => {
+    const lines = beatIndices
+      .map((i) => stagePlanRef.current.beats[i])
+      .filter((b): b is ReplayBeat => !!b)
+      .map((b) => `T${b.turn} · ${b.kind} · ${b.label}`);
+    const text = [`Turn ${turn} — ${lines.length} event${lines.length === 1 ? '' : 's'}`, ...lines].join('\n');
+    void copyTextToClipboard(text).then((ok) => {
+      if (ok) setNotice(`Turn ${turn} copied.`);
+    });
+  }, []);
+
+  // Playback timer — one visible beat per its deterministic duration (already scaled by speed).
   useEffect(() => {
     if (!replayPlaying) return undefined;
     const beats = stagePlan.beats;
-    if (beats.length <= 1 || stageBeatIndex >= beats.length - 1) {
+    if (beats.length <= 1 || visibleIndices.length === 0) {
       applyStagePlaying(false);
       return undefined;
     }
-    const ms = Math.max(40, beats[stageBeatIndex]?.durationMs ?? 400);
+    const cur = findBeatIndexBySeq(stagePlan, replayBeatSeq);
+    const ms = Math.max(40, beats[Math.max(0, Math.min(beats.length - 1, cur))]?.durationMs ?? 400);
     const timer = window.setTimeout(() => {
       const p = stagePlanRef.current;
-      const cur = findBeatIndexBySeq(p, replayBeatSeqRef.current);
-      if (cur >= p.beats.length - 1) { applyStagePlaying(false); return; }
-      const next = p.beats[cur + 1];
-      if (next) applyStageBeatSeq(next.seq);
+      const curIdx = findBeatIndexBySeq(p, replayBeatSeqRef.current);
+      const nextIdx = nextVisibleReplayIndex(visibleIndicesRef.current, curIdx, 1);
+      if (nextIdx == null) { applyStagePlaying(false); return; }
+      applyStageBeatSeq(p.beats[nextIdx]!.seq);
     }, ms);
     return () => window.clearTimeout(timer);
-  }, [replayPlaying, stageBeatIndex, stagePlan, applyStageBeatSeq, applyStagePlaying]);
+  }, [replayPlaying, stageBeatIndex, replayBeatSeq, stagePlan, visibleIndices, applyStageBeatSeq, applyStagePlaying]);
 
-  // Event filters + key events + jump-to-event helpers.
-  const visibleReplayEvents = useMemo(() => filterReplayBeats(stagePlan.beats, replayFilters), [stagePlan, replayFilters]);
-  const keyBeatSeqs = useMemo(() => new Set(stagePlan.beats.filter(isKeyReplayBeat).map((b) => b.seq)), [stagePlan]);
-  const isBeatVisible = useCallback((beat: ReplayBeat) => beatPassesReplayFilters(beat, replayFilters), [replayFilters]);
-  const hiddenReplayCount = Math.max(0, stagePlan.beats.length - visibleReplayEvents.length);
-  const toggleReplayFilter = (key: keyof ReplayEventFilters, checked: boolean) => {
-    setReplayFilters((prev) => ({ ...prev, [key]: checked }));
-    setEventsExpanded(false);
-  };
-  const resetReplayFilters = () => {
-    setReplayFilters({ ...DEFAULT_REPLAY_FILTERS });
-    setEventsExpanded(false);
-  };
+  // Jump-to-event (visible ordinal) + visible key-event stepping.
   const submitJumpToEvent = () => {
-    const idx = parseReplayJumpEvent(jumpValue, stagePlan.beats.length);
-    if (idx == null) return;
-    seekStageBeatIndex(idx);
+    const visible = visibleRef.current;
+    const pos = parseReplayJumpEvent(jumpValue, visible.length);
+    if (pos == null) return;
+    const target = visible[pos];
+    if (!target) return;
+    seekStageBeatIndex(target.index);
+    setReplayOptionsOpen(false);
   };
   const stepKeyEvent = (delta: -1 | 1) => {
-    const idx = nextKeyReplayBeatIndex(stagePlan.beats, stageBeatIndex, delta);
+    const idx = nextVisibleKeyReplayIndex(visibleRef.current, stageBeatIndex, delta);
     if (idx != null) seekStageBeatIndex(idx);
   };
   const replayPlanLike = useMemo<ReplayPlanLike>(() => ({
@@ -1467,6 +1641,35 @@ function NumbersCockpit({ id }: { id?: string }) {
       document.removeEventListener('keydown', onKey);
     };
   }, [scenarioPopoverOpen]);
+
+  // Keep the remembered replay preset in sync with the local-only ticks store (reset clears it).
+  useEffect(() => {
+    if (!storageBuildId) return undefined;
+    const sync = () => {
+      const stored = loadNumbersTicks(storageBuildId)?.replayPreset;
+      const preset: ReplayImportancePreset = stored === 'all' ? 'all' : 'important';
+      setReplayFilters((prev) => (prev.preset === preset ? prev : { ...prev, preset }));
+    };
+    sync();
+    return subscribeNumbersTicks(storageBuildId, sync);
+  }, [storageBuildId]);
+
+  // Close replay options popover on outside click / Escape (topmost modal/menu guards).
+  useEffect(() => {
+    if (!replayOptionsOpen) return undefined;
+    const onDown = (ev: MouseEvent) => {
+      if (replayOptionsRef.current && !replayOptionsRef.current.contains(ev.target as Node)) setReplayOptionsOpen(false);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (isEscapeKeyEvent(ev) && !getTopmostModalDialog() && !hasOpenMenu()) setReplayOptionsOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [replayOptionsOpen]);
 
   const handleScenarioChange = useCallback((next: SimOptions) => {
     setOptions(next);
@@ -1722,15 +1925,9 @@ function NumbersCockpit({ id }: { id?: string }) {
     : [];
   const logPreview = previewList(filteredLog, LOG_PREVIEW_LIMIT, logExpanded);
   const eventPreview = previewList(visibleReplayEvents, EVENTS_PREVIEW_LIMIT, eventsExpanded);
+  const activeReplayFilterCount = (replayFilters.approx ? 0 : 1) + (replayFilters.enemy ? 0 : 1);
   const sourcePreview = e ? previewList(e.breakdown, SOURCES_PREVIEW_LIMIT, sourcesExpanded) : null;
   const enemyPreview = previewList(enemyRows, ENEMIES_PREVIEW_LIMIT, enemiesExpanded);
-  const replayDeepSearch = writeNumbersUrlState({
-    tab: 'replay',
-    rng: replayRng,
-    beat: replayBeatSeq,
-    scenario: scenarioParam ?? undefined,
-    run: encodeRunOptionsParam(options),
-  });
 
   const heroAnimKey = e && result
     ? `${displayResolved.id}|${options.horizon}|${options.gearMode}|${options.scenario}|${options.scenarioId ?? ''}|${e.totalDamage}|${e.teamHpRemainingPct}`
@@ -1888,11 +2085,10 @@ function NumbersCockpit({ id }: { id?: string }) {
   const firstPartySlot = build.party.find((slot) => slot?.creatureId);
   const firstPartyCreature = firstPartySlot?.creatureId ? index.creatureById.get(firstPartySlot.creatureId) ?? null : null;
   const scenarioTags: ObservatoryScenarioTag[] = summary.badges.map((b) => ({ label: b, tone: 'neutral' as const }));
-  const traceDamageTotal = traceInsights.damageByActor
-    .filter((row) => row.side === 'ally')
-    .reduce((sum, row) => sum + row.amount, 0);
   const railTurnsLabel = stickyStats?.turns ?? (stageOutcome ? `${fmtInt(stageOutcome.totalTurns)} turn${stageOutcome.totalTurns === 1 ? '' : 's'}` : '—');
   const consistencySlug = sharedMetrics ? consistencyToneOf(sharedMetrics.consistency) : null;
+  const rangeMin = result ? Math.min(result.worst.totalDamage, result.expected.totalDamage, result.best.totalDamage) : 0;
+  const rangeMax = result ? Math.max(result.worst.totalDamage, result.expected.totalDamage, result.best.totalDamage) : 0;
   const railMetrics: ObservatoryMetric[] = e && credit && sharedMetrics && stickyStats && result ? [
     {
       key: 'damage',
@@ -1903,17 +2099,6 @@ function NumbersCockpit({ id }: { id?: string }) {
         ? `raw ${fmtDmg(credit.raw)} · ${fmtDmg(credit.overkill)} overkill`
         : `${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} · raw ${fmtDmg(credit.raw)}`,
       tip: `Credited ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)}${credit.hasOverkill ? ` (${formatDamage(credit.overkill)} overkill)` : ''}.`,
-    },
-    {
-      key: 'turns',
-      label: isClear ? 'Turns to clear' : 'Time to kill',
-      value: stickyStats.turns,
-      tone: clearTurns === 1 ? 'success' : undefined,
-      delta: isClear
-        ? (clearTurns != null
-          ? `${wavesCleared}/${wavesTotal} wave${wavesTotal === 1 ? '' : 's'} · ${formatNumber(e.enemyHpRemainingPct)}% HP left`
-          : `not cleared · ${formatNumber(e.enemyHpRemainingPct)}% HP left`)
-        : `${formatNumber(e.enemyHpRemainingPct)}% HP left`,
     },
     {
       key: 'survivability',
@@ -1930,13 +2115,22 @@ function NumbersCockpit({ id }: { id?: string }) {
       tone: consistencySlug ?? undefined,
       delta: `floor · worst ${formatDamage(result.worst.totalDamage)}`,
     },
-  ] : [];
-  const railFacts = e && result ? [
-    { label: 'Best / worst', value: `worst ${formatDamage(result.worst.totalDamage)} · best ${formatDamage(result.best.totalDamage)} dmg` },
-    { label: 'Replay', value: `${stagePlan.beats.length} events · ${timelinePlan.approxCount} approx · ${formatDurationMs(stageDurationMs)}` },
-    { label: 'First actor', value: e.firstActor ?? '—' },
-    { label: 'Trace damage', value: `ally ${formatDamage(traceDamageTotal)} · credited ${formatDamage(e.totalDamage)}` },
-    { label: 'Coverage', value: `${coverageTiers?.modeledPct ?? 0}% player${enemyCoverageTiers ? ` · ${enemyCoverageTiers.modeledPct}% enemy` : ''}` },
+    {
+      key: 'range',
+      label: 'Best / worst',
+      value: `${formatDamage(result.worst.totalDamage)} – ${formatDamage(result.best.totalDamage)}`,
+      tone: 'info',
+      delta: `expected ${formatDamage(result.expected.totalDamage)}`,
+      range: {
+        min: rangeMin,
+        max: rangeMax,
+        low: result.worst.totalDamage,
+        high: result.best.totalDamage,
+        mid: result.expected.totalDamage,
+        format: formatDamage,
+      },
+      tip: 'Simulated damage range from worst to best runs; the tick marks the expected run.',
+    },
   ] : [];
 
   return (
@@ -1954,10 +2148,17 @@ function NumbersCockpit({ id }: { id?: string }) {
             rdLabel={`RD ${formatNumber(displayResolved.realmDepth)}`}
             sprite={firstPartyCreature ? { name: firstPartyCreature.name, sprite: firstPartyCreature.sprite ?? null, klass: firstPartyCreature.klass ?? null } : null}
             empty={!heroReady}
+            cleared={isClear}
             turnsLabel={railTurnsLabel}
             enemyHpRemainingPct={e?.enemyHpRemainingPct ?? 0}
             teamHpRemainingPct={e?.teamHpRemainingPct ?? 0}
             coveragePct={coverageTiers?.modeledPct ?? 0}
+            coverageTiers={coverageTiers ? {
+              exactPct: coverageTiers.exactPct,
+              approxPct: coverageTiers.approxPct,
+              unmodeledPct: coverageTiers.unmodeledPct,
+              modeledPct: coverageTiers.modeledPct,
+            } : null}
             metrics={railMetrics}
             scenarioLabel={summary.label}
             scenarioDetail={summary.detail}
@@ -1965,7 +2166,6 @@ function NumbersCockpit({ id }: { id?: string }) {
             objectiveLabel={objectiveOutcome ? `${objectiveLabel} ${objectiveOutcome.label}` : null}
             objectiveTone={objectiveOutcome ? (objectiveOutcome.label === 'PASS' ? 'pass' : objectiveOutcome.label === 'FAIL' ? 'fail' : 'na') : undefined}
             warnings={stripWarnings}
-            facts={railFacts}
             modeLabel={numbersModeLabel(replayRng)}
             onResetTicks={() => resetNumbersTicks(build.id)}
           />
@@ -2143,10 +2343,8 @@ function NumbersCockpit({ id }: { id?: string }) {
                 >
                   <div className="numbers-replay-head">
                     <div className="numbers-replay-title-wrap">
-                      <span className="obs-kicker">Timeline</span>
                       <h2 id="numbers-section-timeline" className="numbers-replay-title">Battle replay</h2>
                       <span className="sim-badge is-gold"><FlaskConical size={11} aria-hidden="true" /> Simulated</span>
-                      <span className="replay-kind-chip is-neutral">{numbersModeLabel(replayRng)}</span>
                     </div>
                     <div className="numbers-replay-actions">
                       <div className="replay-rng-switch" role="group" aria-label="RNG mode">
@@ -2163,9 +2361,6 @@ function NumbersCockpit({ id }: { id?: string }) {
                           </button>
                         ))}
                       </div>
-                      <Link to={`/build/${build.id}/replay${replayDeepSearch}`} className="link-btn numbers-replay-deeplink">
-                        Open full-page replay
-                      </Link>
                     </div>
                   </div>
                   <div className="numbers-replay-meta">
@@ -2176,7 +2371,6 @@ function NumbersCockpit({ id }: { id?: string }) {
                       {' · '}{stagePlan.turns.length || 1} turn{(stagePlan.turns.length || 1) === 1 ? '' : 's'}
                       {stagePlan.approxCount > 0 ? ` · ${stagePlan.approxCount} approx` : ''} · {formatDurationMs(stageDurationMs)}
                     </span>
-                    <span className="sim-muted">{replayModeDescription(replayRng)}</span>
                   </div>
                   {stageOutcome && (
                     <div
@@ -2220,7 +2414,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                         totalTurns={turnsUsed}
                         truncated={stagePlan.truncated}
                         onTogglePlay={handleStageTogglePlay}
-                        onSeek={seekStageBeatIndex}
+                        onSeek={seekStageVisibleIndex}
                         onScrubStart={() => applyStagePlaying(false)}
                         onStepEvent={handleStageStepEvent}
                         onStepTurn={handleStageStepTurn}
@@ -2230,21 +2424,17 @@ function NumbersCockpit({ id }: { id?: string }) {
                         keyBeatSeqs={keyBeatSeqs}
                       />
                       <div className="numbers-turn-chips" role="group" aria-label="Jump to turn">
-                        {stagePlan.turns.map((group) => {
-                          const isActive = activeBeatTurn === group.turn;
-                          return (
-                            <button
-                              key={`turn-${group.turn}-${group.firstBeatIndex}`}
-                              type="button"
-                              className={`numbers-turn-chip${isActive ? ' is-active' : ''}`}
-                              aria-pressed={isActive}
-                              aria-label={`Turn ${group.turn} — ${group.beatIndices.length} event${group.beatIndices.length === 1 ? '' : 's'}`}
-                              onClick={() => handleStageSeekTurn(group.turn)}
-                            >
-                              T{group.turn}<em>{group.beatIndices.length}</em>
-                            </button>
-                          );
-                        })}
+                        {visibleReplayTurns.map((group) => (
+                          <TurnChipButton
+                            key={`turn-${group.turn}-${group.firstIndex}`}
+                            turn={group.turn}
+                            count={group.beatIndices.length}
+                            active={activeBeatTurn === group.turn}
+                            menuApi={numbersMenu}
+                            onSeek={() => handleStageSeekTurn(group.turn)}
+                            onCopyTurn={() => copyTurnSummary(group.turn, group.beatIndices)}
+                          />
+                        ))}
                       </div>
                       <ReplayStage
                         plan={stagePlan}
@@ -2253,131 +2443,134 @@ function NumbersCockpit({ id }: { id?: string }) {
                         totalTurns={turnsUsed}
                         truncated={stagePlan.truncated}
                       />
-                      <div className="numbers-event-strip" aria-label="Current replay event">
-                        <span className="numbers-event-pos">Event {stageBeatIndex + 1} / {stagePlan.beats.length}</span>
-                        <span className={`replay-kind-chip is-${stageBeat?.tone ?? 'neutral'}`}>{stageBeat?.kind ?? 'event'}</span>
-                        {stageBeat && isKeyReplayBeat(stageBeat) && <span className="numbers-key-badge">Key</span>}
-                        <span className="numbers-event-text">{stageBeat?.label ?? '—'}</span>
-                        {stageBeat?.source && <span className="replay-source">Source: {stageBeat.source}</span>}
-                        {stageBeat?.approx && <span className="numbers-event-approx">approx</span>}
-                      </div>
-                      {stageTurnPoint && activeBeatTurn != null && (
-                        <div className="numbers-stage-turn-detail" aria-label="Active turn detail">
-                          <span><b>T{activeBeatTurn}</b></span>
-                          <span>dmg {formatNumber(stageTurnPoint.damage)}</span>
-                          <span>taken {formatNumber(stageTurnPoint.damageTaken)}</span>
-                          <span>enemy HP {stageTurnPoint.enemyHpRemainingPct}%</span>
-                          <span>team HP {stageTurnPoint.teamHpRemainingPct}%</span>
-                          <span className="sim-muted">{numbersModeLabel(replayRng)}</span>
+                      <div className="numbers-replay-toolbar">
+                        <div className="numbers-preset-toggle" role="group" aria-label="Event detail">
+                          {REPLAY_IMPORTANCE_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className={`numbers-preset-btn${replayFilters.preset === preset.id ? ' is-active' : ''}`}
+                              aria-pressed={replayFilters.preset === preset.id}
+                              data-replay-preset={preset.id}
+                              onClick={() => changeReplayPreset(preset.id)}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
                         </div>
-                      )}
+                        <div className="numbers-replay-options-wrap" ref={replayOptionsRef}>
+                          <button
+                            type="button"
+                            className={`numbers-replay-options-btn${replayOptionsOpen ? ' is-open' : ''}`}
+                            aria-haspopup="dialog"
+                            aria-expanded={replayOptionsOpen}
+                            aria-label="Replay options — filters, jump to event, key events"
+                            data-replay-options
+                            onClick={() => setReplayOptionsOpen((v) => !v)}
+                          >
+                            <SlidersHorizontal size={12} aria-hidden="true" />
+                            <span>Options</span>
+                            {activeReplayFilterCount > 0 && <em>{activeReplayFilterCount}</em>}
+                          </button>
+                          {replayOptionsOpen && (
+                            <div className="numbers-replay-pop" role="dialog" aria-label="Replay options">
+                              <div className="numbers-replay-pop-row">
+                                <label className="numbers-filter-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={replayFilters.approx}
+                                    data-event-filter="approx"
+                                    aria-label="Show approx events"
+                                    onChange={(e) => toggleReplayOption('approx', e.target.checked)}
+                                  />
+                                  <span>Approx events</span>
+                                </label>
+                                <label className="numbers-filter-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={replayFilters.enemy}
+                                    data-event-filter="enemy"
+                                    aria-label="Show enemy turns"
+                                    onChange={(e) => toggleReplayOption('enemy', e.target.checked)}
+                                  />
+                                  <span>Enemy turns</span>
+                                </label>
+                              </div>
+                              <div className="numbers-replay-pop-row">
+                                <span className="numbers-filter-label">Jump</span>
+                                <input
+                                  className="input numbers-event-jump-input"
+                                  type="number"
+                                  min={1}
+                                  max={Math.max(1, visibleReplayEvents.length)}
+                                  value={jumpValue}
+                                  placeholder="Event #"
+                                  aria-label="Jump to visible event number"
+                                  data-jump-input
+                                  onChange={(e) => setJumpValue(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) {
+                                      e.preventDefault();
+                                      submitJumpToEvent();
+                                    }
+                                  }}
+                                />
+                                <button type="button" className="btn btn-sm btn-ghost" data-jump-go onClick={submitJumpToEvent}>Go</button>
+                              </div>
+                              <div className="numbers-replay-pop-row">
+                                <button type="button" className="btn btn-sm btn-ghost" data-key-prev onClick={() => stepKeyEvent(-1)}>‹ Key</button>
+                                <button type="button" className="btn btn-sm btn-ghost" data-key-next onClick={() => stepKeyEvent(1)}>Key ›</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                       <div className="numbers-replay-lanes" aria-label="Battle timeline lanes">
                         <BattleTimeline
                           plan={stagePlan}
                           currentBeatIndex={stageBeatIndex}
-                          onSelectBeat={(_idx) => seekStageBeatIndex(_idx)}
-                          onSelectTurn={(_turn, firstBeatIndex) => seekStageBeatIndex(firstBeatIndex)}
-                          showLegend={false}
+                          onSelectBeat={(_idx) => seekStageVisibleIndex(_idx)}
                           compact
                           isBeatVisible={isBeatVisible}
                           keyBeatSeqs={keyBeatSeqs}
                         />
-                      </div>
-                      <div className="numbers-replay-filters" aria-label="Replay event filters">
-                        <div className="numbers-filter-row">
-                          <span className="numbers-filter-label">Show</span>
-                          {REPLAY_EVENT_CATEGORIES.map((cat) => (
-                            <label className="numbers-filter-check" key={cat.id}>
-                              <input
-                                type="checkbox"
-                                checked={replayFilters[cat.id]}
-                                data-event-filter={cat.id}
-                                onChange={(e) => toggleReplayFilter(cat.id, e.target.checked)}
-                              />
-                              <span>{cat.label}</span>
-                            </label>
-                          ))}
-                          <label className="numbers-filter-check is-strong">
-                            <input
-                              type="checkbox"
-                              checked={replayFilters.approx}
-                              data-event-filter="approx"
-                              onChange={(e) => toggleReplayFilter('approx', e.target.checked)}
-                            />
-                            <span>Approx events</span>
-                          </label>
-                          <label className="numbers-filter-check is-strong">
-                            <input
-                              type="checkbox"
-                              checked={replayFilters.enemy}
-                              data-event-filter="enemy"
-                              onChange={(e) => toggleReplayFilter('enemy', e.target.checked)}
-                            />
-                            <span>Enemy turns</span>
-                          </label>
-                          <label className="numbers-filter-check is-key">
-                            <input
-                              type="checkbox"
-                              checked={replayFilters.keyOnly}
-                              data-event-filter="keyOnly"
-                              onChange={(e) => toggleReplayFilter('keyOnly', e.target.checked)}
-                            />
-                            <span>Key events only</span>
-                          </label>
-                          <span className="numbers-filter-sep" aria-hidden="true" />
-                          <span className="numbers-filter-label">Jump</span>
-                          <input
-                            className="input numbers-event-jump-input"
-                            type="number"
-                            min={1}
-                            max={stagePlan.beats.length}
-                            value={jumpValue}
-                            placeholder="Event #"
-                            aria-label="Jump to event number"
-                            data-jump-input
-                            onChange={(e) => setJumpValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) {
-                                e.preventDefault();
-                                submitJumpToEvent();
-                              }
-                            }}
-                          />
-                          <button type="button" className="btn btn-sm btn-ghost" data-jump-go onClick={submitJumpToEvent}>Go</button>
-                          <button type="button" className="btn btn-sm btn-ghost" data-key-prev onClick={() => stepKeyEvent(-1)}>‹ Key</button>
-                          <button type="button" className="btn btn-sm btn-ghost" data-key-next onClick={() => stepKeyEvent(1)}>Key ›</button>
-                        </div>
                       </div>
                       <div className="numbers-events-panel" aria-label="Replay events list">
                         <div className="numbers-panel-head">
                           <h3 className="numbers-events-title">Events</h3>
                           <span className="numbers-panel-meta" data-filter-count>
                             Showing {visibleReplayEvents.length} of {stagePlan.beats.length} events
-                            {replayFilters.keyOnly ? ' · key only' : hiddenReplayCount > 0 ? ` · ${hiddenReplayCount} hidden` : ''} · click to seek
+                            {hiddenReplayCount > 0 ? ` · ${hiddenReplayCount} hidden${hiddenRoutineCount > 0 ? ` (${hiddenRoutineCount} routine)` : ''}` : ''} · click to seek
                           </span>
                         </div>
                         {visibleReplayEvents.length === 0 ? (
                           <div className="numbers-events-empty">
                             <p className="sim-muted">No events match the current filters.</p>
-                            <button type="button" className="link-btn" onClick={resetReplayFilters}>Reset filters</button>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => {
+                                applyReplayFilters({ preset: 'all', approx: true, enemy: true });
+                                if (storageBuildId) saveNumbersTicks(storageBuildId, { replayPreset: 'all' });
+                              }}
+                            >
+                              Show all events
+                            </button>
                           </div>
                         ) : (
                           <>
                             <ol className="numbers-events-list">
                               {eventPreview.items.map(({ index, beat, key: isKey }) => (
                                 <li key={`ev-${beat.seq}`}>
-                                  <button
-                                    type="button"
-                                    className={`numbers-events-row${index === stageBeatIndex ? ' is-active' : ''}${isKey ? ' is-key' : ''}`}
-                                    aria-current={index === stageBeatIndex ? 'true' : undefined}
-                                    data-event-index={index}
-                                    onClick={() => seekStageBeatIndex(index)}
-                                  >
-                                    <span className="numbers-events-turn">T{beat.turn}</span>
-                                    <span className={`numbers-events-kind is-${beat.tone}`}>{beat.kind}</span>
-                                    {isKey && <span className="numbers-key-badge">Key</span>}
-                                    <span className="numbers-events-label">{beat.label}</span>
-                                  </button>
+                                  <ReplayEventRow
+                                    beat={beat}
+                                    index={index}
+                                    active={index === stageBeatIndex}
+                                    isKeyBeat={isKey}
+                                    menuApi={numbersMenu}
+                                    onSeek={() => seekStageBeatIndex(index)}
+                                    onCopy={() => copyEventSummary(beat)}
+                                  />
                                 </li>
                               ))}
                             </ol>
@@ -2983,6 +3176,7 @@ function NumbersCockpit({ id }: { id?: string }) {
         />
       )}
       {notice && <div className="toast" role="status"><CheckCircle2 size={14} aria-hidden="true" /> {notice}</div>}
+      {numbersMenu.menu}
     </div>
   );
 }

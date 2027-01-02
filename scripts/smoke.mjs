@@ -1,33 +1,23 @@
-// End-to-end smoke checks and screenshots for Siralim Atlas (v5.0.0 live + v5.1.0 Wave A UI):
-// v5.1.0 Wave A: Option D roster (no slot index, single primary-class rail, clean sprite, inline class icon
-// before name, family/RD meta with 2×2 gear micro-rail, stat-pair personality InfoTip), PersonalityPicker 5×5
-// matrix popover (Inspector trigger, Esc/outside close, persisted row stat pair), guided Spec & Perks stack
-// (chooser → compact chosen header, Anointments above collapsed Perks, Change spec, Perks toggle, live draft
-// Sheet box preview 0→1/5 cap before Save, zero fractions hidden), Advisor triage feed (stat chips, 3 top cards,
-// groups/rows, details/actions/dismiss), Save chip save-status popover dialog (5 rows + Storage Health link).
-// Welcome homepage at `/` (v5.1.0 Concept A Lean Director's Cut: unchanged curated-only 5-slide hero + 3 atlas FX
-// canvases, 6.6s auto-advance paused on hover/focus/hidden, icon-only dots/arrows, no hero labels/source chip,
-// film band, quiet Your Atlas/Recommended/Community builds (Share yours tile)/Videos (all 5 shelves, featured
-// newest-added excluded from shelf)/Codex sections with no "in motion"/editorial copy/kickers/shelf descriptions/
-// Watch page repeats, no Atlas totals; reduced-motion static, /showcase/:slug copy, brand→/, /builds?new=1 one-shot),
-// Builds landing at `/builds` (Builds active only there, legacy /tutorial + /guides -> /builds, /shared alias),
-// Numbers Observatory Rail (one continuous page, NO section nav/jump rail/scrollspy/tablist/presets/native select;
-// main column real battle replay arena + ReplayControls + BattleTimeline lanes + event filters/key events/jump,
-// Breakdown/Advisor/Coverage/Log, sticky right Observatory rail + remembered ticks; inline Optimize 8 goal weight
-// tick cells + fine sliders, planning caps, tick groups; Upgrade 2-step Target -> Plan & Apply with Next-best ticks,
-// group All/None, unified "X of Y actions"; local-only atlas.numbers.ticks.<buildId>.v1 store; legacy ?tab= scroll-once
-// + /optimize//upgrade redirects, target URL + back/forward, empty build),
-// Numbers/Compare accuracy pass 1+2+3 (enemy-only damage kinds "Simulated damage dealt"), Compare solo scorecard +
-// Add opponent, Codex mobile 2-row tabs + More category sheet + compact cards, PWA update prompt (only with an older
-// controller, session dismiss), Acquisition expanded (Farm board default + Route command toggle, routes/shopping,
-// Next up/Unknown in Route, exact-previous-tick Undo, richer rows/Codex links, Copy menu, search/filters/collapse),
-// chrome (Jobs removed, right order Saved chip → Shortcuts → Account → Settings, icon-only Saved chip with 6px
-// status dot, TopbarIcon standardization, standalone keyword browse removed; contextual picker/macro Keywords kept),
-// Settings (numbered Storage Health flow, collapsed advanced details, auto-persist at boot + limited retries,
-// honest Protected Yes/No/Unsupported, no Protect toggle), keyboard shortcuts (hotkeys.ts + pickerKeys.ts,
-// topmost Esc, picker Enter/focus, overlay from shared source), Spec & Perks box,
-// Builds/Shared/Compare workspace + master-detail rails, Workbench boxes/Inspector/ContextMenu/motion pack,
-// Playbook, Submit, Compare, Codex, Optimize, Replay, storage durability/cloud backup, responsive/PWA/copy guards.
+// End-to-end smoke checks and screenshots for Siralim Atlas (v5.2.0 batch; latest live v5.1.0):
+// v5.2.0 assertions: real-approved-Shared-only homepage (brand portal at 0, single static at 1, up to 5 hero /
+// 6 recommended / 4 community approved cards, Daily local-date pick, More-like approved only, no curated fallback/
+// Simulated metrics, #/shared/:slug links, colorful Codex gallery, homepage ContextMenus); Videos series/playlists
+// (Series shelf after Featured on homepage + hub, lazy #/videos/series/:playlistId click-to-play videoseries iframe,
+// deterministic daily Featured rotation via FNV-1a UTC date, card/watch/series ContextMenus, Owner Video series);
+// Numbers replay cleanup (single transport+scrubber+HP-lane timeline, Important default/All events presets + hidden
+// routine count, compact Options popover, removed event strip/turn detail/dots/6 filters, verdict-hero Observatory
+// rail bars + 4 stat rows damage/survivability/consistency/range, remembered replayPreset, ContextMenus);
+// Upgrade immediate paint + async evidence placeholders (Simulated · computing…), bounded top-24 next-best scope note,
+// candidate-aware gain chips, deferred reached snapshot, ContextMenus; cloud sync automatic pending timing copy +
+// SaveStatusPopover/Storage Health parity + row ContextMenu; Codex Data explorer-only (legacy overview aliases),
+// public provenance removed (Shared "Party loadout & team setup"), public Unknown source labels hidden + neutral
+// "Not documented", Acquisition "No source recorded / No source / no-source left" wording; ContextMenus across app.
+// Historical coverage: v5.1.0 Wave A Option D roster/personality matrix/guided Spec & Perks/Advisor triage/Save chip
+// popover; v5.0.0 Series/Featured fixes; Builds landing `/builds` (Builds active only there, legacy /tutorial + /guides
+// -> /builds, /shared alias; /showcase/:slug legacy copy + /builds?new=1 one-shot); chrome (Jobs removed, right order
+// Saved chip → Shortcuts → Account → Settings, icon-only Saved chip with 6px status dot, TopbarIcon, standalone
+// keyword browse removed); Settings Storage Health flow/auto-persist/protected status; keyboard shortcuts; Compare,
+// Playbook, Submit, Codex, Optimize, Replay, storage durability/cloud backup, PWA, responsive/copy guards.
 //
 // Start the production preview first:
 //   npm run build && node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort
@@ -99,7 +89,26 @@ const TRAITS = readShard('traits');
 const CREATURES = readShard('creatures');
 const MATERIALS = readShard('materials');
 const SCENARIOS = readShard('scenarios');
-const VIDEOS = readShard('videos').videos;
+const VIDEO_SHARD = readShard('videos');
+const VIDEOS = VIDEO_SHARD.videos;
+const VIDEO_SERIES = Array.isArray(VIDEO_SHARD.series) ? VIDEO_SHARD.series : [];
+// Deterministic daily Featured rotation parity (mirrors src/features/videos/videoModel.ts).
+function smokeFnv1a(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+function smokeUtcDateKey(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+function smokeFeaturedVideo(videos, now = Date.now()) {
+  if (!videos || videos.length === 0) return null;
+  const pool = [...videos].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return pool[smokeFnv1a(smokeUtcDateKey(now)) % pool.length] ?? null;
+}
 const CREATURE_BY_ID = new Map(CREATURES.map((c) => [c.id, c]));
 const SPELLS_BY_CLASS = new Map();
 for (const spell of SPELLS) {
@@ -957,7 +966,7 @@ async function serveMockApi(route, api) {
   if (u.pathname === '/v1/videos' && method === 'GET') {
     // Configured array (including []) = valid live catalog (empty stays live-empty); unconfigured = invalid
     // payload so the app shows the honest static fallback without a network console error.
-    if (Array.isArray(api.videos)) return json({ ok: true, videos: api.videos });
+    if (Array.isArray(api.videos)) return json({ ok: true, videos: api.videos, ...(Array.isArray(api.series) ? { series: api.series } : {}) });
     return json({ ok: false, error: 'videos_unavailable' });
   }
   if (u.pathname === '/v1/atlas/votes' && method === 'GET') {
@@ -1629,62 +1638,38 @@ try {
     assert(title === 'Siralim Atlas \u2014 Siralim Ultimate Build Planner', `document title canonical brand: ${title}`);
     const servedConfig = await readApiConfig(page);
     assert(servedConfig.apiBaseUrl === LIVE_API_BASE && servedConfig.turnstileSiteKey === TURNSTILE_SITE_KEY, `public/api-config.json wired to live Worker + Turnstile site key: ${JSON.stringify(servedConfig)}`);
-    assert(PACKAGE.version === '5.1.0' && META.version === '5.1.0', `package.json + meta.json report version 5.1.0: package=${PACKAGE.version} meta=${META.version}`);
+    assert(PACKAGE.version === '5.2.0' && META.version === '5.2.0', `package.json + meta.json report version 5.2.0: package=${PACKAGE.version} meta=${META.version}`);
 
-    // Welcome homepage at `/` (zero-saved state): Director's Cut Living Portal hero + Your Atlas bento.
+    // Welcome homepage at `/` (zero-saved, zero approved Shared builds): real-builds-only brand hero + Your Atlas.
     assert(page.url().includes('#/') && !page.url().includes('#/builds'), `root route renders the welcome homepage: ${page.url()}`);
     assert((await page.locator('[data-welcome-home]').getAttribute('data-saved-count')) === '0', 'welcome homepage sees zero saved builds in this context');
     const welcomeHero = page.locator('[data-welcome-hero]');
-    assert((await welcomeHero.count()) === 1 && (await welcomeHero.getAttribute('data-active-source')) === 'curated' && (await welcomeHero.getAttribute('data-active-key')) === 'curated:hk', `welcome hero opens on the first curated showcase slide: ${await welcomeHero.getAttribute('data-active-key')}`);
-    assert((await page.locator('[data-welcome-hero] [data-slide-source-chip], [data-welcome-hero] .w-scene').count()) === 0 && (await page.locator('[data-hero-dot]').count()) === 5 && (await page.locator('[data-hero-dot][data-slide-source="curated"]').count()) === 5, 'welcome hero is curated-only with 5 showcase dots and NO source chip or text labels');
-    assert((await page.locator('#heroFx, #heroRelic, #heroCreature').count()) === 3 && (await page.locator('[data-welcome-hero] [data-hero-sprite]').count()) >= 5, 'welcome hero renders 3 atlas FX canvases (spell/relic/creature) + real diorama sprites');
-    await page.waitForSelector('[data-hero-metrics] .w-met', { timeout: 15000 });
-    await page.waitForFunction(() => document.querySelectorAll('[data-hero-metrics] .w-met').length >= 4 && !!document.querySelector('[data-hero-sim] .w-sim-scn'), null, { timeout: 15000 });
+    await page.waitForSelector('[data-welcome-hero][data-active-source="brand"][data-hero-empty="empty"]', { timeout: 15000 });
+    assert((await welcomeHero.count()) === 1 && (await welcomeHero.getAttribute('data-active-source')) === 'brand' && (await welcomeHero.getAttribute('data-active-key')) === 'brand' && (await welcomeHero.getAttribute('data-active-index')) === '0' && (await welcomeHero.getAttribute('data-hero-empty')) === 'empty', `welcome hero falls back to the brand portal with zero approved Shared builds: source=${await welcomeHero.getAttribute('data-active-source')} empty=${await welcomeHero.getAttribute('data-hero-empty')}`);
+    assert((await page.locator('[data-hero-dot], [data-hero-prev], [data-hero-next]').count()) === 0 && (await welcomeHero.getAttribute('aria-roledescription')) === null && (await welcomeHero.getAttribute('class') || '').includes('is-brand'), 'brand hero has no dots/arrows, no carousel role, and keeps the is-brand class');
+    assert((await page.locator('[data-welcome-hero] [data-slide-source-chip], [data-welcome-hero] .w-scene, [data-welcome-hero] [data-hero-sprite]').count()) === 0, 'brand hero shows no source chip, scene labels or diorama sprites');
+    assert((await page.locator('#heroFx, #heroRelic, #heroCreature').count()) === 3, 'brand hero keeps the 3 atlas FX canvases (spell/relic/creature)');
     const heroText = norm(await welcomeHero.innerText());
-    const heroSim = norm(await page.locator('[data-hero-sim]').innerText());
-    assert(/Simulated/i.test(heroSim) && !/Loading scenario data|Preparing simulated metrics/i.test(heroSim), `welcome hero labels its metrics honestly as Simulated with a real scenario: ${heroSim}`);
-    assert(heroText.includes('Infernal Vanguard') && /(?:Damage|Turns|Survivability|Consistency)/i.test(heroText) && !/fake|placeholder/i.test(heroText), `welcome hero renders a real curated build with metrics: ${heroText.slice(0, 200)}`);
-    const heroImgs = await welcomeHeroImagesLoaded(page, '[data-welcome-hero] .w-art');
-    assert(heroImgs.ok && heroImgs.loaded >= 1, `welcome hero loads real game sprite assets: ${JSON.stringify(heroImgs)}`);
+    const heroBrandLine = norm(await page.locator('[data-hero-brand-line]').innerText());
+    assert(heroText.includes('Siralim Atlas') && heroBrandLine === 'No approved community builds yet.', `brand hero shows the brand name + honest empty line: ${heroBrandLine}`);
+    assert((await page.locator('[data-hero-metrics], [data-hero-sim], .w-sim-chip').count()) === 0 && !/Simulated/i.test(heroText), 'brand hero has no simulated metrics or Simulated labels');
     const heroCta = page.locator('[data-hero-cta]');
-    assert((await heroCta.getAttribute('data-hero-cta')) === 'curated' && (await heroCta.innerText()).trim() === 'Open build' && (await heroCta.getAttribute('href')).startsWith('#/showcase/'), `curated hero CTA is Open build → showcase route: ${await heroCta.getAttribute('href')}`);
-    assert((await page.locator('[data-hero-browse]').innerText()).trim() === 'Browse builds' && (await page.locator('[data-hero-browse]').getAttribute('href')) === '#/builds', 'hero Browse builds links to /builds');
-    // Dots jump immediately; arrows step and wrap.
-    await page.locator('[data-hero-dot]').nth(2).click();
-    await page.waitForTimeout(200);
-    assert((await welcomeHero.getAttribute('data-active-index')) === '2' && (await heroCta.getAttribute('href')).startsWith('#/showcase/'), 'hero dot jumps to another curated showcase slide');
-    await page.locator('[data-hero-prev]').click();
-    await page.waitForTimeout(200);
-    assert((await welcomeHero.getAttribute('data-active-index')) === '1', 'hero prev arrow steps back one slide');
-    await page.locator('[data-hero-dot]').first().click();
-    await page.waitForTimeout(150);
-    // Auto-advance 6.6s: pause on hover, resume and advance.
-    await page.mouse.move(10, 400);
-    const startIdx = Number(await welcomeHero.getAttribute('data-active-index'));
-    await welcomeHero.hover();
-    await page.waitForTimeout(500);
-    const pausedClass = await welcomeHero.evaluate((el) => el.classList.contains('is-paused'));
-    assert(pausedClass, 'hovering the hero pauses autoplay');
-    const pausedIdx = await welcomeHero.getAttribute('data-active-index');
-    await page.waitForTimeout(7000);
-    assert((await welcomeHero.getAttribute('data-active-index')) === pausedIdx, 'hover-paused hero does not auto-advance');
-    // Scroll the hero away and move the pointer onto Your Atlas so hover pause releases.
-    await page.evaluate(() => window.scrollTo(0, 900));
-    await page.mouse.move(720, 600);
-    await page.waitForFunction((prev) => document.querySelector('[data-welcome-hero]')?.getAttribute('data-active-index') !== prev, pausedIdx, { timeout: 10000 });
-    assert((await welcomeHero.getAttribute('data-active-index')) !== pausedIdx && startIdx >= 0, 'hero auto-advances after the 6.6s interval once unpaused');
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.mouse.move(2, 2);
+    assert((await heroCta.getAttribute('data-hero-cta')) === 'brand' && (await heroCta.innerText()).trim() === 'Submit a build' && (await heroCta.getAttribute('href')) === '#/builds?tab=shared', `brand hero CTA is Submit a build → #/builds?tab=shared: ${await heroCta.getAttribute('href')}`);
+    const heroNew = page.locator('[data-hero-new]');
+    assert((await heroNew.innerText()).trim() === 'New build' && (await heroNew.getAttribute('href')) === '#/builds?new=1' && (await page.locator('[data-hero-browse]').count()) === 0, 'brand hero secondary CTA is New build → /builds?new=1 (no Browse builds)');
+    await page.waitForTimeout(300);
+    assert((await welcomeHero.getAttribute('data-active-index')) === '0', 'brand hero stays static (no autoplay/carousel)');
+    assert((await page.locator('[data-welcome-home] a[href^="#/showcase/"]').count()) === 0, 'homepage renders no curated /showcase/ links anywhere');
     // Film band + Your Atlas zero-saved dashboard.
     assert((await page.locator('[data-film-band]').count()) === 1 && (await page.locator('[data-film-band] img').count()) >= 20, 'welcome renders the sprite film band');
     const atlas = page.locator('[data-your-atlas]');
     assert((await atlas.count()) === 1 && /Your Atlas/i.test(norm(await atlas.innerText())) && !/in motion/i.test(norm(await atlas.innerText())), 'welcome renders the quiet Your Atlas section (no "in motion" copy)');
     assert((await page.locator('.welcome-page .w-sec-kicker').count()) === 0, 'homepage sections have no editorial kickers');
     const secTitles = await page.locator('.welcome-page .w-sec-title').evaluateAll((els) => els.map((el) => (el.textContent || '').trim()));
-    assert(secTitles.join('|') === 'Your Atlas|Recommended|Community builds|Videos|Codex', `homepage headings are quiet plain labels in order: ${secTitles.join(' | ')}`);
+    assert(secTitles.join('|') === 'Your Atlas|Community builds|Videos|Codex', `homepage headings are quiet plain labels in order (Recommended hidden at 0 approved): ${secTitles.join(' | ')}`);
     assert((await page.locator('[data-continue-card="empty"]').count()) === 1 && (await page.locator('[data-empty-new]').count()) === 1 && (await page.locator('[data-empty-new]').getAttribute('href')) === '#/builds?new=1' && (await page.locator('[data-empty-import]').getAttribute('href')) === '#/builds?import=1', 'zero-saved welcome state offers Start your first build + New build (/builds?new=1)/Import');
     assert((await page.locator('[data-recent-empty]').count()) === 1 && /Recent builds/.test(await page.locator('[data-recent-empty]').innerText()) && (await page.locator('[data-recent-card]').count()) === 0 && (await page.locator('[data-recent-builds]').count()) === 0, 'zero-saved dashboard keeps a compact Recent builds · none yet line (no empty panel)');
-    assert((await page.locator('[data-daily-featured]').count()) === 1 && /simulated/i.test(norm(await page.locator('[data-daily-featured]').innerText())) && !/Open pick/i.test(norm(await page.locator('[data-daily-featured]').innerText())), 'Your Atlas renders the local-date Daily featured tile labelled Simulated (no Open pick text)');
+    assert((await page.locator('[data-daily-featured]').count()) === 0 && (await page.locator('[data-daily-meta]').count()) === 0, 'Daily featured tile is hidden when no approved Shared builds exist');
     const quickActions = await page.locator('[data-quick-action]').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-quick-action'), href: el.getAttribute('href'), tag: el.tagName })));
     assert(quickActions.map((a) => a.id).join('|') === 'new|import|codex|shared' && quickActions.find((a) => a.id === 'new')?.href === '#/builds?new=1' && quickActions.find((a) => a.id === 'new')?.tag === 'A' && quickActions.find((a) => a.id === 'import')?.href === '#/builds?import=1' && quickActions.find((a) => a.id === 'codex')?.href === '#/codex' && quickActions.find((a) => a.id === 'shared')?.href === '#/builds?tab=shared', `welcome quick actions new/import/codex/shared anchors (shared → #/builds?tab=shared): ${JSON.stringify(quickActions)}`);
     assert(!/Start fresh|Link or export|Open archive|Approved builds/.test(norm(await page.locator('.w-quick').innerText())), 'quick actions are compact labels without filler sub-labels');
@@ -1693,11 +1678,11 @@ try {
     assert(explorerCounts.creatures === '1,362' && explorerCounts.specs === '43' && explorerCounts.scenarios === '1,003' && /5\/5/.test(explorerText) && /Next unlock/.test(explorerText) && !/constellation|Explore specs/i.test(explorerText), `Atlas Explorer shows 5/5 classes + real counts 1,362 creatures / 43 specs / 1,003 scenarios + Next unlock (no constellation/Explore copy): ${JSON.stringify(explorerCounts)}`);
     assert((await page.locator('[data-explorer-next]').getAttribute('href')) === '#/codex?tab=specs', 'Explorer Next unlock links to /codex?tab=specs');
     assert((await page.locator('[data-atlas-total]').count()) === 0 && !/6,609|records/i.test(norm(await page.locator('[data-your-atlas]').innerText())), 'Atlas totals panel is removed (no [data-atlas-total], no records total)');
-    const recText = norm(await page.locator('[data-recommended]').innerText());
-    assert((await page.locator('[data-recommended] [data-rec-card]').count()) === 5 && (await page.locator('[data-recommended] .w-sim-chip').count()) === 5 && /simulated/i.test(recText) && !/Open build|Caustic Reactor|RD 415|5\.52k|7\.24k/i.test(recText) && (await page.locator('[data-recommended] .w-card-tagline').count()) === 0, `Recommended renders 5 compact curated cards with one Simulated chip each and no taglines/Sim stats/Open build repeats: ${recText.slice(0, 180)}`);
+    assert((await page.locator('[data-recommended]').count()) === 0 && (await page.locator('[data-rec-card]').count()) === 0 && (await page.locator('.w-sim-chip').count()) === 0, 'Recommended section is hidden at 0 approved Shared builds (no curated cards, no Simulated chip)');
     assert((await page.locator('[data-more-like]').count()) === 0 && (await page.locator('[data-like-card]').count()) === 0, 'More like your builds is hidden with zero saved builds');
     const communityInfo = await page.evaluate(() => ({
       mode: document.querySelector('[data-community]')?.getAttribute('data-community-mode'),
+      status: document.querySelector('[data-community]')?.getAttribute('data-community-status'),
       cards: Array.from(document.querySelectorAll('[data-community-card]')).map((el) => el.getAttribute('data-community-card')),
       badges: Array.from(document.querySelectorAll('[data-community] .w-badge')).map((el) => (el.textContent || '').trim()),
       note: (document.querySelector('[data-community-note]')?.textContent || '').trim(),
@@ -1707,7 +1692,7 @@ try {
       openShared: (document.querySelector('#community .w-sec-link')?.textContent || '').replace(/\s+/g, ' ').trim(),
       openSharedHref: document.querySelector('#community .w-sec-link')?.getAttribute('href') ?? null,
     }));
-    assert(communityInfo.mode === 'fallback' && communityInfo.title === 'Community builds' && communityInfo.openShared === 'Open Shared' && communityInfo.openSharedHref === '#/builds?tab=shared' && communityInfo.cards.length === 4 && communityInfo.cards.every((k) => k === 'fallback') && communityInfo.badges.every((b) => b === 'Curated fallback') && /curated fallback shown/i.test(communityInfo.note) && communityInfo.shareHref === '#/builds?tab=shared' && /Share yours/.test(communityInfo.shareText) && /Submit a build/.test(communityInfo.shareText), `Community builds shows honest curated fallback badges/note + dashed Share yours tile: ${JSON.stringify(communityInfo)}`);
+    assert(communityInfo.mode === 'empty' && communityInfo.status === 'empty' && communityInfo.title === 'Community builds' && communityInfo.openShared === 'Open Shared' && communityInfo.openSharedHref === '#/builds?tab=shared' && communityInfo.cards.length === 0 && communityInfo.badges.length === 0 && communityInfo.note === 'No approved community builds yet.' && communityInfo.shareHref === '#/builds?tab=shared' && /Share yours/.test(communityInfo.shareText) && /Submit a build/.test(communityInfo.shareText), `Community builds shows an honest empty note + Share yours tile (no curated fallback cards/badges): ${JSON.stringify(communityInfo)}`);
     // Homepage Videos section between Community and Codex (curated static fallback, 5 shelves, click-to-play, no iframes on load).
     await page.waitForSelector('[data-home-videos][data-videos-state="ready"]', { timeout: 15000 });
     const homeVideos = await page.evaluate(() => {
@@ -1730,6 +1715,24 @@ try {
         featuredCard: section.querySelector('[data-home-video-featured] [data-video-card]')?.getAttribute('data-video-card') ?? null,
         featuredLink: section.querySelector('[data-home-video-featured] [data-video-title-link]')?.getAttribute('href') ?? null,
         featuredChip: (section.querySelector('[data-home-video-featured] [data-video-featured-chip]')?.textContent || '').trim(),
+        seriesShelf: (() => {
+          const seriesShelf = section.querySelector('[data-home-video-series]');
+          if (!seriesShelf) return null;
+          const card = seriesShelf.querySelector('[data-series-card]');
+          const firstShelf = section.querySelector('[data-home-video-shelf]');
+          const featured = section.querySelector('[data-home-video-featured]');
+          return {
+            title: (seriesShelf.querySelector('.w-videos-shelf-title')?.textContent || '').trim(),
+            cards: seriesShelf.querySelectorAll('[data-series-card]').length,
+            cardId: card?.getAttribute('data-series-card') ?? null,
+            cardTitle: (card?.querySelector('[data-series-title-link]')?.textContent || '').trim(),
+            cardHref: card?.querySelector('[data-series-title-link]')?.getAttribute('href') ?? null,
+            creator: (card?.querySelector('[data-series-creator]')?.textContent || '').trim(),
+            chips: Array.from(card?.querySelectorAll('[data-series-playlist-chip], [data-series-count-chip], [data-series-category-chip]') ?? []).map((el) => (el.textContent || '').trim()),
+            afterFeatured: !!(featured && (featured.compareDocumentPosition(seriesShelf) & Node.DOCUMENT_POSITION_FOLLOWING)),
+            beforeShelves: !!(seriesShelf && firstShelf && (seriesShelf.compareDocumentPosition(firstShelf) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          };
+        })(),
         shelves: q('[data-home-video-shelf]').map((s) => ({
           id: s.getAttribute('data-home-video-shelf'),
           cards: s.querySelectorAll('[data-video-card]').length,
@@ -1752,13 +1755,15 @@ try {
       };
     });
     const expectedHomeShelves = ['guides', 'builds', 'runs', 'news', 'community'];
-    const featuredExpected = [...VIDEOS].sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)) || String(b.recordedOn || '').localeCompare(String(a.recordedOn || '')) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)))[0];
+    const featuredExpected = smokeFeaturedVideo(VIDEOS);
     const expectedHomeShelfCounts = expectedHomeShelves.map((cat) => Math.min(4, VIDEOS.filter((v) => v.category === cat && v.id !== featuredExpected.id).length));
     const expectedHomeCards = 1 + expectedHomeShelfCounts.reduce((a, b) => a + b, 0);
+    const expectedSeries = [...VIDEO_SERIES].sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || '')) || String(a.title).localeCompare(String(b.title)))[0];
     assert(homeVideos && homeVideos.state === 'ready' && homeVideos.source === 'fallback' && homeVideos.kicker === '' && homeVideos.title === 'Videos' && homeVideos.allLink?.text === 'All videos' && homeVideos.allLink?.href === '#/videos' && homeVideos.note === '' && !/Community videos|Curated from the Siralim/.test(homeVideos.text), `Homepage Videos section loads between Community and Codex with quiet Videos heading and All videos → #/videos (no kicker/Community videos/curator foot): ${JSON.stringify(homeVideos && { state: homeVideos.state, source: homeVideos.source, kicker: homeVideos.kicker, title: homeVideos.title, allLink: homeVideos.allLink, note: homeVideos.note })}`);
     assert(homeVideos.orderOk, 'Homepage Videos section sits after Community and before Codex in DOM order');
     assert(homeVideos.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(homeVideos.fallbackNote) && /live video feed unavailable/.test(homeVideos.fallbackNote), `Homepage Videos section shows honest Curated fallback badge/note when the mock feed is unavailable: ${JSON.stringify({ badge: homeVideos.fallbackBadge, note: homeVideos.fallbackNote })}`);
-    assert(homeVideos.featured === '_gx5SrYApG8' && homeVideos.featuredCard === '_gx5SrYApG8' && homeVideos.featuredLink === '#/videos/watch/_gx5SrYApG8' && homeVideos.featuredChip === 'Featured', `Homepage Videos featured card is newest-added Stealthygolem video _gx5SrYApG8 with Featured chip + watch link: ${JSON.stringify({ featured: homeVideos.featured, card: homeVideos.featuredCard, link: homeVideos.featuredLink, chip: homeVideos.featuredChip })}`);
+    assert(expectedSeries && homeVideos.seriesShelf && homeVideos.seriesShelf.title === 'Series' && homeVideos.seriesShelf.cards === 1 && homeVideos.seriesShelf.cardId === expectedSeries.id && homeVideos.seriesShelf.cardId === 'PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ' && homeVideos.seriesShelf.cardTitle === 'Siralim Ultimate (from Realm Depth 415 onwards)' && homeVideos.seriesShelf.cardHref === `#/videos/series/${expectedSeries.id}` && homeVideos.seriesShelf.creator === 'Sisyphus Reborn' && homeVideos.seriesShelf.chips.join('|') === 'Playlist|663 videos|Runs & Boss Fights' && homeVideos.seriesShelf.afterFeatured && homeVideos.seriesShelf.beforeShelves, `Homepage Videos renders the Series shelf under Featured above the 5 category shelves with the Sisyphus playlist card: ${JSON.stringify(homeVideos.seriesShelf)}`);
+    assert(featuredExpected && homeVideos.featured === featuredExpected.id && homeVideos.featuredCard === featuredExpected.id && homeVideos.featuredLink === `#/videos/watch/${featuredExpected.id}` && homeVideos.featuredChip === 'Featured', `Homepage Videos featured card is the deterministic daily pick ${featuredExpected.id} (UTC ${smokeUtcDateKey()}) with Featured chip + watch link: ${JSON.stringify({ featured: homeVideos.featured, card: homeVideos.featuredCard, link: homeVideos.featuredLink, chip: homeVideos.featuredChip })}`);
     assert(homeVideos.shelves.length === 5 && homeVideos.shelves.map((s) => s.id).join('|') === expectedHomeShelves.join('|') && homeVideos.shelves.every((s, i) => s.cards === expectedHomeShelfCounts[i] && s.allHref === `#/videos?category=${s.id}` && s.allText.startsWith('All ') && s.desc === 0) && homeVideos.shelves.every((s) => !s.cardIds.includes(homeVideos.featured)) && homeVideos.cards === expectedHomeCards && new Set(homeVideos.cardIds).size === expectedHomeCards, `Homepage Videos renders all 5 shelves (${expectedHomeShelves.join(', ')}) with ≤4 cards each, no descriptions, featured excluded (no duplicate) + All shelf links: ${JSON.stringify(homeVideos.shelves)} (${homeVideos.cards} cards)`);
     for (const phrase of ['Walkthroughs, mechanics explainers', 'Build showcases, team compositions', 'Challenge runs, boss fights', 'Patch news, updates', 'Community events, spotlights']) {
       assert(!homeVideos.text.includes(phrase), `Homepage Videos has no category shelf description text: ${phrase}`);
@@ -1768,7 +1773,7 @@ try {
     await page.locator('[data-home-video-featured] [data-video-play]').click();
     await page.waitForSelector('[data-home-video-featured] [data-video-iframe]', { timeout: 4000 });
     const homePlaySrc = await page.locator('[data-home-video-featured] [data-video-iframe]').getAttribute('src');
-    assert((await page.locator('[data-home-video-featured] [data-video-player]').getAttribute('data-playing')) === 'true' && /^https:\/\/www\.youtube-nocookie\.com\/embed\/_gx5SrYApG8/.test(homePlaySrc || '') && (await page.locator('[data-home-videos] [data-video-iframe]').count()) === 1, `Homepage featured video swaps in a youtube-nocookie iframe inline on play: ${homePlaySrc}`);
+    assert((await page.locator('[data-home-video-featured] [data-video-player]').getAttribute('data-playing')) === 'true' && (homePlaySrc || '').startsWith(`https://www.youtube-nocookie.com/embed/${homeVideos.featured}`) && (await page.locator('[data-home-videos] [data-video-iframe]').count()) === 1, `Homepage featured video swaps in a youtube-nocookie iframe inline on play: ${homePlaySrc}`);
     const codexGallery = await page.evaluate(() => {
       const root = document.querySelector('[data-codex-gallery]');
       const count = (sel) => document.querySelectorAll(`[data-codex-gallery] ${sel}`).length;
@@ -1778,6 +1783,8 @@ try {
         classes: count('[data-codex-class]'), specs: count('[data-codex-spec]'), spells: count('[data-codex-spell]'),
         creatures: count('[data-codex-creature]'), realms: count('[data-codex-realm]'), relics: count('[data-codex-relic]'),
         statuses: count('[data-codex-status]'),
+        classArt: count('.w-class-tile .w-class-art img'),
+        classBars: count('.w-class-tile .w-class-bar'),
         entryLinks: allHrefs.filter((h) => /#\/codex\?entry=/.test(h)).length,
         specLinks: hrefs('[data-codex-spec]'), creatureLinks: hrefs('[data-codex-creature]'),
         videos: document.querySelectorAll('[data-codex-gallery] canvas').length,
@@ -1789,7 +1796,7 @@ try {
         text: (root?.textContent || '').replace(/\s+/g, ' ').trim(),
       };
     });
-    assert(codexGallery.classes === 5 && codexGallery.specs === 10 && codexGallery.spells === 4 && codexGallery.creatures === 6 && codexGallery.realms === 8 && codexGallery.relics === 6 && codexGallery.statuses === 8 && codexGallery.videos >= 4 && codexGallery.entryLinks >= 34 && codexGallery.specLinks.every((h) => /^#\/codex\?entry=spec:/.test(h)) && codexGallery.creatureLinks.every((h) => /^#\/codex\?entry=creature:/.test(h)), `Codex gallery renders 5 classes / 10 specs / 4 spell FX / 6 creatures / 8 realms / 6 relics / 8 statuses with real codex entry links: ${JSON.stringify(codexGallery)}`);
+    assert(codexGallery.classes === 5 && codexGallery.specs === 10 && codexGallery.spells === 4 && codexGallery.creatures === 6 && codexGallery.realms === 8 && codexGallery.relics === 6 && codexGallery.statuses === 8 && codexGallery.videos >= 4 && codexGallery.classArt >= 10 && codexGallery.classBars === 5 && codexGallery.entryLinks >= 34 && codexGallery.specLinks.every((h) => /^#\/codex\?entry=spec:/.test(h)) && codexGallery.creatureLinks.every((h) => /^#\/codex\?entry=creature:/.test(h)), `Codex gallery renders 5 classes / 10 specs / 4 spell FX / 6 creatures / 8 realms / 6 relics / 8 statuses with real codex entry links + colorful class art/bars: ${JSON.stringify(codexGallery)}`);
     assert(codexGallery.title === 'Codex' && codexGallery.openCodex === 'Open Codex' && codexGallery.panels.join('|') === 'classes|specs|spells|relics|creatures|realms|statuses' && codexGallery.labels.join('|') === 'Classes|Specializations|Spells|Relics|Creatures|Realms|Statuses', `Codex gallery has plain Codex heading + 7 clean subsection panels in order: ${JSON.stringify({ title: codexGallery.title, panel: codexGallery.panels })}`);
     assert(codexGallery.allLinks.length === 7 && codexGallery.allLinks.some((a) => a.text.startsWith('All 43') && a.href === '#/codex?tab=specs') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=spells') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=relics') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=creatures') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=scenarios') && codexGallery.allLinks.some((a) => a.href === '#/codex?tab=reference'), `Codex gallery panels each have an All link (incl. All 43 → specs): ${JSON.stringify(codexGallery.allLinks)}`);
     assert(!/Explore|Open realms|Explore specs|in motion|constellation|Realm gates|Five classes/i.test(codexGallery.text), `Codex gallery removes Explore/constellation/motion/editorial copy: ${codexGallery.text.slice(0, 160)}`);
@@ -1797,6 +1804,26 @@ try {
     for (const banned of ['in motion', 'Choose your legend', 'Built by players', 'Community videos', 'Five classes', 'constellation', '\\bExplore\\b', 'Watch page', 'Featured · Newest', 'Open pick']) {
       assert(!new RegExp(banned, 'i').test(welcomeRemovedCopy), `Welcome home removes editorial/motion copy: ${banned}`);
     }
+    assert(!/Simulated/i.test(welcomeRemovedCopy) && !/Curated fallback (?:shown|—)/.test(norm(await page.locator('[data-community]').innerText())), 'Homepage omits Simulated labels and curated-fallback community copy');
+    // Homepage cards expose the shared ContextMenu (right-click + Shift+F10); Esc closes and restores focus.
+    {
+      const galleryTile = page.locator('[data-codex-gallery] [data-codex-class]').first();
+      await galleryTile.scrollIntoViewIfNeeded();
+      await galleryTile.click({ button: 'right' });
+      await page.waitForSelector('[role="menu"]', { timeout: 4000 });
+      const homeMenuItems = (await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts()).map(norm).filter(Boolean);
+      assert(homeMenuItems.includes('Open in Codex') && homeMenuItems.includes('Copy link') && homeMenuItems.includes('Copy name'), `homepage Codex tile context menu lists Open in Codex/Copy link/Copy name: ${homeMenuItems.join(' | ')}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[role="menu"]', { state: 'detached', timeout: 3000 });
+      await galleryTile.focus();
+      await page.keyboard.press('Shift+F10');
+      await page.waitForSelector('[role="menu"]', { timeout: 4000 });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[role="menu"]', { state: 'detached', timeout: 3000 });
+      assert(await page.evaluate(() => !!document.activeElement?.closest('[data-codex-gallery]')), 'homepage context menu Esc restores focus to the Codex tile');
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.move(2, 2);
     await assertNoOverflow(page, 'Welcome home desktop');
     await assertFontFloor(page, 'Welcome home');
     await assertNoNativeTitles(page, 'Welcome home');
@@ -1974,7 +2001,7 @@ try {
     await page.evaluate(() => window.history.back());
     await page.waitForTimeout(450);
     assert(!/new=1/.test(page.url()) && (await readStoredBuilds(page)).length === 1, `browser Back after ?new=1 does not duplicate the build or return to the one-shot param: ${page.url()}`);
-    ok('Welcome homepage at / + fresh Builds landing at /builds: canonical title/brand->/, api-config live wiring, Concept A Lean Director\'s Cut (hero + film band unchanged, quiet headings Your Atlas/Recommended/Community builds/Videos/Codex with zero kickers and no in-motion/editorial copy, Your Atlas zero-saved Start + New build -> /builds?new=1/Import + compact Recent builds - none yet line, Daily featured Simulated, Explorer 5/5 + 1,362/43/1,003 counts + Next unlock, compact quick actions, NO Atlas totals, Recommended 5 compact curated cards with one Simulated chip each and no tagline/Sim stats/Open build repeats, More-like hidden at zero saves, Community curated fallback 4 cards + badges/note + Share yours/Submit a build tile, Videos 5 shelves guides/builds/runs/news/community with featured _gx5SrYApG8 excluded + no descriptions/Watch page text + fallback badge/note, Codex 7 quiet panels with plain labels/All 43 specs/All links and real #/codex?entry links), /builds?new=1 one-shot handler (1 build, reload/back no duplicate), 36px icon-only topbar (Builds/Codex left; pure Search icon + Riddle left; right order Saved chip -> Shortcuts -> Account -> Settings, no Jobs, 28px icon-only Saved chip + 6px state dot + aria/InfoTip status, standardized lucide TopbarIcon stroke 1.75; no snapshot pill; Search InfoTip keeps Ctrl+K), Builds active only on /builds, Builds|Shared|Compare tabs, Import/New build only (no Tutorial), approved-only Shared + Submissions toolbar (legacy status stripped), compact empty panel, minimal footer GitHub+Owner only + pinned shell, 11px floor, no stale/onboarding copy');
+    ok('Welcome homepage at / + fresh Builds landing at /builds: canonical title/brand->/, api-config live wiring, real-approved-builds-only homepage (0 approved -> brand hero data-active-source=brand/data-hero-empty=empty, no dots/arrows/carousel role/sprites, brand line "No approved community builds yet.", CTAs Submit a build -> /builds?tab=shared + New build -> /builds?new=1, 3 atlas FX canvases, no Simulated metrics; film band; quiet headings Your Atlas/Community builds/Videos/Codex with zero kickers and no in-motion/editorial copy; Your Atlas zero-saved Start + New build -> /builds?new=1/Import + compact Recent builds - none yet line, Daily hidden, Explorer 5/5 + 1,362/43/1,003 counts + Next unlock, compact quick actions, NO Atlas totals; Recommended hidden; More-like hidden; Community mode=empty + honest note + Share yours/Submit a build tile, no curated fallback badges/cards; Videos 5 shelves guides/builds/runs/news/community with Series shelf (Sisyphus playlist card) under Featured + deterministic daily Featured pick excluded + no descriptions/Watch page text + fallback badge/note; Codex 7 colorful quiet panels with plain labels/All 43 specs/All links and real #/codex?entry links; homepage Codex tile ContextMenu right-click + Shift+F10/Esc restores focus; no #/showcase/ links or Simulated labels), /builds?new=1 one-shot handler (1 build, reload/back no duplicate), 36px icon-only topbar (Builds/Codex left; pure Search icon + Riddle left; right order Saved chip -> Shortcuts -> Account -> Settings, no Jobs, 28px icon-only Saved chip + 6px state dot + aria/InfoTip status, standardized lucide TopbarIcon stroke 1.75; no snapshot pill; Search InfoTip keeps Ctrl+K), Builds active only on /builds, Builds|Shared|Compare tabs, Import/New build only (no Tutorial), approved-only Shared + Submissions toolbar (legacy status stripped), compact empty panel, minimal footer GitHub+Owner only + pinned shell, 11px floor, no stale/onboarding copy');
     await context.close();
 
     // Static fallback when apiBaseUrl is empty: no network calls, approved-only empty copy.
@@ -1991,22 +2018,24 @@ try {
       assert(api.calls.length === 0, `static fallback makes no API calls: ${api.calls.join(', ')}`);
       await sctx.close();
     }
-    // Reduced motion: welcome hero renders static (no autoplay) while dots/arrows stay usable.
+    // Reduced motion: real-build hero renders static (no autoplay) while dots/arrows stay usable (4 approved seed builds).
     {
-      const { context: rctx, page: rp } = await newPage({ width: 1440, height: 1000 }, { reducedMotion: 'reduce', apiMock: { enabled: false } });
+      const { context: rctx, page: rp } = await newPage({ width: 1440, height: 1000 }, { reducedMotion: 'reduce', apiMock: { enabled: false }, sharedShard: SHARED_SHARD });
       await gotoWelcome(rp);
-      await rp.waitForSelector('[data-welcome-hero]');
+      await rp.waitForSelector('[data-welcome-hero][data-active-source="shared"]');
+      await rp.waitForSelector('[data-hero-dot]', { timeout: 5000 });
+      assert((await rp.locator('[data-hero-dot]').count()) === 4 && (await rp.locator('[data-hero-dot][data-slide-source="shared"]').count()) === 4, 'reduced-motion real hero shows 4 approved Shared slides/dots');
       const heroClass = await rp.locator('[data-welcome-hero]').getAttribute('class');
       const idx0 = await rp.locator('[data-welcome-hero]').getAttribute('data-active-index');
       assert(/is-reduced/.test(heroClass || '') && /is-paused/.test(heroClass || ''), `reduced-motion welcome hero renders static/paused: ${heroClass}`);
       await rp.waitForTimeout(1400);
       assert((await rp.locator('[data-welcome-hero]').getAttribute('data-active-index')) === idx0, 'reduced-motion hero does not auto-advance');
-      await rp.locator('[data-hero-dot]').nth(3).click();
+      await rp.locator('[data-hero-dot]').nth(2).click();
       await rp.waitForTimeout(150);
-      assert((await rp.locator('[data-welcome-hero]').getAttribute('data-active-index')) === '3', 'reduced-motion hero dots still jump slides');
+      assert((await rp.locator('[data-welcome-hero]').getAttribute('data-active-index')) === '2', 'reduced-motion hero dots still jump slides');
       await rp.locator('[data-hero-next]').click();
       await rp.waitForTimeout(150);
-      assert((await rp.locator('[data-welcome-hero]').getAttribute('data-active-index')) === '4', 'reduced-motion hero arrows still step slides');
+      assert((await rp.locator('[data-welcome-hero]').getAttribute('data-active-index')) === '3', 'reduced-motion hero arrows still step slides');
       const rmStills = await rp.evaluate(() => ({
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         anim: Array.from(document.querySelectorAll('.welcome-page *')).filter((el) => {
@@ -2034,27 +2063,122 @@ try {
         },
       },
     );
-    // Welcome home with saved builds: hero stays curated-only; saved builds power Your Atlas continue/recent + More like.
+    // Welcome home with 4 approved Shared builds + saved builds: real-build hero/Daily/Recommended/Community/More-like.
     await gotoWelcome(page);
-    await page.waitForSelector('[data-welcome-hero]');
-    await page.waitForFunction(() => document.querySelectorAll('[data-hero-metrics] .w-met').length >= 4, null, { timeout: 15000 });
+    await page.waitForSelector('[data-welcome-hero][data-active-source="shared"]');
+    await page.waitForSelector('[data-hero-dot]', { timeout: 10000 });
     assert((await page.locator('[data-welcome-home]').getAttribute('data-saved-count')) === '3', 'welcome home counts three saved builds');
     const savedDots = await page.locator('[data-hero-dot][data-slide-source="saved"]').count();
     const curatedDots = await page.locator('[data-hero-dot][data-slide-source="curated"]').count();
-    assert(savedDots === 0 && curatedDots === 5 && (await page.locator('[data-hero-dot]').count()) === 5, `hero stays curated-only with 5 curated dots even when saved builds exist (${savedDots} saved + ${curatedDots} curated)`);
-    assert((await page.locator('[data-welcome-hero]').getAttribute('data-active-source')) === 'curated' && (await page.locator('[data-welcome-hero]').getAttribute('data-active-key')) === 'curated:hk' && (await page.locator('[data-slide-source-chip]').count()) === 0, 'saved builds do not replace the curated hero or add a source chip');
+    const sharedDots = await page.locator('[data-hero-dot][data-slide-source="shared"]').count();
+    assert(savedDots === 0 && curatedDots === 0 && sharedDots === 4 && (await page.locator('[data-hero-dot]').count()) === 4, `hero uses the 4 approved Shared builds (no saved/curated dots): ${sharedDots} shared`);
+    const heroInfo = await page.evaluate(() => {
+      const hero = document.querySelector('[data-welcome-hero]');
+      return {
+        source: hero?.getAttribute('data-active-source'),
+        key: hero?.getAttribute('data-active-key'),
+        roleDesc: hero?.getAttribute('aria-roledescription'),
+        sourceChip: document.querySelectorAll('[data-slide-source-chip]').length,
+        metrics: document.querySelectorAll('[data-hero-metrics], [data-hero-sim]').length,
+        title: (hero?.querySelector('.w-name')?.textContent || '').trim(),
+        hook: (hero?.querySelector('[data-hero-hook]')?.textContent || '').trim(),
+        meta: Array.from(hero?.querySelectorAll('[data-hero-meta-cell]') ?? []).map((el) => el.getAttribute('data-hero-meta-cell')),
+        metaText: (hero?.querySelector('[data-hero-meta]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    assert(heroInfo.source === 'shared' && heroInfo.key === 'shared:smoke-evoker-blaze' && heroInfo.roleDesc === 'carousel' && heroInfo.sourceChip === 0 && heroInfo.metrics === 0 && heroInfo.title === 'Smoke Blaze Evoker' && /Smoke Author/.test(heroInfo.metaText) && heroInfo.meta.includes('author') && heroInfo.meta.includes('class') && heroInfo.meta.includes('spec') && heroInfo.meta.includes('era') && heroInfo.meta.includes('rd'), `real-build hero opens on Smoke Blaze Evoker with author/class/spec/era/rd meta, no metrics/source chip, carousel role: ${JSON.stringify(heroInfo)}`);
     const savedHeroCta = page.locator('[data-hero-cta]');
-    assert((await savedHeroCta.getAttribute('data-hero-cta')) === 'curated' && (await savedHeroCta.innerText()).trim() === 'Open build' && /^#\/showcase\//.test(await savedHeroCta.getAttribute('href') || ''), `curated hero CTA stays Open build → showcase route: ${await savedHeroCta.getAttribute('data-hero-cta')} / ${await savedHeroCta.getAttribute('href')}`);
+    assert((await savedHeroCta.getAttribute('data-hero-cta')) === 'shared' && (await savedHeroCta.innerText()).trim() === 'Open build' && (await savedHeroCta.getAttribute('href')) === '#/shared/smoke-evoker-blaze', `real-build hero CTA is Open build → #/shared/smoke-evoker-blaze: ${await savedHeroCta.getAttribute('data-hero-cta')} / ${await savedHeroCta.getAttribute('href')}`);
+    assert((await page.locator('[data-hero-browse]').innerText()).trim() === 'Browse builds' && (await page.locator('[data-hero-browse]').getAttribute('href')) === '#/builds', 'hero Browse builds links to /builds');
+    // Real approved hero carousel: dots jump, arrows step.
+    await page.locator('[data-hero-dot]').nth(1).click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('[data-welcome-hero]').getAttribute('data-active-index')) === '1' && (await page.locator('[data-welcome-hero] .w-name').innerText()).trim() === 'Smoke Ember Evoker' && (await savedHeroCta.getAttribute('href')) === '#/shared/smoke-evoker-ember', 'hero dot jumps to the second approved Shared slide');
+    await page.locator('[data-hero-prev]').click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('[data-welcome-hero]').getAttribute('data-active-index')) === '0', 'hero prev arrow steps back one slide');
     const atlasContinue = await page.locator('[data-continue-card]').first().getAttribute('data-continue-card');
     assert(atlasContinue === MAIN_BUILD.id && (await page.locator('[data-continue-open]').getAttribute('href')) === `#/build/${MAIN_BUILD.id}`, `Your Atlas continue card targets the newest saved build: ${atlasContinue}`);
     assert((await page.locator('[data-recent-builds]').count()) === 1 && (await page.locator('[data-recent-card]').count()) === 3 && (await page.locator('[data-recent-empty]').count()) === 0, 'Your Atlas recent builds panel lists all three saved builds when present');
     assert((await page.locator('.welcome-page .w-sec-kicker').count()) === 0 && !/in motion/i.test(norm(await page.locator('[data-welcome-home]').innerText())), 'saved welcome home keeps quiet headings with no in-motion copy');
+    const dailyInfo = await page.evaluate(() => {
+      const daily = document.querySelector('[data-daily-featured]');
+      if (!daily) return null;
+      return {
+        slug: daily.getAttribute('data-daily-slug'),
+        href: daily.getAttribute('href'),
+        meta: (daily.querySelector('[data-daily-meta]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        text: (daily.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    assert(dailyInfo && ['smoke-evoker-blaze', 'smoke-evoker-ember', 'smoke-evoker-frost', 'smoke-cleric-clean'].includes(dailyInfo.slug) && dailyInfo.href === `#/shared/${dailyInfo.slug}` && !/Simulated/i.test(dailyInfo.text) && /Daily featured/.test(dailyInfo.text), `Daily featured picks a real approved Shared build with no Simulated label: ${JSON.stringify(dailyInfo)}`);
+    const recommendedInfo = await page.evaluate(() => {
+      const rec = document.querySelector('[data-recommended]');
+      return {
+        cards: Array.from(document.querySelectorAll('[data-recommended] [data-rec-card]')).map((el) => ({ slug: el.getAttribute('data-rec-card'), href: el.getAttribute('href'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() })),
+        simChips: document.querySelectorAll('[data-recommended] .w-sim-chip').length,
+        taglines: document.querySelectorAll('[data-recommended] .w-card-tagline').length,
+        extra: document.querySelectorAll('[data-recommended] [data-rec-extra]').length,
+        title: (rec?.querySelector('.w-sec-title')?.textContent || '').trim(),
+      };
+    });
+    assert(recommendedInfo.title === 'Recommended' && recommendedInfo.cards.length === 4 && recommendedInfo.cards.map((c) => c.slug).join('|') === 'smoke-evoker-blaze|smoke-evoker-ember|smoke-evoker-frost|smoke-cleric-clean' && recommendedInfo.cards.every((c) => c.href === `#/shared/${c.slug}`) && recommendedInfo.cards.every((c) => !/Simulated/i.test(c.text)) && recommendedInfo.simChips === 0 && recommendedInfo.taglines === 0 && recommendedInfo.extra >= 4, `Recommended renders the 4 approved Shared builds (links #/shared/:slug, no Simulated chips/taglines, real metadata): ${JSON.stringify(recommendedInfo.cards.map((c) => c.slug))}`);
+    const commApproved = await page.evaluate(() => {
+      const comm = document.querySelector('[data-community]');
+      return {
+        mode: comm?.getAttribute('data-community-mode'),
+        status: comm?.getAttribute('data-community-status'),
+        cards: Array.from(document.querySelectorAll('[data-community-card]')).map((el) => ({ kind: el.getAttribute('data-community-card'), href: el.getAttribute('href'), badge: (el.querySelector('.w-badge')?.textContent || '').trim(), text: (el.textContent || '').replace(/\s+/g, ' ').trim() })),
+        note: document.querySelectorAll('[data-community-note]').length,
+        share: !!document.querySelector('[data-community-share]'),
+        fallback: /Curated fallback/i.test(comm?.textContent || ''),
+      };
+    });
+    assert(commApproved.mode === 'approved' && commApproved.status === 'ready' && commApproved.cards.length === 4 && commApproved.cards.every((c) => c.kind === 'approved' && c.href.startsWith('#/shared/') && c.badge === 'Community' && !/Simulated|Curated fallback/i.test(c.text)) && commApproved.note === 0 && commApproved.share && !commApproved.fallback, `Community builds renders 4 approved Shared cards (Community badge, #/shared/:slug, no fallback note/badges) + Share yours tile: ${JSON.stringify(commApproved.cards.map((c) => c.href))}`);
     assert((await page.locator('[data-more-like]').count()) === 1 && (await page.locator('[data-like-card]').count()) >= 1 && /More like your builds/i.test(norm(await page.locator('[data-more-like]').innerText())) && !/Open build|Matched from your saved builds/i.test(norm(await page.locator('[data-more-like]').innerText())), 'More like your builds appears with compact saved-build matches');
-    const likeKinds = await page.locator('[data-like-card]').evaluateAll((els) => els.map((el) => ({ kind: el.getAttribute('data-like-kind'), reason: el.getAttribute('data-like-reason') })));
-    assert(likeKinds.every((k) => (k.kind === 'curated' || k.kind === 'community') && ['spec', 'class', 'theme'].includes(k.reason || '')), `More like cards carry real match kind/reason: ${JSON.stringify(likeKinds)}`);
+    const likeKinds = await page.locator('[data-like-card]').evaluateAll((els) => els.map((el) => ({ kind: el.getAttribute('data-like-kind'), reason: el.getAttribute('data-like-reason'), href: el.getAttribute('href') })));
+    assert(likeKinds.every((k) => k.kind === 'community' && ['spec', 'class', 'theme'].includes(k.reason || '') && /^#\/shared\//.test(k.href || '')), `More like cards are approved Shared builds with real match kind/reason (§/shared links): ${JSON.stringify(likeKinds)}`);
+    assert((await page.locator('[data-welcome-home] a[href^="#/showcase/"]').count()) === 0 && (await page.locator('[data-welcome-home] .w-sim-chip').count()) === 0 && !/Simulated/i.test(norm(await page.locator('[data-welcome-home]').innerText())), 'homepage with approved builds has no /showcase/ links, Simulated chips or Simulated copy');
     const savedHeroImgs = await welcomeHeroImagesLoaded(page, '[data-welcome-hero]');
-    assert((await page.locator('[data-welcome-home] .w-spr').count()) >= 1 && savedHeroImgs.total >= 1 && savedHeroImgs.loaded >= 1, `hero renders real game sprites: ${JSON.stringify(savedHeroImgs)}`);
+    assert((await page.locator('[data-welcome-home] .w-spr').count()) >= 1 && savedHeroImgs.total >= 1 && savedHeroImgs.loaded >= 1, `real-build hero renders real game sprites: ${JSON.stringify(savedHeroImgs)}`);
     await shot(page, '01c-welcome-home-saved', false);
+
+    // 1 approved Shared build: single static hero (no dots/arrows/carousel role), single Recommended/Community cards + Share yours.
+    {
+      const oneShard = { meta: { ...SHARED_SHARD.meta, count: 1 }, builds: [SHARED_RECORDS[0]] };
+      const { context: oneCtx, page: onePage } = await newPage({ width: 1440, height: 1000 }, { sharedShard: oneShard, apiMock: { enabled: false } });
+      await gotoWelcome(onePage);
+      await onePage.waitForSelector('[data-welcome-hero][data-active-source="shared"]');
+      const oneHero = await onePage.evaluate(() => {
+        const hero = document.querySelector('[data-welcome-hero]');
+        return {
+          key: hero?.getAttribute('data-active-key'),
+          roleDesc: hero?.getAttribute('aria-roledescription'),
+          dots: hero?.querySelectorAll('[data-hero-dot], [data-hero-prev], [data-hero-next]').length || 0,
+          title: (hero?.querySelector('.w-name')?.textContent || '').trim(),
+          ctaHref: hero?.querySelector('[data-hero-cta]')?.getAttribute('href') ?? null,
+          ctaText: (hero?.querySelector('[data-hero-cta]')?.textContent || '').trim(),
+          idx0: hero?.getAttribute('data-active-index'),
+        };
+      });
+      assert(oneHero.key === 'shared:smoke-evoker-blaze' && oneHero.roleDesc === null && oneHero.dots === 0 && oneHero.title === 'Smoke Blaze Evoker' && oneHero.ctaHref === '#/shared/smoke-evoker-blaze' && oneHero.ctaText === 'Open build', `1 approved build renders a single static hero (no dots/arrows/carousel role): ${JSON.stringify(oneHero)}`);
+      await onePage.waitForTimeout(400);
+      assert((await onePage.locator('[data-welcome-hero]').getAttribute('data-active-index')) === oneHero.idx0, 'single static hero never auto-advances');
+      const oneState = await onePage.evaluate(() => ({
+        daily: document.querySelectorAll('[data-daily-featured]').length,
+        dailyHref: document.querySelector('[data-daily-featured]')?.getAttribute('href') ?? null,
+        recCards: Array.from(document.querySelectorAll('[data-recommended] [data-rec-card]')).map((el) => el.getAttribute('href')),
+        recSingle: document.querySelectorAll('[data-recommended] .w-rec-grid.is-single').length,
+        commCards: Array.from(document.querySelectorAll('[data-community-card="approved"]')).map((el) => el.getAttribute('href')),
+        commSingle: document.querySelectorAll('[data-community] .w-comm-grid.is-single').length,
+        commShare: !!document.querySelector('[data-community-share]'),
+        commNote: document.querySelectorAll('[data-community-note]').length,
+        moreLike: document.querySelectorAll('[data-more-like]').length,
+        sim: /Simulated/i.test(document.querySelector('[data-welcome-home]')?.textContent || ''),
+      }));
+      assert(oneState.daily === 1 && oneState.dailyHref === '#/shared/smoke-evoker-blaze' && oneState.recCards.join('|') === '#/shared/smoke-evoker-blaze' && oneState.recSingle === 1 && oneState.commCards.join('|') === '#/shared/smoke-evoker-blaze' && oneState.commSingle === 1 && oneState.commShare && oneState.commNote === 0 && oneState.moreLike === 0 && !oneState.sim, `1 approved build renders single Daily/Recommended/Community cards + Share yours, no Simulated/More-like: ${JSON.stringify(oneState)}`);
+      await oneCtx.close();
+    }
 
     // Curated showcase sheet `/showcase/:slug` + Copy to my builds (separate context).
     {
@@ -2328,6 +2452,19 @@ try {
     assert(/Abomination Brute/.test(firstRowText) && /Flesh Rot/.test(firstRowText) && /Brute Stitches/.test(firstRowText), `first creature row content: ${firstRowText.slice(0, 160)}`);
     const rowIcons = await iconImagesLoaded(firstCreatureRow, 1);
     assert(rowIcons.ok, `Codex creature row icons load: ${JSON.stringify(rowIcons)}`);
+    // Codex rows carry the shared ContextMenu (Open / favorite / Copy name / Copy link); Esc restores focus.
+    await firstCreatureRow.click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const codexRowMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/Open/.test(codexRowMenu) && /Add to favorites/.test(codexRowMenu) && /Copy name/.test(codexRowMenu) && /Copy link/.test(codexRowMenu), `Codex creature row ContextMenu offers Open/Add to favorites/Copy name/Copy link: ${codexRowMenu}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+    await firstCreatureRow.locator('.codex-creature-open').focus();
+    await page.keyboard.press('Shift+F10');
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+    assert((await page.locator('.ctx-menu').count()) === 0, 'Codex row Shift+F10 opens ContextMenu and Esc closes it');
 
     // No hover preview overlay: hovering never opens a popup over the list; clicking swaps the rail in place.
     await assertNoNativeTitles(page, 'Codex');
@@ -2374,6 +2511,12 @@ try {
     await railDetail.waitFor();
     await page.waitForTimeout(300);
     assert(/Abomination Brute/.test(norm(await railDetail.innerText())) && (await railDetail.getAttribute('role')) === 'region', 'creature detail opens in the right rail');
+    await railDetail.locator('.codex-drawer-head').click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const codexDetailMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/(Add to|Remove from) favorites/.test(codexDetailMenu) && /Copy name/.test(codexDetailMenu) && /Copy link/.test(codexDetailMenu), `Codex detail ContextMenu offers favorite + Copy name/Copy link: ${codexDetailMenu}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
     assert((await page.locator('.codex-browse-pane .codex-creature-row').count()) === 30 && (await page.locator('.codex-drawer-layer, .codex-modal').count()) === 0, 'master list stays visible; no modal overlay');
     const drawerText = norm(await railDetail.innerText());
     assert(!/Back to results/i.test(drawerText) && (await railDetail.locator('.codex-drawer-foot button', { hasText: /^Close$/ }).count()) === 0, 'Codex detail has no Back to results or footer Close');
@@ -2444,7 +2587,7 @@ try {
     await page.locator('.codex-shelf-tools .codex-chip', { hasText: 'Filters' }).click();
     await page.waitForSelector('#codex-filters-panel');
     const artifactRulesHref = await page.locator('#codex-filters-panel a.codex-shelf-link').getAttribute('href');
-    assert(/codex\?tab=data&dataView=overview$/.test(artifactRulesHref || ''), `Artifact rules links to Codex Data overview: ${artifactRulesHref}`);
+    assert(/codex\?tab=terms/.test(artifactRulesHref || '') && /entryTab=terms/.test(artifactRulesHref || '') && /entry=term%3Aartifact/.test(artifactRulesHref || ''), `Artifact rules links to the Artifact glossary term (no Data overview link): ${artifactRulesHref}`);
     await page.locator('.codex-filters-close').click();
     await page.waitForSelector('#codex-filters-panel', { state: 'detached' });
 
@@ -2535,40 +2678,54 @@ try {
     await page.locator('.codex-search-clear').click();
     await page.waitForTimeout(250);
 
-    // Folded Data category: section list + explorer + Overview trust counts.
+    // Folded Data category: Data explorer ONLY (no Overview/trust/provenance; legacy overview URLs alias to explorer:all).
     await page.locator('#codex-cat-data').click();
     await page.waitForSelector('.codex-data');
     await page.waitForTimeout(450);
     assert((await page.locator('.codex-title').innerText()) === 'Data', 'Data category renders Data heading');
-    assert((await page.locator('.data-md-nav .data-md-item').count()) >= 20, 'Data section list shows overview tables + explorer categories');
+    assert((await page.locator('.data-md-nav .data-md-item').count()) === 13, 'Data section list shows 13 explorer entries only (All + 12 categories)');
     const dataToolbar = norm(await page.locator('.codex-data-toolbar').innerText());
-    assert(/Overview/.test(dataToolbar) && /Data explorer/.test(dataToolbar) && /7,612/.test(dataToolbar), `Data views + 7,612 count: ${dataToolbar}`);
+    assert(dataToolbar === 'Data explorer · All indexed records' && !/Overview/.test(dataToolbar), `Data toolbar is explorer-only: ${dataToolbar}`);
+    assert((await page.locator('#codex-data-view-tab-overview, .data-trust-tile, .codex-data [role="tablist"]').count()) === 0, 'Data tab has no Overview tab/trust tiles/tablist');
     const explorerText = norm(await page.locator('.codex-data').innerText());
     assert(/7,612 indexed records = 6,609 catalog records \+ 1,003 scenarios/.test(explorerText), 'Data explorer explains 7,612 = 6,609 catalog + 1,003 scenarios');
-    assert(/All sources/.test(explorerText) && /Game 235/.test(norm(explorerText)) && /Wiki 6,153/.test(norm(explorerText)) && /Game \+ Wiki 1,190/.test(norm(explorerText)) && /Unknown 34/.test(norm(explorerText)), 'Data explorer source totals present');
-    await page.locator('#codex-data-view-tab-overview').click();
-    await page.waitForSelector('.data-trust-tile');
-    await page.waitForTimeout(350);
-    const trustTiles = (await page.locator('.data-trust-tile').allInnerTexts()).map(norm);
-    const tile = (cls) => norm(trustTiles.find((t) => t.startsWith(cls)) || '');
-    const sourcedTile = tile('SOURCED');
-    const simTile = tile('SIMULATABLE');
-    const profileTile = tile('PROFILE-ONLY');
-    const recordsTile = tile('RECORDS');
-    const creaturesTile = tile('CREATURES');
-    const scenariosTile = tile('SCENARIOS');
-    assert(/99\.6%/.test(sourcedTile) && /7,578 of 7,612 records list a source/.test(sourcedTile), `Data trust Sourced 99.6% / 7,578 of 7,612: ${sourcedTile}`);
-    assert(/\b867\b/.test(simTile) && /272 data-backed . 595 proxy/.test(simTile), `Data trust Simulatable 867 / 272+595: ${simTile}`);
-    assert(/\b136\b/.test(profileTile) && /No waves/.test(profileTile), `Data trust Profile-only 136: ${profileTile}`);
-    assert(/\b7,612\b/.test(recordsTile) && /6,609 catalog . 1,003 scenarios/.test(recordsTile), `Data trust Records 7,612 / 6,609+1,003: ${recordsTile}`);
-    assert(/\b1,362\b/.test(creaturesTile) && /160 new in 2\.0/.test(creaturesTile), `Data trust Creatures 1,362: ${creaturesTile}`);
-    assert(/\b1,003\b/.test(scenariosTile), `Data trust Scenarios 1,003: ${scenariosTile}`);
+    assert(/All sources/.test(explorerText) && /Game 235/.test(norm(explorerText)) && /Wiki 6,153/.test(norm(explorerText)) && /Game \+ Wiki 1,190/.test(norm(explorerText)) && !/Unknown 34/.test(norm(explorerText)), 'Data explorer source totals present without the Unknown filter/count');
+    const srcChips = (await page.locator('.data-source-chips .data-src-chip').allInnerTexts()).map(norm);
+    assert(srcChips.length === 4 && srcChips.some((c) => c.startsWith('All sources')) && srcChips.some((c) => c.startsWith('Game')) && srcChips.some((c) => c.startsWith('Wiki')) && srcChips.some((c) => c.startsWith('Game + Wiki')) && srcChips.every((c) => !/Unknown/.test(c)), `Data explorer has 4 source filter chips (no Unknown chip): ${srcChips.join(' | ')}`);
+    // DataExplorer rows/detail: no Source URL / raw record JSON / provenance; neutral "Not documented" for unknown; ContextMenu on rows.
+    const dataRowsText = norm(await page.locator('.data-explorer-results').innerText());
+    assert(!/\bUnknown\b/.test(dataRowsText) && !/Source URL|Raw record|Provenance|snapshot/i.test(dataRowsText), `Data explorer rows omit Unknown badges + Source URL/raw JSON/provenance: ${dataRowsText.slice(0, 180)}`);
+    const notDocumented = await page.locator('.data-ex-source-none').count();
+    assert(notDocumented === 0 || (await page.locator('.data-ex-source-none').first().innerText()).trim() === 'Not documented', `Unknown source rows use neutral "Not documented" when present (${notDocumented} rows on page 1)`);
+    const firstDataRow = page.locator('.data-explorer-row').first();
+    await firstDataRow.click();
+    await page.waitForSelector('.data-record-panel');
+    const dataDetailText = norm(await page.locator('.data-record-panel').innerText());
+    assert(/Fields|Rules text|Trait text|Scenario description|Effect/i.test(dataDetailText) && !/Source URL|Raw record|Provenance|snapshot/i.test(dataDetailText) && (await page.locator('.data-record-panel pre').count()) === 0, `Data record detail omits Source URL/raw JSON/provenance: ${dataDetailText.slice(0, 160)}`);
+    await firstDataRow.click({ button: 'right' });
+    await page.waitForSelector('[role="menu"]', { timeout: 4000 });
+    const dataMenuItems = (await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts()).map(norm).filter(Boolean);
+    assert(dataMenuItems.includes('Open details') && dataMenuItems.includes('Copy name') && dataMenuItems.includes('Copy link'), `Data explorer row ContextMenu lists Open details/Copy name/Copy link: ${dataMenuItems.join(' | ')}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[role="menu"]', { state: 'detached', timeout: 3000 });
+    // Legacy overview URL aliases to explorer:all and never renders overview chrome.
+    await gotoRouteFresh(page, '/codex?tab=data&dataView=overview&dataSection=coverage');
+    await page.waitForSelector('.codex-data');
+    await page.waitForTimeout(400);
+    const legacyOverview = await page.evaluate(() => ({
+      active: (document.querySelector('.data-md-item.is-active .data-md-item-label')?.textContent || '').trim(),
+      items: document.querySelectorAll('.data-md-nav .data-md-item').length,
+      trust: document.querySelectorAll('.data-trust-tile').length,
+      overviewTab: document.querySelectorAll('#codex-data-view-tab-overview').length,
+      hash: location.hash,
+    }));
+    assert(legacyOverview.active === 'All indexed records' && legacyOverview.items === 13 && legacyOverview.trust === 0 && legacyOverview.overviewTab === 0 && /tab=data/.test(legacyOverview.hash), `legacy dataView=overview/dataSection=coverage aliases to explorer:all: ${JSON.stringify(legacyOverview)}`);
     assertNoBannedVisible(norm(await page.locator('.codex-indexbar').innerText()), 'Codex chrome');
     await assertNoStaleCopy(page, 'Codex');
     await assertNoNativeTitles(page, 'Codex');
     await assertFontFloor(page, 'Codex');
-    await shot(page, '03b-codex-data-overview', false);
-    ok('Codex v4.5: 4 content categories (Creatures/Equipment/World/Formulas) + Data 7,612 folded at end, all 5 class chips (+All) visible with counts, master list + collapsible/remembered right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail incl Fusion rounded-down rule), Formulas category (9 cards incl Fusion base stats Game label/floor/worked example, searchable + deep-linked rail), visual creature stat grid (30/page, stat/usage prose trimmed), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, folded Data section list + explorer/record rail + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
+    await shot(page, '03b-codex-data-explorer', false);
+    ok('Codex v4.5/v5.2: 4 content categories (Creatures/Equipment/World/Formulas) + Data 7,612 folded at end, all 5 class chips (+All) visible with counts, master list + collapsible/remembered right detail rail (no modal/hover overlay), Terms tab (134 glossary entries/search/deep-linked rail incl Fusion rounded-down rule), Formulas category (9 cards incl Fusion base stats Game label/floor/worked example, searchable + deep-linked rail), visual creature stat grid (30/page, stat/usage prose trimmed), trait shortcut swaps rail, favorite/next/close, persistent search, Spells facet, Artifacts 64 + rules link → glossary term:artifact, Scenarios 1,003 + category counts + rail Simulate, Reference 354 rows, Data tab explorer-only (13 explorer nav entries, toolbar "Data explorer · All indexed records", 4 source chips without Unknown, rows use "Not documented" and omit Source URL/raw JSON/provenance + row ContextMenu, legacy dataView=overview aliases to explorer:all, no Overview/trust tiles)');
     await context.close();
   }
 
@@ -2682,21 +2839,30 @@ try {
     assert(/64\.3%/.test(evText) && /21\.4%/.test(evText) && /14\.3%/.test(evText), 'evidence coverage tiers shown');
     assert((await page.locator('.shared-page .rev-timeline').count()) === 1 && /v1/.test(norm(await page.locator('.shared-page .rev-timeline').innerText())) && /v2/.test(norm(await page.locator('.shared-page .rev-timeline').innerText())), 'revision timeline shows v1 -> v2');
     const details = page.locator('.shared-details');
-    assert(!(await details.evaluate((el) => el.open)), 'Details & sources starts collapsed');
+    assert(!(await details.evaluate((el) => el.open)), 'Party loadout & team setup details starts collapsed');
+    assert((await details.locator('summary').innerText()).includes('Party loadout & team setup'), 'Details summary is "Party loadout & team setup"');
     await details.locator('summary').click();
     await page.waitForTimeout(250);
     const detailText = norm(await details.innerText());
-    assert(/Party loadout/i.test(detailText) && /Team setup/i.test(detailText) && /Sources/i.test(detailText) && /Source link/.test(detailText) && /Planner link/.test(detailText), 'details expands party loadout, team setup, sources');
-    assert(/Revision/i.test(detailText) && /v2/i.test(detailText) && /supersedes smoke-evoker-ember/i.test(detailText), `details show revision + supersedes: ${detailText.slice(-260)}`);
-    assert((await page.locator('.shared-details a[href="https://example.com/smoke-blaze"]').count()) === 1 && (await page.locator('.shared-details a[href*="berated-bert.github.io/siralim-planner"]').count()) === 1, 'detail source + planner links');
+    assert(/Party loadout/i.test(detailText) && /Team setup/i.test(detailText) && !/Sources|Source link|Planner link|supersedes|Revision history|provenance/i.test(detailText), `details expands party loadout + team setup only (no sources/planner/revision blocks): ${detailText.slice(0, 200)}`);
+    assert((await page.locator('.shared-details a[href="https://example.com/smoke-blaze"], .shared-details a[href*="berated-bert.github.io/siralim-planner"]').count()) === 0, 'details no longer show source + planner links');
     assert((await page.locator('.shared-hero .shared-save-copy-btn').count()) === 1 && (await page.locator('.shared-copy-link-btn').count()) === 1, 'shared page hero offers Save a copy + Copy link');
     assert((await page.locator('.shared-acq-card').count()) === 1 && /Acquisition how-to/i.test(sharedPageText), 'shared page renders Acquisition how-to card');
+    // Public provenance/private submission metadata removed from the shared page main column (VotingBar keeps its Snapshot label).
+    const sharedMainText = norm(await page.locator('.shared-main-col').innerText());
+    assert(!/Reviewer|Submission ID|Sources|Planner link|Source link|provenance/i.test(sharedMainText) && (await page.locator('.shared-snapshot-chip').count()) === 0, `shared page omits Snapshot chip, reviewer/ID card, Sources/Planner links and provenance hint: ${sharedMainText.slice(0, 220)}`);
+    await page.locator('.shared-hero').click({ button: 'right' });
+    await page.waitForSelector('[role="menu"]', { timeout: 4000 });
+    const sharedMenuItems = (await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts()).map(norm).filter(Boolean);
+    assert(sharedMenuItems.includes('Copy link') && sharedMenuItems.includes('Copy build name') && sharedMenuItems.includes('Copy party loadout') && sharedMenuItems.every((m) => !/reviewer|submission/i.test(m)), `shared page ContextMenu offers public copy actions only: ${sharedMenuItems.join(' | ')}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[role="menu"]', { state: 'detached', timeout: 3000 });
     assert(!/Vote on GitHub|Submit on GitHub|Official|Verified/.test(sharedPageText), 'shared page avoids stale GitHub/verified wording');
     await assertNoStaleCopy(page, 'Shared build page');
     await assertNoNativeTitles(page, 'Shared build page');
     await assertFontFloor(page, 'Shared build page');
     await shot(page, '01d-shared-page', true);
-    ok('Shared offline snapshot + /shared/:slug page: static mode no API calls, approved-only Shared with no status segments, master list + collapsible/remembered visual preview rail (party sprites, votes, tags, summary/strategy, actions), lean rows with byline/votes/revision/actions, sort/filter/search, full page hero + VotingBar snapshot (6 reaction chips, no GitHub handoff) + EvidenceCharts + revision timeline + collapsed Details & sources + Acquisition how-to');
+    ok('Shared offline snapshot + /shared/:slug page: static mode no API calls, approved-only Shared with no status segments, master list + collapsible/remembered visual preview rail (party sprites, votes, tags, summary/strategy, actions), lean rows with byline/votes/revision/actions, sort/filter/search, full page hero + VotingBar snapshot (6 reaction chips, no GitHub handoff) + EvidenceCharts + revision timeline + collapsed "Party loadout & team setup" details (no Sources/Planner/revision blocks) + Acquisition how-to, no Snapshot chip/reviewer/ID/provenance, page ContextMenu Copy link/Copy build name/Copy party loadout');
     await context.close();
   }
 
@@ -3075,7 +3241,7 @@ try {
       header: (el.querySelector('.source-block-subject')?.textContent || '').replace(/\s+/g, ' ').trim(),
       text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
     }));
-    assert(['Game', 'Wiki', 'Game + Wiki', 'Unknown'].includes(traitChipPop.label) && traitChipPop.count >= 1 && traitChipPop.claims === traitChipPop.count && traitChipPop.badge === traitChipPop.label && /Innate trait/i.test(traitChipPop.header) && /Hand of Light/i.test(traitChipPop.header), `trait-row SourceChip InfoTip shows evidence chip + count + claim cards: ${traitChipPop.header} / ${traitChipPop.label} / ${traitChipPop.count}`);
+    assert(['Game', 'Wiki', 'Game + Wiki'].includes(traitChipPop.label) && traitChipPop.count >= 1 && traitChipPop.claims === traitChipPop.count && traitChipPop.badge === traitChipPop.label && !/\bUnknown\b/.test(traitChipPop.text) && /Innate trait/i.test(traitChipPop.header) && /Hand of Light/i.test(traitChipPop.header), `trait-row SourceChip InfoTip shows documented evidence chip + count + claim cards (no Unknown): ${traitChipPop.header} / ${traitChipPop.label} / ${traitChipPop.count}`);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.wb-source-tip-pop', { state: 'detached' });
     await page.mouse.move(700, 500);
@@ -3084,7 +3250,7 @@ try {
     await page.waitForSelector('.info-tip-pop.wb-source-tip-pop .source-block-group', { timeout: 4000 });
     const slotChipGroups = await page.locator('.wb-source-tip-pop .source-block-group').evaluateAll((els) => els.map((el) => el.getAttribute('data-source-group')));
     const slotChipBlock = await page.locator('.wb-source-tip-pop .source-block').evaluate((el) => ({ label: el.getAttribute('data-source-label'), count: Number(el.getAttribute('data-source-count')), groups: el.querySelectorAll('.source-block-group').length }));
-    assert(slotChipGroups.join('|') === 'creature|trait-innate|gem-0-spell|gem-1-spell|gem-2-spell' && slotChipBlock.groups === 5 && slotChipBlock.count > 0 && ['Game', 'Wiki', 'Game + Wiki', 'Unknown'].includes(slotChipBlock.label), `gear-line SourceChip InfoTip shows grouped slot sources (no nether when off): ${slotChipGroups.join(' | ')}`);
+    assert(slotChipGroups.join('|') === 'creature|trait-innate|gem-0-spell|gem-1-spell|gem-2-spell' && slotChipBlock.groups === 5 && slotChipBlock.count > 0 && ['Game', 'Wiki', 'Game + Wiki'].includes(slotChipBlock.label), `gear-line SourceChip InfoTip shows grouped documented slot sources (no nether when off, no Unknown): ${slotChipGroups.join(' | ')}`);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.wb-source-tip-pop', { state: 'detached' });
     await page.mouse.move(700, 500);
@@ -3295,7 +3461,7 @@ try {
       titles: Array.from(el.querySelectorAll('.source-block-group .source-block-title')).map((t) => (t.textContent || '').trim()),
       claims: el.querySelectorAll('.claim').length,
     }));
-    assert(pickPeekSources.groups.join('|') === 'creature|trait-innate' && pickPeekSources.titles.join('|') === 'Abomination Brute|Flesh Rot' && pickPeekSources.count > 0 && pickPeekSources.claims === pickPeekSources.count && ['Game', 'Wiki', 'Game + Wiki', 'Unknown'].includes(pickPeekSources.label), `picker hover peek carries shared SourcesBlock for creature + trait: ${pickPeekSources.titles.join(' | ')} (${pickPeekSources.label}, ${pickPeekSources.count})`);
+    assert(pickPeekSources.groups.join('|') === 'creature|trait-innate' && pickPeekSources.titles.join('|') === 'Abomination Brute|Flesh Rot' && pickPeekSources.count > 0 && pickPeekSources.claims === pickPeekSources.count && ['Game', 'Wiki', 'Game + Wiki'].includes(pickPeekSources.label), `picker hover peek carries shared SourcesBlock for creature + trait: ${pickPeekSources.titles.join(' | ')} (${pickPeekSources.label}, ${pickPeekSources.count})`);
     await page.locator('.dp-use').click();
     await waitStored(page, buildId, "b.party[1].creatureId === 'creature:abomination-brute'");
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
@@ -4009,8 +4175,8 @@ try {
     assert((await acqPanel.locator('.acq-farm').count()) === 1 && (await acqPanel.locator('.acq-route').count()) === 0, 'Farm board is the default view (Route command not mounted)');
     assert(acqTotal >= 10 && (await acqPanel.getAttribute('aria-label')) === 'Acquisition checklist' && /0%/.test(norm(await acqPanel.locator('.acq-progress-pct').innerText())) && (await acqPanel.locator('[role="progressbar"]').count()) === 1, `Acquisition page shows done/total ${acqTotal}, 0%, progressbar`);
     const acqSub = norm(await acqPanel.locator('.acq-progress-sub').innerText());
-    const unknownMatch = acqSub.match(/(\d+)\s+unknown source/);
-    assert(unknownMatch && /Saved with this build/.test(acqSub) && /\d+ left/.test(acqSub), `Acquisition summary summarizes saved-with-build, left and unknown-source counts: ${acqSub}`);
+    const unknownMatch = acqSub.match(/(\d+)\s+no-source/);
+    assert(unknownMatch && /Saved with this build/.test(acqSub) && /\d+ left/.test(acqSub) && !/unknown/i.test(acqSub), `Acquisition summary summarizes saved-with-build, left and no-source counts: ${acqSub}`);
     const acqUnknownCount = Number(unknownMatch[1]);
     assert((await acqPanel.locator('.acq-task').count()) === acqTotal && (await acqPanel.locator('.acq-details').count()) === acqTotal && (await acqPanel.locator('.acq-source').count()) >= 1, 'Farm board renders every task with How to get & sources + aggregate source labels');
     assert((await acqPanel.locator('[data-acq-nextup], [data-acq-unknown-group]').count()) === 0, 'Next up spotlight + Unknown group belong to Route command only (absent in Farm default)');
@@ -4028,13 +4194,13 @@ try {
       budget: !!el.querySelector('[aria-label="Build budget"]'),
       byCategory: !!el.querySelector('[aria-label="Progress by category"]'),
     }));
-    assert(farmInfo.summary.includes('Farm run board') && /missing · \d+ routes/.test(farmInfo.summary) && /unknown left/.test(farmInfo.summary) && /Saved with this build/.test(farmInfo.summary), `Farm board summary strip shows missing/routes/unknown/saved chips: ${farmInfo.summary.slice(0, 220)}`);
+    assert(farmInfo.summary.includes('Farm run board') && /missing · \d+ routes/.test(farmInfo.summary) && /no-source left/.test(farmInfo.summary) && /No source recorded/.test(farmInfo.summary) && !/unknown/i.test(farmInfo.summary) && /Saved with this build/.test(farmInfo.summary), `Farm board summary strip shows missing/routes/no-source/saved chips: ${farmInfo.summary.slice(0, 220)}`);
     assert(farmInfo.stages.length >= 2 && farmInfo.budget && farmInfo.byCategory && farmInfo.categoryRows >= 2 && /not tick-adjusted/i.test(norm(await acqPanel.locator('[aria-label="Build budget"]').innerText())), `Farm board sidebar has route stages, full-build budget + category bars: ${JSON.stringify({ stages: farmInfo.stages, categoryRows: farmInfo.categoryRows })}`);
-    assert(farmInfo.routeCards.length >= 2 && farmInfo.routeCards.some((c) => c.id !== 'unknown') && farmInfo.unknownCard && /is-unknown/.test(farmInfo.unknownCard.cls) && farmInfo.unknownCard.tasks === acqUnknownCount && farmInfo.unknownCard.copyUnknown === 1 && /Unknown sources/i.test(farmInfo.unknownCard.text) && /No sources recorded/.test(farmInfo.unknownCard.text), `Farm board renders source-route cards + dashed Unknown card (${acqUnknownCount} unknown) with Copy unknown: ${JSON.stringify(farmInfo.routeCards.slice(0, 4))} / ${JSON.stringify(farmInfo.unknownCard)}`);
+    assert(farmInfo.routeCards.length >= 2 && farmInfo.routeCards.some((c) => c.id !== 'unknown') && farmInfo.unknownCard && /is-unknown/.test(farmInfo.unknownCard.cls) && farmInfo.unknownCard.tasks === acqUnknownCount && farmInfo.unknownCard.copyUnknown === 1 && /No sources recorded — track manually/i.test(farmInfo.unknownCard.text) && /Copy no-source list/.test(farmInfo.unknownCard.text) && !/Unknown sources/i.test(farmInfo.unknownCard.text), `Farm board renders source-route cards + dashed No source recorded card (${acqUnknownCount} no-source) with Copy no-source list: ${JSON.stringify(farmInfo.routeCards.slice(0, 4))} / ${JSON.stringify(farmInfo.unknownCard)}`);
     assert(farmInfo.shopping && /Shopping list/.test(farmInfo.shopping.text) && /full build/i.test(farmInfo.shopping.text) && /not reduced by ticks/i.test(farmInfo.shopping.text) && farmInfo.shopping.copy >= 4, `Farm board shows the full-width full-build Shopping list explicitly not tick-adjusted: ${JSON.stringify(farmInfo.shopping).slice(0, 260)}`);
     assert(farmInfo.copyMenu === 1 && /Showing \d+ of \d+ items/.test(farmInfo.resultCount), `Farm board exposes the Copy menu + result count: ${farmInfo.resultCount}`);
     const farmStateChips = await acqPanel.locator('[data-acq-state-filter]').evaluateAll((els) => els.map((el) => ({ state: el.getAttribute('data-acq-state-filter'), active: el.classList.contains('is-active'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() })));
-    assert(farmStateChips.map((c) => c.state).join('|') === 'all|missing|done|unknown' && farmStateChips.find((c) => c.state === 'all')?.active && farmStateChips.find((c) => c.state === 'all')?.text === `All ${acqTotal}` && farmStateChips.find((c) => c.state === 'unknown')?.text.endsWith(String(acqUnknownCount)), `Farm state chips All/Missing/Done/Unknown with real counts: ${JSON.stringify(farmStateChips)}`);
+    assert(farmStateChips.map((c) => c.state).join('|') === 'all|missing|done|unknown' && farmStateChips.find((c) => c.state === 'all')?.active && farmStateChips.find((c) => c.state === 'all')?.text === `All ${acqTotal}` && farmStateChips.find((c) => c.state === 'unknown')?.text === `No source ${acqUnknownCount}` && !farmStateChips.some((c) => /Unknown/.test(c.text)), `Farm state chips All/Missing/Done/No source with real counts (no public Unknown wording): ${JSON.stringify(farmStateChips)}`);
     assert((await acqPanel.locator('select[aria-label="Filter acquisition by category"]').count()) === 1 && (await acqPanel.locator('select[aria-label="Filter acquisition by source"]').count()) === 1, 'Farm board exposes category + source selects');
     await acqPanel.locator('input[aria-label="Search acquisition items"]').fill('zzz-no-such-item');
     await page.waitForTimeout(200);
@@ -4078,11 +4244,11 @@ try {
     await page.waitForSelector('[data-acq-copy-menu-item="remaining"]');
     const copyMenuItems = await acqPanel.locator('[data-acq-copy-menu-item]').allInnerTexts();
     const copyMenuJoined = copyMenuItems.map((t) => norm(t).split(' ').slice(0, 4).join(' '));
-    assert(copyMenuItems.length === 4 && copyMenuItems[0].includes('Copy remaining') && copyMenuItems[1].includes('Copy shopping list') && copyMenuItems[2].includes('Copy by farm route') && copyMenuItems[3].includes('Copy unknown list'), `Copy menu lists Remaining default / Shopping list / By farm route / Unknown: ${copyMenuJoined.join(' | ')}`);
+    assert(copyMenuItems.length === 4 && copyMenuItems[0].includes('Copy remaining') && copyMenuItems[1].includes('Copy shopping list') && copyMenuItems[2].includes('Copy by farm route') && copyMenuItems[3].includes('Copy no-source list'), `Copy menu lists Remaining default / Shopping list / By farm route / Copy no-source list: ${copyMenuJoined.join(' | ')}`);
     await acqPanel.locator('[data-acq-copy-menu-item="remaining"]').click();
     await page.waitForTimeout(250);
     const farmClipboard = await page.evaluate(() => navigator.clipboard.readText());
-    assert(farmClipboard.startsWith(`${MAIN_BUILD.name} — Acquisition remaining (${acqTotal}/${acqTotal} left)`) && /- .+ · |Unknown/.test(farmClipboard) && !/TODO/.test(farmClipboard), `Farm Copy remaining writes plaintext buildName — Acquisition remaining (N/M left) + phase blocks: ${farmClipboard.slice(0, 140)}`);
+    assert(farmClipboard.startsWith(`${MAIN_BUILD.name} — Acquisition remaining (${acqTotal}/${acqTotal} left)`) && /- .+ · (?:Game|Wiki|Game \+ Wiki|No source recorded)/.test(farmClipboard) && /· No source recorded/.test(farmClipboard) && !/· Unknown/.test(farmClipboard) && !/TODO/.test(farmClipboard), `Farm Copy remaining writes plaintext buildName — Acquisition remaining (N/M left) + phase blocks using No source recorded labels: ${farmClipboard.slice(0, 140)}`);
     assert(/Copied \d+ remaining items?/.test(norm(await acqPanel.locator('.acq-copy-status').innerText())), `Farm Copy remaining reports status: ${norm(await acqPanel.locator('.acq-copy-status').innerText())}`);
     // Switch to Route command view (persists in localStorage) and run the phase-first checks.
     await acqPanel.locator('[data-acq-view="route"]').click();
@@ -4095,16 +4261,18 @@ try {
     await page.waitForTimeout(350);
     assert((await page.locator('.acq-panel [data-acq-view="route"]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-acq-nextup]').count()) === 1, 'Route command view persists after reload');
     const acqSubRoute = norm(await acqPanel.locator('.acq-progress-sub').innerText());
-    assert(/Saved with this build/.test(acqSubRoute) && /\d+ left/.test(acqSubRoute) && /unknown source/.test(acqSubRoute), `Route command header summarizes progress/left/unknown: ${acqSubRoute}`);
+    assert(/Saved with this build/.test(acqSubRoute) && /\d+ left/.test(acqSubRoute) && /no-source/.test(acqSubRoute) && !/unknown/i.test(acqSubRoute), `Route command header summarizes progress/left/no-source: ${acqSubRoute}`);
     const acqPhaseSections = await acqPanel.locator('[data-acq-phase-section]').evaluateAll((els) => els.map((el) => el.getAttribute('data-acq-phase-section')));
     const acqRouteNodes = await acqPanel.locator('[data-acq-route-node]').evaluateAll((els) => els.map((el) => el.getAttribute('data-acq-route-node')));
     assert(acqPhaseSections.length >= 2 && acqRouteNodes.join('|') === acqPhaseSections.join('|'), `Route command phase sections and route-map nodes match in route order: ${acqRouteNodes.join(', ')}`);
     assert((await acqPanel.locator('.acq-bulk-done').count()) === acqPhaseSections.length && (await acqPanel.locator('.acq-bulk-clear').count()) === acqPhaseSections.length && (await acqPanel.locator('.acq-bulk-clear:disabled').count()) === acqPhaseSections.length, 'every Route phase offers Mark done + disabled Clear bulk actions when nothing is ticked');
     assert((await acqPanel.locator('.acq-route-summary, .acq-toggle-done').count()) === 0 && !/Hide done/i.test(norm(await acqPanel.innerText())), 'legacy route summary + Hide done toggle are removed');
     const acqUnknownGroup = acqPanel.locator('[data-acq-unknown-group]');
-    assert(acqUnknownCount >= 1 && (await acqUnknownGroup.count()) === 1 && /Unknown sources/i.test(norm(await acqUnknownGroup.innerText())) && /No sources recorded — track manually/i.test(norm(await acqUnknownGroup.innerText())), `claim-less items live in the dashed Unknown sources group (${acqUnknownCount} unknown)`);
-    assert((await acqUnknownGroup.locator('.acq-task').count()) === acqUnknownCount && (await acqUnknownGroup.locator('.acq-task[data-acq-source="Unknown"]').count()) === acqUnknownCount && /0 claims?/.test(norm(await acqUnknownGroup.locator('.acq-claim-count').first().innerText())), 'Unknown group rows carry the honest Unknown label + 0 claims');
-    assert((await acqPanel.locator('.acq-task').count()) === acqTotal, 'Route command renders every task (phase sections + Unknown group)');
+    const acqUnknownGroupText = norm(await acqUnknownGroup.innerText());
+    assert(acqUnknownCount >= 1 && (await acqUnknownGroup.count()) === 1 && /No source recorded/i.test(acqUnknownGroupText) && /No sources recorded — track manually/i.test(acqUnknownGroupText) && /Copy no-source list/i.test(acqUnknownGroupText) && !/Unknown/i.test(acqUnknownGroupText), `claim-less items live in the dashed No source recorded group (${acqUnknownCount} no-source)`);
+    assert((await acqUnknownGroup.locator('.acq-task').count()) === acqUnknownCount && (await acqUnknownGroup.locator('.acq-task[data-acq-source="Unknown"]').count()) === acqUnknownCount && /0 claims?/.test(norm(await acqUnknownGroup.locator('.acq-claim-count').first().innerText())), 'No source group rows keep internal Unknown data source + 0 claims');
+    assert((await acqUnknownGroup.locator('.acq-task .acq-source').first().innerText()).trim() === 'No source recorded' && !/Unknown/.test(norm(await acqUnknownGroup.locator('.acq-task').first().innerText())), 'No source group rows show the public "No source recorded" label');
+    assert((await acqPanel.locator('.acq-task').count()) === acqTotal, 'Route command renders every task (phase sections + No source recorded group)');
     const firstTaskId = await acqPanel.locator('.acq-task').first().getAttribute('data-acq-id');
     const nextUpInfo = await acqPanel.locator('[data-acq-nextup]').evaluate((el) => ({ id: el.getAttribute('data-acq-nextup'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() }));
     assert(nextUpInfo.id === firstTaskId && /Next up/.test(nextUpInfo.text), `Next up points at the first missing task in route order: ${JSON.stringify(nextUpInfo).slice(0, 160)}`);
@@ -4140,7 +4308,7 @@ try {
     await acqPanel.locator('[data-acq-copy-menu-item="remaining"]').click();
     await page.waitForTimeout(250);
     const acqClipboard = await page.evaluate(() => navigator.clipboard.readText());
-    assert(acqClipboard.startsWith(`${MAIN_BUILD.name} — Acquisition remaining (${acqTotal - 1}/${acqTotal} left)`) && /- .+ · |Unknown/.test(acqClipboard) && !/TODO/.test(acqClipboard), `Copy remaining writes plaintext buildName — Acquisition remaining (N/M left) + phase blocks: ${acqClipboard.slice(0, 140)}`);
+    assert(acqClipboard.startsWith(`${MAIN_BUILD.name} — Acquisition remaining (${acqTotal - 1}/${acqTotal} left)`) && /- .+ · (?:Game|Wiki|Game \+ Wiki|No source recorded)/.test(acqClipboard) && /· No source recorded/.test(acqClipboard) && !/· Unknown/.test(acqClipboard) && !/TODO/.test(acqClipboard), `Copy remaining writes plaintext buildName — Acquisition remaining (N/M left) + phase blocks using No source recorded labels: ${acqClipboard.slice(0, 140)}`);
     assert(/Copied 1 remaining item|Copied \d+ remaining items/.test(norm(await acqPanel.locator('.acq-copy-status').innerText())), `Copy remaining reports status: ${norm(await acqPanel.locator('.acq-copy-status').innerText())}`);
     await acqPanel.locator('input[aria-label="Search acquisition items"]').fill('zzz-no-such-item');
     await page.waitForTimeout(200);
@@ -4156,7 +4324,7 @@ try {
     assert((await acqPanel.locator('.acq-task').count()) === acqTotal - 1, 'Missing state chip hides ticked tasks');
     await acqPanel.locator('[data-acq-state-filter="unknown"]').click();
     await page.waitForTimeout(200);
-    assert((await acqPanel.locator('.acq-task').count()) === acqUnknownCount && (await acqPanel.locator('.acq-task[data-acq-source="Unknown"]').count()) === acqUnknownCount, 'Unknown state chip shows only claim-less tasks');
+    assert((await acqPanel.locator('.acq-task').count()) === acqUnknownCount && (await acqPanel.locator('.acq-task[data-acq-source="Unknown"]').count()) === acqUnknownCount && !/Unknown/.test(norm(await acqPanel.locator('[data-acq-state-filter="unknown"]').innerText())) && /^No source\b/.test(norm(await acqPanel.locator('[data-acq-state-filter="unknown"]').innerText())), 'No source state chip shows only claim-less tasks with public No source label');
     await acqPanel.locator('[data-acq-state-filter="all"]').click();
     await page.waitForTimeout(200);
     const acqCategorySelect = acqPanel.locator('select[aria-label="Filter acquisition by category"]');
@@ -4172,7 +4340,9 @@ try {
     if (acqUnknownCount > 0) {
       await acqSourceSelect.selectOption('unknown');
       await page.waitForTimeout(200);
-      assert((await acqPanel.locator('.acq-task').count()) === acqUnknownCount, 'source select filters to Unknown claims');
+      const sourceOptText = ((await acqPanel.locator('select[aria-label="Filter acquisition by source"] option[value="unknown"]').textContent()) || '').trim();
+      const sourceTaskCount = await acqPanel.locator('.acq-task').count();
+      assert(sourceTaskCount === acqUnknownCount && /^No source(?: \(\d+\))?$/.test(sourceOptText) && !/Unknown/.test(sourceOptText), `source select (No source) filters to claim-less tasks: count=${sourceTaskCount}/${acqUnknownCount} opt="${sourceOptText}"`);
       await acqSourceSelect.selectOption('all');
       await page.waitForTimeout(200);
       assert((await acqPanel.locator('.acq-task').count()) === acqTotal, 'source select All restores every task');
@@ -4340,7 +4510,7 @@ try {
       claims: el.querySelectorAll('.claim').length,
       subject: (el.querySelector('.source-block-subject')?.textContent || '').replace(/\s+/g, ' ').trim(),
     }));
-    assert(gemChipPop.count >= 1 && gemChipPop.claims === gemChipPop.count && ['Game', 'Wiki', 'Game + Wiki', 'Unknown'].includes(gemChipPop.label) && /Gem 1 spell/i.test(gemChipPop.subject), `Gem editor SourceChip InfoTip shows spell sources: ${gemChipPop.subject} / ${gemChipPop.label} / ${gemChipPop.count}`);
+    assert(gemChipPop.count >= 1 && gemChipPop.claims === gemChipPop.count && ['Game', 'Wiki', 'Game + Wiki'].includes(gemChipPop.label) && /Gem 1 spell/i.test(gemChipPop.subject), `Gem editor SourceChip InfoTip shows documented spell sources only (no public Unknown label): ${gemChipPop.subject} / ${gemChipPop.label} / ${gemChipPop.count}`);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.wb-source-tip-pop', { state: 'detached' });
     await page.mouse.move(700, 500);
@@ -4671,7 +4841,7 @@ try {
     };
     const fullPeek = await peekTextFor('.wb-row[data-slot-index="0"] .wb-row-creature', 'full');
     assert(fullPeek.kickers.join('|') === 'Personality|Innate trait|Fused trait · via Abomination Brute|Artifact|Spell Gems|Slot notes' && /Diamond Paragon/.test(fullPeek.text) && /Flesh Rot/.test(fullPeek.text) && /Abomination Brute/.test(fullPeek.text) && /Sword/.test(fullPeek.text) && /Diamond Attunement/.test(fullPeek.text) && /Peek slot note/.test(fullPeek.text) && fullPeek.statsCount === 1, `left creature-block hover card shows the full slot summary: ${fullPeek.kickers.join(' | ')}`);
-    assert(fullPeek.sources && fullPeek.sources.keys.join('|') === 'creature|trait-innate|fusion|trait-fused|artifact-trait|gem-0-spell|gem-1-spell|gem-2-spell' && fullPeek.sources.claims === fullPeek.sources.count && fullPeek.sources.count >= 8 && ['Game', 'Wiki', 'Game + Wiki', 'Unknown'].includes(fullPeek.sources.label) && /Abomination Brute/.test(fullPeek.sources.text) && /Flesh Rot/.test(fullPeek.sources.text) && /Diamond Attunement/.test(fullPeek.sources.text) && fullPeek.sources.keys.every((k) => !k.startsWith('nether-')), `full-slot hover card includes scoped sources for every slot entry (nether omitted while off): ${fullPeek.sources?.keys.join(' | ')}`);
+    assert(fullPeek.sources && fullPeek.sources.keys.join('|') === 'creature|trait-innate|fusion|trait-fused|artifact-trait|gem-0-spell|gem-1-spell|gem-2-spell' && fullPeek.sources.claims === fullPeek.sources.count && fullPeek.sources.count >= 8 && ['Game', 'Wiki', 'Game + Wiki'].includes(fullPeek.sources.label) && !/\bUnknown\b/.test(fullPeek.sources.text) && /Abomination Brute/.test(fullPeek.sources.text) && /Flesh Rot/.test(fullPeek.sources.text) && /Diamond Attunement/.test(fullPeek.sources.text) && fullPeek.sources.keys.every((k) => !k.startsWith('nether-')), `full-slot hover card includes scoped documented sources for every slot entry (nether omitted while off, no Unknown): ${fullPeek.sources?.keys.join(' | ')}`);
     const innatePeek = await peekTextFor('.wb-row[data-slot-index="0"] .wb-tslot[data-trait-slot="innate"] .wb-tslot-main', 'innate');
     assert(innatePeek.kickers.join('|') === 'Personality|Innate trait' && /Diamond Paragon/.test(innatePeek.text) && /Diamond Attunement/.test(innatePeek.text) && !/Fused trait/.test(innatePeek.text) && !/Flesh Rot/.test(innatePeek.text) && !/Abomination Brute/.test(innatePeek.text) && !/Artifact · Slot/.test(innatePeek.text) && !/Sword/.test(innatePeek.text) && !/Slot notes/.test(innatePeek.text) && !/Peek slot note/.test(innatePeek.text) && innatePeek.statsCount === 1, `Innate tile hover card is scoped to the primary creature/innate trait only: ${innatePeek.kickers.join(' | ')}`);
     assert(innatePeek.sources && innatePeek.sources.keys.join('|') === 'creature|trait-innate' && innatePeek.sources.titles.join('|') === 'Diamond Paragon|Diamond Attunement' && innatePeek.sources.count >= 2, `Innate tooltip sources stay scoped to creature + innate trait (no fusion/artifact/gem/nether leakage): ${innatePeek.sources?.keys.join(' | ')}`);
@@ -4772,7 +4942,7 @@ try {
       assert(/#\/codex\?.*entry=term%3Aartifact-tier/.test(tp.url()) && /Artifact Tier/i.test(norm(await tp.locator('.codex-drawer').innerText())), `Open in Codex link clicked from hover popup opens the Codex entry: ${tp.url().split('#')[1]}`);
       await tctx.close();
     }
-    // Empty boxes: all nine render a dashed placeholder tile + icon + existing labels; empty claims show honest Unknown.
+    // Empty boxes: all nine render a dashed placeholder tile + icon + existing labels; unknown/empty source claims stay hidden publicly.
     {
       const { context: ectx, page: ep } = await newPage(
         { width: 1440, height: 1000 },
@@ -4971,16 +5141,18 @@ try {
       await ep.mouse.move(700, 500);
       await ep.waitForTimeout(150);
       await ep.locator('.wb-row[data-slot-index="0"] .wb-row-creature').hover();
-      await ep.waitForSelector('.wb-peek .wb-peek-sources .source-block');
-      const unknownSources = await ep.locator('.wb-peek .wb-peek-sources .source-block').evaluate((el) => ({
-        label: el.getAttribute('data-source-label'),
-        count: el.getAttribute('data-source-count'),
-        badge: (el.querySelector('.source-block-head .source-badge')?.textContent || '').trim(),
-        groups: Array.from(el.querySelectorAll('.source-block-group')).map((g) => g.getAttribute('data-source-group')),
-        emptyText: (el.querySelector('.source-empty')?.textContent || '').replace(/\s+/g, ' ').trim(),
-        title: (el.querySelector('.source-block-title')?.textContent || '').trim(),
-      }));
-      assert(unknownSources.label === 'Unknown' && unknownSources.count === '0' && unknownSources.badge === 'Unknown' && unknownSources.groups.join('|') === 'creature' && unknownSources.title === 'Unknown creature' && /No sources recorded for this item\./.test(unknownSources.emptyText), `empty claims show honest Unknown chip + "No sources recorded for this item.": ${JSON.stringify(unknownSources)}`);
+      await ep.waitForSelector('.wb-peek');
+      const unknownSources = await ep.evaluate(() => {
+        const peek = document.querySelector('.wb-peek');
+        return {
+          sourceBlocks: document.querySelectorAll('.wb-peek .wb-peek-sources .source-block').length,
+          sourceWrap: document.querySelectorAll('.wb-peek .wb-peek-sources').length,
+          unknownChips: Array.from(document.querySelectorAll('.wb-peek .source-badge, .wb-peek .wb-source, .wb-peek [data-source-label]')).filter((el) => /\bUnknown\b/i.test(el.textContent || '')).length,
+          text: (peek?.textContent || '').replace(/\s+/g, ' ').trim(),
+        };
+      });
+      assert(unknownSources.sourceBlocks === 0 && unknownSources.unknownChips === 0 && !/No sources recorded for this item\./.test(unknownSources.text), `unknown/empty claims render no public Unknown chip/SourcesBlock or empty-claims copy: ${JSON.stringify({ sourceBlocks: unknownSources.sourceBlocks, sourceWrap: unknownSources.sourceWrap, unknownChips: unknownSources.unknownChips })}`);
+      assert((await ep.locator('.wb-insp .wb-source-trigger, .wb-insp-focus .wb-source-trigger').filter({ hasText: /Unknown/ }).count()) === 0 && (await ep.locator('.wb-source-trigger').filter({ hasText: /Unknown/ }).count()) === 0, 'Inspector/editors render no public Unknown SourceChip for empty claims');
       await ep.keyboard.press('Escape');
       await ep.waitForSelector('.wb-peek', { state: 'detached' });
       await ectx.close();
@@ -5328,19 +5500,36 @@ try {
         spec: !!rail?.querySelector('.numbers-hero-spec'),
         klass: !!rail?.querySelector('.numbers-class-chip'),
         badges: Array.from(rail?.querySelectorAll('.sim-badge') || []).map((b) => (b.textContent || '').trim()),
-        kicker: (rail?.querySelector('.obs-kicker')?.textContent || '').trim(),
+        kicker: rail?.querySelectorAll('.obs-kicker').length || 0,
         mode: (rail?.querySelector('.numbers-obs-head .numbers-panel-meta')?.textContent || '').trim(),
         dial: rail?.querySelectorAll('.numbers-obs-dial').length || 0,
         legend: rail?.querySelectorAll('.numbers-obs-leg').length || 0,
+        facts: rail?.querySelectorAll('.numbers-obs-facts').length || 0,
+        verdict: (() => {
+          const v = rail?.querySelector('[data-observatory-verdict]');
+          return v ? {
+            cls: v.className,
+            text: (v.textContent || '').replace(/\s+/g, ' ').trim(),
+            turns: (v.querySelector('.numbers-obs-verdict-turns')?.textContent || '').trim(),
+            state: (v.querySelector('.numbers-obs-verdict-state')?.textContent || '').trim(),
+            art: v.querySelectorAll('.numbers-obs-verdict-art').length,
+          } : null;
+        })(),
+        bars: Array.from(rail?.querySelectorAll('[data-observatory-bar]') || []).map((b) => ({
+          key: b.getAttribute('data-observatory-bar'),
+          text: (b.textContent || '').replace(/\s+/g, ' ').trim(),
+          label: b.querySelector('.numbers-obs-bar')?.getAttribute('aria-label') || '',
+        })),
         gauges: Array.from(rail?.querySelectorAll('[data-observatory-metric]') || []).map((g) => ({ key: g.getAttribute('data-observatory-metric'), label: (g.querySelector('.obs-tile-label')?.textContent || '').replace(/\s+/g, ' ').trim(), value: (g.querySelector('.obs-tile-value')?.textContent || '').trim() })),
         remember: (rail?.querySelector('[data-numbers-remember]')?.textContent || '').replace(/\s+/g, ' ').trim(),
-        facts: rail?.querySelectorAll('.numbers-obs-facts > div').length || 0,
         resetDisabled: !!rail?.querySelector('[data-reset-ticks]')?.disabled,
       };
     });
-    assert(railInfo.title === MAIN_BUILD.name && railInfo.spec && railInfo.klass && railInfo.badges.includes('Simulated') && railInfo.kicker === 'Observatory' && railInfo.mode === 'expected run' && railInfo.dial === 1 && railInfo.legend === 3, `Observatory rail shows build identity, Simulated badge, radial verdict dial + 3-ring legend, expected run mode: ${JSON.stringify(railInfo)}`);
+    assert(railInfo.title === MAIN_BUILD.name && railInfo.spec && railInfo.klass && railInfo.badges.includes('Simulated') && railInfo.kicker === 0 && railInfo.dial === 0 && railInfo.legend === 0 && railInfo.facts === 0 && railInfo.mode === 'expected run', `Observatory rail shows build identity, Simulated badge, expected run mode and removes kicker/radial dial/rings/quick facts: ${JSON.stringify(railInfo)}`);
+    assert(railInfo.verdict && /is-(?:cleared|unclear)/.test(railInfo.verdict.cls) && railInfo.verdict.turns.length > 0 && /^(?:Cleared|Not cleared)$/.test(railInfo.verdict.state) && railInfo.verdict.art === 1 && /turns?|Not cleared/.test(railInfo.verdict.text), `Observatory verdict hero shows real sprite + turns + Cleared/Not cleared chip: ${JSON.stringify(railInfo.verdict)}`);
+    assert(railInfo.bars.map((b) => b.key).join('|') === 'enemy|team|coverage' && /Enemy HP removed/.test(railInfo.bars[0].text) && /Team HP/.test(railInfo.bars[1].text) && /Coverage/.test(railInfo.bars[2].text) && /Enemy HP removed/.test(railInfo.bars[0].label) && /Team HP remaining/.test(railInfo.bars[1].label) && /Coverage .* exact/.test(railInfo.bars[2].label), `Observatory rail renders gold Enemy HP removed + green Team HP + stacked violet Coverage bars: ${JSON.stringify(railInfo.bars)}`);
     const gaugeKeys = railInfo.gauges.map((g) => g.key).join('|');
-    assert(gaugeKeys === 'damage|turns|survivability|consistency' && railInfo.gauges.every((g) => g.value.length > 0) && railInfo.facts >= 4 && /Local-only ticks · not saved yet/.test(railInfo.remember) && railInfo.resetDisabled, `Observatory rail shows 4 gauges (damage/turns/survivability/consistency), quick facts, empty local-only ticks chip + disabled Reset ticks: ${JSON.stringify(railInfo)}`);
+    assert(gaugeKeys === 'damage|survivability|consistency|range' && railInfo.gauges.map((g) => g.label).join('|') === 'Damage|Survivability|Consistency|Best / worst' && railInfo.gauges.every((g) => g.value.length > 0) && (await page.locator('[data-numbers-rail] [data-observatory-metric="turns"]').count()) === 0 && /Local-only ticks · not saved yet/.test(railInfo.remember) && railInfo.resetDisabled, `Observatory rail shows 4 compact stat rows (damage/survivability/consistency/range), empty local-only ticks chip + disabled Reset ticks: ${JSON.stringify(railInfo)}`);
 
     assert((await page.locator('.numbers-page .numbers-context').count()) === 1, 'Numbers renders scenario/context strip');
     const sourceChip = page.locator('.numbers-scenario-chip');
@@ -5363,7 +5552,7 @@ try {
     const numbersFoot = (await page.locator('.numbers-foot-links a').allInnerTexts()).map(norm);
     assert(numbersFoot.join('|') === 'Playbook' && (await page.locator('.numbers-foot-links a[href*="/optimize"]').count()) === 0, `Numbers footer keeps Playbook only (no old Optimize link): ${numbersFoot.join(' | ')}`);
 
-    // Real battle replay arena + ReplayControls + BattleTimeline lanes + event filters / key events / jump.
+    // Real battle replay arena + ReplayControls + BattleTimeline lanes + Important/All events + Options popover.
     const timelineSection = page.locator('#numbers-panel-replay');
     assert((await timelineSection.count()) === 1 && (await timelineSection.evaluate((el) => el.classList.contains('numbers-obs-replay'))) && (await page.locator('.numbers-page .replay-panel').count()) === 0, 'Timeline section is the Observatory replay (no legacy embedded ReplayPanel)');
     const replayMeta = norm(await timelineSection.locator('.numbers-tl-strip-meta').innerText());
@@ -5376,33 +5565,41 @@ try {
       controls: el.querySelectorAll('.replay-transport .replay-ctl-btn').length,
       turnChips: el.querySelectorAll('.numbers-turn-chips .numbers-turn-chip').length,
       lanes: el.querySelectorAll('.numbers-replay-lanes .numbers-tl-lane').length,
-      tlDots: el.querySelectorAll('.numbers-replay-lanes .numbers-tl-dot, .numbers-replay-lanes .numbers-tl-mark').length,
+      tlMarks: el.querySelectorAll('.numbers-replay-lanes .numbers-tl-mark').length,
+      tlDots: el.querySelectorAll('.numbers-tl-dot').length,
       eventStrip: el.querySelectorAll('.numbers-event-strip').length,
-      filters: Array.from(el.querySelectorAll('[data-event-filter]')).map((i) => i.getAttribute('data-event-filter')),
+      eventPosLegacy: el.querySelectorAll('.numbers-event-pos').length,
+      turnDetailLegacy: el.querySelectorAll('.numbers-stage-turn-detail').length,
+      filterCount: (el.querySelector('[data-filter-count]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      presets: Array.from(el.querySelectorAll('[data-replay-preset]')).map((b) => ({ id: b.getAttribute('data-replay-preset'), text: (b.textContent || '').trim(), pressed: b.getAttribute('aria-pressed') })),
+      optionsExpanded: el.querySelector('[data-replay-options]')?.getAttribute('aria-expanded') || '',
+      filtersClosed: Array.from(el.querySelectorAll('[data-event-filter]')).map((i) => i.getAttribute('data-event-filter')),
       outcome: (el.querySelector('.replay-outcome')?.innerText || '').replace(/\s+/g, ' ').trim(),
       outcomeRole: el.querySelector('.replay-outcome')?.getAttribute('role') || '',
-      filterCount: (el.querySelector('[data-filter-count]')?.textContent || '').replace(/\s+/g, ' ').trim(),
       beats: Number(el.getAttribute('data-beats') || '0'),
     }));
-    const filterKeys = replayInfo.filters.join('|');
-    assert(replayInfo.stage === 1 && replayInfo.units >= 2 && replayInfo.allyUnits >= 1 && replayInfo.enemyUnits >= 1 && replayInfo.controls >= 4 && replayInfo.turnChips >= 1 && replayInfo.lanes >= 2 && replayInfo.tlDots >= 1 && replayInfo.eventStrip === 1, `Numbers replay renders the real arena, ReplayControls, turn chips and BattleTimeline lanes: ${JSON.stringify(replayInfo)}`);
-    assert(filterKeys === 'action|status|death|proc|heal|summon|approx|enemy|keyOnly', `Replay has 6 event-kind filters + Approx events + Enemy turns + Key events only: ${filterKeys}`);
+    assert(replayInfo.stage === 1 && replayInfo.units >= 2 && replayInfo.allyUnits >= 1 && replayInfo.enemyUnits >= 1 && replayInfo.controls >= 4 && replayInfo.turnChips >= 1 && replayInfo.lanes >= 2 && replayInfo.tlMarks >= 1 && replayInfo.tlDots === 0 && replayInfo.eventStrip === 0 && replayInfo.eventPosLegacy === 0 && replayInfo.turnDetailLegacy === 0, `Numbers replay renders the real arena, ReplayControls, turn chips and HP-lane BattleTimeline marks and removes old event strip/turn detail/dots: ${JSON.stringify(replayInfo)}`);
+    assert(replayInfo.presets.length === 2 && replayInfo.presets.map((p) => p.id).join('|') === 'important|all' && replayInfo.presets.map((p) => p.text).join('|') === 'Important|All events' && replayInfo.presets[0].pressed === 'true' && replayInfo.presets[1].pressed === 'false' && replayInfo.optionsExpanded === 'false' && replayInfo.filtersClosed.length === 0, `Replay defaults to Important preset with compact closed Options popover and no filter checkbox row: ${JSON.stringify(replayInfo.presets)}`);
     assert(replayInfo.outcomeRole === 'status' && /^(CLEARED|FAILED|WIPED)/.test(replayInfo.outcome) && /turns?/.test(replayInfo.outcome) && /deaths?/.test(replayInfo.outcome) && /Enemy HP/.test(replayInfo.outcome) && /Expected run/.test(replayInfo.outcome), `Numbers replay outcome banner: ${replayInfo.outcome.slice(0, 180)}`);
     const totalEvents = replayInfo.beats;
-    assert(totalEvents > 0 && replayInfo.filterCount === `Showing ${totalEvents} of ${totalEvents} events · click to seek`, `event count comes from [data-filter-count]: ${replayInfo.filterCount}`);
-    // Transport steps the event strip + turn chip seeks the stage.
-    const stagePosBefore = norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText());
-    const stageTextBefore = norm(await page.locator('.numbers-event-strip').innerText());
+    const countMatch = replayInfo.filterCount.match(/^Showing (\d+) of (\d+) events(?: · (\d+) hidden(?: \((\d+) routine\))?)? · click to seek$/);
+    assert(totalEvents > 0 && countMatch && Number(countMatch[2]) === totalEvents, `event count text matches Showing X of Y events · N hidden (R routine) · click to seek: ${replayInfo.filterCount}`);
+    const importantVisible = Number(countMatch[1]);
+    const hiddenCount = replayInfo.filterCount.includes('hidden') ? Number(countMatch[3] || 0) : 0;
+    assert(importantVisible >= 1 && importantVisible < totalEvents && hiddenCount === totalEvents - importantVisible, `Important preset hides noise events by default (${importantVisible} of ${totalEvents}, ${hiddenCount} hidden): ${replayInfo.filterCount}`);
+    // Transport steps the arena position (no event strip).
+    const stagePos = () => page.locator('.replay-stage .replay-event-pos').innerText().then(norm);
+    const stagePosBefore = await stagePos();
     await timelineSection.locator('.replay-transport .replay-ctl-btn[aria-label^="Next event"]').click();
     await page.waitForTimeout(250);
-    assert(norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText()) !== stagePosBefore && norm(await page.locator('.numbers-event-strip').innerText()) !== stageTextBefore, 'Replay transport steps the event strip');
+    assert(/^Event \d+ \/ \d+$/.test(stagePosBefore) && (await stagePos()) !== stagePosBefore, `Replay transport steps the arena event position (${stagePosBefore} -> ${await stagePos()})`);
     const turnChipCount = await page.locator('.numbers-turn-chip').count();
     const lastChip = page.locator('.numbers-turn-chip').last();
     const lastChipLabel = await lastChip.getAttribute('aria-label');
     const lastTurn = Number((lastChipLabel || '').match(/Turn (\d+)/)?.[1]);
     await lastChip.click();
     await page.waitForTimeout(300);
-    assert(turnChipCount >= 1 && lastTurn >= 1 && (await lastChip.getAttribute('aria-pressed')) === 'true' && norm(await page.locator('.numbers-stage-turn-detail').innerText()).startsWith(`T${lastTurn}`) && /^Event \d+ \/ \d+/.test(norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText())), `turn chips seek the arena (${lastChipLabel}) with active-turn detail + event strip`);
+    assert(turnChipCount >= 1 && lastTurn >= 1 && (await lastChip.getAttribute('aria-pressed')) === 'true' && /^Event \d+ \/ \d+$/.test(await stagePos()), `turn chips seek the arena (${lastChipLabel}) with active chip + event position`);
     // RNG modes switch the trace + outcome mode tag.
     const rngBtns = timelineSection.locator('.replay-rng-btn');
     assert((await rngBtns.allInnerTexts()).map(norm).join('|') === 'Expected|Best|Worst', 'Replay exposes Expected/Best/Worst RNG modes');
@@ -5417,48 +5614,78 @@ try {
     assert((await timelineSection.getAttribute('data-rng')) === 'expected' && norm(await timelineSection.locator('.replay-outcome-mode').innerText()) === 'Expected run', 'Expected RNG mode restores the Expected run mode tag');
     assert(!/1-turn clear/i.test(norm(await timelineSection.innerText())), 'Replay has no misleading 1-turn clear copy');
 
-    // Event list: preview 10 + Show all/fewer, key events filter, jump-to-event, key prev/next, row seek.
+    // Event list: preview 10 + Show all/fewer count visible events; Options popover (Approx/Enemy/Jump/Key ↹); row seek.
     const eventsPanel = timelineSection.locator('.numbers-events-panel');
     const eventRowsInitial = await eventsPanel.locator('.numbers-events-row').count();
-    assert(eventRowsInitial >= 1 && eventRowsInitial <= 10, `events preview caps at 10 rows (${eventRowsInitial} of ${totalEvents})`);
-    if (totalEvents > 10) {
+    assert(eventRowsInitial >= 1 && eventRowsInitial <= 10 && eventRowsInitial === Math.min(10, importantVisible), `events preview caps at 10 visible rows (${eventRowsInitial} of ${importantVisible} visible / ${totalEvents})`);
+    if (importantVisible > 10) {
       const evBtn = eventsPanel.locator('.numbers-show-more');
-      assert((await evBtn.count()) === 1 && /Show all \d+ events/.test(norm(await evBtn.innerText())), `events offers Show all ${totalEvents} events`);
+      assert((await evBtn.count()) === 1 && norm(await evBtn.innerText()) === `Show all ${importantVisible} events`, `events offers Show all ${importantVisible} visible events: ${norm(await evBtn.innerText())}`);
       await evBtn.click();
       await page.waitForTimeout(200);
-      assert((await eventsPanel.locator('.numbers-events-row').count()) === totalEvents && norm(await evBtn.innerText()) === 'Show fewer', 'events Show all expands to every event; Show fewer collapses');
+      assert((await eventsPanel.locator('.numbers-events-row').count()) === importantVisible && norm(await evBtn.innerText()) === 'Show fewer', 'events Show all expands to every visible event; Show fewer collapses');
       await evBtn.click();
       await page.waitForTimeout(200);
       assert((await eventsPanel.locator('.numbers-events-row').count()) === eventRowsInitial, 'events Show fewer restores the preview');
     }
-    await timelineSection.locator('[data-event-filter="keyOnly"]').check();
-    await page.waitForTimeout(250);
-    const keyCountText = norm(await timelineSection.locator('[data-filter-count]').innerText());
-    const keyVisibleMatch = keyCountText.match(/^Showing (\d+) of (\d+) events · key only/);
-    assert(keyVisibleMatch && Number(keyVisibleMatch[1]) >= 1 && Number(keyVisibleMatch[1]) < totalEvents && Number(keyVisibleMatch[2]) === totalEvents, `Key events only filter narrows the event list via [data-filter-count]: ${keyCountText}`);
-    assert((await eventsPanel.locator('.numbers-events-row').count()) >= 1 && (await eventsPanel.locator('.numbers-events-row .numbers-key-badge').count()) === (await eventsPanel.locator('.numbers-events-row').count()), 'key-only rows carry key badges');
-    await timelineSection.locator('[data-event-filter="keyOnly"]').uncheck();
-    await page.waitForTimeout(200);
-    assert(norm(await timelineSection.locator('[data-filter-count]').innerText()) === `Showing ${totalEvents} of ${totalEvents} events · click to seek`, 'clearing Key events only restores all events');
-    // Jump-to-event + Key prev/next.
+    await timelineSection.locator('[data-replay-options]').click();
+    await page.waitForSelector('.numbers-replay-pop[role="dialog"]');
+    const optionsInfo = await page.evaluate(() => {
+      const pop = document.querySelector('.numbers-replay-pop');
+      return {
+        filters: Array.from(pop?.querySelectorAll('[data-event-filter]') ?? []).map((i) => i.getAttribute('data-event-filter')),
+        jump: !!pop?.querySelector('[data-jump-input]'),
+        go: !!pop?.querySelector('[data-jump-go]'),
+        keyPrev: !!pop?.querySelector('[data-key-prev]'),
+        keyNext: !!pop?.querySelector('[data-key-next]'),
+        text: (pop?.textContent || '').replace(/\s+/g, ' ').trim(),
+      };
+    });
+    assert(optionsInfo.filters.join('|') === 'approx|enemy' && optionsInfo.jump && optionsInfo.go && optionsInfo.keyPrev && optionsInfo.keyNext && /Approx events/.test(optionsInfo.text) && /Enemy turns/.test(optionsInfo.text) && /Jump/.test(optionsInfo.text) && /Key/.test(optionsInfo.text), `Options popover holds Approx events + Enemy turns + Jump event # + Key prev/next: ${JSON.stringify(optionsInfo)}`);
+    // Jump-to-event (visible ordinal) closes the popover and seeks; Key ›/‹ step visible key events.
     await timelineSection.locator('[data-jump-input]').fill('5');
     await timelineSection.locator('[data-jump-go]').click();
     await page.waitForTimeout(300);
-    assert(norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText()) === `Event 5 / ${totalEvents}`, 'jump-to-event moves the replay to event 5');
+    assert((await page.locator('.numbers-replay-pop').count()) === 0, 'Jump Go closes the Options popover');
+    const afterJumpPos = await stagePos();
+    const afterJumpIndex = Number(afterJumpPos.match(/^Event (\d+) \//)?.[1] || '0');
+    assert(afterJumpIndex >= 5 && afterJumpIndex <= totalEvents, `jump-to-event 5 moves the replay to the 5th visible event (raw ${afterJumpPos})`);
+    await timelineSection.locator('[data-replay-options]').click();
+    await page.waitForSelector('.numbers-replay-pop[role="dialog"]');
     await timelineSection.locator('[data-key-next]').click();
     await page.waitForTimeout(300);
-    const keyNextPos = norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText());
+    const keyNextPos = await stagePos();
     const keyNextIndex = Number(keyNextPos.match(/^Event (\d+) \//)?.[1] || '0');
-    assert(keyNextIndex > 5 && (await timelineSection.locator('.numbers-event-strip .numbers-key-badge').count()) === 1, `Key › jumps to the next key event (event ${keyNextIndex}) with a Key badge`);
+    assert(keyNextIndex > afterJumpIndex, `Key › jumps to the next visible key event (${afterJumpIndex} -> ${keyNextIndex})`);
     await timelineSection.locator('[data-key-prev]').click();
     await page.waitForTimeout(300);
-    const keyPrevPos = norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText());
+    const keyPrevPos = await stagePos();
     const keyPrevIndex = Number(keyPrevPos.match(/^Event (\d+) \//)?.[1] || '0');
-    assert(keyPrevIndex >= 1 && keyPrevIndex < keyNextIndex && (await timelineSection.locator('.numbers-event-strip .numbers-key-badge').count()) === 1, `Key ‹ returns to the previous key event (event ${keyPrevIndex})`);
-    const firstRowIndex = Number(await eventsPanel.locator('.numbers-events-row').nth(1).getAttribute('data-event-index'));
+    assert(keyPrevIndex >= 1 && keyPrevIndex < keyNextIndex, `Key ‹ returns to the previous visible key event (${keyNextIndex} -> ${keyPrevIndex})`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.numbers-replay-pop', { state: 'detached', timeout: 3000 });
+    assert((await timelineSection.locator('[data-replay-options]').getAttribute('aria-expanded')) === 'false', 'Esc closes the Options popover');
+    const rowIndex = Number(await eventsPanel.locator('.numbers-events-row').nth(1).getAttribute('data-event-index'));
     await eventsPanel.locator('.numbers-events-row').nth(1).click();
     await page.waitForTimeout(250);
-    assert(norm(await page.locator('.numbers-event-strip .numbers-event-pos').innerText()) === `Event ${firstRowIndex + 1} / ${totalEvents}`, 'clicking an event row seeks the replay to that event');
+    assert((await stagePos()) === `Event ${rowIndex + 1} / ${totalEvents}`, `clicking an event row seeks the replay to that event (${await stagePos()})`);
+    // All events preset shows every beat (including noise) via the same visible list; persists as local replayPreset.
+    await timelineSection.locator('[data-replay-preset="all"]').click();
+    await page.waitForTimeout(300);
+    assert((await timelineSection.locator('[data-replay-preset="all"]').getAttribute('aria-pressed')) === 'true' && norm(await timelineSection.locator('[data-filter-count]').innerText()) === `Showing ${totalEvents} of ${totalEvents} events · click to seek` && (await readStorageJson(page, `atlas.numbers.ticks.${MAIN_BUILD.id}.v1`))?.replayPreset === 'all', `All events preset shows every beat (${totalEvents}) and saves local replayPreset: ${norm(await timelineSection.locator('[data-filter-count]').innerText())}`);
+    // Context menus on turn chip + event row (Seek/Copy).
+    await timelineSection.locator('.numbers-turn-chip').first().click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const turnMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/Seek to T1/.test(turnMenu) && /Copy turn summary/.test(turnMenu), `Numbers turn chip ContextMenu offers Seek/Copy: ${turnMenu}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+    await eventsPanel.locator('.numbers-events-row').first().click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const eventMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/Seek to event/.test(eventMenu) && /Copy event summary/.test(eventMenu), `Numbers event row ContextMenu offers Seek/Copy: ${eventMenu}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
 
     // Breakdown: charts, Damage types enemy-only "Simulated damage dealt", enemies/sources previews.
     await scrollToSection('numbers-panel-breakdown');
@@ -5530,7 +5757,7 @@ try {
     assert((await logSection.locator('.numbers-log-line').count()) === logLinesInitial && (await logSection.locator('.numbers-log-line.is-active-turn').count()) >= 1, 'clearing log filter restores preview; active-turn lines are emphasized from playback');
     await page.locator('.numbers-turn-chip').first().click();
     await page.waitForTimeout(250);
-    assert(norm(await page.locator('.numbers-stage-turn-detail').innerText()).startsWith('T1') && (await logSection.locator('.numbers-log-line.is-active-turn').first().innerText()).includes('T1'), 'turn chip seek updates stage detail + log active-turn emphasis');
+    assert(/^Event \d+ \/ \d+$/.test(norm(await page.locator('.replay-stage .replay-event-pos').innerText())) && (await logSection.locator('.numbers-log-line.is-active-turn').first().innerText()).includes('T1'), 'turn chip seek updates the arena event position + log active-turn emphasis');
 
     // Optimize: tick cells + fine sliders sync, remembered ticks local store, planning caps single-choice, Reset ticks.
     const optSection = page.locator('#numbers-panel-optimize');
@@ -5561,10 +5788,12 @@ try {
     await page.waitForSelector('#numbers-panel-optimize .optimize-page', { timeout: 15000 });
     await page.waitForTimeout(500);
     assert((await page.locator('#numbers-panel-optimize [data-weight-slider="damage"]').inputValue()) === '6' && (await page.locator('#numbers-panel-optimize [data-weight-cell="damage:6"]').getAttribute('aria-pressed')) === 'true' && (await page.locator('#numbers-panel-optimize [data-opt-tick="gear:upgrade"]').isChecked()) && (await page.locator('#numbers-panel-optimize [data-opt-tick="gear:upgrade"]').isChecked()) && (await page.locator('#numbers-panel-optimize [data-stage-cap="early"]').isChecked()), 'remembered Optimize ticks (weight, gear policy, planning cap) restore from localStorage after reload');
+    assert((await page.locator('#numbers-panel-replay [data-replay-preset="all"]').getAttribute('aria-pressed')) === 'true' && (await page.locator('#numbers-panel-replay [data-replay-preset="important"]').getAttribute('aria-pressed')) === 'false', 'remembered replayPreset (All events) restores from the local ticks store after reload');
     await page.locator('[data-numbers-rail] [data-reset-ticks]').click();
     await page.waitForTimeout(350);
     assert((await readStorageJson(page, ticksKey)) == null && /Local-only ticks · not saved yet/.test(norm(await page.locator('[data-numbers-rail] [data-numbers-remember]').innerText())) && (await page.locator('[data-numbers-rail] [data-reset-ticks]').isDisabled()), 'Reset ticks clears atlas.numbers.ticks.<buildId>.v1 locally and resets the rail chip');
     assert((await page.locator('#numbers-panel-optimize [data-weight-slider="damage"]').inputValue()) === (await page.locator('#numbers-panel-optimize [data-weight-value="damage"]').innerText()).trim() && !(await page.locator('#numbers-panel-optimize [data-stage-cap="early"]').isChecked()) && (await page.locator('#numbers-panel-optimize [data-stage-cap="none"]').isChecked()), 'Reset ticks restores default weights + None planning cap in the mounted Optimize section');
+    assert((await page.locator('#numbers-panel-replay [data-replay-preset="important"]').getAttribute('aria-pressed')) === 'true', 'Reset ticks restores the default Important replay preset');
     // Optimize config state survives scrolling / external URL changes (always mounted inline).
     const damageBefore = await optSection.locator('[data-weight-value="damage"]').innerText();
     await scrollToSection('numbers-overview');
@@ -5713,7 +5942,7 @@ try {
     await assertNoStaleCopy(page, 'Numbers');
     await assertNoNativeTitles(page, 'Numbers');
     await assertFontFloor(page, 'Numbers');
-    ok('Numbers Observatory Rail: one continuous page with NO section nav/jump rail/scrollspy/tab strip/tablist/aria-selected/select/presets, 8 sections Overview→Timeline→Breakdown→Advisor→Coverage→Log→Optimize→Upgrade, embedded Optimize+Upgrade lazy chunks mounted immediately; main column + sticky 300px right Observatory rail (identity, Simulated badge, radial verdict dial + 3-ring legend, 4 gauges damage/turns/survivability/consistency, expected run mode, scenario/facts, remembered-ticks chip + Reset); real battle replay arena (ReplayStage units) + ReplayControls + turn chips + BattleTimeline lanes + event strip, 6 event-kind filters + Approx/Enemy/Key only, events preview 10 + Show all/fewer via [data-filter-count], key badges, jump-to-event, Key ‹/› prev-next, row seek, RNG Expected/Best/Worst; Breakdown charts incl enemy-only Damage types labelled Simulated damage dealt + separate damageTaken, enemies/sources previews, Advisor strip, Coverage panels, Log filter + active-turn emphasis; Optimize 8 goal weight tick cells ↔ fine sliders sync + local-only remembered ticks (atlas.numbers.ticks.<id>.v1 restore after reload + rail Reset ticks) + gear/planning-cap tick groups single-choice + per-build config, no global writes; Upgrade 2-step Target → Plan & Apply + target=saved:<id> URL + external popstate/back/forward; legacy ?tab= scroll-once landings (replay→Timeline keeping beat/rng, breakdown, log persists, upgrade+target→Plan & Apply) + legacy /optimize//upgrade redirects; scenario modal 1,003 + Gate controls, Run overrides tick groups local-only + run= persistence, footer Playbook only, 0 native titles');
+    ok('Numbers Observatory Rail v5.2 cleanup: one continuous page with NO section nav/jump rail/scrollspy/tab strip/tablist/aria-selected/select/presets, 8 sections Overview→Timeline→Breakdown→Advisor→Coverage→Log→Optimize→Upgrade, embedded Optimize+Upgrade lazy chunks mounted immediately; main column + sticky 300px right Observatory rail (identity/Simulated/expected run, verdict hero sprite+turns+Cleared/Not cleared, gold Enemy HP removed / green Team HP / stacked violet Coverage bars, 4 compact stat rows damage/survivability/consistency/range [Best / worst], removed kicker/dial/legend/quick facts, remembered-ticks chip + Reset); real battle replay arena (ReplayStage units) + single ReplayControls + turn chips + HP-lane BattleTimeline marks (no old event strip/turn detail/tl dots), Important default / All events preset (Important hides noise; count text Showing X of Y events · N hidden (R routine) · click to seek; All events shows every beat), compact closed-by-default Options popover (Approx, Enemy turns, Jump event #, Key ‹/›; Esc closes), events preview 10 + Show all visible count/fewer, jump + Key prev/next + row seek, turn-chip/event-row ContextMenus (Seek/Copy), RNG Expected/Best/Worst; Breakdown charts incl enemy-only Damage types labelled Simulated damage dealt + separate damageTaken, enemies/sources previews, Advisor strip, Coverage panels, Log filter + active-turn emphasis; Optimize 8 goal weight tick cells ↔ fine sliders sync + local-only remembered ticks (atlas.numbers.ticks.<id>.v1 restore after reload incl replayPreset + rail Reset ticks restoring Important/damage defaults) + gear/planning-cap tick groups single-choice + per-build config, no global writes; Upgrade 2-step Target → Plan & Apply + target=saved:<id> URL + external popstate/back/forward; legacy ?tab= scroll-once landings (replay→Timeline keeping beat/rng, breakdown, log persists, upgrade+target→Plan & Apply) + legacy /optimize//upgrade redirects; scenario modal 1,003 + Gate controls, Run overrides tick groups local-only + run= persistence, footer Playbook only, 0 native titles');
     await context.close();
   }
 
@@ -6568,7 +6797,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '5.1.0', `backup format/version/appVersion 5.1.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '5.2.0', `backup format/version/appVersion 5.2.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     const backupPrefKeys = Object.keys(backupJson.prefs || {});
     assert(!Object.keys(backupJson).some((k) => /snapshot/i.test(k)) && !backupPrefKeys.some((k) => /snapshot/i.test(k)), 'slim backup excludes build snapshots (separate from builds/prefs)');
@@ -6770,7 +6999,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 5\.1\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v5.1.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 5\.2\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v5.2.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -6909,7 +7138,7 @@ try {
       await impCtx.close();
     }
 
-    ok('Settings v4.7/v4.12+ storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup numbered flow (Storage Health 7 tiles overview → 1 On this device → 2 Backup & restore → 3 Browser storage & cleanup → 4 Install as an app → Danger zone) with advanced storage details collapsed until opened, 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + honest Protected status/explanation + no Protect toggle, Build snapshots list (N of 3 kept + rows + Restore) + Export now/reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v5.1.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v5.1.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
+    ok('Settings v4.7/v4.12+ storage (lean copy) full-page hub: rail Play/Data/App (9 sections incl Account & sync), canonical ?section= URLs, Storage & backup numbered flow (Storage Health 7 tiles overview → 1 On this device → 2 Backup & restore → 3 Browser storage & cleanup → 4 Install as an app → Danger zone) with advanced storage details collapsed until opened, 16-row table incl corruptBackup (never auto-deleted) + account (Kept, non-clearable) + submissions 4 (3 local drafts/receipts + IDB snapshot) + IDB optimizer/api cache stats + builds counted from IndexedDB, localStorage usage meter (~10.0 MB / ~5,242,880 chars) + InfoTip, Browser storage estimate + honest Protected status/explanation + no Protect toggle, Build snapshots list (N of 3 kept + rows + Restore) + Export now/reminder + InfoTip, legacy builds migrated to IndexedDB siralim-atlas-data (order/marker/records, legacy key removed) + boot auto snapshot, slim backup export v5.2.0 includes essential prefs and excludes drafts/receipts/owner token/corrupt backup/optimizer results+jobs/API caches/account/picker memory/snapshots, Free space safely frees picker memory/orphan/expired IDB cache while keeping builds+snapshots/receipts/etc, Clear optimizer data clears optimizer localStorage + IDB job metadata while keeping builds+snapshots/receipts/caches, API cache clear keeps builds+snapshots, boot cleanup removes legacy keys, clear groups + Delete everything modal, Reset settings keeps builds+snapshots+corrupt backup, old-backup import filters excluded keys and writes IDB builds + Before import snapshot, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 6 groups (Global/Workbench/Pickers/Lists/Codex/Replay), About v5.2.0/update check/links (no Tutorial), Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -7973,7 +8202,7 @@ try {
       await page.waitForSelector('.modal-card .modal-title', { timeout: 8000 });
       const modalTitle = norm(await page.locator('.modal-card .modal-title').innerText());
       const modalText = norm(await page.locator('.modal-card').innerText());
-      assert(modalTitle === 'Turn on automatic backup?' && /One-time choice for this account on this device/.test(modalText) && /all 2 local builds/.test(modalText) && /back up to the cloud after 5 minutes without edits \(or within 30 minutes of continuous editing\); use Sync now to upload immediately/.test(modalText) && /150 builds, 4 MB active, 16 MB total/.test(modalText) && (await page.locator('.modal-card .modal-foot button', { hasText: /^Local-only$/ }).count()) === 1 && (await page.locator('.modal-card .modal-foot button', { hasText: /^Turn on automatic backup$/ }).count()) === 1, `one-time auto-backup opt-in modal defaults to Turn on automatic backup + Local-only + 5-min/30-min cadence copy: ${modalText.slice(0, 380)}`);
+      assert(modalTitle === 'Turn on automatic backup?' && /One-time choice for this account on this device/.test(modalText) && /all 2 local builds/.test(modalText) && /back up to the cloud automatically after 5 minutes without edits \(or within 30 minutes of continuous editing\)/.test(modalText) && !/use Sync now/i.test(modalText) && /150 builds, 4 MB active, 16 MB total/.test(modalText) && (await page.locator('.modal-card .modal-foot button', { hasText: /^Local-only$/ }).count()) === 1 && (await page.locator('.modal-card .modal-foot button', { hasText: /^Turn on automatic backup$/ }).count()) === 1, `one-time auto-backup opt-in modal defaults to Turn on automatic backup + Local-only + automatic 5-min/30-min cadence copy (no manual Sync now instruction): ${modalText.slice(0, 380)}`);
       assert(backup.syncCalls.length === 1 && !backup.syncCalls[0].mutations && backup.builds.size === 0, `initial pull is read-only before opt-in: ${JSON.stringify(backup.syncCalls.map((c) => c.mutations || []))}`);
       const unsetState = await readCloudSyncState(page);
       assert(unsetState?.autoBackup === 'unset', 'autoBackup stays unset until choice');
@@ -8015,7 +8244,7 @@ try {
       await timingTip.hover();
       await page.waitForSelector('.info-tip-pop', { timeout: 4000 });
       const timingTipText = norm(await page.locator('.info-tip-pop').last().innerText());
-      assert(/after 5 minutes without edits, or within 30 minutes while you keep editing/.test(timingTipText) && /use Sync now to upload immediately/.test(timingTipText) && /at most every 5 minutes/.test(timingTipText), `Account Cloud backup timing InfoTip explains 5-min idle / 30-min max / Sync now / pull cap: ${timingTipText}`);
+      assert(/after 5 minutes without edits, or within 30 minutes while you keep editing/.test(timingTipText) && /no action needed/.test(timingTipText) && /Manual sync is optional for an immediate upload/.test(timingTipText) && !/use Sync now/i.test(timingTipText) && /at most every 5 minutes/.test(timingTipText), `Account Cloud backup timing InfoTip explains 5-min idle / 30-min max / optional manual sync / pull cap: ${timingTipText}`);
       await page.keyboard.press('Escape');
       await page.mouse.move(700, 500);
       await page.waitForTimeout(150);
@@ -8041,7 +8270,28 @@ try {
         facts: Array.from(document.querySelectorAll('.account-facts > div')).map((d) => ({ k: (d.querySelector('dt')?.textContent || '').trim(), v: (d.querySelector('dd')?.textContent || '').trim() })),
         hint: (document.querySelector('.account-actions .account-hint')?.textContent || '').replace(/\s+/g, ' ').trim(),
       }));
-      assert(pendingProfile.chip === '1 change pending' && pendingProfile.facts.some((f) => f.k === 'Pending changes' && f.v === '1') && pendingProfile.facts.some((f) => f.k === 'Outbox' && f.v === 'Empty') && pendingProfile.hint.includes('Cloud backup runs after 5 minutes without edits (or within 30 minutes of continuous editing); use Sync now to upload immediately.'), `Account shows 1 pending change + 5-min/30-min idle/max copy with manual Sync now hint: ${JSON.stringify(pendingProfile)}`);
+      assert(pendingProfile.chip === '1 change pending' && pendingProfile.facts.some((f) => f.k === 'Pending changes' && f.v === '1') && pendingProfile.facts.some((f) => f.k === 'Outbox' && f.v === 'Empty') && /^Backs up automatically in [1-5] min\. Local saving is instant; no action needed\.$/.test(pendingProfile.hint) && !/Sync now/i.test(pendingProfile.hint), `Account shows 1 change pending + automatic timing copy (no manual Sync now hint): ${JSON.stringify(pendingProfile)}`);
+      // Save popover shows the same scheduled pending copy + row ContextMenu; Storage Health matches Account.
+      await page.locator('.topbar-save-chip').click();
+      await page.waitForSelector('[data-save-status-popover="true"]');
+      const pendingPopoverCloud = norm(await page.locator('[data-save-status-row="cloud"]').innerText());
+      assert(/^Cloud backup 1 pending — Backs up automatically in [1-5] min$/.test(pendingPopoverCloud) && !/Sync now/i.test(pendingPopoverCloud), `Save status popover cloud row shows scheduled pending timing: ${pendingPopoverCloud}`);
+      await page.locator('[data-save-status-row="cloud"]').click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+      const popoverMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+      assert(/Copy status/.test(popoverMenu) && /Copy row/.test(popoverMenu), `Save status row ContextMenu offers Copy status/Copy row: ${popoverMenu}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[data-save-status-popover="true"]', { state: 'detached', timeout: 3000 });
+      await gotoRoute(page, '/settings?section=storage');
+      await page.waitForSelector('[data-cloud-health]');
+      await page.waitForFunction(() => /Backs up automatically in [1-5] min/.test(document.querySelector('[data-cloud-health]')?.textContent || ''), null, { timeout: 5000 });
+      const pendingHealthText = norm(await page.locator('[data-cloud-health]').innerText());
+      assert(/1 change pending/.test(pendingHealthText) && /Backs up automatically in [1-5] min\. Local saving is instant; no action needed\./.test(pendingHealthText), `Storage Health cloud card matches Account pending timing copy: ${pendingHealthText.slice(0, 260)}`);
+      await gotoRoute(page, '/profile');
+      await page.waitForSelector('.account-page');
+      await page.waitForSelector('.account-actions .account-hint');
       const syncCallsBeforeFlush = backup.syncCalls.length;
       await page.locator('.account-actions button', { hasText: 'Sync now' }).click();
       await page.waitForFunction((key) => {
@@ -8148,7 +8398,7 @@ try {
       await page.waitForSelector('[data-cloud-health]');
       await page.waitForSelector('[data-cloud-paused]', { timeout: 4000 });
       const pausedReloadText = norm(await page.locator('[data-cloud-health]').innerText());
-      assert(/Paused/.test(pausedReloadText) && /queued change/i.test(pausedReloadText), `Storage Health still shows 503 pause + queued outbox after reload: ${pausedReloadText.slice(0, 260)}`);
+      assert(/Paused/.test(pausedReloadText) && /queued change/i.test(pausedReloadText) && /sends automatically and replays idempotently|replay idempotently/.test(pausedReloadText), `Storage Health still shows 503 pause + queued outbox auto-send copy after reload: ${pausedReloadText.slice(0, 260)}`);
       await context.close();
     }
 
@@ -8279,7 +8529,7 @@ try {
       await context.close();
     }
 
-    ok('Cloud backup v4.8/v5 cadence: Profile auto-backup opt-in card default Turn on automatic backup / Local-only + one-time remembered (5-min idle / 30-min max copy on card + modal); opt-in modal on non-profile (closing = Local-only, remembered, no uploads before choice); enabling uploads all builds in one batch with persisted clientMutationId outbox drained on success; Account shows Automatic backup on / Pending changes / Outbox Empty + Cloud backup timing InfoTip (5 min idle, 30 min max, Sync now, 5 min pull cap); edit sets dirty markers and waits for delayed auto-push (no immediate sync call, outbox empty) and Account shows 1 change pending + 5-min/30-min hint; manual Sync now flushes the pending put immediately -> 429 sync_budget_exceeded pauses sync (until reset, auto-retry stops) while local edits keep saving and Storage Health shows paused + queued outbox + 5 usage rows + daily credits; 503 cloud_backup_paused global pause seeds a persisted put outbox, pull-only mount pauses without losing it, manual Sync now retries/re-pauses, local saves keep working, reload keeps pause+outbox+local edit and skips background pull; Account version history last 5/15-min coalesce/preview/restore + 409 conflict resend as v4 updates device; trash countdown/restore/purge forever; Usage & limits free-tier caps');
+    ok('Cloud backup v4.8/v5.2 cadence & copy: Profile auto-backup opt-in card default Turn on automatic backup / Local-only + one-time remembered (automatic 5-min idle / 30-min max copy; no manual Sync now instruction); opt-in modal on non-profile (closing = Local-only, remembered, no uploads before choice); enabling uploads all builds in one batch with persisted clientMutationId outbox drained on success; Account shows Automatic backup on / Pending changes / Outbox Empty + Cloud backup timing InfoTip (5 min idle, 30 min max, Sync now, 5 min pull cap); edit sets dirty markers and waits for delayed auto-push (no immediate sync call, outbox empty) and Account shows 1 change pending + 5-min/30-min hint; manual Sync now flushes the pending put immediately -> 429 sync_budget_exceeded pauses sync (until reset, auto-retry stops) while local edits keep saving and Storage Health shows paused + queued outbox + 5 usage rows + daily credits; 503 cloud_backup_paused global pause seeds a persisted put outbox, pull-only mount pauses without losing it, manual Sync now retries/re-pauses, local saves keep working, reload keeps pause+outbox+local edit and skips background pull; Account version history last 5/15-min coalesce/preview/restore + 409 conflict resend as v4 updates device; trash countdown/restore/purge forever; Usage & limits free-tier caps');
   }
 
   // ---------------------------------------------------------------- Videos hub/watch/home/mobile (curated fallback + live mock + click-to-play + flag)
@@ -8295,10 +8545,10 @@ try {
       community: 'Community',
     };
     const categoryCounts = Object.fromEntries(CATEGORY_ORDER.map((cat) => [cat, VIDEOS.filter((v) => v.category === cat).length]));
-    const newestFirst = [...VIDEOS].sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)) || String(b.recordedOn || '').localeCompare(String(a.recordedOn || '')) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)));
-    const featuredHub = newestFirst[0];
+    const featuredHub = smokeFeaturedVideo(VIDEOS);
     const expectedHubShelfCounts = Object.fromEntries(CATEGORY_ORDER.map((cat) => [cat, Math.min(4, VIDEOS.filter((v) => v.category === cat && v.id !== featuredHub.id).length)]));
     const expectedHubCards = 1 + CATEGORY_ORDER.reduce((sum, cat) => sum + expectedHubShelfCounts[cat], 0);
+    const expectedSeries = [...VIDEO_SERIES].sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || '')) || String(a.title).localeCompare(String(b.title)))[0];
     const waitHubReady = async (p) => {
       await p.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 15000 });
     };
@@ -8342,6 +8592,9 @@ try {
         allHref: s.querySelector(`[data-video-shelf-all="${s.getAttribute('data-video-shelf')}"]`)?.getAttribute('href') ?? null,
       }));
       const featuredCard = hub.querySelector('[data-videos-featured] [data-video-card]');
+      const seriesShelf = hub.querySelector('[data-video-series-shelf]');
+      const seriesCard = seriesShelf?.querySelector('[data-series-card]');
+      const firstShelf = hub.querySelector('[data-video-shelf]');
       return {
         source: hub.getAttribute('data-videos-source'),
         filter: hub.getAttribute('data-videos-filter'),
@@ -8359,6 +8612,18 @@ try {
         featuredCard: featuredCard?.getAttribute('data-video-card') ?? null,
         featuredLink: featuredCard?.querySelector('[data-video-title-link]')?.getAttribute('href') ?? null,
         featuredChip: txt('[data-videos-featured] [data-video-featured-chip]'),
+        featuredCardCount: hub.querySelectorAll('[data-video-featured-chip]').length,
+        seriesShelf: seriesShelf ? {
+          title: (seriesShelf.querySelector('.videos-shelf-title')?.textContent || '').trim(),
+          cards: seriesShelf.querySelectorAll('[data-series-card]').length,
+          cardId: seriesCard?.getAttribute('data-series-card') ?? null,
+          cardTitle: (seriesCard?.querySelector('[data-series-title-link]')?.textContent || '').trim(),
+          cardHref: seriesCard?.querySelector('[data-series-title-link]')?.getAttribute('href') ?? null,
+          creator: (seriesCard?.querySelector('[data-series-creator]')?.textContent || '').trim(),
+          chips: Array.from(seriesCard?.querySelectorAll('[data-series-playlist-chip], [data-series-count-chip], [data-series-category-chip]') ?? []).map((el) => (el.textContent || '').trim()),
+          afterFeatured: !!(hub.querySelector('[data-videos-featured]') && (hub.querySelector('[data-videos-featured]').compareDocumentPosition(seriesShelf) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          beforeShelves: !!(seriesShelf && firstShelf && (seriesShelf.compareDocumentPosition(firstShelf) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        } : null,
         shelves,
         cards: hub.querySelectorAll('[data-video-card]').length,
         cardIds: Array.from(hub.querySelectorAll('[data-video-card]')).map((c) => c.getAttribute('data-video-card')),
@@ -8379,7 +8644,8 @@ try {
     assert(hubInfo && hubInfo.source === 'fallback' && hubInfo.filter === 'all' && hubInfo.h1 === 'Videos' && hubInfo.kicker === '' && hubInfo.curator === '' && hubInfo.heroDesc === 0 && hubInfo.heroNote === 0 && hubInfo.shelfDesc === 0 && hubInfo.obsKickers === 0 && !/Community videos|Curated from the Siralim/.test(hubInfo.text), `Videos hub fallback renders quiet hero (no kicker/description/curator note) and description-free shelves: ${JSON.stringify(hubInfo && { source: hubInfo.source, h1: hubInfo.h1, kicker: hubInfo.kicker, curator: hubInfo.curator, desc: hubInfo.shelfDesc })}`);
     assert(hubInfo.fallbackBadge === 'Curated fallback' && /Curated fallback/.test(hubInfo.fallbackNote) && /live video feed unavailable/.test(hubInfo.fallbackNote) && /bundled with Atlas/.test(hubInfo.fallbackNote), `Videos hub shows honest Curated fallback badge/note when live feed 404s: ${JSON.stringify({ badge: hubInfo.fallbackBadge, note: hubInfo.fallbackNote })}`);
     assert(expectedChipTotal === 18 && hubInfo.chips.length === 6 && hubInfo.chips[0].id === 'all' && hubInfo.chips[0].text === `All ${expectedChipTotal}` && hubInfo.chips[0].href === '#/videos' && hubInfo.chips[0].current === 'true' && hubInfo.chips.slice(1).every((c, i) => c.id === CATEGORY_ORDER[i] && c.text === `${CATEGORY_LABELS[CATEGORY_ORDER[i]]} ${categoryCounts[CATEGORY_ORDER[i]]}` && c.href === `#/videos?category=${CATEGORY_ORDER[i]}` && c.current == null), `Videos hub renders All + 5 category chips with ?category= deep links and real counts: ${JSON.stringify(hubInfo.chips)}`);
-    assert(hubInfo.featuredTitle === 'Featured' && hubInfo.featuredChip === 'Featured' && hubInfo.featuredCard === '_gx5SrYApG8' && hubInfo.featuredLink === '#/videos/watch/_gx5SrYApG8', `Videos hub featured card is newest-added Stealthygolem video _gx5SrYApG8 with subtle Featured chip: ${JSON.stringify({ id: hubInfo.featuredCard, link: hubInfo.featuredLink, title: hubInfo.featuredTitle, chip: hubInfo.featuredChip })}`);
+    assert(hubInfo.featuredTitle === 'Featured' && hubInfo.featuredChip === 'Featured' && hubInfo.featuredCard === featuredHub.id && hubInfo.featuredLink === `#/videos/watch/${featuredHub.id}` && hubInfo.featuredCardCount === 1, `Videos hub featured card is the deterministic daily pick ${featuredHub.id} (UTC ${smokeUtcDateKey()}) with subtle Featured chip only on it: ${JSON.stringify({ id: hubInfo.featuredCard, link: hubInfo.featuredLink, title: hubInfo.featuredTitle, chip: hubInfo.featuredChip, chips: hubInfo.featuredCardCount })}`);
+    assert(expectedSeries && hubInfo.seriesShelf && hubInfo.seriesShelf.title === 'Series' && hubInfo.seriesShelf.cards === 1 && hubInfo.seriesShelf.cardId === expectedSeries.id && hubInfo.seriesShelf.cardId === 'PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ' && hubInfo.seriesShelf.cardTitle === 'Siralim Ultimate (from Realm Depth 415 onwards)' && hubInfo.seriesShelf.cardHref === `#/videos/series/${expectedSeries.id}` && hubInfo.seriesShelf.creator === 'Sisyphus Reborn' && hubInfo.seriesShelf.chips.join('|') === 'Playlist|663 videos|Runs & Boss Fights' && hubInfo.seriesShelf.afterFeatured && hubInfo.seriesShelf.beforeShelves, `Videos hub renders the Series shelf directly after Featured above category shelves with the Sisyphus playlist card (counts exclude series): ${JSON.stringify(hubInfo.seriesShelf)}`);
     assert(hubInfo.shelves.length === 5 && hubInfo.shelves.map((s) => s.id).join('|') === CATEGORY_ORDER.join('|') && hubInfo.shelves.every((s) => s.cards === expectedHubShelfCounts[s.id] && s.desc === 0 && s.allHref === `#/videos?category=${s.id}`) && hubInfo.shelves.every((s) => !s.cardIds.includes(hubInfo.featuredCard)) && hubInfo.cards === expectedHubCards && new Set(hubInfo.cardIds).size === expectedHubCards, `Videos hub renders 5 description-free shelves (≤4 cards each, featured excluded/no duplicate) with All shelf links + ${expectedHubCards} cards: ${JSON.stringify(hubInfo.shelves)}`);
     for (const phrase of ['Walkthroughs, mechanics explainers', 'Build showcases, team compositions', 'Challenge runs, boss fights', 'Patch news, updates', 'Community events, spotlights']) {
       assert(!hubInfo.text.includes(phrase), `Videos hub has no category description text: ${phrase}`);
@@ -8394,6 +8660,79 @@ try {
     assertNoBannedVisible(await visibleTextExcluding(page, ['[data-videos-hub] [data-video-card]']), 'Videos hub');
     await waitThumbs(page);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'videos-hub-desktop.png'), fullPage: true });
+    // Context menus on hub video card + series card (right-click; Esc closes & restores focus).
+    {
+      const hubVideoCard = page.locator('[data-videos-hub] [data-video-card]').first();
+      await hubVideoCard.click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+      const videoMenuText = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+      assert(/Open watch page/.test(videoMenuText) && /Copy link/.test(videoMenuText) && /Open on YouTube/.test(videoMenuText) && /Copy title/.test(videoMenuText) && /Copy creator/.test(videoMenuText), `Video card ContextMenu offers Open watch page/Copy link/Open on YouTube/Copy title/Copy creator: ${videoMenuText}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+      const seriesCardEl = page.locator('[data-video-series-shelf] [data-series-card]').first();
+      await seriesCardEl.click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+      const seriesMenuText = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+      assert(/Open series page/.test(seriesMenuText) && /Copy link/.test(seriesMenuText) && /Open on YouTube/.test(seriesMenuText) && /Copy title/.test(seriesMenuText) && /Copy creator/.test(seriesMenuText), `Series card ContextMenu offers Open series page/Copy link/Open on YouTube/Copy title/Copy creator: ${seriesMenuText}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+      await page.locator('[data-video-series-shelf] [data-series-title-link]').focus();
+      await page.keyboard.press('Shift+F10');
+      await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+      assert(await page.evaluate(() => !!document.activeElement?.closest('[data-video-series-shelf]')), 'series card Shift+F10 opens ContextMenu and Esc restores focus to the series card');
+      // Series page: lazy route #/videos/series/:playlistId with click-to-play playlist iframe, external link, related, fallback badge.
+      await page.locator('[data-video-series-shelf] [data-series-title-link]').click();
+      await page.waitForSelector('[data-video-series][data-video-series-state="ready"]', { timeout: 10000 });
+      await waitThumbs(page);
+      const seriesInfo = await page.evaluate(() => {
+        const root = document.querySelector('[data-video-series]');
+        const txt = (sel) => (root?.querySelector(sel)?.textContent || '').replace(/\s+/g, ' ').trim();
+        const attr = (sel, name) => root?.querySelector(sel)?.getAttribute(name) ?? null;
+        return {
+          hash: new URL(location.href).hash,
+          id: root?.getAttribute('data-video-series-id'),
+          source: root?.getAttribute('data-videos-source'),
+          fallbackBadge: txt('[data-videos-fallback-badge]'),
+          playlistChip: txt('[data-series-playlist-chip]'),
+          category: txt('[data-series-category]'),
+          categoryHref: attr('[data-series-category]', 'href'),
+          title: txt('[data-series-title]'),
+          creator: txt('[data-series-creator]'),
+          creatorHref: attr('[data-series-creator]', 'href'),
+          count: txt('[data-series-count]'),
+          ytHref: attr('[data-series-youtube-link]', 'href'),
+          playerPlaying: attr('[data-series-player]', 'data-playing'),
+          iframes: root?.querySelectorAll('[data-series-iframe], iframe').length || 0,
+          related: Array.from(root?.querySelectorAll('[data-series-related] [data-video-card]') ?? []).map((c) => ({ id: c.getAttribute('data-video-card'), cat: c.getAttribute('data-video-category') })),
+          relatedAllHref: attr('[data-series-related-all]', 'href'),
+          backHref: attr('[data-video-back]', 'href'),
+        };
+      });
+      assert(seriesInfo.hash === `#/videos/series/${expectedSeries.id}` && seriesInfo.id === expectedSeries.id && seriesInfo.source === 'fallback' && seriesInfo.fallbackBadge === 'Curated fallback' && seriesInfo.playlistChip === 'Playlist' && seriesInfo.category === 'Runs & Boss Fights' && seriesInfo.categoryHref === '#/videos?category=runs' && seriesInfo.title === 'Siralim Ultimate (from Realm Depth 415 onwards)' && seriesInfo.creator === 'Sisyphus Reborn' && seriesInfo.creatorHref === 'https://www.youtube.com/@aiqtidar' && seriesInfo.count === '663 videos' && seriesInfo.ytHref === `https://www.youtube.com/playlist?list=${expectedSeries.id}`, `Series page renders playlist metadata, creator link, count, category link, Open on YouTube + fallback badge: ${JSON.stringify(seriesInfo)}`);
+      assert(seriesInfo.playerPlaying === 'false' && seriesInfo.iframes === 0 && seriesInfo.related.length === categoryCounts.runs && seriesInfo.related.every((v) => v.cat === 'runs' && v.id !== expectedSeries.id) && seriesInfo.relatedAllHref === '#/videos?category=runs' && seriesInfo.backHref === '#/videos', `Series page renders click-to-play poster (no iframe on load) + related same-category videos + Back link: ${JSON.stringify({ related: seriesInfo.related, iframes: seriesInfo.iframes })}`);
+      await page.locator('[data-video-series] [data-series-play]').click();
+      await page.waitForSelector('[data-video-series] [data-series-iframe]', { timeout: 4000 });
+      const seriesPlay = await page.evaluate(() => ({
+        playing: document.querySelector('[data-video-series] [data-series-player]')?.getAttribute('data-playing'),
+        src: document.querySelector('[data-video-series] [data-series-iframe]')?.getAttribute('src') || '',
+        count: document.querySelectorAll('[data-video-series] [data-series-iframe]').length,
+      }));
+      assert(seriesPlay.playing === 'true' && seriesPlay.src.startsWith(`https://www.youtube-nocookie.com/embed/videoseries?list=${expectedSeries.id}`) && seriesPlay.count === 1, `Series page play swaps in a single youtube-nocookie playlist iframe: ${JSON.stringify(seriesPlay)}`);
+      await page.locator('.video-watch-head').click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+      const seriesPageMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+      assert(/Open series page/.test(seriesPageMenu) && /Copy link/.test(seriesPageMenu) && /Open on YouTube/.test(seriesPageMenu), `Series page ContextMenu exposes playlist actions: ${seriesPageMenu}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+      await assertNoOverflow(page, 'Video series desktop');
+      await assertFontFloor(page, 'Video series desktop');
+      await assertNoNativeTitles(page, 'Video series desktop');
+      await page.locator('[data-video-back]').click();
+      await waitHubReady(page);
+      assert(new URL(page.url()).hash === '#/videos', 'Series Back / All videos link returns to the videos hub');
+    }
     // Next-click play check on the hub while in all view (results list, no navigation).
     const firstHubCard = page.locator('[data-videos-hub] [data-video-card]').first();
     const firstHubId = await firstHubCard.getAttribute('data-video-card');
@@ -8515,7 +8854,13 @@ try {
       };
     });
     assert(watchIframe.playing === 'true' && /^https:\/\/www\.youtube-nocookie\.com\/embed\/-z_JTU3t0Ws/.test(watchIframe.src) && watchIframe.count === 1, `Watch page play swaps in inline youtube-nocookie iframe: ${JSON.stringify(watchIframe)}`);
-    // Back link + not-found + unknown subroute redirect.
+    await page.locator('.video-watch-head').click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const watchMenuText = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/Open watch page/.test(watchMenuText) && /Copy link/.test(watchMenuText) && /Open on YouTube/.test(watchMenuText) && /Copy title/.test(watchMenuText) && /Copy creator/.test(watchMenuText), `Watch page ContextMenu exposes video actions: ${watchMenuText}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+    // Back link + not-found + series-not-found + unknown subroute redirect.
     await page.locator('[data-video-back]').click();
     await waitHubReady(page);
     assert(new URL(page.url()).hash === '#/videos', 'Watch Back / All videos link returns to the videos hub');
@@ -8530,6 +8875,17 @@ try {
     await page.locator('[data-video-notfound-back]').click();
     await waitHubReady(page);
     assert(new URL(page.url()).hash === '#/videos', '/videos not-found Back returns to all videos');
+    await gotoRouteFresh(page, '/videos/series/PLbad');
+    await page.waitForSelector('[data-video-series][data-video-series-state="not-found"]', { timeout: 10000 });
+    const seriesNotFound = await page.evaluate(() => ({
+      title: (document.querySelector('[data-video-series] .videos-state-title')?.textContent || '').trim(),
+      text: (document.querySelector('[data-video-series]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      backHref: document.querySelector('[data-series-notfound-back]')?.getAttribute('href') ?? null,
+    }));
+    assert(seriesNotFound.title === 'Series not found' && seriesNotFound.backHref === '#/videos' && /isn't in the curated Atlas collection/.test(seriesNotFound.text), `Unknown series id shows not-found state with Back to all videos: ${JSON.stringify(seriesNotFound).slice(0, 220)}`);
+    await page.locator('[data-series-notfound-back]').click();
+    await waitHubReady(page);
+    assert(new URL(page.url()).hash === '#/videos', '/videos series not-found Back returns to all videos');
     await gotoRouteFresh(page, '/videos/not-a-route');
     await page.waitForSelector('[data-welcome-home]', { timeout: 10000 });
     assert(new URL(page.url()).hash === '#/', `unknown /videos/* subroute redirects to the welcome home: ${page.url()}`);
@@ -8574,12 +8930,13 @@ try {
       await mctx.close();
     }
 
-    // Live catalog mock: GET /v1/videos populates hub with source=live and no fallback badge
-    // (newest-added Featured excluded from its shelf; older video shows in the shelf).
+    // Live catalog mock: GET /v1/videos populates hub with source=live + series shelf and no fallback badge.
     {
       const liveVideo = VIDEOS[0];
       const olderVideo = VIDEOS[1];
-      const liveApi = { videos: [liveVideo, olderVideo] };
+      const liveFeatured = smokeFeaturedVideo([liveVideo, olderVideo]);
+      const liveShelfVideo = liveFeatured.id === liveVideo.id ? olderVideo : liveVideo;
+      const liveApi = { videos: [liveVideo, olderVideo], series: VIDEO_SERIES };
       const { context: lctx, page: lp } = await newPage({ width: 1440, height: 1000 }, { apiMock: liveApi });
       await gotoRoute(lp, '/videos');
       await lp.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 10000 });
@@ -8594,15 +8951,18 @@ try {
             id: s.getAttribute('data-video-shelf'),
             cards: Array.from(s.querySelectorAll('[data-video-card]')).map((c) => c.getAttribute('data-video-card')),
           })),
+          seriesShelf: !!hub?.querySelector('[data-video-series-shelf]'),
+          seriesCards: Array.from(hub?.querySelectorAll('[data-video-series-shelf] [data-series-card]') ?? []).map((c) => c.getAttribute('data-series-card')),
+          chipsTotal: (hub?.querySelector('[data-video-filter="all"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
         };
       });
-      assert(liveHub.source === 'live' && liveHub.fallback === 0 && liveHub.cards === 2 && liveHub.featured === liveVideo.id && liveHub.shelves.length === 1 && liveHub.shelves[0].id === 'guides' && liveHub.shelves[0].cards.join('|') === olderVideo.id && liveApi.calls.includes('GET /v1/videos'), `Mock /v1/videos live catalog renders source=live without fallback badges (featured newest + older shelf card, no duplicate): ${JSON.stringify({ ...liveHub, calls: liveApi.calls })}`);
+      assert(liveHub.source === 'live' && liveHub.fallback === 0 && liveHub.cards === 2 && liveHub.featured === liveFeatured.id && liveHub.shelves.length === 1 && liveHub.shelves[0].id === 'guides' && liveHub.shelves[0].cards.join('|') === liveShelfVideo.id && liveHub.seriesShelf && liveHub.seriesCards.join('|') === expectedSeries.id && liveHub.chipsTotal === 'All 2' && liveApi.calls.includes('GET /v1/videos'), `Mock /v1/videos live catalog renders source=live without fallback badges (rotating featured + other shelf card, series shelf/not counted in video chips): ${JSON.stringify({ ...liveHub, calls: liveApi.calls })}`);
       await lctx.close();
     }
 
-    // Live empty catalog mock: 200 { ok: true, videos: [] } stays live-empty (no fallback resurrection/badge).
+    // Live empty catalog mock: 200 { ok: true, videos: [], series: [] } stays live-empty (no fallback resurrection/badge/series).
     {
-      const emptyApi = { videos: [] };
+      const emptyApi = { videos: [], series: [] };
       const { context: ectx, page: ep } = await newPage({ width: 1440, height: 1000 }, { apiMock: emptyApi });
       await gotoRoute(ep, '/videos');
       await ep.waitForSelector('[data-videos-hub][data-videos-status="ready"]', { timeout: 10000 });
@@ -8612,15 +8972,15 @@ try {
           source: hub?.getAttribute('data-videos-source'),
           empty: !!hub?.querySelector('[data-videos-empty]'),
           emptyText: (hub?.querySelector('[data-videos-empty]')?.textContent || '').replace(/\s+/g, ' ').trim(),
-          fallback: hub?.querySelectorAll('[data-videos-fallback-badge], [data-videos-fallback-note], [data-video-card]').length || 0,
+          fallback: hub?.querySelectorAll('[data-videos-fallback-badge], [data-videos-fallback-note], [data-video-card], [data-series-card], [data-video-series-shelf]').length || 0,
           chips: hub?.querySelectorAll('[data-video-filter]').length || 0,
         };
       });
-      assert(emptyHub.source === 'live' && emptyHub.empty && /No videos yet/.test(emptyHub.emptyText) && emptyHub.fallback === 0 && emptyHub.chips === 6, `Mock /v1/videos empty 200 stays live-empty ("No videos yet", no fallback badge/cards, chips kept): ${JSON.stringify({ ...emptyHub, calls: emptyApi.calls })}`);
+      assert(emptyHub.source === 'live' && emptyHub.empty && /No videos yet/.test(emptyHub.emptyText) && emptyHub.fallback === 0 && emptyHub.chips === 6, `Mock /v1/videos empty 200 stays live-empty ("No videos yet", no fallback badge/cards/series, chips kept): ${JSON.stringify({ ...emptyHub, calls: emptyApi.calls })}`);
       await ectx.close();
     }
 
-    ok(`Videos v5.1 Concept A: homepage Videos section between Community and Codex (quiet Videos / All videos -> #/videos, no kicker/curator foot, honest Curated fallback badge+note on fallback mock, featured newest-added _gx5SrYApG8 + Featured chip, all 5 shelves guides/builds/runs/news/community with <=4 cards, featured excluded + no duplicates, no shelf descriptions, no Watch page text, click-to-play youtube-nocookie iframe only after play), #/videos hub (quiet hero, All + 5 category chips with counts + ?category= deep links, featured newest-added, 5 description-free shelves / 18 unique cards, Official trailer badge, click-to-play card, category filter guides + deep link news, no iframes on load, fallback source), watch page #/videos/watch/:id (player click-to-play youtube-nocookie, metadata/date/duration/tags, Official badge, creator + Open on YouTube links, related same-category, Back link, signed-out disabled Flag + InfoTip, not-found state, unknown subroute redirect), 390px hub no overflow/wrapped chips/fits cards, live /v1/videos mock source=live (featured + older shelf card), live empty catalog mock stays live-empty; screenshots in ${SHOTS_DIR}`);
+    ok(`Videos v5.2 series + rotating Featured: homepage Videos section between Community and Codex (quiet Videos / All videos -> #/videos, no kicker/curator foot, honest Curated fallback badge+note on fallback mock, deterministic daily Featured pick via FNV-1a UTC date + Featured chip only on featured card, Series shelf under Featured above 5 category shelves with Sisyphus playlist card, all 5 shelves guides/builds/runs/news/community with <=4 cards, featured excluded + no duplicates, no shelf descriptions, no Watch page text, click-to-play youtube-nocookie iframe only after play), #/videos hub (quiet hero, All + 5 category chips with counts excluding series + ?category= deep links, rotating Featured, Series shelf after Featured before 5 description-free shelves / 18 unique video cards, Official trailer badge, series/video card ContextMenus, category filter guides + deep link news, no iframes on load, fallback source), series page #/videos/series/:playlistId (lazy route, playlist metadata/creator/count/category, click-to-play videoseries youtube-nocookie iframe only after click, Open on YouTube, related same-category, Back link, ContextMenu, not-found state), watch page #/videos/watch/:id (player click-to-play youtube-nocookie, metadata/date/duration/tags, Official badge, creator + Open on YouTube links, related same-category, Back link, signed-out disabled Flag + InfoTip, ContextMenu, not-found state, unknown subroute redirect), 390px hub no overflow/wrapped chips/fits cards, live /v1/videos mock source=live (rotating featured + other shelf card + series shelf), live empty catalog mock stays live-empty; screenshots in ${SHOTS_DIR}`);
   }
 
   // ---------------------------------------------------------------- Shell: palette tabs/counts/settings jumps, redirects, workspace bar, footer pinned
@@ -9166,11 +9526,29 @@ try {
     const goPlanStep = async () => {
       await page.locator('[data-testid="upgrade-next-plan"]').click();
       await page.waitForSelector('[data-testid="upgrade-step-plan"]');
-      await page.waitForTimeout(500);
+      // Plan & Apply paints before async evidence: wait for next-best settled (rows or honest empty), impact metrics, no computing placeholders.
+      await page.waitForFunction(() => {
+        const nb = document.querySelector('[data-testid="upgrade-next-best"]');
+        if (!nb || nb.querySelector('.up-wiz-nextbest-computing')) return false;
+        const hasRows = !!nb.querySelector('.up-nb-row input[data-proxy-action]');
+        const emptyMsg = /No positive simulated score gain|Simulated score gain unavailable/.test(nb.textContent || '');
+        return hasRows || emptyMsg;
+      }, null, { timeout: 20000 });
+      await page.waitForSelector('[data-testid="upgrade-impact"] [data-testid="impact-metrics"]', { timeout: 20000 });
+      await page.waitForFunction(() => !document.querySelector('[data-testid="upgrade-step-plan"] [data-computing="true"]') && !document.querySelector('[data-testid="upgrade-impact-computing"], [data-testid="upgrade-next-best-computing"], [data-testid="upgrade-gain-computing"]'), null, { timeout: 20000 });
     };
     // Pick Saved target by exact option name -> Target step summary + Next: Plan & Apply.
     await page.locator('.up-target-tab', { hasText: /^Saved/ }).click();
     await page.waitForSelector('.up-target-option');
+    {
+      const opt = page.locator('.up-target-option[data-target-key]:not([disabled]):not([aria-disabled="true"])').first();
+      await opt.click({ button: 'right' });
+      await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+      const targetMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+      assert(/Use as target|Target selected/.test(targetMenu) && /Copy target name/.test(targetMenu) && /Copy target spec/.test(targetMenu), `Upgrade target option ContextMenu offers Use as target/Copy target name/Copy target spec: ${targetMenu}`);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
+    }
     await pickTarget(UPGRADE_TARGET.name);
     await page.waitForTimeout(700);
     const pickedRoute = await readUpgradeRoute();
@@ -9213,7 +9591,10 @@ try {
     const nextBest = page.locator('[data-testid="upgrade-next-best"]');
     const nextBestInfo = await nextBest.evaluate((el) => ({
       text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
+      scope: (el.querySelector('[data-testid="upgrade-next-best-scope"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
+      scopeInline: (el.querySelector('[data-testid="upgrade-next-best-scope-inline"]')?.textContent || '').replace(/\s+/g, ' ').trim(),
       rows: Array.from(el.querySelectorAll('.up-nb-row')).map((row) => ({
+        actionId: row.getAttribute('data-action-id'),
         rank: (row.querySelector('.up-nb-rank')?.textContent || '').trim(),
         name: (row.querySelector('.up-nb-name')?.textContent || '').trim(),
         gainText: (row.querySelector('.up-gain-chip')?.textContent || '').trim(),
@@ -9226,6 +9607,15 @@ try {
       })),
     }));
     assert(/Next best upgrades/i.test(nextBestInfo.text) && /Simulated/i.test(nextBestInfo.text) && nextBestInfo.rows.length >= 1 && nextBestInfo.rows.length <= 3 && nextBestInfo.rows.every((r, i) => r.rank === String(i + 1) && r.gainText.length > 0 && /^Simulated score gain/.test(r.gainAria) && r.simAttr === 'true' && r.tick === 1) && nextBestInfo.rows.some((r) => r.gainUp) && nextBestInfo.rows.some((r) => r.costs >= 1 || r.unpriced >= 1), `Next best upgrades ranks top 3 as ticks with Simulated cost/gain chips: ${JSON.stringify(nextBestInfo.rows)} | ${nextBestInfo.text.slice(0, 200)}`);
+    const scopeMatch = nextBestInfo.scope.match(/^Bounded scan · top (\d+) of (\d+) eligible actions scored \(plan has (\d+) actions\)\.$/);
+    assert(scopeMatch && Number(scopeMatch[1]) <= 24 && Number(scopeMatch[1]) === 24 && Number(scopeMatch[2]) > 24 && Number(scopeMatch[3]) >= Number(scopeMatch[2]) && new RegExp(`^(?:· \\s*)?24 of ${scopeMatch[2]} eligible scored$`).test(nextBestInfo.scopeInline), `Next best scan is honestly bounded with scope note: ${nextBestInfo.scope} / inline=${nextBestInfo.scopeInline}`);
+    // Next-best rows expose ContextMenu (Check/Uncheck action, Reveal in Changes, Copy action name).
+    await nextBest.locator('.up-nb-row[data-action-id]').first().click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const nbMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/(Check|Uncheck) action/.test(nbMenu) && /Reveal in Changes/.test(nbMenu) && /Copy action name/.test(nbMenu), `Next-best row ContextMenu offers Check/Uncheck, Reveal in Changes, Copy action name: ${nbMenu}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
     // Next-best tick toggles action selection + persists to remembered ticks store.
     const nbTick = nextBest.locator('input[data-proxy-action]').first();
     const nbTickId = await nbTick.getAttribute('data-proxy-action');
@@ -9240,8 +9630,10 @@ try {
     const changesInfo = await changesSection.evaluate((el) => ({
       text: (el.innerText || '').replace(/\s+/g, ' ').trim(),
       rows: Array.from(el.querySelectorAll('.upgrade-action')).map((row) => ({
+        id: row.getAttribute('data-action-id'),
         gain: row.querySelectorAll('.up-gain-chip').length,
         gainAria: (row.querySelector('.up-gain-chip')?.getAttribute('aria-label') || ''),
+        gainSim: row.querySelector('.up-gain-chip')?.getAttribute('data-sim') ?? null,
         cost: row.querySelectorAll('.upgrade-action-chip').length,
         unpriced: row.querySelectorAll('.upgrade-badge-unpriced').length,
       })),
@@ -9249,7 +9641,14 @@ try {
       groupAlls: Array.from(el.querySelectorAll('[data-testid^="group-all-"]')).map((b) => b.getAttribute('data-testid')),
       groupNones: Array.from(el.querySelectorAll('[data-testid^="group-none-"]')).map((b) => b.getAttribute('data-testid')),
     }));
-    assert(/Changes/i.test(changesInfo.text) && /Simulated/i.test(changesInfo.text) && changesInfo.rows.length >= 1 && changesInfo.rows.every((r) => r.gain === 1 && /^Simulated score gain/.test(r.gainAria)), `Changes rows each show a Simulated gain chip: ${JSON.stringify(changesInfo.rows.slice(0, 4))}`);
+    assert(/Changes/i.test(changesInfo.text) && /Simulated/i.test(changesInfo.text) && changesInfo.rows.length >= 1 && changesInfo.rows.every((r) => r.gain <= 1) && changesInfo.rows.filter((r) => r.gain === 1).every((r) => /^Simulated score gain/.test(r.gainAria) && r.gainSim === 'true') && changesInfo.rows.some((r) => r.gain === 1), `Changes rows show Simulated gain chips only on scored bounded candidates: ${JSON.stringify(changesInfo.rows.slice(0, 6))}`);
+    // Changes action row ContextMenu (Check/Uncheck action, group expand/collapse, Copy action name).
+    await changesSection.locator('.upgrade-action[data-action-id]').first().click({ button: 'right' });
+    await page.waitForSelector('.ctx-menu[role="menu"]', { timeout: 4000 });
+    const actionMenu = norm(await page.locator('.ctx-menu[role="menu"]').first().innerText());
+    assert(/(Check|Uncheck) action/.test(actionMenu) && /(Expand|Collapse) /.test(actionMenu) && /Copy action name/.test(actionMenu), `Changes action row ContextMenu offers Check/Uncheck, group expand/collapse, Copy action name: ${actionMenu}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ctx-menu', { state: 'detached', timeout: 3000 });
     assert((await changesSection.locator('input[aria-label="Search upgrade actions"]').count()) === 1 && changesInfo.slotFilters.length >= 2 && changesInfo.slotFilters[0] === 'all' && (await changesSection.locator('select').count()) === 0, `Changes toolbar exposes action search + section filter ticks (no select): ${changesInfo.slotFilters.join(', ')}`);
     assert(changesInfo.groupAlls.length >= 1 && changesInfo.groupNones.length === changesInfo.groupAlls.length, `per-group All/None controls replace plan presets (${changesInfo.groupAlls.length} groups)`);
     const changesRowCount = changesInfo.rows.length;
@@ -9293,10 +9692,13 @@ try {
     assert(norm(await collapseAll.innerText()) === 'Collapse all' && (await page.locator('.up-changes .up-group[data-open="true"]').count()) >= 1, 'single control expands all Changes action groups');
     const allChangesChips = await page.locator('.up-changes .upgrade-action').evaluateAll((rows) => rows.map((row) => ({
       gain: row.querySelectorAll('.up-gain-chip').length,
+      gainAria: (row.querySelector('.up-gain-chip')?.getAttribute('aria-label') || ''),
+      gainSim: row.querySelector('.up-gain-chip')?.getAttribute('data-sim') ?? null,
       cost: row.querySelectorAll('.upgrade-action-chip').length,
       unpriced: row.querySelectorAll('.upgrade-badge-unpriced').length,
     })));
-    assert(allChangesChips.length >= changesRowCount && allChangesChips.every((r) => r.gain === 1) && allChangesChips.some((r) => r.cost >= 1 || r.unpriced >= 1), `all expanded Changes rows keep a Simulated gain chip + per-action cost/unpriced chips exist: ${JSON.stringify(allChangesChips.slice(0, 4))}`);
+    const gainRows = allChangesChips.filter((r) => r.gain === 1);
+    assert(allChangesChips.length >= changesRowCount && allChangesChips.every((r) => r.gain <= 1) && gainRows.length >= 1 && gainRows.length <= 24 && gainRows.length < allChangesChips.length && gainRows.every((r) => /^Simulated score gain(?: unavailable| )/.test(r.gainAria)) && gainRows.some((r) => r.gainSim === 'true') && allChangesChips.some((r) => r.cost >= 1 || r.unpriced >= 1), `all expanded Changes rows show gain chips only for the bounded ≤24 candidates (no fabricated gains elsewhere) + cost/unpriced chips exist: gains=${gainRows.length}/${allChangesChips.length} ${JSON.stringify(allChangesChips.slice(0, 4))}`);
     assert((await page.locator('.up-diff-groups .up-diff-group').count()) >= 1 && (await page.locator('.up-diff-group .up-diff-fields').count()) === 0, 'diff groups start collapsed by default');
     const firstDiffHead = page.locator('.up-diff-groups .up-diff-group .up-diff-group-head').first();
     const firstDiffGroup = page.locator('.up-diff-groups .up-diff-group').first();
@@ -9384,7 +9786,7 @@ try {
       await page.locator('.upgrade-confirm-apply').click();
     }
     await page.waitForSelector('[data-testid="on-target-panel"]', { timeout: 6000 });
-    await page.waitForTimeout(350);
+    await page.waitForSelector('[data-testid="reached-benchmark-snapshot"]', { timeout: 15000 });
     const reached = page.locator('[data-testid="on-target-panel"]');
     const reachedText = norm(await reached.innerText());
     assert(norm(await page.locator('[data-testid="target-reached-headline"]').innerText()) === `Target reached — matches ${REACHED_TARGET.name}`, `target-reached headline: ${norm(await page.locator('[data-testid="target-reached-headline"]').innerText())}`);
@@ -9414,6 +9816,7 @@ try {
     await pickTarget(SAME_TARGET.name);
     await page.waitForTimeout(650);
     await page.waitForSelector('[data-testid="on-target-panel"]');
+    await page.waitForSelector('[data-testid="reached-benchmark-snapshot"]', { timeout: 15000 });
     assert(norm(await page.locator('[data-testid="target-reached-headline"]').innerText()) === `Already matches ${SAME_TARGET.name}`, `already-matches headline: ${norm(await page.locator('[data-testid="target-reached-headline"]').innerText())}`);
     assert(/0 differences across 7 sections · snapshot Jun 6, 2026/.test(norm(await page.locator('[data-testid="target-reached-proof"]').innerText())), `already-matches proof line: ${norm(await page.locator('[data-testid="target-reached-proof"]').innerText())}`);
     assert((await page.locator('.up-reached-action').count()) === 4 && (await page.locator('[data-testid="applied-banner"]').count()) === 0 && (await page.locator('[data-testid="reached-view-changes"]').count()) === 0 && (await page.locator('[data-testid="applied-view-changes"]').count()) === 0, 'Already matches shows next-step actions only (no applied banner/View what changed)');
@@ -9432,7 +9835,7 @@ try {
       const badText = norm(await page.locator('#numbers-panel-upgrade').innerText());
       assert(badRoute.params.tab === 'upgrade' && !badRoute.params.target && (await page.locator('[data-testid="upgrade-step-target"]').count()) === 1 && /Choose a target/.test(badText) && (await page.locator('[data-testid="upgrade-locked-target"]').count()) === 0, `invalid target "${badTarget}" falls back safely to Target step + clears URL: ${JSON.stringify(badRoute)}`);
     }
-    ok('Upgrade main: embedded inline in one-page Numbers (no jump rail; Upgrade section visible), legacy /upgrade redirect to /numbers?tab=upgrade preserving search/target/hash/state + scroll-once landing, target=saved:<id> URL + memory + reload + external URL/back-forward persistence, 2-step Target → Plan & Apply wizard (no presets/selects), Next best upgrades top-3 as ticks (Simulated score gain + cost/unpriced chips; tick saves scoped selection in atlas.numbers.ticks.<id>.v1), Changes search + section filter ticks + Simulated per-action gain/cost chips + single Collapse/Expand all + per-group All/None ticks updating one unified "X of Y actions" count + Apply label, Projected impact + Before→After open (collapsed diff groups expand inline), default selection 0 destructive, empty target state, target combobox Saved/Shared/Paste, self target "This build — current" disabled, Paste pane + invalid error, Save as new build adds copy leaving original untouched, Apply banner + single Undo, All-groups reached target proof ("Target reached — matches …" + 0 differences + 4 next-step actions + collapsed View what changed), Already matches proof, invalid/self/pasted URL targets fall back safely, no old On target copy, 0 native titles, 11px floor');
+    ok('Upgrade main v5.2 async: embedded inline in one-page Numbers (no jump rail; Upgrade section visible), legacy /upgrade redirect to /numbers?tab=upgrade preserving search/target/hash/state + scroll-once landing, target=saved:<id> URL + memory + reload + external URL/back-forward persistence, 2-step Target → Plan & Apply wizard (no presets/selects), Plan & Apply paints and waits for async evidence (impact-metrics + next-best tick, no data-computing placeholders), Next best upgrades top-3 as ticks (Simulated score gain + cost/unpriced chips; tick saves scoped selection in atlas.numbers.ticks.<id>.v1) with bounded scope note "Bounded scan · top 24 of N eligible actions scored (plan has M actions)", Next-best/target/action row ContextMenus, Changes search + section filter ticks + candidate-aware Simulated gain chips only for ≤24 scored candidates + cost/unpriced chips + single Collapse/Expand all + per-group All/None ticks updating one unified "X of Y actions" count + Apply label, Projected impact + Before→After open (collapsed diff groups expand inline), default selection 0 destructive, empty target state, target combobox Saved/Shared/Paste, self target "This build — current" disabled, Paste pane + invalid error, Save as new build adds copy leaving original untouched, Apply banner + single Undo, All-groups reached target proof ("Target reached — matches …" + 0 differences + 4 next-step actions + collapsed View what changed) waiting on reached-benchmark-snapshot (no fixed delay), Already matches proof, invalid/self/pasted URL targets fall back safely, no old On target copy, 0 native titles, 11px floor');
     await context.close();
   }
 
@@ -9880,7 +10283,7 @@ try {
     await page.waitForSelector('[data-home-videos][data-videos-state="ready"]', { timeout: 15000 });
     await page.waitForTimeout(450);
     await assertNoOverflow(page, 'mobile welcome home');
-    assert((await page.locator('[data-welcome-home]').count()) === 1 && (await page.locator('[data-hero-dot]').count()) === 5 && (await page.locator('.mobile-nav-link').evaluateAll((els) => els.map((a) => a.getAttribute('aria-label')))).join('|') === 'Builds|Codex' && (await page.locator('[data-quick-action]').count()) === 4, '390px welcome home renders hero dots, Your Atlas quick actions and Builds/Codex mobile nav (no Home)');
+    assert((await page.locator('[data-welcome-home]').count()) === 1 && (await page.locator('[data-welcome-hero]').getAttribute('data-active-source')) === 'brand' && (await page.locator('[data-hero-dot]').count()) === 0 && (await page.locator('.mobile-nav-link').evaluateAll((els) => els.map((a) => a.getAttribute('aria-label')))).join('|') === 'Builds|Codex' && (await page.locator('[data-quick-action]').count()) === 4, '390px welcome home renders brand hero (no dots at 0 approved), Your Atlas quick actions and Builds/Codex mobile nav (no Home)');
     await gotoHome(page);
     await page.waitForTimeout(350);
     await shot(page, '04-home-mobile');
@@ -10403,11 +10806,10 @@ try {
     await page.waitForSelector('.replay-page .replay-panel', { timeout: 15000 });
     await page.evaluate((id) => { location.hash = `#/build/${id}/playbook`; }, MAIN_BUILD.id);
     await page.waitForSelector('.playbook-page .plan-page-sheet', { timeout: 15000 });
-    await page.evaluate(() => { location.hash = '#/codex?tab=data'; });
+    await page.evaluate(() => { location.hash = '#/codex?tab=data&dataView=overview'; });
     await page.waitForSelector('.codex-data', { timeout: 15000 });
-    await page.locator('#codex-data-view-tab-overview').click();
-    await page.waitForSelector('.data-trust-tile', { timeout: 10000 });
-    assert((await page.locator('.data-trust-tile').count()) === 6 && /99\.6%/.test(norm(await page.locator('.data-stats').innerText())), 'offline Data Overview renders trust tiles + 99.6%');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.data-md-nav .data-md-item').count()) === 13 && (await page.locator('.data-trust-tile').count()) === 0 && norm(await page.locator('.codex-data-toolbar').innerText()) === 'Data explorer · All indexed records', 'offline Codex Data renders explorer-only (13 entries, no Overview trust tiles; legacy dataView=overview aliases to explorer:all)');
     await page.evaluate(() => { location.hash = '#/tutorial'; });
     await page.waitForSelector('.home', { timeout: 15000 });
     assert((await page.locator('.tutorial-page').count()) === 0, 'offline /tutorial redirects to Builds (Tutorial removed)');
@@ -10415,7 +10817,7 @@ try {
     await page.waitForSelector('.settings-page', { timeout: 15000 });
     assert(/Version/.test(norm(await page.locator('#settings-sec-about').innerText())), 'offline Settings renders');
     await context.setOffline(false);
-    ok(`PWA offline + update prompt: ${expectedPrecache}-entry precache includes data shards + api-config + lazy chunks (incl Welcome/Showcase/Replay/Compare/Codex route chunks), excludes sprites/anim (no Tutorial chunk/media); offline Welcome home/Builds/Numbers Observatory/Replay/Playbook/Codex Data Overview/Settings all render and /tutorial redirects to Builds; update prompt never shows on first install (no controller), prompts only with older controller + waiting worker with Reload + Dismiss, Dismiss persists per sessionStorage swUrl key across reload, 390px toast sits below topbar with 36px dismiss and no overflow`);
+    ok(`PWA offline + update prompt: ${expectedPrecache}-entry precache includes data shards + api-config + lazy chunks (incl Welcome/Showcase/Replay/Compare/Codex route chunks), excludes sprites/anim (no Tutorial chunk/media); offline Welcome home (brand hero)/Builds/Numbers Observatory/Replay/Playbook/Codex Data explorer (13 entries, no Overview trust tiles; legacy dataView=overview aliases)/Settings all render and /tutorial redirects to Builds; update prompt never shows on first install (no controller), prompts only with older controller + waiting worker with Reload + Dismiss, Dismiss persists per sessionStorage swUrl key across reload, 390px toast sits below topbar with 36px dismiss and no overflow`);
     await context.close();
   }
 

@@ -748,6 +748,10 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
     lastSyncedAt: syncState.lastSyncedAt,
     outboxPending,
     pendingChanges: pending.pendingCount,
+    dirtySince: syncState.dirtySince,
+    lastEditAt: syncState.lastEditAt,
+    notBackedUp: cloud.notBackedUpCount,
+    guardedDeletes: pending.guardedDeleteIds.length,
     pause: syncState.pause,
     global,
     lastError,
@@ -849,7 +853,7 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
               <InfoTip
                 label="Cloud backup timing"
                 placement="left"
-                content="Local saves are instant. Automatic cloud backup runs after 5 minutes without edits, or within 30 minutes while you keep editing. Changes stay pending until then; use Sync now to upload immediately. Background checks for remote changes run at most every 5 minutes."
+                content="Local saves are instant. Automatic cloud backup runs after 5 minutes without edits, or within 30 minutes while you keep editing — no action needed. Manual sync is optional for an immediate upload. Background checks for remote changes run at most every 5 minutes."
               />
               <span className={`account-status-chip is-${summary.tone}`}>{summary.label}</span>
             </header>
@@ -932,6 +936,20 @@ function SignedInView({ apiBase, session }: { apiBase: string; session: AuthSess
                 <span>
                   {lastError.message}
                   {lastError.retryable ? ' Your builds are safe on this device; sync will retry with backoff.' : ''}
+                </span>
+              </div>
+            ) : null}
+            {cloud.saveStateWarning ? (
+              <div className="account-alert is-warn" role="alert" data-cloud-save-warning>
+                <AlertTriangle size={13} aria-hidden="true" />
+                <span>{cloud.saveStateWarning}</span>
+              </div>
+            ) : null}
+            {pending.guardedDeleteIds.length > 0 ? (
+              <div className="account-alert is-warn" role="status" data-cloud-delete-guard>
+                <AlertTriangle size={13} aria-hidden="true" />
+                <span>
+                  Cloud backup kept {pending.guardedDeleteIds.length} cloud build{pending.guardedDeleteIds.length === 1 ? '' : 's'} because this device&apos;s local library is empty — nothing was deleted.
                 </span>
               </div>
             ) : null}

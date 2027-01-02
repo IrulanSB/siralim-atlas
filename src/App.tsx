@@ -46,6 +46,7 @@ const AccountPage = lazy(() => import('./features/account/AccountPage').then((m)
 const MacroImportPage = lazy(() => import('./features/workbench/MacroImportPage').then((m) => ({ default: m.MacroImportPage })));
 const VideosHubPage = lazy(() => import('./features/videos/VideosHubPage').then((m) => ({ default: m.VideosHubPage })));
 const VideoWatchPage = lazy(() => import('./features/videos/VideoWatchPage').then((m) => ({ default: m.VideoWatchPage })));
+const VideoSeriesPage = lazy(() => import('./features/videos/VideoSeriesPage').then((m) => ({ default: m.VideoSeriesPage })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -516,6 +517,7 @@ function RoutedApp() {
               <Route path="/codex" element={<ShardGate shards={CODEX_SHARDS}><CodexPage /></ShardGate>} />
               <Route path="/videos" element={<VideosHubPage />} />
               <Route path="/videos/watch/:videoId" element={<VideoWatchPage />} />
+              <Route path="/videos/series/:playlistId" element={<VideoSeriesPage />} />
               <Route path="/data" element={<DataRedirect />} />
               <Route path="/submit" element={<Navigate to="/builds" replace />} />
               <Route path="/settings" element={<SettingsPage />} />

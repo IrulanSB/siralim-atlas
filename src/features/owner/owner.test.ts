@@ -4,19 +4,25 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   OWNER_REMEMBER_DEFAULT, OWNER_TOKEN_LOCAL_KEY, OWNER_TOKEN_SESSION_KEY,
   buildOwnerApprovePatch, buildOwnerReviewNotePatch, buildOwnerRevisionPatch, buildOwnerVideoPayload,
-  clearStoredOwnerToken, createOwnerVideo, deleteOwnerSubmission, deleteOwnerVideo, emptyOwnerVideoForm,
-  fetchOwnerQueue, fetchOwnerRevision, fetchOwnerRevisionQueue, fetchOwnerStats, fetchOwnerVideos,
+  buildOwnerVideoSeriesPayload, clearStoredOwnerToken, createOwnerVideo, createOwnerVideoSeries,
+  deleteOwnerSubmission, deleteOwnerVideo, deleteOwnerVideoSeries, emptyOwnerVideoForm,
+  emptyOwnerVideoSeriesForm, fetchOwnerQueue, fetchOwnerRevision, fetchOwnerRevisionQueue, fetchOwnerStats,
+  fetchOwnerVideoSeries, fetchOwnerVideos,
   isOpenOwnerRevisionStatus, isValidOwnerSubmissionId, mergeOwnerSubmission, nextOwnerRevisionSelection,
   normalizeOwnerToken, ownerApiRequest, ownerRevisionOpenCount, ownerRevisionOwnerLabel, ownerStatusLabel,
-  ownerTabCount, ownerVideoFormFromVideo, parseOwnerVideoTags, patchOwnerRevision, patchOwnerSubmission,
+  ownerTabCount, ownerVideoFormFromVideo, ownerVideoSeriesFormFromSeries, parseOwnerVideoTags,
+  patchOwnerRevision, patchOwnerSubmission,
   readStoredOwnerToken, resolveOwnerVideoFlag, storeOwnerToken, suggestOwnerSlug, updateOwnerVideo,
+  updateOwnerVideoSeries,
   validateOwnerNote, validateOwnerSlug, validateOwnerTitle,
   type StorageLike,
 } from './ownerApi';
 import {
   VIDEO_CATEGORIES, VIDEO_CATEGORY_LABEL, VIDEO_FLAG_REASONS, fetchFallbackVideos, fetchLiveVideos,
-  fetchVideosWithFallback, flagVideo, formatVideoDate, formatVideoDuration, isVideoCategory, parseYouTubeId,
-  youtubeEmbedUrl, youtubeMaxThumbnailUrl, youtubeThumbnailUrl, youtubeWatchUrl,
+  fetchVideosWithFallback, flagVideo, formatVideoDate, formatVideoDuration, isVideoCategory,
+  parseYouTubeId, parseYouTubePlaylistId,
+  youtubeEmbedUrl, youtubeMaxThumbnailUrl, youtubePlaylistEmbedUrl, youtubePlaylistUrl,
+  youtubeThumbnailUrl, youtubeWatchUrl,
 } from '../../lib/videos';
 import { AUTH_STORAGE_KEY } from '../../lib/accountApi';
 import { VideosAdmin } from './VideosAdmin';
@@ -288,6 +294,20 @@ const SAMPLE_VIDEO = {
   updatedAt: 1767225600000,
 };
 
+const SERIES_ID = 'PL08liXPDp6Hmrt5gCIc0C16uXVkdVf8NJ';
+const SAMPLE_SERIES = {
+  id: SERIES_ID,
+  title: 'Siralim Ultimate (from Realm Depth 415 onwards)',
+  creator: 'Sisyphus Reborn',
+  creatorUrl: 'https://www.youtube.com/@aiqtidar',
+  category: 'runs',
+  description: 'Long-running realm depth playthrough.',
+  videoCount: 663,
+  thumbnailVideoId: 'zp7FOENlm0g',
+  createdAt: '2027-01-02T00:00:00.000Z',
+  updatedAt: '2027-01-02T00:00:00.000Z',
+};
+
 function makeSignedInStorage(): StorageLike & { entries: Map<string, string> } {
   const storage = makeStorage();
   storage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
@@ -514,6 +534,242 @@ describe('owner videos admin API and validation', () => {
   });
 });
 
+describe('owner video series admin API and validation', () => {
+  it('sends admin bearer auth to video-series CRUD routes, normalizes rows and maps errors', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/v1/admin/video-series') && method === 'GET') {
+        return jsonResponse({
+          ok: true,
+          series: [SAMPLE_SERIES, { ...SAMPLE_SERIES, id: 'short' }, SAMPLE_SERIES],
+        });
+      }
+      if (url.endsWith('/v1/admin/video-series') && method === 'POST') {
+        return jsonResponse({ ok: true, series: { ...SAMPLE_SERIES, title: 'Added' } });
+      }
+      if (url.endsWith(`/v1/admin/video-series/${SERIES_ID}`) && method === 'PATCH') {
+        return jsonResponse({ ok: true, series: { ...SAMPLE_SERIES, title: 'Updated' } });
+      }
+      if (url.endsWith(`/v1/admin/video-series/${SERIES_ID}`) && method === 'DELETE') {
+        return jsonResponse({ ok: true });
+      }
+      if (url.endsWith('/v1/admin/video-series/PLmissingPlaylistId00000000')) {
+        return jsonResponse({ ok: false, error: 'not_found' }, 404);
+      }
+      return jsonResponse({ ok: false, error: 'unexpected' }, 500);
+    }) as unknown as typeof fetch;
+
+    const token = 'admin-series-token';
+    const list = await fetchOwnerVideoSeries('https://api.example/', token, { fetchImpl });
+    expect(list.ok).toBe(true);
+    if (list.ok) {
+      expect(list.data.series).toHaveLength(1);
+      expect(list.data.series[0]).toMatchObject({ id: SERIES_ID, title: SAMPLE_SERIES.title, videoCount: 663 });
+    }
+    expect(calls[0].url).toBe('https://api.example/v1/admin/video-series');
+    expect(calls[0].init?.method).toBe('GET');
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${token}`);
+    expect(calls[0].init?.cache).toBe('no-store');
+
+    const created = await createOwnerVideoSeries(
+      'https://api.example',
+      token,
+      { youtubeUrl: youtubePlaylistUrl(SERIES_ID), category: 'runs', title: '', videoCount: 663 },
+      { fetchImpl },
+    );
+    expect(created.ok).toBe(true);
+    if (created.ok) expect(created.data.series?.title).toBe('Added');
+    expect(calls[1].url).toBe('https://api.example/v1/admin/video-series');
+    expect(calls[1].init?.method).toBe('POST');
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({
+      youtubeUrl: youtubePlaylistUrl(SERIES_ID), category: 'runs', title: '', videoCount: 663,
+    });
+
+    const updated = await updateOwnerVideoSeries(
+      'https://api.example',
+      token,
+      SERIES_ID,
+      { title: 'Updated', category: 'builds' },
+      { fetchImpl },
+    );
+    expect(updated.ok).toBe(true);
+    if (updated.ok) expect(updated.data.series?.title).toBe('Updated');
+    expect(calls[2].url).toBe(`https://api.example/v1/admin/video-series/${SERIES_ID}`);
+    expect(calls[2].init?.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ title: 'Updated', category: 'builds' });
+
+    expect((await deleteOwnerVideoSeries('https://api.example', token, SERIES_ID, { fetchImpl })).ok).toBe(true);
+    expect(calls[3].url).toBe(`https://api.example/v1/admin/video-series/${SERIES_ID}`);
+    expect(calls[3].init?.method).toBe('DELETE');
+
+    const missing = await updateOwnerVideoSeries(
+      'https://api.example', token, 'PLmissingPlaylistId00000000', { title: 'X' }, { fetchImpl },
+    );
+    expect(missing).toMatchObject({ ok: false, status: 404, error: 'not_found' });
+    if (!missing.ok) expect(missing.message).toBe('Video series not found.');
+    const missingDelete = await deleteOwnerVideoSeries(
+      'https://api.example', token, 'PLmissingPlaylistId00000000', { fetchImpl },
+    );
+    expect(missingDelete).toMatchObject({ ok: false, status: 404 });
+
+    const unauthorizedFetch = vi.fn(async () => jsonResponse({ ok: false, error: 'unauthorized' }, 401)) as unknown as typeof fetch;
+    const unauthorized = await fetchOwnerVideoSeries('https://api.example', token, { fetchImpl: unauthorizedFetch });
+    expect(unauthorized).toMatchObject({ ok: false, status: 401, message: 'Token not accepted. Try again.' });
+
+    const fieldErrorFetch = vi.fn(async () => jsonResponse({
+      ok: false, error: 'validation',
+      fieldErrors: { youtubeUrl: 'Bad playlist', video_count: 'Bad count' },
+    }, 400)) as unknown as typeof fetch;
+    const fieldError = await createOwnerVideoSeries('https://api.example', token, { youtubeUrl: 'bad' }, { fetchImpl: fieldErrorFetch });
+    expect(fieldError).toMatchObject({ ok: false, status: 400, error: 'validation' });
+    if (!fieldError.ok) {
+      expect(fieldError.fieldErrors).toEqual({ youtubeUrl: 'Bad playlist', video_count: 'Bad count' });
+    }
+
+    const callsBeforeInvalid = calls.length;
+    expect(await updateOwnerVideoSeries('https://api.example', token, '../bad', { title: 'X' }, { fetchImpl })).toMatchObject({ ok: false, error: 'invalid_id' });
+    expect(await deleteOwnerVideoSeries('https://api.example', token, 'short', { fetchImpl })).toMatchObject({ ok: false, error: 'invalid_id' });
+    expect(calls.length).toBe(callsBeforeInvalid);
+  });
+
+  it('validates create/edit series payloads, playlist URLs, counts and thumbnail ids', () => {
+    expect(parseYouTubePlaylistId(youtubePlaylistUrl(SERIES_ID))).toBe(SERIES_ID);
+    expect(parseYouTubePlaylistId(SERIES_ID)).toBe(SERIES_ID);
+    expect(youtubePlaylistEmbedUrl(SERIES_ID))
+      .toBe(`https://www.youtube-nocookie.com/embed/videoseries?list=${SERIES_ID}&autoplay=1&rel=0`);
+
+    const create = buildOwnerVideoSeriesPayload({
+      youtubeUrl: `https://www.youtube.com/playlist?list=${SERIES_ID}`,
+      title: '',
+      creator: '',
+      creatorUrl: '',
+      category: 'runs',
+      description: '',
+      videoCount: '663',
+      thumbnailVideoId: 'zp7FOENlm0g',
+    }, { mode: 'create' });
+    expect(create.ok).toBe(true);
+    if (create.ok) {
+      expect(create.payload).toEqual({
+        youtubeUrl: `https://www.youtube.com/playlist?list=${SERIES_ID}`,
+        category: 'runs',
+        videoCount: 663,
+        thumbnailVideoId: 'zp7FOENlm0g',
+      });
+      expect('title' in create.payload).toBe(false);
+      expect('creator' in create.payload).toBe(false);
+      expect('description' in create.payload).toBe(false);
+    }
+
+    const minimalCreate = buildOwnerVideoSeriesPayload({ youtubeUrl: SERIES_ID, category: 'guides' }, { mode: 'create' });
+    expect(minimalCreate.ok).toBe(true);
+    if (minimalCreate.ok) {
+      expect(minimalCreate.payload).toEqual({ youtubeUrl: SERIES_ID, category: 'guides' });
+    }
+
+    const emptyCreate = buildOwnerVideoSeriesPayload({ ...emptyOwnerVideoSeriesForm(), category: 'guides' }, { mode: 'create' });
+    expect(emptyCreate.ok).toBe(false);
+    if (!emptyCreate.ok) {
+      expect(emptyCreate.errors.youtubeUrl).toMatch(/required/i);
+      expect(emptyCreate.errors.category).toBeUndefined();
+    }
+
+    const videoUrlCreate = buildOwnerVideoSeriesPayload({
+      youtubeUrl: `https://www.youtube.com/watch?v=${VIDEO_ID}`, category: 'guides',
+    }, { mode: 'create' });
+    expect(videoUrlCreate.ok).toBe(false);
+    if (!videoUrlCreate.ok) expect(videoUrlCreate.errors.youtubeUrl).toMatch(/playlist/i);
+
+    const invalid = buildOwnerVideoSeriesPayload({
+      youtubeUrl: 'not a playlist',
+      title: 'Line\nBreak',
+      creator: 'x'.repeat(101),
+      creatorUrl: 'ftp://example.com',
+      category: 'invalid-category',
+      description: 'x'.repeat(2001),
+      videoCount: 'many',
+      thumbnailVideoId: 'bad',
+    }, { mode: 'create' });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      for (const key of ['youtubeUrl', 'title', 'creator', 'creatorUrl', 'category', 'description', 'videoCount', 'thumbnailVideoId']) {
+        expect(invalid.errors[key], key).toBeTruthy();
+      }
+    }
+
+    const negativeCount = buildOwnerVideoSeriesPayload({
+      youtubeUrl: SERIES_ID, category: 'runs', videoCount: '-1',
+    }, { mode: 'create' });
+    expect(negativeCount.ok).toBe(false);
+    const hugeCount = buildOwnerVideoSeriesPayload({
+      youtubeUrl: SERIES_ID, category: 'runs', videoCount: '100001',
+    }, { mode: 'create' });
+    expect(hugeCount.ok).toBe(false);
+    const decimalCount = buildOwnerVideoSeriesPayload({
+      youtubeUrl: SERIES_ID, category: 'runs', videoCount: '12.5',
+    }, { mode: 'create' });
+    expect(decimalCount.ok).toBe(false);
+
+    const edit = buildOwnerVideoSeriesPayload({
+      youtubeUrl: '',
+      title: 'Title',
+      creator: 'Creator',
+      creatorUrl: '',
+      category: 'builds',
+      description: '',
+      videoCount: '',
+      thumbnailVideoId: '',
+    }, { mode: 'edit' });
+    expect(edit.ok).toBe(true);
+    if (edit.ok) {
+      expect(edit.payload).toEqual({
+        title: 'Title',
+        creator: 'Creator',
+        creatorUrl: null,
+        description: '',
+        category: 'builds',
+        videoCount: null,
+        thumbnailVideoId: null,
+      });
+      expect('youtubeUrl' in edit.payload).toBe(false);
+    }
+
+    const editBad = buildOwnerVideoSeriesPayload({ title: '', creator: '', category: '' }, { mode: 'edit' });
+    expect(editBad.ok).toBe(false);
+    if (!editBad.ok) {
+      expect(editBad.errors.title).toBeTruthy();
+      expect(editBad.errors.creator).toBeTruthy();
+      expect(editBad.errors.category).toBeTruthy();
+    }
+
+    const editFilled = buildOwnerVideoSeriesPayload({
+      title: 'T', creator: 'C', category: 'news', description: 'Desc', videoCount: '0', thumbnailVideoId: 'dQw4w9WgXcQ',
+    }, { mode: 'edit' });
+    expect(editFilled.ok).toBe(true);
+    if (editFilled.ok) {
+      expect(editFilled.payload).toMatchObject({
+        videoCount: 0, thumbnailVideoId: VIDEO_ID, description: 'Desc',
+      });
+    }
+
+    const form = ownerVideoSeriesFormFromSeries({
+      title: 'T', creator: 'C', creatorUrl: null, category: 'runs',
+      description: 'D', videoCount: 12, thumbnailVideoId: null,
+    });
+    expect(form).toMatchObject({
+      youtubeUrl: '', title: 'T', creator: 'C', creatorUrl: '', description: 'D', category: 'runs',
+      videoCount: '12', thumbnailVideoId: '',
+    });
+    expect(emptyOwnerVideoSeriesForm()).toEqual({
+      youtubeUrl: '', title: '', creator: '', creatorUrl: '', category: '',
+      description: '', videoCount: '', thumbnailVideoId: '',
+    });
+  });
+});
+
 describe('community videos helpers and fetchers', () => {
   it('exposes categories/reasons and strict YouTube parsing, URLs and formatters', () => {
     expect(VIDEO_CATEGORIES.map((entry) => entry.id)).toEqual(['guides', 'builds', 'runs', 'news', 'community']);
@@ -594,8 +850,9 @@ describe('community videos helpers and fetchers', () => {
     }) as unknown as typeof fetch;
 
     const live = await fetchLiveVideos({ apiBaseUrl: 'https://api.example/', fetchImpl: liveFetch });
-    expect(live).toHaveLength(1);
-    expect(live![0]).toMatchObject({
+    expect(live?.videos).toHaveLength(1);
+    expect(live?.series).toEqual([]);
+    expect(live!.videos[0]).toMatchObject({
       id: VIDEO_ID,
       title: SAMPLE_VIDEO.title,
       creator: SAMPLE_VIDEO.creator,
@@ -613,11 +870,11 @@ describe('community videos helpers and fetchers', () => {
     expect(await fetchLiveVideos({
       apiBaseUrl: 'https://api.example',
       fetchImpl: (async () => videoJsonResponse({ ok: true, videos: [] })) as unknown as typeof fetch,
-    })).toEqual([]);
+    })).toEqual({ videos: [], series: [] });
     expect(await fetchLiveVideos({
       apiBaseUrl: 'https://api.example',
       fetchImpl: (async () => videoJsonResponse({ ok: true, videos: [{ id: 'bad' }] })) as unknown as typeof fetch,
-    })).toEqual([]);
+    })).toEqual({ videos: [], series: [] });
     expect(await fetchLiveVideos({
       apiBaseUrl: 'https://api.example',
       fetchImpl: (async () => videoJsonResponse({ ok: true })) as unknown as typeof fetch,
@@ -642,12 +899,13 @@ describe('community videos helpers and fetchers', () => {
       return videoJsonResponse({ version: 1, videos: [SAMPLE_VIDEO] });
     }) as unknown as typeof fetch;
     const fallback = await fetchFallbackVideos({ baseUrl: 'https://site.test/app/', fetchImpl: fallbackFetch });
-    expect(fallback).toHaveLength(1);
-    expect(fallback[0]).toMatchObject({ id: VIDEO_ID, title: SAMPLE_VIDEO.title, category: 'guides' });
+    expect(fallback.videos).toHaveLength(1);
+    expect(fallback.series).toEqual([]);
+    expect(fallback.videos[0]).toMatchObject({ id: VIDEO_ID, title: SAMPLE_VIDEO.title, category: 'guides' });
     expect(fallbackCalls[0]).toBe('https://site.test/app/data/videos.json');
-    expect(await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl: (async () => videoJsonResponse({}, 404)) as unknown as typeof fetch })).toEqual([]);
-    expect(await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch })).toEqual([]);
-    expect(await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl: (async () => videoJsonResponse({ version: 1, videos: [{ id: 'x' }] })) as unknown as typeof fetch })).toEqual([]);
+    expect(await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl: (async () => videoJsonResponse({}, 404)) as unknown as typeof fetch })).toEqual({ videos: [], series: [] });
+    expect(await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch })).toEqual({ videos: [], series: [] });
+    expect(await fetchFallbackVideos({ baseUrl: 'https://site.test/', fetchImpl: (async () => videoJsonResponse({ version: 1, videos: [{ id: 'x' }] })) as unknown as typeof fetch })).toEqual({ videos: [], series: [] });
 
     const liveFirst = await fetchVideosWithFallback({
       apiBaseUrl: 'https://api.example',
@@ -660,6 +918,7 @@ describe('community videos helpers and fetchers', () => {
     });
     expect(liveFirst.source).toBe('live');
     expect(liveFirst.videos[0].title).toBe('Live');
+    expect(liveFirst.series).toEqual([]);
 
     // A successful empty live catalog stays live/empty and never resurrects fallback videos.
     const liveEmpty = await fetchVideosWithFallback({
@@ -671,7 +930,7 @@ describe('community videos helpers and fetchers', () => {
         throw new Error('fallback should not be fetched for a live-empty catalog');
       }) as unknown as typeof fetch,
     });
-    expect(liveEmpty).toEqual({ videos: [], source: 'live' });
+    expect(liveEmpty).toEqual({ videos: [], series: [], source: 'live' });
 
     const fallbackSecond = await fetchVideosWithFallback({
       apiBaseUrl: 'https://api.example',
@@ -684,6 +943,7 @@ describe('community videos helpers and fetchers', () => {
     });
     expect(fallbackSecond.source).toBe('fallback');
     expect(fallbackSecond.videos[0].title).toBe('Fallback');
+    expect(fallbackSecond.series).toEqual([]);
 
     const none = await fetchVideosWithFallback({
       apiBaseUrl: 'https://api.example',
@@ -694,7 +954,7 @@ describe('community videos helpers and fetchers', () => {
         return videoJsonResponse({ version: 1, videos: [] });
       }) as unknown as typeof fetch,
     });
-    expect(none).toEqual({ videos: [], source: 'none' });
+    expect(none).toEqual({ videos: [], series: [], source: 'none' });
   });
 
   it('flags videos only for signed-in accounts with reason validation, bearer auth and safe errors', async () => {
@@ -781,7 +1041,7 @@ describe('community videos helpers and fetchers', () => {
 });
 
 describe('videos admin UI render', () => {
-  it('renders the Community videos section shell without native title attributes', () => {
+  it('renders the Community videos and Video series section shells without native title attributes', () => {
     const html = renderToStaticMarkup(createElement(VideosAdmin, {
       apiBase: 'https://api.example',
       token: 'admin-token',
@@ -791,6 +1051,10 @@ describe('videos admin UI render', () => {
     expect(html).toContain('Community videos');
     expect(html).toContain('Add video');
     expect(html).toContain('Loading community videos');
+    expect(html).toContain('Video series');
+    expect(html).toContain('Add series');
+    expect(html).toContain('Loading video series');
+    expect(html).toContain('owner-video-series');
     expect(html).not.toMatch(/\stitle="/);
   });
 });

@@ -11,6 +11,9 @@ import { CreatureSprite, StatusPill } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { NoteField } from '../../components/NoteField';
 import { Accordion } from '../../components/obsidian';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuTrigger,
+} from '../../components/ContextMenu';
 import { formatDateTime } from '../../lib/format';
 import { collectBuildNoteFields, setItemNote, slotNoteKey } from '../../lib/itemNotes';
 import {
@@ -406,6 +409,7 @@ interface SubmittedState {
 function SubmitPageInner({ build }: { build: Build }) {
   const { data, index } = useAppData();
   const navigate = useNavigate();
+  const receiptMenu = useContextMenu();
   const { updateBuild: updateSavedBuild, patchBuild: patchSavedBuild } = useBuildActions();
   const [searchParams] = useSearchParams();
   const reviseParam = (searchParams.get('revise') ?? '').trim();
@@ -961,6 +965,20 @@ function SubmitPageInner({ build }: { build: Build }) {
     setConfirmNotice(ok ? 'Link copied.' : 'Clipboard blocked — open the submission and copy the address bar URL.');
   };
 
+  const receiptTrigger = useContextMenuTrigger(receiptMenu, () => {
+    if (!submitted) return [];
+    const { receipt } = submitted;
+    const ref = receipt.slug || receipt.id;
+    return [
+      menuItem('receipt-open', 'Open submission', () => navigate(`/shared/${encodeURIComponent(ref)}`)),
+      menuItem('receipt-copy-id', 'Copy receipt ID', () => { void copyTextToClipboard(receipt.id); }),
+      menuItem('receipt-copy-title', 'Copy title', () => { void copyTextToClipboard(receipt.title); }),
+      menuItem('receipt-copy-link', 'Copy link', () => { void copyLinkForReceipt(receipt); }),
+      menuSeparator('receipt-sep'),
+      menuItem('receipt-another', 'Submit another', startAnother),
+    ];
+  });
+
   // -------------------------------------------------------------------------
   // Revision submitted view (owned submission edit — no new receipt)
   // -------------------------------------------------------------------------
@@ -1044,7 +1062,7 @@ function SubmitPageInner({ build }: { build: Build }) {
             </div>
           </header>
 
-          <section className="obs-panel submit-confirm" aria-labelledby="submit-confirm-title">
+          <section className="obs-panel submit-confirm" aria-labelledby="submit-confirm-title" tabIndex={0} {...receiptTrigger}>
             <div className="submit-confirm-head">
               <div className="submit-confirm-icon" aria-hidden="true"><CheckCircle2 size={20} /></div>
               <div>
@@ -1099,6 +1117,7 @@ function SubmitPageInner({ build }: { build: Build }) {
             </div>
             {confirmNotice && <div className="submit-notice" role="status"><Info size={13} aria-hidden="true" /> {confirmNotice}</div>}
           </section>
+          {receiptMenu.menu}
         </div>
       </div>
     );

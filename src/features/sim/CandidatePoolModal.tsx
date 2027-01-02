@@ -34,6 +34,10 @@ import {
 import type { Build, DataIndexes } from '../../lib/types';
 import { Modal } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
+import {
+  useContextMenu, useContextMenuDelegation, menuItem,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
   SPELL_ROLE_LABELS,
@@ -185,6 +189,7 @@ function CandidatePoolModalInner({
   const [spellSort, setSpellSort] = useState<SpellSortId>(() => normalizeSpellSortId('name-asc'));
   const [resultLimit, setResultLimit] = useState(40);
   const baseId = useId();
+  const poolMenu = useContextMenu();
 
   useEffect(() => { setCustomLimit(60); }, [customQuery]);
   useEffect(() => { setResultLimit(40); }, [constraintQuery, constraintKind, spellSelection, spellSort]);
@@ -332,6 +337,22 @@ function CandidatePoolModalInner({
   }, [poolQueryNorm, customPoolIds.length]);
 
   const selectMode = (next: CandidateMode) => toggleMode(next);
+
+  const poolMenuHandlers = useContextMenuDelegation(poolMenu, (target, container) => {
+    const row = target.closest<HTMLElement>('.cnp-row[data-pool-id]');
+    if (!row || !container.contains(row)) return null;
+    const id = row.dataset.poolId ?? '';
+    const label = row.dataset.poolLabel ?? '';
+    if (!id || !label) return null;
+    return {
+      label: `${label} pool`,
+      anchor: row,
+      items: [
+        menuItem('select-pool', `Select ${label}`, () => selectMode(id as CandidateMode)),
+        menuItem('copy-pool', 'Copy pool name', () => { void copyTextToClipboard(label); }),
+      ],
+    };
+  });
 
   const stattedCreatures = useMemo(
     () => data.creatures.filter((c) => !!c.baseStats).slice().sort((a, b) => a.name.localeCompare(b.name)),
@@ -533,6 +554,28 @@ function CandidatePoolModalInner({
     }
   };
 
+  const constraintMenuHandlers = useContextMenuDelegation(poolMenu, (target, container) => {
+    const row = target.closest<HTMLElement>('.cnp-cresult');
+    if (!row || !container.contains(row)) return null;
+    const name = row.dataset.constraintName ?? '';
+    const kind = row.dataset.constraintKind ?? '';
+    if (!name || !kind) return null;
+    const item = allConstraintItems.find((entry) => entry.name === name && entry.kind === kind);
+    if (!item) return null;
+    const value = itemValue(item);
+    const isReq = constraintsFor(item.fields.required).some((x) => normKey(x) === normKey(value));
+    const isBan = constraintsFor(item.fields.banned).some((x) => normKey(x) === normKey(value));
+    return {
+      label: item.name,
+      anchor: row,
+      items: [
+        menuItem('require-item', isReq ? `Remove requirement: ${item.name}` : `Require ${item.name}`, () => toggleConstraint(item.fields.required, value, 'required')),
+        menuItem('ban-item', isBan ? `Remove ban: ${item.name}` : `Ban ${item.name}`, () => toggleConstraint(item.fields.banned, value, 'banned')),
+        menuItem('copy-item', 'Copy name', () => { void copyTextToClipboard(item.name); }),
+      ],
+    };
+  });
+
   const tabId = (name: 'pool' | 'constraints' | 'locks') => `${baseId}-tab-${name}`;
   const panelId = `${baseId}-panel`;
   const lockHintId = (key: OptimizerLockKey) => `${baseId}-lock-hint-${key}`;
@@ -564,6 +607,7 @@ function CandidatePoolModalInner({
   );
 
   return (
+    <>
     <Modal
       open
       onClose={onClose}
@@ -726,7 +770,7 @@ function CandidatePoolModalInner({
               )}
             </div>
 
-            <div className="cnp-groups">
+            <div className="cnp-groups" {...poolMenuHandlers}>
               {groups.map(({ group, title, total, defs }) => (
                 <section className="cnp-group" key={group} aria-label={title}>
                   <h3 className="cnp-group-title">
@@ -752,6 +796,8 @@ function CandidatePoolModalInner({
                           key={def.id}
                           className={`cnp-row${selected ? ' is-selected' : ''}${count === 0 ? ' is-empty' : ''}`}
                           aria-pressed={selected}
+                          data-pool-id={def.id}
+                          data-pool-label={displayPoolLabel(def)}
                           onClick={() => selectMode(def.id)}
                         >
                           <span className="cnp-radio" aria-hidden="true">{selected && <Check size={12} />}</span>
@@ -794,6 +840,8 @@ function CandidatePoolModalInner({
                     type="button"
                     className={`cnp-row${selectedModes.includes('custom') ? ' is-selected' : ''}${customEligible === 0 ? ' is-empty' : ''}`}
                     aria-pressed={selectedModes.includes('custom')}
+                    data-pool-id="custom"
+                    data-pool-label="Custom pool"
                     onClick={() => selectMode('custom')}
                   >
                     <span className="cnp-radio" aria-hidden="true">{selectedModes.includes('custom') && <Check size={12} />}</span>
@@ -1016,7 +1064,7 @@ function CandidatePoolModalInner({
               </div>
             )}
 
-            <section className="cnp-cresults" aria-label="Constraint results">
+            <section className="cnp-cresults" aria-label="Constraint results" {...constraintMenuHandlers}>
               <h3 className="cnp-group-title">
                 Results
                 <span className="cnp-group-count">{filteredConstraintItems.length} match{filteredConstraintItems.length === 1 ? '' : 'es'}</span>
@@ -1026,7 +1074,12 @@ function CandidatePoolModalInner({
                 const isReq = constraintsFor(item.fields.required).some((x) => normKey(x) === normKey(value));
                 const isBan = constraintsFor(item.fields.banned).some((x) => normKey(x) === normKey(value));
                 return (
-                  <div className={`cnp-cresult${isReq ? ' is-req' : isBan ? ' is-ban' : ''}`} key={`${item.kind}-${item.name}-${idx}`}>
+                  <div
+                    className={`cnp-cresult${isReq ? ' is-req' : isBan ? ' is-ban' : ''}`}
+                    key={`${item.kind}-${item.name}-${idx}`}
+                    data-constraint-name={item.name}
+                    data-constraint-kind={item.kind}
+                  >
                     <div className="cnp-cresult-main">
                       <strong>{item.name}</strong>
                       <span>{item.meta}</span>
@@ -1171,5 +1224,7 @@ function CandidatePoolModalInner({
         )}
       </div>
     </Modal>
+    {poolMenu.menu}
+    </>
   );
 }

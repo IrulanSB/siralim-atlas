@@ -3,8 +3,8 @@
  *
  * Progress dashboard (donut, 7-phase route map, KPI tiles, source mix), Next up spotlight
  * (still `nextAcquisitionTask` = first missing in canonical route order) + next-3 queue,
- * collapsible phase checklist with per-phase bulk Mark done/Clear + exact Undo, Unknown
- * sources group, and a right rail (Shopping & budget, Where to find filter, By category,
+ * collapsible phase checklist with per-phase bulk Mark done/Clear + exact Undo, a
+ * no-source group, and a right rail (Shopping & budget, Where to find filter, By category,
  * Sources). Phase collapse choices persist per build in `atlas.acquisition.ui.<id>.v1`.
  */
 import { useMemo, type RefObject } from 'react';
@@ -16,6 +16,11 @@ import type { AppData, Build, DataIndexes } from '../../lib/types';
 import type { BuildGuide, GuidePhaseId } from '../../lib/guide';
 import { GUIDE_PHASES } from '../../lib/guide';
 import { InfoTip } from '../../components/InfoTip';
+import {
+  menuItem, menuSeparator, useContextMenu, useContextMenuDelegation, useContextMenuTrigger,
+  type ContextMenuEntry,
+} from '../../components/ContextMenu';
+import { copyTextToClipboard } from '../../lib/submissions';
 import {
   ACQUISITION_CATEGORY_LABELS,
   acquisitionTaskSource,
@@ -146,6 +151,89 @@ export function RouteCommandView({
   );
   const filtersActive = hasActiveFilters;
 
+  const nextMenu = useContextMenu();
+  const nextTrigger = useContextMenuTrigger(nextMenu, () => {
+    if (!nextUp) return [];
+    const items: ContextMenuEntry[] = [
+      menuItem('next-done', 'Mark done', () => onToggleTask(nextUp.id)),
+      menuItem('next-show', 'Show in list', () => onJumpTask(nextUp)),
+      menuItem('next-copy', 'Copy item name', () => { void copyTextToClipboard(nextUp.title); }),
+    ];
+    if (nextVisual?.codexUrl) {
+      items.push(menuItem('next-codex', 'Open in Codex', () => {
+        window.location.hash = nextVisual.codexUrl as string;
+      }));
+    }
+    return items;
+  });
+
+  const queueMenu = useContextMenu();
+  const queueCtx = useContextMenuDelegation(queueMenu, (target) => {
+    const btn = target.closest<HTMLElement>('[data-acq-queue-task]');
+    if (!btn) return null;
+    const task = tasks.find((item) => item.id === btn.dataset.acqQueueTask);
+    if (!task) return null;
+    return {
+      label: `Queue actions: ${task.title}`,
+      anchor: btn,
+      items: [
+        menuItem('queue-jump', 'Jump to task', () => onJumpTask(task)),
+        menuItem('queue-done', 'Mark done', () => onToggleTask(task.id)),
+        menuItem('queue-copy', 'Copy item name', () => { void copyTextToClipboard(task.title); }),
+      ],
+    };
+  });
+
+  const mapMenu = useContextMenu();
+  const mapCtx = useContextMenuDelegation(mapMenu, (target) => {
+    const node = target.closest<HTMLElement>('[data-acq-route-node]');
+    const phase = node ? progress.phases.find((item) => item.phase === node.dataset.acqRouteNode) : null;
+    if (!phase) return null;
+    return {
+      label: `Phase actions: ${phase.title}`,
+      anchor: node,
+      items: [
+        menuItem('phase-jump', 'Jump to phase', () => onJumpPhase(phase.phase)),
+        menuItem('phase-mark-done', 'Mark phase done', () => onPhaseBulk(phase, true), { disabled: phase.done >= phase.total }),
+        menuItem('phase-clear', 'Clear phase', () => onPhaseBulk(phase, false), { disabled: phase.done === 0 }),
+        menuSeparator('phase-sep'),
+        menuItem('phase-copy-name', 'Copy phase name', () => { void copyTextToClipboard(`${phase.band} · ${phase.title}`); }),
+      ],
+    };
+  });
+
+  const phaseMenu = useContextMenu();
+  const phaseCtx = useContextMenuDelegation(phaseMenu, (target) => {
+    if (target.closest('.acq-task')) return null;
+    if (target.closest('input,textarea,select,label')) return null;
+    const section = target.closest<HTMLElement>('[data-acq-phase-section]');
+    if (section) {
+      const phase = progress.phases.find((item) => item.phase === section.dataset.acqPhaseSection);
+      if (!phase) return null;
+      return {
+        label: `Phase actions: ${phase.title}`,
+        anchor: section,
+        items: [
+          menuItem('phase-section-done', 'Mark phase done', () => onPhaseBulk(phase, true), { disabled: phase.done >= phase.total }),
+          menuItem('phase-section-clear', 'Clear phase', () => onPhaseBulk(phase, false), { disabled: phase.done === 0 }),
+          menuSeparator('phase-section-sep'),
+          menuItem('phase-section-copy', 'Copy phase name', () => { void copyTextToClipboard(`${phase.band} · ${phase.title}`); }),
+        ],
+      };
+    }
+    const group = target.closest<HTMLElement>('[data-acq-unknown-group]');
+    if (group) {
+      return {
+        label: 'No-source items',
+        anchor: group,
+        items: [
+          menuItem('nosource-copy-list', 'Copy no-source list', () => onCopy('unknown')),
+        ],
+      };
+    }
+    return null;
+  });
+
   const toggleCollapse = (phaseId: GuidePhaseId, defaultCollapsed: boolean) => {
     const current = ui.phaseCollapsed[phaseId] ?? defaultCollapsed;
     onPatchUi({ phaseCollapsed: { ...ui.phaseCollapsed, [phaseId]: !current } });
@@ -179,7 +267,7 @@ export function RouteCommandView({
               )}
             />
           </div>
-          <div className="acq-rnodes">
+          <div className="acq-rnodes" {...mapCtx}>
             {progress.phases.map((phase) => {
               const complete = phase.total > 0 && phase.done === phase.total;
               const active = activePhaseId === phase.phase;
@@ -212,10 +300,12 @@ export function RouteCommandView({
               <div className="acq-kpi-n">{missingCount}</div>
               <div className="acq-kpi-l">left to farm</div>
             </div>
-            <div className="acq-kpi">
-              <div className="acq-kpi-n is-warn">{remainingCounts.unknown}</div>
-              <div className="acq-kpi-l">unknown left</div>
-            </div>
+            {remainingCounts.unknown > 0 ? (
+              <div className="acq-kpi">
+                <div className="acq-kpi-n is-warn">{remainingCounts.unknown}</div>
+                <div className="acq-kpi-l">no-source left</div>
+              </div>
+            ) : null}
             <div className="acq-kpi">
               <div className="acq-kpi-n">{completePhases}/{progress.phases.length}</div>
               <div className="acq-kpi-l">phases done</div>
@@ -226,7 +316,7 @@ export function RouteCommandView({
       </section>
 
       {nextUp && nextVisual ? (
-        <section className="acq-nextup acq-spot" aria-label="Next up" data-acq-nextup={nextUp.id}>
+        <section className="acq-nextup acq-spot" aria-label="Next up" data-acq-nextup={nextUp.id} tabIndex={0} {...nextTrigger}>
           <div className="acq-spot-tile">
             <AcqTile visual={nextVisual} size="lg" />
           </div>
@@ -307,7 +397,7 @@ export function RouteCommandView({
       ) : null}
 
       {missingQueue.length > 0 ? (
-        <div className="acq-queue" aria-label="Then next in route order">
+        <div className="acq-queue" aria-label="Then next in route order" {...queueCtx}>
           <span className="acq-queue-k">Then in route order</span>
           {missingQueue.map((task) => {
             const visual = acquisitionTaskVisual(task, data, index);
@@ -370,8 +460,12 @@ export function RouteCommandView({
                 <span>Snapshot {data.meta.snapshot}</span>
                 <span aria-hidden="true"> · </span>
                 <span>{missingCount} left</span>
-                <span aria-hidden="true"> · </span>
-                <span>{sourceCounts.unknown} unknown source{sourceCounts.unknown === 1 ? '' : 's'}</span>
+                {sourceCounts.unknown > 0 ? (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span>{sourceCounts.unknown} no-source</span>
+                  </>
+                ) : null}
               </div>
             </div>
             <div className="acq-panel-actions">
@@ -487,7 +581,7 @@ export function RouteCommandView({
             </div>
           </div>
 
-          <div className="acq-view">
+          <div className="acq-view" {...phaseCtx}>
             {filteredTasks.length === 0 ? (
               <div className="acq-no-matches">
                 {allDone && ui.state === 'missing' ? (
@@ -526,6 +620,7 @@ export function RouteCommandView({
                       aria-labelledby={headingId}
                       data-acq-phase={phase.phase}
                       data-acq-phase-section={phase.phase}
+                      tabIndex={0}
                     >
                       <header className={`acq-phase-head${complete ? ' is-complete' : ''}${active ? ' is-active' : ''}`}>
                         <button
@@ -595,10 +690,11 @@ export function RouteCommandView({
                     className="acq-phase acq-unknown-group"
                     aria-labelledby="acq-unknown-heading"
                     data-acq-unknown-group=""
+                    tabIndex={0}
                   >
                     <header className="acq-unknown-head">
                       <span className="acq-unknown-title-row">
-                        <h3 id="acq-unknown-heading">Unknown sources</h3>
+                        <h3 id="acq-unknown-heading">No source recorded</h3>
                         <span className="acq-phase-count">
                           {unknownVisible.length} item{unknownVisible.length === 1 ? '' : 's'} · {unknownMissing} left
                         </span>
@@ -611,7 +707,7 @@ export function RouteCommandView({
                           data-acq-copy-direct="unknown"
                           onClick={() => onCopy('unknown')}
                         >
-                          <Copy size={12} aria-hidden="true" /> Copy unknown list
+                          <Copy size={12} aria-hidden="true" /> Copy no-source list
                         </button>
                       </div>
                     </header>
@@ -661,6 +757,10 @@ export function RouteCommandView({
         Per-build checklist · ticks save with this build, cloud sync, share codes, backups and shared builds.
         {' '}Snapshot {data.meta.snapshot}.
       </p>
+      {nextMenu.menu}
+      {queueMenu.menu}
+      {mapMenu.menu}
+      {phaseMenu.menu}
     </div>
   );
 }
